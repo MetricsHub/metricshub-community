@@ -22,7 +22,6 @@ package org.metricshub.engine.awk;
  */
 
 import io.jawk.jrt.InputSource;
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
@@ -80,20 +79,35 @@ public class TableInputSource implements InputSource {
 			return false;
 		}
 		index = next;
-		final List<String> row = rows.get(index);
-		final List<String> cells = new ArrayList<>(row == null ? 0 : row.size());
-		if (row != null) {
-			for (final String cell : row) {
-				cells.add(cell == null ? "" : cell);
+		fields = cells(rows.get(index));
+		// $0 is joined when Jawk reads it, which most expressions never do
+		recordText = null;
+		return true;
+	}
+
+	/**
+	 * The cells of a row as fields: the row itself, unless a cell is <code>null</code>, which becomes empty.
+	 *
+	 * @param row The row, or <code>null</code>
+	 * @return the fields, unmodifiable
+	 */
+	private static List<String> cells(final List<String> row) {
+		if (row == null) {
+			return List.of();
+		}
+		for (final String cell : row) {
+			if (cell == null) {
+				return row.stream().map(value -> value == null ? "" : value).toList();
 			}
 		}
-		fields = Collections.unmodifiableList(cells);
-		recordText = separator == null ? null : String.join(separator, fields);
-		return true;
+		return Collections.unmodifiableList(row);
 	}
 
 	@Override
 	public String getRecordText() {
+		if (recordText == null && separator != null && fields != null) {
+			recordText = String.join(separator, fields);
+		}
 		return recordText;
 	}
 

@@ -3,6 +3,7 @@ package org.metricshub.engine.awk;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.jawk.backend.AVM;
@@ -66,6 +67,11 @@ class AwkNamesTest {
 		assertEquals("a\nb", AwkNames.textValue("a\nb\n\n"));
 		assertEquals("a", AwkNames.textValue("a"));
 		assertEquals("", AwkNames.textValue(null));
+		assertEquals("", AwkNames.textValue("\n\n"));
+		assertEquals("\na", AwkNames.textValue("\na\n"));
+		// No copy when there is nothing to drop
+		final String text = "a\nb";
+		assertSame(text, AwkNames.textValue(text));
 	}
 
 	@Test

@@ -21,8 +21,6 @@ package org.metricshub.engine.awk;
  * ╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱
  */
 
-import static org.metricshub.engine.common.helpers.MetricsHubConstants.NEW_LINE;
-
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
@@ -210,13 +208,20 @@ public final class AwkNames {
 
 	/**
 	 * The value of a text source in AWK: the text without its final line feeds, as a <code>${source::}</code>
-	 * interpolation gives it.
+	 * interpolation gives it. The text itself, not a copy, when it does not end with a line feed.
 	 *
 	 * @param text The text of the source, or <code>null</code>
 	 * @return the value, empty for <code>null</code>
 	 */
 	public static String textValue(final String text) {
-		return text == null ? "" : String.join(NEW_LINE, text.split(NEW_LINE));
+		if (text == null) {
+			return "";
+		}
+		int end = text.length();
+		while (end > 0 && text.charAt(end - 1) == '\n') {
+			end--;
+		}
+		return text.substring(0, end);
 	}
 
 	/**
