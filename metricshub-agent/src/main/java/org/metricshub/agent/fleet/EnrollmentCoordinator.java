@@ -66,8 +66,9 @@ import org.metricshub.opamp.client.retry.RetrySchedule;
 import org.metricshub.web.service.ApplicationStatusService;
 
 /**
- * Enrolls the agent into Central once, at its first start, when {@code central.auth} is configured, before any
- * OpAMP or tunnel connection (spec 02 §8, §9.1). One per process: it survives the restarts of the agent context.
+ * Enrolls the agent into Central once, at its first start, when {@code central.auth} is configured or the installer
+ * wrote {@code security/metricshub-enrollment.json} ({@link CentralBootstrap}), before any OpAMP or tunnel connection
+ * (spec 02 §8, §9.1). One per process: it survives the restarts of the agent context.
  * <p>
  * With no local identity, it records a new attempt (an {@code attempt_id} and a {@code recovery_secret}) in the
  * {@link AgentCredentialStore} first, then calls {@code POST /v1/agents/enroll} with the enrollment key. With an
@@ -77,9 +78,15 @@ import org.metricshub.web.service.ApplicationStatusService;
  * {@code 429} or a {@code 5xx} is retried with an exponential backoff, {@code Retry-After} honoured.
  * </p>
  * <p>
+ * Central's answer carries a {@code bootstrap}: its issuer, which must be the one the agent enrolled with, and the
+ * channels' endpoints. The agent writes it to {@code security/bootstrap.json} before it stores the identity, deletes
+ * {@code security/metricshub-enrollment.json} once enrolled, and asks for one restart of the agent context, which
+ * connects the channels to these endpoints.
+ * </p>
+ * <p>
  * Once enrolled, it owns the process's {@link CentralTokenProvider}: no token is requested before, and the recovery
- * proof leaves the KeyStore after the first token (retried after the next one when that deletion fails). The
- * enrollment key is never removed from {@code metricshub.yaml}, which the agent never rewrites.
+ * proof leaves the KeyStore after the first token (retried after the next one when that deletion fails). A key in
+ * {@code central.auth} is never removed from {@code metricshub.yaml}, which the agent never rewrites.
  * </p>
  * <p>
  * Neither the key, the recovery proof, the client secret nor a request or answer body is ever logged.
@@ -105,7 +112,7 @@ public class EnrollmentCoordinator {
 		"too_many_requests",
 		"unavailable"
 	);
-	private static final String NEW_COMMAND = "Generate a new Install New Agent command in MetricsHub Central and set its key in central.auth.enrollmentKey.";
+	private static final String NEW_COMMAND = "Generate a new Install New Agent command in MetricsHub Central and run it, or set its key in central.auth.enrollmentKey.";
 
 	private static EnrollmentCoordinator global;
 
@@ -127,10 +134,11 @@ public class EnrollmentCoordinator {
 	/**
 	 * The identity an enrollment or a recovery answered.
 	 *
-	 * @param agentUid the agent uid
-	 * @param secret   the client secret
+	 * @param agentUid  the agent uid
+	 * @param secret    the client secret
+	 * @param bootstrap the answer's {@code bootstrap} object, checked before anything is stored
 	 */
-	private record EnrolledAgent(String agentUid, char[] secret) {}
+	private record EnrolledAgent(String agentUid, char[] secret, JsonNode bootstrap) {}
 
 	/**
 	 * Central refused the key or the attempt (logged): nothing is retried until the configuration changes.
@@ -188,6 +196,10 @@ public class EnrollmentCoordinator {
 	/** The collector launch waiting for the token file, and the configuration it was launched with. */
 	private Consumer<Path> pendingLaunch;
 	private CentralConfig pendingCentral;
+	/** Requests the restart of the agent context that applies a bootstrap written in this process. */
+	private Runnable bootstrapRestart;
+	/** Whether a bootstrap was written before {@link #bootstrapRestart} was set. */
+	private boolean bootstrapPending;
 	/** Keeps the token file renewed, and a failed write retried, whatever the channels do. */
 	private ScheduledExecutorService tokenFileRefresher;
 	/** How often the refresher asks for the token (tests shorten it). */
@@ -217,6 +229,36 @@ public class EnrollmentCoordinator {
 			global = new EnrollmentCoordinator(AgentCredentialStore::standard, Duration.ofSeconds(1), new Random());
 		}
 		return global;
+	}
+
+	/**
+	 * Sets what restarts the agent context once the enrollment wrote {@code security/bootstrap.json} in this process:
+	 * the context was built without the channels' endpoints. Run at once when it was written already.
+	 *
+	 * @param restart requests the restart, without waiting for it
+	 */
+	public void whenBootstrapWritten(final Runnable restart) {
+		final boolean pending;
+		synchronized (this) {
+			bootstrapRestart = restart;
+			pending = bootstrapPending;
+			bootstrapPending = false;
+		}
+		if (pending) {
+			requestRestart(restart);
+		}
+	}
+
+	private void requestRestart(final Runnable restart) {
+		log.info("The agent is enrolled: restarting the agent context to apply {}.", store.bootstrapFile());
+		try {
+			restart.run();
+		} catch (RuntimeException e) {
+			log.warn(
+				"Cannot restart the agent context: {}. Restart the agent to connect to MetricsHub Central.",
+				e.getMessage()
+			);
+		}
 	}
 
 	/**
@@ -752,37 +794,15 @@ public class EnrollmentCoordinator {
 		if (issuerUrl == null || issuerUrl.isBlank()) {
 			throw new IllegalStateException("central.auth.issuerUrl is required when central.auth is configured.");
 		}
-		final URI issuer;
-		try {
-			issuer = URI.create(issuerUrl.trim());
-		} catch (IllegalArgumentException e) {
-			throw new IllegalStateException("central.auth.issuerUrl is not a valid URL.", e);
-		}
-		if (!CentralTokenProvider.isAcceptable(issuer)) {
-			throw new IllegalStateException(
-				"central.auth.issuerUrl must use https:// (http:// is accepted for a loopback address only)."
-			);
-		}
-		final String path = issuer.getRawPath();
-		if (
-			issuer.getRawUserInfo() != null ||
-				issuer.getPort() == 0 ||
-				issuer.getPort() > 65535 ||
-				issuer.getRawQuery() != null ||
-				issuer.getRawFragment() != null ||
-				(path != null && !path.isEmpty() && !"/".equals(path))
-		) {
-			throw new IllegalStateException(
-				"central.auth.issuerUrl must be an origin, scheme://host[:port], without a path, a query or a fragment."
-			);
-		}
+		CentralBootstrap.checkIssuer(issuerUrl, "central.auth.issuerUrl");
 		if (
 			central.opamp().getHeaders().get("Authorization") != null ||
 				central.tunnel().getHeaders().get("Authorization") != null
 		) {
 			throw new IllegalStateException(
-				"central.auth and a static Authorization header (central.headers, central.opamp.headers or " +
-					"central.tunnel.headers) cannot both be configured: remove the Authorization header."
+				"The enrollment (central.auth, or security/metricshub-enrollment.json) and a static Authorization header " +
+					"(central.headers, central.opamp.headers or central.tunnel.headers) cannot both be configured: remove the " +
+					"Authorization header."
 			);
 		}
 		final LocalIdentity identity = store.get().read();
@@ -793,7 +813,7 @@ public class EnrollmentCoordinator {
 				"The agent identity in " +
 					store.get().uidFile().getParent() +
 					" is incomplete and no enrollment attempt can be resumed: delete the agent identity from that directory, " +
-					"then set a new key in central.auth.enrollmentKey. " +
+					"then: " +
 					NEW_COMMAND
 			);
 		}
@@ -1057,7 +1077,29 @@ public class EnrollmentCoordinator {
 		if (answer == null) {
 			return null;
 		}
+		final Runnable restart;
 		try {
+			final CentralBootstrap.Bootstrap bootstrap;
+			try {
+				bootstrap = CentralBootstrap.parse(answer.bootstrap());
+			} catch (IllegalStateException e) {
+				// Names the field, never quotes the answer
+				log.error(
+					"MetricsHub Central answered the enrollment without a valid bootstrap ({}): no identity is stored, and " +
+						"nothing is asked until the agent restarts.",
+					e.getMessage()
+				);
+				throw new RefusedException();
+			}
+			if (!bootstrap.issuerUrl().equals(CentralBootstrap.normalizeIssuer(current.issuerUrl()))) {
+				log.error(
+					"MetricsHub Central answers with the issuer {}, and the agent enrolled with the issuer {}: no identity is " +
+						"stored. Set the issuer Central answers, then restart the agent.",
+					bootstrap.issuerUrl(),
+					current.issuerUrl()
+				);
+				throw new RefusedException();
+			}
 			// Under the lock ready() takes to change the settings, so no reload falls between the check and the write
 			synchronized (this) {
 				if (!enrollmentWanted) {
@@ -1074,14 +1116,26 @@ public class EnrollmentCoordinator {
 						null
 					);
 				}
+				// First: a crash never leaves an identity without its bootstrap, and a recovery writes it again
+				store.writeBootstrap(bootstrap.toJson());
+				log.info("Wrote {} (OpAMP {}, tunnel {}).", store.bootstrapFile(), bootstrap.opampUrl(), bootstrap.tunnelUrl());
 				store.complete(answer.agentUid(), answer.secret());
 				// Published under the same lock: a reload cannot fall between the write and the readiness, and a channel
 				// never sees the readiness without the uid
 				agentUid = answer.agentUid();
 				ready = true;
+				restart = bootstrapRestart;
+				bootstrapPending = restart == null;
 			}
 		} finally {
 			Arrays.fill(answer.secret(), '\0');
+		}
+		// Whatever the settings came from: the key is void once enrolled
+		if (CentralBootstrap.delete(store.enrollmentFile())) {
+			log.info("Deleted {}: the agent is enrolled.", store.enrollmentFile());
+		}
+		if (restart != null) {
+			requestRestart(restart);
 		}
 		return answer.agentUid();
 	}
@@ -1197,7 +1251,7 @@ public class EnrollmentCoordinator {
 		} catch (IllegalArgumentException e) {
 			throw new RetryableException("Central answered an agent uid that is not a canonical UUID", null);
 		}
-		return new EnrolledAgent(agentUid, secret.toCharArray());
+		return new EnrolledAgent(agentUid, secret.toCharArray(), answer.get("bootstrap"));
 	}
 
 	/**

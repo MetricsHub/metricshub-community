@@ -125,12 +125,15 @@ class EnrollmentCoordinatorTest {
 	private volatile long retryAfterSentAt;
 	private volatile long firstRequestAfterRetryAfter;
 	private final List<String> secretsHandedOut = Collections.synchronizedList(new ArrayList<>());
+	/** The {@code bootstrap} object the stub answers, {@code null} for none. */
+	private volatile String bootstrap;
 
 	@BeforeEach
 	void startServer() throws IOException {
 		server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
 		server.setExecutor(Executors.newCachedThreadPool());
 		issuer = "http://127.0.0.1:" + server.getAddress().getPort();
+		bootstrap = bootstrapOf(issuer);
 		server.createContext("/v1/agents/enroll", this::enroll);
 		server.createContext("/v1/enrollment-attempts/", this::recover);
 		server.createContext("/.well-known/oauth-authorization-server", exchange -> {
@@ -763,12 +766,136 @@ class EnrollmentCoordinatorTest {
 		}
 	}
 
-	private static String identity(final Attempt attempt) {
+	private String identity(final Attempt attempt) {
 		return "{\"agent_uid\":\"" +
 			attempt.agentUid() +
 			"\",\"client_secret\":\"" +
 			attempt.secret() +
-			"\",\"bootstrap\":{\"issuer_url\":\"http://localhost:4320\"}}";
+			"\"" +
+			(bootstrap == null ? "" : ",\"bootstrap\":" + bootstrap) +
+			"}";
+	}
+
+	/**
+	 * @param issuerUrl the issuer Central answers
+	 * @return a complete bootstrap with a field the agent does not store
+	 */
+	private static String bootstrapOf(final String issuerUrl) {
+		return "{\"issuer_url\":\"" +
+			issuerUrl +
+			"\",\"opamp_url\":\"" +
+			issuerUrl +
+			"/v1/opamp\",\"tunnel_url\":\"" +
+			issuerUrl.replaceFirst("^http", "ws") +
+			"/ws/agent\",\"metrics_url\":\"" +
+			issuerUrl +
+			"/v1/metrics\",\"profile_id\":\"p-1\"}";
+	}
+
+	@Test
+	void anEnrollmentShouldWriteTheBootstrapBeforeReadyThenDeleteTheEnrollmentFile() throws Exception {
+		final Path enrollmentFile = directory.resolve(AgentCredentialStore.ENROLLMENT_FILENAME);
+		Files.writeString(enrollmentFile, "{}");
+		final List<String> writes = new CopyOnWriteArrayList<>();
+		final List<Boolean> enrollmentFileAtEachState = new CopyOnWriteArrayList<>();
+		final AgentCredentialStore store = new AgentCredentialStore(directory, written -> {
+			writes.add(written);
+			if (written.equals(AgentCredentialStore.STATE_FILENAME)) {
+				enrollmentFileAtEachState.add(Files.exists(enrollmentFile));
+			}
+		});
+		final EnrollmentCoordinator coordinator = coordinator(store);
+		final AtomicInteger restarts = new AtomicInteger();
+		coordinator.whenBootstrapWritten(restarts::incrementAndGet);
+
+		assertTrue(enrollWith(coordinator, central(KEY)));
+
+		final int bootstrapWrite = writes.indexOf(AgentCredentialStore.BOOTSTRAP_FILENAME);
+		assertTrue(bootstrapWrite > writes.indexOf(AgentCredentialStore.STATE_FILENAME), "after pending: " + writes);
+		assertTrue(bootstrapWrite < writes.lastIndexOf(AgentCredentialStore.STATE_FILENAME), "before ready: " + writes);
+		assertEquals(List.of(true, true), enrollmentFileAtEachState, "deleted only once ready");
+		assertFalse(Files.exists(enrollmentFile));
+		assertEquals(
+			Map.of(
+				"issuer_url",
+				issuer,
+				"opamp_url",
+				issuer + "/v1/opamp",
+				"tunnel_url",
+				issuer.replace("http://", "ws://") + "/ws/agent",
+				"metrics_url",
+				issuer + "/v1/metrics"
+			),
+			JSON.readValue(store.bootstrapFile().toFile(), Map.class),
+			"profile_id is not stored"
+		);
+		assertEquals(1, restarts.get(), "one context restart");
+
+		// A restart of the enrolled agent: no enrollment, no context restart
+		final EnrollmentCoordinator restarted = coordinator(new AgentCredentialStore(directory));
+		final AtomicInteger restartsAfter = new AtomicInteger();
+		restarted.whenBootstrapWritten(restartsAfter::incrementAndGet);
+		assertTrue(restarted.ready(central(KEY), DESCRIPTION));
+		restarted.awaitWorker();
+		assertEquals(0, restartsAfter.get());
+		assertEquals(1, enrollBodies.size());
+	}
+
+	@Test
+	void aBootstrapWrittenBeforeTheRestartIsSetShouldRestartOnceItIs() throws Exception {
+		final EnrollmentCoordinator coordinator = coordinator(new AgentCredentialStore(directory));
+		assertTrue(enrollWith(coordinator, central(KEY)));
+		final AtomicInteger restarts = new AtomicInteger();
+
+		coordinator.whenBootstrapWritten(restarts::incrementAndGet);
+		coordinator.whenBootstrapWritten(restarts::incrementAndGet);
+
+		assertEquals(1, restarts.get());
+	}
+
+	@Test
+	void aRecoveredAnswerShouldWriteTheBootstrap() throws Exception {
+		loseNextAnswer.set(true);
+		final AgentCredentialStore store = new AgentCredentialStore(directory);
+
+		assertTrue(enrollWith(coordinator(store), central(KEY)));
+
+		assertEquals(1, recoverRequests.get());
+		assertEquals(issuer, JSON.readTree(store.bootstrapFile().toFile()).path("issuer_url").asText());
+	}
+
+	@ParameterizedTest
+	@ValueSource(
+		strings = {
+			"another issuer",
+			"no bootstrap",
+			"{\"issuer_url\":\"ISSUER\",\"opamp_url\":\"ISSUER/v1/opamp\",\"metrics_url\":\"ISSUER/v1/metrics\"}",
+			"{\"issuer_url\":\"ISSUER\",\"opamp_url\":\"ISSUER/v1/opamp\",\"tunnel_url\":\"ISSUER/ws/agent\",\"metrics_url\":\"ISSUER/v1/metrics\"}" }
+	)
+	void aWrongBootstrapShouldStoreNothingAndAskNothingMore(final String answered) throws Throwable {
+		bootstrap = switch (answered) {
+			case "another issuer" -> bootstrapOf("https://central.example.com");
+			case "no bootstrap" -> null;
+			default -> answered.replace("ISSUER", issuer);
+		};
+		final Path enrollmentFile = directory.resolve(AgentCredentialStore.ENROLLMENT_FILENAME);
+		Files.writeString(enrollmentFile, "{}");
+		final AgentCredentialStore store = new AgentCredentialStore(directory);
+		final EnrollmentCoordinator coordinator = coordinator(store);
+
+		final String logs = logged(() -> assertFalse(enrollWith(coordinator, central(KEY))));
+
+		assertTrue(logs.contains("no identity is stored"), logs);
+		if (answered.equals("another issuer")) {
+			assertTrue(logs.contains("https://central.example.com") && logs.contains(issuer), logs);
+		}
+		assertEquals(Status.PENDING, store.read().status(), "neither the uid nor the secret");
+		assertFalse(Files.exists(store.bootstrapFile()));
+		assertTrue(Files.exists(enrollmentFile));
+		assertFalse(coordinator.ready(central(KEY), DESCRIPTION));
+		coordinator.awaitWorker();
+		assertEquals(1, enrollBodies.size(), "nothing more until new settings");
+		assertEquals(0, recoverRequests.get());
 	}
 
 	private static String randomSecret() {

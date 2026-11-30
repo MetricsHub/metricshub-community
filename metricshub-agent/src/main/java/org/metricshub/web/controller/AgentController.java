@@ -25,12 +25,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import java.util.Map;
-import java.util.ServiceConfigurationError;
 import lombok.extern.slf4j.Slf4j;
-import org.metricshub.agent.context.AgentContext;
-import org.metricshub.agent.helper.ConfigHelper;
-import org.metricshub.engine.extension.ExtensionManager;
-import org.metricshub.web.AgentContextHolder;
 import org.metricshub.web.dto.RestartStatus;
 import org.metricshub.web.service.AgentLifecycleService;
 import org.metricshub.web.service.AgentLifecycleService.RestartRequestAck;
@@ -52,22 +47,15 @@ import org.springframework.web.bind.annotation.RestController;
 @Tag(name = "Agent", description = "Agent life-cycle management")
 public class AgentController {
 
-	private final AgentContextHolder agentContextHolder;
 	private final AgentLifecycleService agentLifecycleService;
 
 	/**
 	 * Constructor for AgentController.
 	 *
-	 * @param agentContextHolder    the AgentContextHolder to access the running
-	 *                              agent context (for the configuration directory).
 	 * @param agentLifecycleService the AgentLifecycleService to manage the agent
 	 *                              lifecycle.
 	 */
-	public AgentController(
-		final AgentContextHolder agentContextHolder,
-		final AgentLifecycleService agentLifecycleService
-	) {
-		this.agentContextHolder = agentContextHolder;
+	public AgentController(final AgentLifecycleService agentLifecycleService) {
 		this.agentLifecycleService = agentLifecycleService;
 	}
 
@@ -106,28 +94,8 @@ public class AgentController {
 	public ResponseEntity<Map<String, Object>> restart() {
 		log.info("Received request to restart MetricsHub Agent.");
 		try {
-			final String configDir = agentContextHolder.getAgentContext().getConfigDirectory().toAbsolutePath().toString();
-
-			final RestartRequestAck ack = agentLifecycleService.restartAsync(() -> {
-				// Reload the extension manager so an operator can pick up new or updated extension jars
-				// by calling /restart, without a full JVM restart. The isolated class loaders orphaned by
-				// the replaced manager are released by AgentLifecycleService after a grace delay.
-				ExtensionManager extensionManager = null;
-				try {
-					extensionManager = ConfigHelper.loadExtensionManager();
-					// Create new context reusing the current configuration directory
-					return new AgentContext(configDir, extensionManager);
-				} catch (Exception | ServiceConfigurationError | LinkageError e) {
-					// A provider invoked during the context build can throw linkage/service errors
-					// too. The freshly loaded manager never made it into a context: close its isolated
-					// class loaders now, and convert the failure into an exception the lifecycle
-					// service records (instead of leaving the restart status IN_PROGRESS).
-					if (extensionManager != null) {
-						extensionManager.close();
-					}
-					throw new IllegalStateException("Failed to build reloaded AgentContext: " + e.getMessage(), e);
-				}
-			});
+			// Reloads the extension manager too, so an operator picks up new or updated extension jars by calling /restart
+			final RestartRequestAck ack = agentLifecycleService.restartAsync();
 
 			return ResponseEntity.accepted()
 				.body(Map.of("message", messageFor(ack.result()), "result", ack.result().name(), "requestId", ack.requestId()));
