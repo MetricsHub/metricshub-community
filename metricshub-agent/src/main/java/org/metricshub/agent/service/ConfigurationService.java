@@ -103,7 +103,8 @@ public class ConfigurationService {
 	 *   <li>If both values are JSON <b>objects</b>: the merge is performed <b>recursively</b> (deep merge).</li>
 	 *   <li>If types differ or cannot be merged: the value from {@code updateNode} <b>overwrites</b> the one in {@code mainNode}.</li>
 	 *   <li>If a field exists only in {@code updateNode}, it is <b>added</b> to {@code mainNode}.</li>
-	 *   <li>If the update value is explicitly {@code null}, it is represented using {@link com.fasterxml.jackson.databind.node.NullNode}.</li>
+	 *   <li>If the update value is explicitly {@code null} (an empty YAML key): it never overwrites an existing value;
+	 *   when the field exists only in {@code updateNode}, it is represented using {@link com.fasterxml.jackson.databind.node.NullNode}.</li>
 	 * </ol>
 	 * <p>
 	 * This method modifies {@code mainNode} in-place and returns it for convenience.
@@ -119,6 +120,12 @@ public class ConfigurationService {
 			final String fieldName = fieldNames.next();
 			final JsonNode mainField = mainNode.get(fieldName);
 			final JsonNode updateField = updateNode.get(fieldName);
+
+			// An empty key (YAML null) never erases what another fragment set: the fragments are not merged in
+			// a guaranteed order
+			if (mainField != null && updateField != null && updateField.isNull()) {
+				continue;
+			}
 
 			if (mainField != null && updateField != null) {
 				if (mainField.isArray() && updateField.isArray()) {
