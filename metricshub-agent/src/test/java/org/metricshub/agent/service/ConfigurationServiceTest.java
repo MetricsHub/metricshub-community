@@ -176,6 +176,36 @@ class ConfigurationServiceTest {
 		assertTrue(config.isEmpty(), "Configuration must be empty when providers return null");
 	}
 
+	@Test
+	void testEmptyKeyNeverErasesAnotherFragment() {
+		// The shipped Linux example sits in the configuration directory with empty otel: and resources: keys
+		final String example = "otel:\nresources:\nloggerLevel:\n";
+		final String admin = """
+			otel:
+			  otel.exporter.otlp.metrics.endpoint: https://otlp.example.com
+			resources:
+			  server-1:
+			    attributes:
+			      host.name: server-1
+			loggerLevel: debug
+			""";
+
+		// The directory listing order is not guaranteed: both orders give the same configuration
+		for (final JsonNode config : List.of(
+			ConfigurationService.deepMerge(parseYaml(admin), parseYaml(example)),
+			ConfigurationService.deepMerge(parseYaml(example), parseYaml(admin))
+		)) {
+			assertEquals("https://otlp.example.com", config.get("otel").get("otel.exporter.otlp.metrics.endpoint").asText());
+			assertTrue(config.get("resources").has("server-1"));
+			assertEquals("debug", config.get("loggerLevel").asText());
+		}
+
+		// An empty key alone stays null, as before
+		assertTrue(
+			ConfigurationService.deepMerge(parseYaml("loggerLevel: debug"), parseYaml(example)).get("otel").isNull()
+		);
+	}
+
 	/**
 	 * Creates a provider returning the given YAML content as its single regular fragment.
 	 *
