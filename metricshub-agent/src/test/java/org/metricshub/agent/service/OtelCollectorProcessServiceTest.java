@@ -71,11 +71,38 @@ class OtelCollectorProcessServiceTest {
 		return service;
 	}
 
+	/**
+	 * @return a {@code central} whose metrics the embedded collector exports: {@code central.otel} protocol
+	 *         {@code noop}
+	 */
 	private static CentralConfig withAuth() {
+		final CentralConfig central = exporting();
+		central.setOtel(Map.of("otel.exporter.otlp.metrics.protocol", "noop"));
+		return central;
+	}
+
+	/**
+	 * @return a {@code central} whose metrics the agent sends itself
+	 */
+	private static CentralConfig exporting() {
 		return CentralConfig.builder()
 			.enabled(true)
 			.auth(CentralAuthConfig.builder().issuerUrl("https://central.example").build())
 			.build();
+	}
+
+	@Test
+	void whenTheAgentSendsItsMetricsItselfTheCollectorShouldLaunchAtOnceWithoutTheTokenFile() throws Exception {
+		final EnrollmentCoordinator enrollment = Mockito.mock(EnrollmentCoordinator.class);
+		final OtelCollectorProcessService service = service(exporting(), enrollment);
+
+		service.launch();
+		verify(service, timeout(5000)).start();
+		final ProcessBuilder processBuilder = new ProcessBuilder("otelcol-contrib");
+		service.onBeforeProcessStart(processBuilder);
+
+		verifyNoInteractions(enrollment);
+		assertEquals(new ProcessBuilder().environment(), processBuilder.environment());
 	}
 
 	/**

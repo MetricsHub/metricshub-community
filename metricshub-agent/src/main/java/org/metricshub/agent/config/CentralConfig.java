@@ -122,6 +122,15 @@ public class CentralConfig {
 	private CentralAuthConfig auth;
 
 	/**
+	 * Overrides of the agent's MetricsHub Central metrics destination, which the agent builds itself once enrolled:
+	 * {@code otel.exporter.otlp.metrics.protocol} ({@code http/protobuf}, or {@code noop} to turn it off),
+	 * {@code otel.exporter.otlp.metrics.endpoint} and {@code otel.exporter.otlp.metrics.timeout} only; {@code null}
+	 * when absent.
+	 */
+	@JsonSetter(nulls = SKIP)
+	private Map<String, String> otel;
+
+	/**
 	 * The polling channel: status, health and package offers.
 	 */
 	@Default

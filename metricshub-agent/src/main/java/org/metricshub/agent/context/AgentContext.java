@@ -46,6 +46,7 @@ import lombok.Setter;
 import lombok.ToString;
 import lombok.extern.slf4j.Slf4j;
 import org.metricshub.agent.config.AgentConfig;
+import org.metricshub.agent.config.CentralConfig;
 import org.metricshub.agent.context.ApplicationProperties.Project;
 import org.metricshub.agent.deserialization.PostConfigDeserializer;
 import org.metricshub.agent.fleet.AgentCredentialStore;
@@ -180,7 +181,7 @@ public class AgentContext implements AutoCloseable {
 
 		// The files the install command leaves in the security directory: the enrollment key, then Central's bootstrap.
 		// Located without creating the directory
-		CentralBootstrap.apply(
+		final CentralBootstrap.Bootstrap bootstrap = CentralBootstrap.apply(
 			agentConfig.getCentral(),
 			configNode,
 			new AgentCredentialStore(PasswordEncrypt.getKeyStoreFile(false).toPath().toAbsolutePath().getParent())
@@ -188,6 +189,9 @@ public class AgentContext implements AutoCloseable {
 
 		// A central.auth the agent cannot run with refuses the startup, naming the key to fix
 		EnrollmentCoordinator.checkConfiguration(agentConfig.getCentral(), AgentCredentialStore::standard);
+
+		// The removed otel.exporter.otlp.metrics.auth, and a central.otel the agent cannot run with, refuse the startup
+		MetricsExporter.checkConfiguration(agentConfig.getOtelConfig(), agentConfig.getCentral());
 
 		logProductInformation();
 
@@ -206,8 +210,17 @@ public class AgentContext implements AutoCloseable {
 		// Build the Host Metric Definitions
 		hostMetricDefinitions = ConfigHelper.readHostMetricDefinitions();
 
-		// Build the Metrics Exporter
-		metricsExporter = MetricsExporter.builder().withConfiguration(otelConfiguration, agentConfig.getCentral()).build();
+		// Build the Metrics Exporter: the Central destination once enrolled, and the otel: destination. With the Central
+		// destination, otel: is a destination only when it sets a protocol or an endpoint: no default localhost:4317
+		final CentralConfig central = agentConfig.getCentral();
+		final MetricsExporter.MetricsExporterBuilder exporter = MetricsExporter.builder()
+			.withCentral(central, bootstrap == null ? null : bootstrap.metricsUrl(), agentConfig.getJobPoolSize());
+		if (EnrollmentCoordinator.exportsMetrics(central) && !MetricsExporter.isDestination(configNode.get("otel"))) {
+			exporter.withAppendResourceAttributes(MetricsExporter.appendsResourceAttributes(otelConfiguration));
+		} else {
+			exporter.withConfiguration(otelConfiguration);
+		}
+		metricsExporter = exporter.build();
 
 		// Build the TaskScheduling Service
 		taskSchedulingService = TaskSchedulingService.builder()

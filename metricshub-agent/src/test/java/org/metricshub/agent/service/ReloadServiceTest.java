@@ -546,6 +546,17 @@ class ReloadServiceTest {
 				AgentConfig.builder().otelConfig(Map.of(OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, "noop")).sequential(false).build()
 			),
 			Arguments.of(
+				"central.otel",
+				AgentConfig.builder()
+					.otelConfig(Map.of(OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, "noop"))
+					.central(CentralConfig.builder().build())
+					.build(),
+				AgentConfig.builder()
+					.otelConfig(Map.of(OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, "noop"))
+					.central(CentralConfig.builder().otel(Map.of(OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, "noop")).build())
+					.build()
+			),
+			Arguments.of(
 				"central.opamp",
 				AgentConfig.builder()
 					.otelConfig(Map.of(OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, "noop"))

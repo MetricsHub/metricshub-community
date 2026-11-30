@@ -34,6 +34,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.SecureRandom;
 import java.time.Duration;
@@ -61,6 +62,7 @@ import org.metricshub.agent.config.CentralConfig;
 import org.metricshub.agent.context.AgentContext;
 import org.metricshub.agent.fleet.AgentCredentialStore.LocalIdentity;
 import org.metricshub.agent.fleet.AgentCredentialStore.Status;
+import org.metricshub.agent.opentelemetry.OtelConfigConstants;
 import org.metricshub.opamp.client.http.OpampHttpTransport;
 import org.metricshub.opamp.client.retry.RetrySchedule;
 import org.metricshub.web.service.ApplicationStatusService;
@@ -173,6 +175,11 @@ public class EnrollmentCoordinator {
 	 * {@code central.auth}.
 	 */
 	private volatile boolean enrollmentWanted;
+	/**
+	 * Whether the token file is written: only when the agent does not send its metrics to Central itself
+	 * ({@code central.otel} protocol {@code noop}), so the embedded collector exports them instead, never both.
+	 */
+	private volatile boolean tokenFileWanted;
 	/** The worker's backoff waits on it; a new issuer or key wakes it up. */
 	private final Object backoff = new Object();
 	private boolean settingsChanged;
@@ -311,6 +318,10 @@ public class EnrollmentCoordinator {
 			return true;
 		}
 		enrollmentWanted = true;
+		if (store == null) {
+			store = storeFactory.get();
+		}
+		applyTokenFileRule(central);
 		final CentralAuthConfig auth = central.getAuth();
 		final Settings latest = new Settings(
 			auth.getIssuerUrl(),
@@ -361,9 +372,6 @@ public class EnrollmentCoordinator {
 			}
 			return true;
 		}
-		if (store == null) {
-			store = storeFactory.get();
-		}
 		if (worker == null) {
 			// A restart of an enrolled agent opens its channels at once, without waiting for the worker
 			try {
@@ -409,6 +417,29 @@ public class EnrollmentCoordinator {
 		}
 		startWorker();
 		return false;
+	}
+
+	/**
+	 * Writes the token file only when the agent does not send its metrics to Central itself: a file left by a
+	 * configuration that wanted it is deleted, and a collector launch waiting for it is dropped (the collector of this
+	 * configuration launches at once).
+	 *
+	 * @param central the {@code central} configuration, with {@code central.auth}
+	 */
+	private void applyTokenFileRule(final CentralConfig central) {
+		tokenFileWanted = !exportsMetrics(central);
+		if (tokenFileWanted) {
+			return;
+		}
+		writtenToken = null;
+		pendingLaunch = null;
+		pendingCentral = null;
+		final Path file = store.tokenFile();
+		if (Files.exists(file)) {
+			if (CentralBootstrap.delete(file)) {
+				log.info("Deleted {}: the agent sends its metrics to MetricsHub Central itself.", file);
+			}
+		}
 	}
 
 	private void startWorker() {
@@ -492,7 +523,7 @@ public class EnrollmentCoordinator {
 	 */
 	synchronized Runnable writeTokenFile(final CentralTokenProvider provider, final String token) {
 		// A token a 401 or a 4004 invalidated meanwhile, maybe replaced and written already, is never written over it
-		if (token.equals(writtenToken) || !enrollmentWanted || !provider.isCurrent(token)) {
+		if (token.equals(writtenToken) || !enrollmentWanted || !tokenFileWanted || !provider.isCurrent(token)) {
 			// A token request that ends after central.auth was removed writes nothing: a later launch waits for a token
 			// written once it is back
 			return null;
@@ -534,7 +565,7 @@ public class EnrollmentCoordinator {
 	 * Asks for the current token, which renews it and its file when due: the file stays valid when no channel asks.
 	 */
 	private void refreshTokenFile() {
-		if (!enrollmentWanted || !ready) {
+		if (!enrollmentWanted || !tokenFileWanted || !ready) {
 			return;
 		}
 		synchronized (this) {
@@ -860,6 +891,21 @@ public class EnrollmentCoordinator {
 			Objects.equals(latest.issuerUrl(), stoppedWith.issuerUrl()) &&
 			Objects.equals(latest.enrollmentKey(), stoppedWith.enrollmentKey()) &&
 			Objects.equals(latest.certificateFile(), stoppedWith.certificateFile()));
+	}
+
+	/**
+	 * @param central the {@code central} configuration
+	 * @return whether the agent sends its metrics to Central itself: {@code central.auth} is configured and
+	 *         {@code central.otel} does not set the protocol {@value OtelConfigConstants#NOOP}
+	 */
+	public static boolean exportsMetrics(final CentralConfig central) {
+		if (!isConfigured(central)) {
+			return false;
+		}
+		final String protocol = central.getOtel() == null
+			? null
+			: central.getOtel().get(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_PROTOCOL);
+		return protocol == null || !OtelConfigConstants.NOOP.equalsIgnoreCase(protocol.trim());
 	}
 
 	/**

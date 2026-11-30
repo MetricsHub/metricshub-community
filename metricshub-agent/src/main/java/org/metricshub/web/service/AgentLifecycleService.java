@@ -39,6 +39,7 @@ import java.util.function.Predicate;
 import java.util.function.Supplier;
 import lombok.extern.slf4j.Slf4j;
 import org.metricshub.agent.context.AgentContext;
+import org.metricshub.agent.fleet.EnrollmentCoordinator;
 import org.metricshub.agent.helper.ConfigHelper;
 import org.metricshub.engine.extension.ExtensionManager;
 import org.metricshub.web.AgentContextHolder;
@@ -288,6 +289,20 @@ public class AgentLifecycleService {
 	}
 
 	/**
+	 * Reconciles the enrollment into MetricsHub Central with a reloaded context (tests replace it).
+	 */
+	private Consumer<AgentContext> enrollmentStarter = context -> EnrollmentCoordinator.global().ready(context);
+
+	/**
+	 * Replaces what reconciles the enrollment with a reloaded context (tests).
+	 *
+	 * @param enrollmentStarter called with the reloaded context
+	 */
+	void setEnrollmentStarter(final Consumer<AgentContext> enrollmentStarter) {
+		this.enrollmentStarter = enrollmentStarter;
+	}
+
+	/**
 	 * Constructor.
 	 *
 	 * @param agentContextHolder the shared {@link AgentContextHolder} injected by Spring
@@ -397,6 +412,17 @@ public class AgentLifecycleService {
 		// Stop the current OpenTelemetry Collector
 		log.info("Restarting OpenTelemetry Collector...");
 		runningContext.getOtelCollectorProcessService().stop();
+
+		// As at boot, the enrollment applies the reloaded central settings before the collector launches: whether the
+		// token file is written depends on them (central.otel)
+		if (reloadedContext.getAgentConfig() != null) {
+			try {
+				enrollmentStarter.accept(reloadedContext);
+			} catch (RuntimeException e) {
+				log.error("Failed to apply the MetricsHub Central settings of the reloaded context: {}", e.getMessage());
+				log.debug("Failed to apply the MetricsHub Central settings of the reloaded context", e);
+			}
+		}
 
 		// Launch the new OpenTelemetry Collector from the reloaded context — but only if the
 		// currently installed predicate allows it (enterprise editions gate this on license

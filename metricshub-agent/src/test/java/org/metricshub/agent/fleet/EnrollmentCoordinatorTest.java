@@ -916,11 +916,55 @@ class EnrollmentCoordinatorTest {
 		exchange.close();
 	}
 
+	/**
+	 * @param key the enrollment key
+	 * @return a {@code central} whose metrics the embedded collector exports ({@code central.otel} protocol
+	 *         {@code noop}), so the token file is written
+	 */
 	private CentralConfig central(final String key) {
+		final CentralConfig central = exporting(key);
+		central.setOtel(Map.of("otel.exporter.otlp.metrics.protocol", "noop"));
+		return central;
+	}
+
+	/**
+	 * @param key the enrollment key
+	 * @return a {@code central} whose metrics the agent sends itself: no token file
+	 */
+	private CentralConfig exporting(final String key) {
 		return CentralConfig.builder()
 			.enabled(true)
 			.auth(CentralAuthConfig.builder().issuerUrl(issuer).enrollmentKey(key).build())
 			.build();
+	}
+
+	@Test
+	void noTokenFileShouldBeWrittenWhileTheAgentSendsItsMetricsItself() throws Exception {
+		final AgentCredentialStore store = new AgentCredentialStore(directory);
+		final EnrollmentCoordinator coordinator = coordinator(store);
+		coordinator.tokenFileRefresh = Duration.ofMillis(20);
+
+		assertTrue(enrollWith(coordinator, exporting(KEY)));
+		coordinator.currentToken();
+		Thread.sleep(200);
+
+		assertFalse(Files.exists(store.tokenFile()), "neither at the first token nor by the refresher");
+		assertTrue(tokenRequests.get() > 0);
+	}
+
+	@Test
+	void aReloadThatTurnsTheAgentsExportOnShouldDeleteTheTokenFile() throws Exception {
+		final AgentCredentialStore store = new AgentCredentialStore(directory);
+		final EnrollmentCoordinator coordinator = coordinator(store);
+		assertTrue(enrollWith(coordinator, central(KEY)));
+		coordinator.currentToken();
+		assertTrue(Files.exists(store.tokenFile()), "written for the collector with noop");
+
+		assertTrue(coordinator.ready(exporting(KEY), DESCRIPTION));
+
+		assertFalse(Files.exists(store.tokenFile()));
+		coordinator.currentToken();
+		assertFalse(Files.exists(store.tokenFile()), "not written again");
 	}
 
 	private EnrollmentCoordinator tracked(final EnrollmentCoordinator coordinator) {

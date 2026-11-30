@@ -21,16 +21,20 @@ package org.metricshub.agent.opentelemetry;
  * ╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱
  */
 
+import com.fasterxml.jackson.databind.JsonNode;
 import io.opentelemetry.proto.collector.metrics.v1.ExportMetricsServiceRequest;
 import io.opentelemetry.proto.metrics.v1.ResourceMetrics;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.net.URI;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Supplier;
 import lombok.Builder;
 import lombok.Getter;
+import lombok.Singular;
 import lombok.extern.slf4j.Slf4j;
 import org.metricshub.agent.config.CentralConfig;
 import org.metricshub.agent.fleet.CentralTokenProvider;
@@ -42,37 +46,165 @@ import org.metricshub.agent.opentelemetry.client.NoopClient;
 import org.metricshub.engine.deserialization.TimeDeserializer;
 
 /**
- * MetricsExporter is responsible for exporting metrics to the OpenTelemetry Collector backend.
- * It uses an internal {@link IOtelClient} to send the metrics to the OpenTelemetry Collector. Basically, it is a wrapper
- * around the client to provide a simple interface to export metrics through gRPC or HTTP/Protobuf.
+ * MetricsExporter is responsible for exporting metrics to their destinations: the {@code otel:} destination and, once
+ * the agent is enrolled, its MetricsHub Central destination. Each destination is an {@link IOtelClient} that sends
+ * through gRPC or HTTP/Protobuf with its own executor, so one never blocks another.
  */
 @Slf4j
 @Builder(setterPrefix = "with")
 public class MetricsExporter {
 
-	@Getter
-	private IOtelClient client;
-
-	@Getter
-	private boolean isAppendResourceAttributes;
+	/**
+	 * The keys {@code central.otel} accepts.
+	 */
+	private static final Set<String> CENTRAL_OTEL_KEYS = Set.of(
+		OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_PROTOCOL,
+		OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT,
+		OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_TIMEOUT
+	);
 
 	/**
-	 * Exports the metrics to the OptenTelemetry Collector.
+	 * The key that authenticated the {@code otel:} destination with the Central token, removed.
+	 */
+	private static final String REMOVED_AUTH_KEY = "otel.exporter.otlp.metrics.auth";
+
+	@Getter
+	@Singular
+	private List<IOtelClient> clients;
+
+	@Getter
+	private boolean appendResourceAttributes;
+
+	/**
+	 * Exports the metrics to every destination. A destination that fails never stops the others.
 	 *
 	 * @param resourceMetrics  A list of the ScopeMetrics collection from a Resource.
 	 * @param logContextSetter The log context setter to use for asynchronous logging.
 	 */
 	public void export(final List<ResourceMetrics> resourceMetrics, final LogContextSetter logContextSetter) {
-		try {
-			// Simply send the metrics using the client
-			client.send(
-				ExportMetricsServiceRequest.newBuilder().addAllResourceMetrics(resourceMetrics).build(),
-				logContextSetter
-			);
-		} catch (Exception e) {
-			log.error("Failed to export metrics. Message: {}", e.getMessage());
-			log.debug("Failed to export metrics", e);
+		final ExportMetricsServiceRequest request = ExportMetricsServiceRequest.newBuilder()
+			.addAllResourceMetrics(resourceMetrics)
+			.build();
+		for (final IOtelClient client : clients) {
+			try {
+				client.send(request, logContextSetter);
+			} catch (Exception e) {
+				log.error("Failed to export metrics. Message: {}", e.getMessage());
+				log.debug("Failed to export metrics", e);
+			}
 		}
+	}
+
+	/**
+	 * Refuses an OpenTelemetry configuration the agent cannot run with, naming the key to fix: the removed
+	 * {@value #REMOVED_AUTH_KEY} in {@code otel:}, and in {@code central.otel} any key other than the protocol
+	 * ({@value OtelConfigConstants#HTTP_PROTOBUF} or {@value OtelConfigConstants#NOOP}), the endpoint ({@code https://},
+	 * or {@code http://} on a loopback address) and the timeout. Called when the agent context is built.
+	 *
+	 * @param otel    the {@code otel:} configuration
+	 * @param central the {@code central} configuration
+	 * @throws IllegalStateException when the configuration is refused
+	 */
+	public static void checkConfiguration(final Map<String, String> otel, final CentralConfig central) {
+		if (otel != null && otel.containsKey(REMOVED_AUTH_KEY)) {
+			throw new IllegalStateException(
+				"otel." +
+					REMOVED_AUTH_KEY +
+					" is no longer supported: once enrolled, the agent sends its metrics to MetricsHub Central itself. " +
+					"Remove it, and set central.otel to change the Central destination."
+			);
+		}
+		final Map<String, String> centralOtel = central == null ? null : central.getOtel();
+		if (centralOtel == null) {
+			return;
+		}
+		for (final String key : centralOtel.keySet()) {
+			if (!CENTRAL_OTEL_KEYS.contains(key)) {
+				throw new IllegalStateException(
+					"central.otel." +
+						key +
+						" is not supported: central.otel accepts " +
+						OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_PROTOCOL +
+						", " +
+						OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT +
+						" and " +
+						OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_TIMEOUT +
+						" only."
+				);
+			}
+		}
+		final String protocol = centralOtel.get(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_PROTOCOL);
+		if (
+			protocol != null &&
+				!OtelConfigConstants.HTTP_PROTOBUF.equalsIgnoreCase(protocol.trim()) &&
+				!OtelConfigConstants.NOOP.equalsIgnoreCase(protocol.trim())
+		) {
+			throw new IllegalStateException(
+				"central.otel." +
+					OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_PROTOCOL +
+					" accepts http/protobuf or noop only."
+			);
+		}
+		final String endpoint = centralOtel.get(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT);
+		if (endpoint != null && !isAcceptable(endpoint)) {
+			throw new IllegalStateException(
+				"central.otel." +
+					OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT +
+					" must use https:// (http:// is accepted for a loopback address only)."
+			);
+		}
+		final String timeout = centralOtel.get(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_TIMEOUT);
+		if (timeout != null) {
+			try {
+				TimeDeserializer.interpretValueOf(timeout);
+			} catch (RuntimeException e) {
+				throw new IllegalStateException(
+					"central.otel." + OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_TIMEOUT + " is not a valid duration.",
+					e
+				);
+			}
+		}
+	}
+
+	/**
+	 * @param endpoint an endpoint
+	 * @return whether the token may travel to it: {@code https://}, or {@code http://} on a loopback address
+	 */
+	private static boolean isAcceptable(final String endpoint) {
+		try {
+			return CentralTokenProvider.isAcceptable(URI.create(endpoint.trim()));
+		} catch (IllegalArgumentException e) {
+			return false;
+		}
+	}
+
+	/**
+	 * Says whether the {@code otel:} block is a metrics destination when MetricsHub Central receives the metrics too:
+	 * only when it sets a protocol or an endpoint. An absent, empty or comment-only {@code otel:}, or one holding only
+	 * other keys such as {@value OtelConfigConstants#OTEL_EXPORTER_OTLP_METRICS_APPEND_RESOURCE_ATTRIBUTES}, is not.
+	 *
+	 * @param otelNode the {@code otel} node of the merged configuration, or {@code null}
+	 * @return whether it sets a protocol or an endpoint
+	 */
+	public static boolean isDestination(final JsonNode otelNode) {
+		return (otelNode != null &&
+			otelNode.isObject() &&
+			(isSet(otelNode.get(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_PROTOCOL)) ||
+				isSet(otelNode.get(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT))));
+	}
+
+	/**
+	 * @param configuration the {@code otel:} configuration
+	 * @return whether resource attributes are appended to each metric, an agent-wide setting of {@code otel:}
+	 */
+	public static boolean appendsResourceAttributes(final Map<String, String> configuration) {
+		return Boolean.parseBoolean(
+			configuration.get(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_APPEND_RESOURCE_ATTRIBUTES)
+		);
+	}
+
+	private static boolean isSet(final JsonNode value) {
+		return value != null && !value.isNull() && !value.asText().isBlank();
 	}
 
 	/**
@@ -82,27 +214,13 @@ public class MetricsExporter {
 	public static class MetricsExporterBuilder {
 
 		/**
-		 * Configures the MetricsExporter with the provided configuration.
+		 * Adds the destination of the provided {@code otel:} configuration and reads whether resource attributes are
+		 * appended to each metric.
 		 *
 		 * @param configuration The configuration as key-value pairs.
 		 * @return The builder itself.
 		 */
 		public MetricsExporterBuilder withConfiguration(final Map<String, String> configuration) {
-			return withConfiguration(configuration, null);
-		}
-
-		/**
-		 * Configures the MetricsExporter with the provided configuration.
-		 *
-		 * @param configuration The configuration as key-value pairs.
-		 * @param central       The agent's {@code central} configuration, which
-		 *                      {@value OtelConfigConstants#OTEL_EXPORTER_OTLP_METRICS_AUTH}{@code : central} requires.
-		 * @return The builder itself.
-		 */
-		public MetricsExporterBuilder withConfiguration(
-			final Map<String, String> configuration,
-			final CentralConfig central
-		) {
 			String protocol = configuration.get(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_PROTOCOL);
 
 			// If the protocol is not defined, fallback to gRPC
@@ -117,14 +235,6 @@ public class MetricsExporter {
 			final long timeout = parseTimeout(configuration.get(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_TIMEOUT));
 			final int poolSize = parsePoolSize(configuration.get(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_POOL_SIZE));
 
-			if (usesCentralAuth(configuration)) {
-				newCentralAuthClient(central, protocol, endpoint, headers, certificate, timeout, poolSize);
-				isAppendResourceAttributes = Boolean.parseBoolean(
-					configuration.get(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_APPEND_RESOURCE_ATTRIBUTES)
-				);
-				return this;
-			}
-
 			switch (protocol.toLowerCase().trim()) {
 				case OtelConfigConstants.GRPC:
 					newGrpcClient(endpoint, headers, certificate, timeout, poolSize);
@@ -132,16 +242,71 @@ public class MetricsExporter {
 				case OtelConfigConstants.HTTP_PROTOBUF:
 					newHttpProtobufClient(endpoint, headers, certificate, timeout, poolSize);
 					break;
+				case OtelConfigConstants.NOOP:
+					log.info("The otel: metrics destination is turned off: its protocol is noop.");
+					newNoopClient();
+					break;
 				default:
 					log.debug("Creating no-op client. Protocol: {}", protocol);
 					newNoopClient();
 					break;
 			}
 
-			isAppendResourceAttributes = Boolean.parseBoolean(
-				configuration.get(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_APPEND_RESOURCE_ATTRIBUTES)
-			);
+			appendResourceAttributes = appendsResourceAttributes(configuration);
 			return this;
+		}
+
+		/**
+		 * Adds the agent's MetricsHub Central destination when it is active
+		 * ({@link EnrollmentCoordinator#exportsMetrics(CentralConfig)}): HTTP/Protobuf to the {@code central.otel}
+		 * endpoint, else to the metrics URL Central answered at the enrollment, with the agent's current token at each
+		 * send. Its certificate is {@code central.certificateFile}, else the system trust store. Without a metrics URL
+		 * yet (the agent is not enrolled), no destination is added: the context built after the enrollment adds it.
+		 *
+		 * @param central    The agent's effective {@code central} configuration, checked by
+		 *                   {@link MetricsExporter#checkConfiguration(Map, CentralConfig)}.
+		 * @param metricsUrl The metrics URL of {@code security/bootstrap.json}, or {@code null}.
+		 * @param poolSize   The pool size of the client.
+		 * @return The builder itself.
+		 */
+		public MetricsExporterBuilder withCentral(
+			final CentralConfig central,
+			final String metricsUrl,
+			final int poolSize
+		) {
+			if (!EnrollmentCoordinator.isConfigured(central)) {
+				return this;
+			}
+			if (!EnrollmentCoordinator.exportsMetrics(central)) {
+				log.info("The MetricsHub Central metrics destination is turned off: central.otel sets the protocol noop.");
+				return this;
+			}
+			final Map<String, String> overrides = central.getOtel() == null ? Map.of() : central.getOtel();
+			final String override = overrides.get(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT);
+			final String endpoint = override != null ? override.trim() : metricsUrl;
+			if (endpoint == null) {
+				log.debug("No MetricsHub Central metrics destination yet: the agent has no metrics URL before it is enrolled.");
+				return this;
+			}
+			final EnrollmentCoordinator coordinator = EnrollmentCoordinator.global();
+			// Not built in a try: an endpoint it cannot use refuses the startup instead of a no-op client
+			final HttpProtobufClient centralClient = HttpProtobufClient.builder()
+				.withEndpoint(endpoint)
+				.withHeaders(new HashMap<>())
+				.withCertificate(central.getCertificateFile())
+				.withTimeout(parseTimeout(overrides.get(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_TIMEOUT)))
+				.withPoolSize(poolSize)
+				.withCredentialHeaders(centralCredential(coordinator, central, Map.of()))
+				.withInvalidateCredential(coordinator::invalidateToken)
+				.build();
+			// The token never travels in cleartext, except to this host
+			if (!CentralTokenProvider.isAcceptable(centralClient.getUri())) {
+				centralClient.shutdown();
+				throw new IllegalStateException(
+					"The MetricsHub Central metrics endpoint must use https:// (http:// is accepted for a loopback address only)."
+				);
+			}
+			return withClient(centralClient);
 		}
 
 		/**
@@ -192,81 +357,6 @@ public class MetricsExporter {
 		}
 
 		/**
-		 * Creates the HTTP client that authenticates each send with the agent's MetricsHub Central token. A setting it
-		 * cannot run with refuses the startup, naming the key to fix.
-		 *
-		 * @param central     The agent's {@code central} configuration, with {@code central.auth}.
-		 * @param protocol    The configured protocol: {@value OtelConfigConstants#HTTP_PROTOBUF} only.
-		 * @param endpoint    The endpoint, required: {@code https://}, or {@code http://} on a loopback address.
-		 * @param headers     The static headers, without {@code Authorization}.
-		 * @param certificate The certificate used by the client.
-		 * @param timeout     The timeout in seconds.
-		 * @param poolSize    The pool size of the client.
-		 */
-		private void newCentralAuthClient(
-			final CentralConfig central,
-			final String protocol,
-			final String endpoint,
-			final String headers,
-			final String certificate,
-			final long timeout,
-			final int poolSize
-		) {
-			if (!EnrollmentCoordinator.isConfigured(central)) {
-				throw new IllegalStateException(
-					OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_AUTH + ": central requires central.auth (and central.enabled)."
-				);
-			}
-			if (!OtelConfigConstants.HTTP_PROTOBUF.equals(protocol.toLowerCase().trim())) {
-				throw new IllegalStateException(
-					OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_AUTH +
-						": central requires " +
-						OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_PROTOCOL +
-						": http/protobuf."
-				);
-			}
-			if (endpoint == null || endpoint.isBlank()) {
-				throw new IllegalStateException(
-					OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT +
-						" is required with " +
-						OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_AUTH +
-						": central."
-				);
-			}
-			final Map<String, String> staticHeaders = parseHeaders(headers);
-			if (staticHeaders.keySet().stream().anyMatch("Authorization"::equalsIgnoreCase)) {
-				throw new IllegalStateException(
-					OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_AUTH +
-						": central and an Authorization header in " +
-						OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_HEADERS +
-						" cannot both be configured: remove the Authorization header."
-				);
-			}
-			final EnrollmentCoordinator coordinator = EnrollmentCoordinator.global();
-			// Not built in a try: an endpoint it cannot use refuses the startup instead of a no-op client
-			final HttpProtobufClient centralClient = HttpProtobufClient.builder()
-				.withEndpoint(endpoint)
-				.withHeaders(staticHeaders)
-				.withCertificate(certificate)
-				.withTimeout(timeout)
-				.withPoolSize(poolSize)
-				.withCredentialHeaders(centralCredential(coordinator, central, staticHeaders))
-				.withInvalidateCredential(coordinator::invalidateToken)
-				.build();
-			// The token never travels in cleartext, except to this host
-			if (!CentralTokenProvider.isAcceptable(centralClient.getUri())) {
-				centralClient.shutdown();
-				throw new IllegalStateException(
-					OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT +
-						" must use https:// with " +
-						OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_AUTH +
-						": central (http:// is accepted for a loopback address only)."
-				);
-			}
-			client = centralClient;
-		}
-
-		/**
 		 * The headers of each send: the current token, never a copy, once the coordinator has applied this
 		 * configuration's {@code central} settings. Until a reload is reconciled, the token is the former issuer's and
 		 * nothing is sent with it.
@@ -297,7 +387,7 @@ public class MetricsExporter {
 		 * Creates a new NoopClient.
 		 */
 		void newNoopClient() {
-			client = new NoopClient();
+			withClient(new NoopClient());
 		}
 
 		/**
@@ -326,13 +416,15 @@ public class MetricsExporter {
 			}
 
 			try {
-				client = HttpProtobufClient.builder()
-					.withEndpoint(endpoint)
-					.withHeaders(parseHeaders(headers))
-					.withCertificate(certificate)
-					.withTimeout(timeout)
-					.withPoolSize(poolSize)
-					.build();
+				withClient(
+					HttpProtobufClient.builder()
+						.withEndpoint(endpoint)
+						.withHeaders(parseHeaders(headers))
+						.withCertificate(certificate)
+						.withTimeout(timeout)
+						.withPoolSize(poolSize)
+						.build()
+				);
 			} catch (Exception e) {
 				log.error("Failed to create HTTP client. Error Message: {}. Fall back to no-op client", e.getMessage());
 				log.debug("Failed to create HTTP client. Exception:", e);
@@ -366,13 +458,15 @@ public class MetricsExporter {
 			}
 
 			try {
-				client = GrpcClient.builder()
-					.withEndpoint(endpoint)
-					.withHeaders(parseHeaders(headers))
-					.withCertificate(certificate)
-					.withTimeout(timeout)
-					.withPoolSize(poolSize)
-					.build();
+				withClient(
+					GrpcClient.builder()
+						.withEndpoint(endpoint)
+						.withHeaders(parseHeaders(headers))
+						.withCertificate(certificate)
+						.withTimeout(timeout)
+						.withPoolSize(poolSize)
+						.build()
+				);
 			} catch (Exception e) {
 				log.error("Failed to create gRPC client. Error Message: {}. Fall back to no-op client", e.getMessage());
 				log.debug("Failed to create gRPC client. Exception:", e);
@@ -421,27 +515,16 @@ public class MetricsExporter {
 	}
 
 	/**
-	 * @param configuration the OpenTelemetry configuration
-	 * @return whether {@value OtelConfigConstants#OTEL_EXPORTER_OTLP_METRICS_AUTH} is {@code central}
-	 * @throws IllegalStateException when it has another value
-	 */
-	public static boolean usesCentralAuth(final Map<String, String> configuration) {
-		final String auth = configuration.get(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_AUTH);
-		if (auth == null || auth.isBlank()) {
-			return false;
-		}
-		if (OtelConfigConstants.CENTRAL_AUTH.equalsIgnoreCase(auth.trim())) {
-			return true;
-		}
-		throw new IllegalStateException(
-			OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_AUTH + " accepts central only, or no value."
-		);
-	}
-
-	/**
-	 * Orders the exporter to shutdown.
+	 * Shuts every destination down. One that fails never stops the others.
 	 */
 	public void shutdown() {
-		client.shutdown();
+		for (final IOtelClient client : clients) {
+			try {
+				client.shutdown();
+			} catch (Exception e) {
+				log.error("Failed to shut a metrics destination down. Message: {}", e.getMessage());
+				log.debug("Failed to shut a metrics destination down", e);
+			}
+		}
 	}
 }
