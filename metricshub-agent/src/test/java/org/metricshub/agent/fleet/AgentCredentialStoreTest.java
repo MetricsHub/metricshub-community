@@ -95,6 +95,21 @@ class AgentCredentialStoreTest {
 	}
 
 	@Test
+	void anIdentityWithoutItsJournalShouldReadAsAbsent() throws Exception {
+		final AgentCredentialStore store = new AgentCredentialStore(directory);
+		store.beginAttempt(ATTEMPT_ID, RECOVERY);
+		store.complete(AGENT_UID, SECRET.toCharArray());
+
+		// The journal of an agent enrolled before it was renamed is never read
+		Files.move(
+			directory.resolve("metricshub-enrollment-state.json"),
+			directory.resolve("metricshub-agent-enrollment.json")
+		);
+
+		assertEquals(Status.ABSENT, store.read().status());
+	}
+
+	@Test
 	void beginAttemptShouldRemoveAUidLeftByAnAgentWithoutEnrollment() throws Exception {
 		final AgentCredentialStore store = new AgentCredentialStore(directory);
 		AgentInstanceUid.loadOrCreate(store.uidFile());
@@ -165,13 +180,15 @@ class AgentCredentialStoreTest {
 		final AgentCredentialStore store = new AgentCredentialStore(directory);
 		store.beginAttempt(ATTEMPT_ID, RECOVERY);
 		store.complete(AGENT_UID, SECRET.toCharArray());
+		store.writeBootstrap("{}".getBytes(StandardCharsets.UTF_8));
 
 		assertEquals("rwx------", PosixFilePermissions.toString(Files.getPosixFilePermissions(directory)));
 		for (final String file : List.of(
 			SecurityManager.METRICSHUB_KEY_STORE_FILE_NAME,
 			AgentInstanceUid.FILENAME,
 			AgentCredentialStore.STATE_FILENAME,
-			AgentCredentialStore.LOCK_FILENAME
+			AgentCredentialStore.LOCK_FILENAME,
+			AgentCredentialStore.BOOTSTRAP_FILENAME
 		)) {
 			assertEquals(
 				"rw-------",
@@ -241,10 +258,14 @@ class AgentCredentialStoreTest {
 		final AgentCredentialStore store = new AgentCredentialStore(directory);
 
 		store.writeToken("token");
+		store.writeBootstrap("{}".getBytes(StandardCharsets.UTF_8));
 
-		final AclFileAttributeView file = Files.getFileAttributeView(store.tokenFile(), AclFileAttributeView.class);
-		assertTrue(file.getAcl().stream().noneMatch(entry -> entry.principal().equals(users)), file.getAcl().toString());
+		for (final Path written : List.of(store.tokenFile(), store.bootstrapFile())) {
+			final AclFileAttributeView file = Files.getFileAttributeView(written, AclFileAttributeView.class);
+			assertTrue(file.getAcl().stream().noneMatch(entry -> entry.principal().equals(users)), file.getAcl().toString());
+		}
 		assertEquals("token", Files.readString(store.tokenFile()));
+		assertEquals("{}", Files.readString(store.bootstrapFile()));
 	}
 
 	@Test

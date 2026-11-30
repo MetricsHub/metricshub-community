@@ -49,12 +49,14 @@ import org.metricshub.agent.config.AgentConfig;
 import org.metricshub.agent.context.ApplicationProperties.Project;
 import org.metricshub.agent.deserialization.PostConfigDeserializer;
 import org.metricshub.agent.fleet.AgentCredentialStore;
+import org.metricshub.agent.fleet.CentralBootstrap;
 import org.metricshub.agent.fleet.EnrollmentCoordinator;
 import org.metricshub.agent.helper.AgentConstants;
 import org.metricshub.agent.helper.ConfigHelper;
 import org.metricshub.agent.helper.OtelConfigHelper;
 import org.metricshub.agent.helper.PostConfigDeserializeHelper;
 import org.metricshub.agent.opentelemetry.MetricsExporter;
+import org.metricshub.agent.security.PasswordEncrypt;
 import org.metricshub.agent.service.ConfigurationService;
 import org.metricshub.agent.service.OtelCollectorProcessService;
 import org.metricshub.agent.service.TaskSchedulingService;
@@ -175,6 +177,14 @@ public class AgentContext implements AutoCloseable {
 
 		// Read the agent configuration file (Default: metricshub.yaml)
 		agentConfig = loadConfiguration(configNode);
+
+		// The files the install command leaves in the security directory: the enrollment key, then Central's bootstrap.
+		// Located without creating the directory
+		CentralBootstrap.apply(
+			agentConfig.getCentral(),
+			configNode,
+			new AgentCredentialStore(PasswordEncrypt.getKeyStoreFile(false).toPath().toAbsolutePath().getParent())
+		);
 
 		// A central.auth the agent cannot run with refuses the startup, naming the key to fix
 		EnrollmentCoordinator.checkConfiguration(agentConfig.getCentral(), AgentCredentialStore::standard);
