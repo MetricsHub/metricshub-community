@@ -506,9 +506,9 @@ class MetricsExporterTest {
 
 	@Test
 	void appendResourceAttributes_shouldCopyThemToEachPointItsOwnWinning() {
-		final ExportMetricsServiceRequest appended = MetricsExporter.appendResourceAttributes(batch());
+		final ResourceMetrics appended = MetricsExporter.appendResourceAttributes(batch().getResourceMetrics(0));
 
-		final ScopeMetrics scope = appended.getResourceMetrics(0).getScopeMetrics(0);
+		final ScopeMetrics scope = appended.getScopeMetrics(0);
 		assertEquals(
 			Map.of("host.name", "srv", "site", "lyon", "state", "ok"),
 			attributesOf(scope.getMetrics(0).getGauge().getDataPoints(0))
@@ -523,10 +523,7 @@ class MetricsExporterTest {
 	void export_shouldAppendTheResourceAttributesForTheOtelDestinationOnlyNeverForCentral() {
 		final IOtelClient otel = mock(IOtelClient.class);
 		final IOtelClient central = mock(IOtelClient.class);
-		final MetricsExporter exporter = MetricsExporter.builder()
-			.withClient(MetricsExporter.appendingResourceAttributes(otel))
-			.withClient(central)
-			.build();
+		final MetricsExporter exporter = MetricsExporter.builder().withAppendingClient(otel).withClient(central).build();
 		final ExportMetricsServiceRequest batch = batch();
 
 		exporter.export(batch.getResourceMetricsList(), () -> {});
@@ -535,7 +532,10 @@ class MetricsExporterTest {
 			ExportMetricsServiceRequest.class
 		);
 		verify(otel).send(toOtel.capture(), any());
-		assertEquals(MetricsExporter.appendResourceAttributes(batch), toOtel.getValue());
+		assertEquals(
+			MetricsExporter.appendResourceAttributes(batch.getResourceMetrics(0)),
+			toOtel.getValue().getResourceMetrics(0)
+		);
 		final ArgumentCaptor<ExportMetricsServiceRequest> toCentral = ArgumentCaptor.forClass(
 			ExportMetricsServiceRequest.class
 		);
@@ -548,12 +548,13 @@ class MetricsExporterTest {
 		final Map<String, String> otel = new HashMap<>(
 			Map.of(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, "noop")
 		);
-		assertTrue(MetricsExporter.builder().withConfiguration(otel).build().getClients().get(0) instanceof NoopClient);
+		final MetricsExporter plain = MetricsExporter.builder().withConfiguration(otel).build();
+		assertEquals(1, plain.getClients().size());
+		assertTrue(plain.getAppendingClients().isEmpty());
 		otel.put(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_APPEND_RESOURCE_ATTRIBUTES, "true");
-		assertFalse(
-			MetricsExporter.builder().withConfiguration(otel).build().getClients().get(0) instanceof NoopClient,
-			"wrapped, so each batch gets the resource attributes"
-		);
+		final MetricsExporter appending = MetricsExporter.builder().withConfiguration(otel).build();
+		assertTrue(appending.getClients().isEmpty());
+		assertTrue(appending.getAppendingClients().get(0) instanceof NoopClient);
 	}
 
 	@Test

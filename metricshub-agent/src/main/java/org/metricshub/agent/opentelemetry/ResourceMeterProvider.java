@@ -69,11 +69,18 @@ public class ResourceMeterProvider {
 	 */
 	public void exportMetrics(final LogContextSetter logContextSetter) {
 		final List<ResourceMetrics> recordedMetrics = prepareMetrics();
-		final List<ResourceMetrics> enrichedMetrics = enrichMetrics(recordedMetrics);
+		// The resource attributes are appended to the data points as recorded, before any enrichment, and only for the
+		// destinations that ask for it (never the Central one): each list is enriched on its own
+		final List<ResourceMetrics> enrichedMetrics = metricsExporter.getClients().isEmpty()
+			? List.of()
+			: enrichMetrics(recordedMetrics);
+		final List<ResourceMetrics> appendedMetrics = metricsExporter.getAppendingClients().isEmpty()
+			? List.of()
+			: enrichMetrics(recordedMetrics.stream().map(MetricsExporter::appendResourceAttributes).toList());
 
 		// Export the already-recorded metrics asynchronously
 		// Since the data is in recordedMetrics (not in recorders), clearing recorders doesn't affect export
-		metricsExporter.export(enrichedMetrics, logContextSetter);
+		metricsExporter.export(enrichedMetrics, appendedMetrics, logContextSetter);
 	}
 
 	/**

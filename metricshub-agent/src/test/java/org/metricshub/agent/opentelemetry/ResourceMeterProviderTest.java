@@ -2,6 +2,12 @@ package org.metricshub.agent.opentelemetry;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.when;
 
 import io.opentelemetry.proto.common.v1.AnyValue;
 import io.opentelemetry.proto.common.v1.KeyValue;
@@ -17,6 +23,7 @@ import java.util.stream.Collectors;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.metricshub.agent.service.TestHelper;
+import org.metricshub.engine.extension.IMetricEnrichmentExtension;
 import org.metricshub.extension.bmchelix.BmcHelixEnrichmentExtension;
 import org.metricshub.extension.bmchelix.shiftright.BmcHelixOtelAttributeMapper;
 
@@ -52,10 +59,7 @@ class ResourceMeterProviderTest {
 
 	@Test
 	void testExportMetricsExportsAllRegisteredMetersWithResourceAttributes() {
-		provider = new ResourceMeterProvider(
-			MetricsExporter.builder().withClient(MetricsExporter.appendingResourceAttributes(client)).build(),
-			List.of()
-		);
+		provider = new ResourceMeterProvider(MetricsExporter.builder().withAppendingClient(client).build(), List.of());
 		provider.newResourceMeter("test.instrumentation1", Map.of("key1", "value1"));
 		provider.newResourceMeter("test.instrumentation2", Map.of("key2", "value2"));
 
@@ -84,6 +88,52 @@ class ResourceMeterProviderTest {
 		assertEquals("host-a", attributes.get(BmcHelixEnrichmentExtension.ENTITY_NAME_KEY));
 		assertEquals("svc-a", attributes.get(BmcHelixEnrichmentExtension.INSTANCE_NAME_KEY));
 		assertEquals("agent", attributes.get(BmcHelixEnrichmentExtension.ENTITY_TYPE_ID_KEY));
+	}
+
+	@Test
+	void testTheResourceAttributesAreAppendedAsRecordedBeforeAnyEnrichmentAndOnlyWhereAsked() {
+		// An enrichment that adds a resource attribute after the recording
+		final IMetricEnrichmentExtension enricher = mock(IMetricEnrichmentExtension.class);
+		when(enricher.enrichShiftRight(any())).thenAnswer(invocation -> {
+			final List<ResourceMetrics> recorded = invocation.getArgument(0);
+			return recorded.stream().map(metrics -> {
+				final ResourceMetrics.Builder enriched = metrics.toBuilder();
+				enriched.getResourceBuilder()
+					.addAttributes(
+						KeyValue.newBuilder().setKey("entityName").setValue(AnyValue.newBuilder().setStringValue("e")).build()
+					);
+				return enriched.build();
+			}).toList();
+		});
+		final TestHelper.TestOtelClient central = new TestHelper.TestOtelClient();
+		final ResourceMeterProvider localProvider = spy(
+			new ResourceMeterProvider(
+				MetricsExporter.builder().withAppendingClient(client).withClient(central).build(),
+				List.of(enricher)
+			)
+		);
+		doReturn(List.of(buildResourceMetrics(Map.of("host.name", "srv"), "hw.status"))).when(localProvider)
+			.prepareMetrics();
+
+		localProvider.exportMetrics(() -> {});
+
+		final ResourceMetrics toOtel = client.getRequest().getResourceMetrics(0);
+		assertEquals(
+			List.of("host.name"),
+			toOtel.getScopeMetrics(0)
+				.getMetrics(0)
+				.getGauge()
+				.getDataPoints(0)
+				.getAttributesList()
+				.stream()
+				.map(KeyValue::getKey)
+				.toList(),
+			"the recorded resource attributes, never one an enrichment added"
+		);
+		assertEquals(2, toOtel.getResource().getAttributesCount(), "enriched too");
+		final ResourceMetrics toCentral = central.getRequest().getResourceMetrics(0);
+		assertTrue(toCentral.getScopeMetrics(0).getMetrics(0).getGauge().getDataPoints(0).getAttributesList().isEmpty());
+		assertEquals(2, toCentral.getResource().getAttributesCount());
 	}
 
 	private static ResourceMetrics buildResourceMetrics(final Map<String, String> attributes, final String metricName) {

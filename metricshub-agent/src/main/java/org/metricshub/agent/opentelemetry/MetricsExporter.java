@@ -36,6 +36,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
+import java.util.stream.Stream;
 import lombok.Builder;
 import lombok.Getter;
 import lombok.Singular;
@@ -65,16 +66,59 @@ public class MetricsExporter {
 	private List<IOtelClient> clients;
 
 	/**
-	 * Exports the metrics to every destination. A destination that fails never stops the others.
+	 * The destinations sent the metrics with the resource attributes appended to each data point as recorded
+	 * ({@value OtelConfigConstants#OTEL_EXPORTER_OTLP_METRICS_APPEND_RESOURCE_ATTRIBUTES}); never the Central one.
+	 */
+	@Getter
+	@Singular
+	private List<IOtelClient> appendingClients;
+
+	/**
+	 * Exports metrics that need no enrichment to every destination, the resource attributes appended for the
+	 * {@link #appendingClients}.
 	 *
 	 * @param resourceMetrics  A list of the ScopeMetrics collection from a Resource.
 	 * @param logContextSetter The log context setter to use for asynchronous logging.
 	 */
 	public void export(final List<ResourceMetrics> resourceMetrics, final LogContextSetter logContextSetter) {
+		export(
+			resourceMetrics,
+			appendingClients.isEmpty()
+				? List.of()
+				: resourceMetrics.stream().map(MetricsExporter::appendResourceAttributes).toList(),
+			logContextSetter
+		);
+	}
+
+	/**
+	 * Exports the metrics to every destination. A destination that fails never stops the others.
+	 *
+	 * @param resourceMetrics  The metrics for the {@link #clients}.
+	 * @param appendedMetrics  The metrics for the {@link #appendingClients}: the resource attributes appended to the
+	 *                         data points as recorded, before any enrichment.
+	 * @param logContextSetter The log context setter to use for asynchronous logging.
+	 */
+	public void export(
+		final List<ResourceMetrics> resourceMetrics,
+		final List<ResourceMetrics> appendedMetrics,
+		final LogContextSetter logContextSetter
+	) {
+		send(clients, resourceMetrics, logContextSetter);
+		send(appendingClients, appendedMetrics, logContextSetter);
+	}
+
+	private static void send(
+		final List<IOtelClient> destinations,
+		final List<ResourceMetrics> resourceMetrics,
+		final LogContextSetter logContextSetter
+	) {
+		if (destinations.isEmpty()) {
+			return;
+		}
 		final ExportMetricsServiceRequest request = ExportMetricsServiceRequest.newBuilder()
 			.addAllResourceMetrics(resourceMetrics)
 			.build();
-		for (final IOtelClient client : clients) {
+		for (final IOtelClient client : destinations) {
 			try {
 				client.send(request, logContextSetter);
 			} catch (Exception e) {
@@ -145,45 +189,28 @@ public class MetricsExporter {
 	}
 
 	/**
-	 * @param client a destination
-	 * @return the destination, sent each batch with the attributes of each resource copied to the attributes of its
-	 *         data points, a data point's own winning: {@code append_resource_attributes} of {@code otel:}. The Central
-	 *         destination never uses it: VictoriaMetrics promotes the resource attributes to labels itself.
+	 * Appends the attributes of the resource to each of its data points, a data point's own winning:
+	 * {@value OtelConfigConstants#OTEL_EXPORTER_OTLP_METRICS_APPEND_RESOURCE_ATTRIBUTES} of {@code otel:}. Applied to
+	 * the metrics as recorded, before any enrichment. The Central destination never gets it: VictoriaMetrics promotes
+	 * the resource attributes to labels itself.
+	 *
+	 * @param recorded the metrics of one resource, as recorded
+	 * @return a copy where each data point also carries the attributes of its resource
 	 */
-	static IOtelClient appendingResourceAttributes(final IOtelClient client) {
-		return new IOtelClient() {
-			@Override
-			public void send(final ExportMetricsServiceRequest request, final LogContextSetter logContextSetter) {
-				client.send(appendResourceAttributes(request), logContextSetter);
-			}
-
-			@Override
-			public void shutdown() {
-				client.shutdown();
-			}
-		};
-	}
-
-	/**
-	 * @param request a batch
-	 * @return a copy where each data point also carries the attributes of its resource, its own winning
-	 */
-	static ExportMetricsServiceRequest appendResourceAttributes(final ExportMetricsServiceRequest request) {
-		final ExportMetricsServiceRequest.Builder appended = request.toBuilder();
-		for (final ResourceMetrics.Builder resourceMetrics : appended.getResourceMetricsBuilderList()) {
-			final List<KeyValue> resourceAttributes = resourceMetrics.getResource().getAttributesList();
-			for (final ScopeMetrics.Builder scopeMetrics : resourceMetrics.getScopeMetricsBuilderList()) {
-				for (final Metric.Builder metric : scopeMetrics.getMetricsBuilderList()) {
-					// The agent records gauges and sums only
-					if (metric.hasGauge()) {
-						metric.getGaugeBuilder().getDataPointsBuilderList().forEach(point -> append(point, resourceAttributes));
-					} else if (metric.hasSum()) {
-						metric.getSumBuilder().getDataPointsBuilderList().forEach(point -> append(point, resourceAttributes));
-					}
+	public static ResourceMetrics appendResourceAttributes(final ResourceMetrics recorded) {
+		final ResourceMetrics.Builder resourceMetrics = recorded.toBuilder();
+		final List<KeyValue> resourceAttributes = resourceMetrics.getResource().getAttributesList();
+		for (final ScopeMetrics.Builder scopeMetrics : resourceMetrics.getScopeMetricsBuilderList()) {
+			for (final Metric.Builder metric : scopeMetrics.getMetricsBuilderList()) {
+				// The agent records gauges and sums only
+				if (metric.hasGauge()) {
+					metric.getGaugeBuilder().getDataPointsBuilderList().forEach(point -> append(point, resourceAttributes));
+				} else if (metric.hasSum()) {
+					metric.getSumBuilder().getDataPointsBuilderList().forEach(point -> append(point, resourceAttributes));
 				}
 			}
 		}
-		return appended.build();
+		return resourceMetrics.build();
 	}
 
 	private static void append(final NumberDataPoint.Builder point, final List<KeyValue> resourceAttributes) {
@@ -248,8 +275,7 @@ public class MetricsExporter {
 				)
 			) {
 				// The client just added: only this destination gets the attributes
-				final int added = clients.size() - 1;
-				clients.set(added, appendingResourceAttributes(clients.get(added)));
+				withAppendingClient(clients.remove(clients.size() - 1));
 			}
 			return this;
 		}
@@ -518,7 +544,7 @@ public class MetricsExporter {
 	 * Shuts every destination down. One that fails never stops the others.
 	 */
 	public void shutdown() {
-		for (final IOtelClient client : clients) {
+		for (final IOtelClient client : Stream.concat(clients.stream(), appendingClients.stream()).toList()) {
 			try {
 				client.shutdown();
 			} catch (Exception e) {
