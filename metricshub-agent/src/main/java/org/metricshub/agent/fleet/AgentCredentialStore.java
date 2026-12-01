@@ -117,6 +117,11 @@ public final class AgentCredentialStore {
 	 */
 	public static final String TOKEN_FILENAME = "metricshub-agent-token";
 
+	/**
+	 * Name of the agent status file, which the installers poll ({@link AgentStatus}).
+	 */
+	public static final String STATUS_FILENAME = "metricshub-agent-status.json";
+
 	private static final String STATE = "state";
 	private static final String ATTEMPT_ID = "attempt_id";
 	private static final String PENDING = "pending";
@@ -393,6 +398,28 @@ public final class AgentCredentialStore {
 	 */
 	public Path stateFile() {
 		return directory.resolve(STATE_FILENAME);
+	}
+
+	/**
+	 * @return the status file, {@link #STATUS_FILENAME} in this store's directory
+	 */
+	public Path statusFile() {
+		return directory.resolve(STATUS_FILENAME);
+	}
+
+	/**
+	 * Replaces the status file atomically, restricted like the other files of this directory, which is created
+	 * restricted when missing. Without the inter-process lock: one process writes it, and its {@code pid} says which.
+	 *
+	 * @param content the JSON content
+	 * @throws IOException when the file cannot be written
+	 */
+	public void writeStatus(final byte[] content) throws IOException {
+		if (!Files.isDirectory(directory)) {
+			Files.createDirectories(directory);
+			restrict(directory);
+		}
+		writeAtomically(statusFile(), content);
 	}
 
 	/**

@@ -13,6 +13,7 @@ import java.io.IOException;
 import java.io.StringWriter;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -40,6 +41,7 @@ import org.apache.logging.log4j.core.layout.PatternLayout;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.metricshub.agent.fleet.CentralTokenProvider.Credential;
 import org.metricshub.agent.fleet.CentralTokenProvider.InvalidClientException;
 
@@ -93,8 +95,14 @@ class CentralTokenProviderTest {
 	private volatile long answerDelayMs;
 	private volatile Duration clockAdvanceBeforeAnswer = Duration.ZERO;
 
+	@TempDir
+	Path directory;
+
+	private AgentStatus agentStatus;
+
 	@BeforeEach
 	void startServer() throws IOException {
+		agentStatus = new AgentStatus(() -> new AgentCredentialStore(directory), Duration.ofMillis(10));
 		server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
 		server.setExecutor(Executors.newCachedThreadPool());
 		issuer = "http://127.0.0.1:" + server.getAddress().getPort();
@@ -134,6 +142,7 @@ class CentralTokenProviderTest {
 
 	@AfterEach
 	void stopServer() {
+		AgentStatusTest.lastWrites(List.of(agentStatus));
 		server.stop(0);
 	}
 
@@ -183,7 +192,8 @@ class CentralTokenProviderTest {
 			CentralTokenProvider.httpClient(null),
 			clock,
 			noJitter,
-			CentralTokenProvider.DEFAULT_MARGIN
+			CentralTokenProvider.DEFAULT_MARGIN,
+			agentStatus
 		);
 	}
 
@@ -384,7 +394,8 @@ class CentralTokenProviderTest {
 				CentralTokenProvider.httpClient(null),
 				clock,
 				new Random(),
-				CentralTokenProvider.DEFAULT_MARGIN
+				CentralTokenProvider.DEFAULT_MARGIN,
+				agentStatus
 			)
 		);
 	}
@@ -464,6 +475,24 @@ class CentralTokenProviderTest {
 		clock.advance(Duration.ofMillis(500));
 		provider.currentToken();
 		assertEquals(3, tokenRequests.get());
+	}
+
+	@Test
+	void aSuspendedWorkspaceShouldBeInTheStatusFileUntilATokenComes() throws Exception {
+		agentStatus.activate(issuer, "1.0.00");
+		agentStatus.enrolled(AGENT_UID);
+		script.add(new Answer(400, "{\"error\":\"unauthorized_client\"}", null));
+		final CentralTokenProvider provider = provider();
+
+		assertThrows(IOException.class, provider::currentToken);
+		assertEquals(
+			"enrolled",
+			AgentStatusTest.awaitStatus(directory, "reason", "workspace_suspended").path("state").asText()
+		);
+
+		clock.advance(Duration.ofSeconds(1));
+		provider.currentToken();
+		assertEquals("enrolled", AgentStatusTest.awaitStatus(directory, "reason", "").path("state").asText());
 	}
 
 	@Test

@@ -256,6 +256,17 @@ class CentralBootstrapTest {
 	}
 
 	@Test
+	void anUnreadableEnrollmentFileShouldRefuseTheStartupWithItsReason() throws IOException {
+		// A directory: it exists, and cannot be read
+		Files.createDirectory(directory.resolve(AgentCredentialStore.ENROLLMENT_FILENAME));
+
+		final CentralConfigurationException refused = assertThrows(CentralConfigurationException.class, () -> apply(""));
+
+		assertEquals(AgentStatus.INVALID_CONFIGURATION, refused.getReason());
+		assertTrue(refused.getMessage().contains(AgentCredentialStore.ENROLLMENT_FILENAME), refused.getMessage());
+	}
+
+	@Test
 	void noFileShouldCreateNothing() throws IOException {
 		final Path security = directory.resolve("security");
 		final JsonNode configNode = YAML.createObjectNode();
