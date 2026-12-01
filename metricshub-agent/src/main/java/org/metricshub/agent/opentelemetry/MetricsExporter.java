@@ -155,12 +155,18 @@ public class MetricsExporter {
 		}
 		final String timeout = centralOtel.get(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_TIMEOUT);
 		if (timeout != null) {
+			long seconds;
 			try {
-				TimeDeserializer.interpretValueOf(timeout);
+				seconds = TimeDeserializer.interpretValueOf(timeout);
 			} catch (RuntimeException e) {
+				seconds = 0;
+			}
+			// The client counts its timeout in whole seconds, and refuses zero
+			if (seconds <= 0) {
 				throw new IllegalStateException(
-					"central.otel." + OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_TIMEOUT + " is not a valid duration.",
-					e
+					"central.otel." +
+						OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_TIMEOUT +
+						" must be a duration of at least one second."
 				);
 			}
 		}

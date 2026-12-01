@@ -443,6 +443,17 @@ class MetricsExporterTest {
 			);
 			assertTrue(refused.getMessage().contains("central.otel." + wrong.getKey()), refused.getMessage());
 		}
+		for (final String timeout : List.of("0", "0s", "", "500ms")) {
+			final IllegalStateException refused = assertThrows(
+				IllegalStateException.class,
+				() -> MetricsExporter.checkConfiguration(
+					Map.of(),
+					central(Map.of(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_TIMEOUT, timeout))
+				),
+				timeout
+			);
+			assertTrue(refused.getMessage().contains("at least one second"), refused.getMessage());
+		}
 		// Accepted
 		MetricsExporter.checkConfiguration(
 			OtelConfigConstants.DEFAULT_CONFIGURATION,

@@ -953,6 +953,21 @@ class EnrollmentCoordinatorTest {
 	}
 
 	@Test
+	void aReloadThatTurnsTheAgentsExportOffShouldWriteTheTokenFileWithoutAnyChannel() throws Exception {
+		final AgentCredentialStore store = new AgentCredentialStore(directory);
+		final EnrollmentCoordinator coordinator = coordinator(store);
+		assertTrue(enrollWith(coordinator, exporting(KEY)));
+		coordinator.awaitWorker();
+		assertFalse(Files.exists(store.tokenFile()));
+
+		// No channel asks for a token: the switch to noop alone writes the file the collector waits for
+		assertTrue(coordinator.ready(central(KEY), DESCRIPTION));
+
+		await().atMost(10, TimeUnit.SECONDS).until(() -> Files.exists(store.tokenFile()));
+		assertEquals(tokensHandedOut.get(tokensHandedOut.size() - 1), Files.readString(store.tokenFile()));
+	}
+
+	@Test
 	void aReloadThatTurnsTheAgentsExportOnShouldDeleteTheTokenFile() throws Exception {
 		final AgentCredentialStore store = new AgentCredentialStore(directory);
 		final EnrollmentCoordinator coordinator = coordinator(store);

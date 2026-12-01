@@ -427,8 +427,14 @@ public class EnrollmentCoordinator {
 	 * @param central the {@code central} configuration, with {@code central.auth}
 	 */
 	private void applyTokenFileRule(final CentralConfig central) {
+		final boolean wasWanted = tokenFileWanted;
 		tokenFileWanted = !exportsMetrics(central);
 		if (tokenFileWanted) {
+			if (!wasWanted && ready) {
+				// Switched from the agent's own export once enrolled: the first token came already, and no channel may ask
+				// for another soon, so the file is written now
+				tokenFileRefresher().execute(this::refreshTokenFile);
+			}
 			return;
 		}
 		writtenToken = null;
@@ -529,19 +535,7 @@ public class EnrollmentCoordinator {
 			return null;
 		}
 		// Started before the first write succeeds: a failed one is retried even when no channel asks for a token
-		if (tokenFileRefresher == null) {
-			tokenFileRefresher = Executors.newSingleThreadScheduledExecutor(runnable -> {
-				final Thread thread = new Thread(runnable, "metricshub-agent-token-file");
-				thread.setDaemon(true);
-				return thread;
-			});
-			tokenFileRefresher.scheduleWithFixedDelay(
-				this::refreshTokenFile,
-				tokenFileRefresh.toMillis(),
-				tokenFileRefresh.toMillis(),
-				TimeUnit.MILLISECONDS
-			);
-		}
+		tokenFileRefresher();
 		try {
 			store.writeToken(token);
 		} catch (IOException e) {
@@ -559,6 +553,26 @@ public class EnrollmentCoordinator {
 		pendingCentral = null;
 		final Path file = store.tokenFile();
 		return () -> waiting.accept(file);
+	}
+
+	/**
+	 * @return the executor that keeps the token file renewed, started the first time
+	 */
+	private synchronized ScheduledExecutorService tokenFileRefresher() {
+		if (tokenFileRefresher == null) {
+			tokenFileRefresher = Executors.newSingleThreadScheduledExecutor(runnable -> {
+				final Thread thread = new Thread(runnable, "metricshub-agent-token-file");
+				thread.setDaemon(true);
+				return thread;
+			});
+			tokenFileRefresher.scheduleWithFixedDelay(
+				this::refreshTokenFile,
+				tokenFileRefresh.toMillis(),
+				tokenFileRefresh.toMillis(),
+				TimeUnit.MILLISECONDS
+			);
+		}
+		return tokenFileRefresher;
 	}
 
 	/**
