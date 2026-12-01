@@ -117,6 +117,7 @@ class EnrollmentCoordinatorTest {
 	private volatile String tokenAgentUid;
 	private volatile boolean tokensUnavailable;
 	private volatile boolean tokensRefused;
+	private volatile boolean tokensSuspended;
 	private volatile CountDownLatch holdTokenAnswer = new CountDownLatch(0);
 	private final List<String> tokensHandedOut = new CopyOnWriteArrayList<>();
 	private final AtomicBoolean loseNextAnswer = new AtomicBoolean();
@@ -155,6 +156,8 @@ class EnrollmentCoordinatorTest {
 		for (final EnrollmentCoordinator coordinator : coordinators) {
 			coordinator.ready(CentralConfig.builder().enabled(true).build(), DESCRIPTION);
 			coordinator.awaitWorker();
+			// Its last status write lands before the temporary directory goes
+			coordinator.status().awaitWrites();
 		}
 		server.stop(0);
 	}
@@ -250,6 +253,10 @@ class EnrollmentCoordinatorTest {
 		}
 		if (tokensRefused) {
 			respond(exchange, 401, "{\"error\":\"invalid_client\"}", null);
+			return;
+		}
+		if (tokensSuspended) {
+			respond(exchange, 400, "{\"error\":\"unauthorized_client\"}", null);
 			return;
 		}
 		final long iat = System.currentTimeMillis() / 1000;
@@ -1143,11 +1150,13 @@ class EnrollmentCoordinatorTest {
 	void withoutCentralAuthNothingShouldBeNeeded() throws Exception {
 		final EnrollmentCoordinator coordinator = new EnrollmentCoordinator(() -> {
 			throw new AssertionError("no store without central.auth");
-		}, Duration.ofMillis(10), new Random(0));
+		}, Duration.ofMillis(10), new Random(0), new AgentStatus(() -> new AgentCredentialStore(otherDirectory)));
 
 		assertTrue(coordinator.ready(CentralConfig.builder().enabled(true).url(issuer).build(), DESCRIPTION));
 		assertTrue(coordinator.ready(null, DESCRIPTION));
 		assertTrue(enrollBodies.isEmpty());
+		coordinator.status().awaitWrites();
+		assertFalse(Files.exists(otherDirectory.resolve(AgentCredentialStore.STATUS_FILENAME)), "no status file either");
 		EnrollmentCoordinator.checkConfiguration(
 			CentralConfig.builder().enabled(true).headers(Map.of("Authorization", "Bearer x")).build(),
 			() -> {
@@ -1759,5 +1768,232 @@ class EnrollmentCoordinatorTest {
 			assertFalse(logs.contains(token), logs);
 			assertFalse(logs.contains(token.substring(token.indexOf('.') + 1)), logs);
 		}
+	}
+
+	/**
+	 * @param coordinator a coordinator whose status file is in {@link #directory}
+	 * @return the status file, once written
+	 */
+	private JsonNode statusOf(final EnrollmentCoordinator coordinator) throws Exception {
+		coordinator.status().awaitWrites();
+		return JSON.readTree(Files.readAllBytes(directory.resolve(AgentCredentialStore.STATUS_FILENAME)));
+	}
+
+	/**
+	 * @param coordinator a coordinator
+	 * @return its status's state and reason, as {@code state/reason}
+	 */
+	private static String stateOf(final EnrollmentCoordinator coordinator) {
+		final Map<String, Object> content = coordinator.status().content();
+		return content.get("state") + "/" + content.get("reason");
+	}
+
+	@Test
+	void theStatusFileShouldShowTheEnrolledAgentAndNeverASecret() throws Exception {
+		final EnrollmentCoordinator coordinator = coordinator(new AgentCredentialStore(directory));
+		assertTrue(enrollWith(coordinator, central(KEY)));
+
+		final JsonNode status = statusOf(coordinator);
+		assertEquals("enrolled", status.path("state").asText());
+		assertEquals("", status.path("reason").asText());
+		assertEquals(storedUid(directory), status.path("agent_uid").asText());
+		assertEquals(issuer, status.path("issuer_url").asText());
+		assertEquals("3.9.09", status.path("agent_version").asText());
+		final String text = Files.readString(directory.resolve(AgentCredentialStore.STATUS_FILENAME));
+		assertFalse(text.contains(KEY));
+		for (final Attempt attempt : attempts.values()) {
+			assertFalse(text.contains(attempt.secret()));
+			assertFalse(text.contains(attempt.recoverySecret()));
+		}
+		for (final String token : tokensHandedOut) {
+			assertFalse(text.contains(token.substring(token.indexOf('.') + 1)));
+		}
+	}
+
+	@ParameterizedTest
+	@CsvSource(
+		{
+			"400, invalid_request, invalid_request",
+			"401, enrollment_not_authorized, enrollment_not_authorized",
+			"409, enrollment_limit_reached, enrollment_limit_reached",
+			"409, idempotency_conflict, idempotency_conflict",
+			"409, attempt_closed, attempt_closed",
+			"410, enrollment_expired, enrollment_expired",
+			"400, an_echoed_secret, unknown" }
+	)
+	void aRefusalShouldShowCentralsCodeThenANewKeyEnrollsAgain(final int status, final String code, final String reason)
+		throws Exception {
+		script.add(new Answer(status, "{\"code\":\"" + code + "\"}", null));
+		final EnrollmentCoordinator coordinator = coordinator(new AgentCredentialStore(directory));
+		assertFalse(enrollWith(coordinator, central(KEY)));
+
+		JsonNode file = statusOf(coordinator);
+		assertEquals("refused", file.path("state").asText());
+		assertEquals(reason, file.path("reason").asText());
+		assertTrue(file.path("message").asText().contains("(" + status + " " + reason + ")"), file.toString());
+		assertFalse(file.toString().contains(KEY));
+
+		// The same settings again: still refused, nothing asked
+		assertFalse(coordinator.ready(central(KEY), DESCRIPTION));
+		assertEquals("refused/" + reason, stateOf(coordinator));
+
+		// A new key: enrolling again, then enrolled
+		assertTrue(enrollWith(coordinator, central(OTHER_KEY)));
+		file = statusOf(coordinator);
+		assertEquals("enrolled", file.path("state").asText());
+		assertEquals("", file.path("reason").asText());
+	}
+
+	@ParameterizedTest
+	@CsvSource({ "another issuer, bootstrap_issuer_mismatch", "no bootstrap, invalid_bootstrap" })
+	void aWrongBootstrapShouldBeARefusalWithItsReason(final String answered, final String reason) throws Exception {
+		bootstrap = "another issuer".equals(answered) ? bootstrapOf("https://central.example.com") : null;
+		final EnrollmentCoordinator coordinator = coordinator(new AgentCredentialStore(directory));
+		assertFalse(enrollWith(coordinator, central(KEY)));
+
+		final JsonNode file = statusOf(coordinator);
+		assertEquals("refused", file.path("state").asText());
+		assertEquals(reason, file.path("reason").asText());
+	}
+
+	@Test
+	void anAgentWithNoKeyShouldBeRefusedWithItsReason() throws Exception {
+		final EnrollmentCoordinator coordinator = coordinator(new AgentCredentialStore(directory));
+		assertFalse(enrollWith(coordinator, central(null)));
+
+		assertEquals("refused/no_enrollment_key", stateOf(coordinator));
+		assertEquals("refused", statusOf(coordinator).path("state").asText());
+	}
+
+	@Test
+	void anIncompleteIdentityShouldBeRefusedWithItsReason() throws Exception {
+		final AgentCredentialStore store = new AgentCredentialStore(directory);
+		// A ready state whose uid and secret are gone: nothing to resume
+		Files.writeString(store.stateFile(), "{\"state\":\"ready\"}");
+		final EnrollmentCoordinator coordinator = coordinator(store);
+		assertFalse(enrollWith(coordinator, central(KEY)));
+
+		assertEquals("refused/identity_incomplete", stateOf(coordinator));
+	}
+
+	@Test
+	void eachRetriedFailureShouldBeTheReasonWhileEnrolling() throws Exception {
+		script.add(new Answer(503, "{}", null));
+		script.add(new Answer(201, "not json", null));
+		final EnrollmentCoordinator coordinator = coordinator(new AgentCredentialStore(directory));
+		final List<String> seen = new CopyOnWriteArrayList<>();
+		coordinator.beforePause = delay -> seen.add(stateOf(coordinator));
+
+		assertTrue(enrollWith(coordinator, central(KEY)));
+
+		assertEquals(List.of("enrolling/central_unavailable", "enrolling/unexpected_answer"), seen);
+		assertEquals("enrolled", statusOf(coordinator).path("state").asText());
+	}
+
+	@Test
+	void anUnreachableCentralOrAMissingCertificateShouldBeRetriedWithItsReason() throws Exception {
+		final List<String> seen = new CopyOnWriteArrayList<>();
+		final List<String> seenSecond = new CopyOnWriteArrayList<>();
+
+		final CentralConfig unreachable = central(KEY);
+		// Port 1: nothing listens there
+		unreachable.getAuth().setIssuerUrl("http://127.0.0.1:1");
+		final EnrollmentCoordinator first = coordinator(new AgentCredentialStore(directory));
+		first.beforePause = delay -> seen.add(stateOf(first));
+		first.ready(unreachable, DESCRIPTION);
+		await().atMost(20, TimeUnit.SECONDS).until(() -> !seen.isEmpty());
+		assertEquals("enrolling/central_unreachable", seen.get(0));
+
+		final CentralConfig noCertificate = central(KEY);
+		noCertificate.setCertificateFile(otherDirectory.resolve("missing.pem").toString());
+		final EnrollmentCoordinator second = coordinator(new AgentCredentialStore(otherDirectory));
+		second.beforePause = delay -> seenSecond.add(stateOf(second));
+		second.ready(noCertificate, DESCRIPTION);
+		await().atMost(20, TimeUnit.SECONDS).until(() -> !seenSecond.isEmpty());
+		assertEquals("enrolling/local_error", seenSecond.get(0));
+	}
+
+	@Test
+	void aRestartOfAnEnrolledAgentShouldShowItEnrolledAtOnce() throws Exception {
+		assertTrue(enrollWith(coordinator(new AgentCredentialStore(directory)), central(KEY)));
+
+		final EnrollmentCoordinator restarted = coordinator(new AgentCredentialStore(directory));
+		assertTrue(restarted.ready(central(KEY), DESCRIPTION));
+
+		final JsonNode file = statusOf(restarted);
+		assertEquals("enrolled", file.path("state").asText());
+		assertEquals(storedUid(directory), file.path("agent_uid").asText());
+		assertNotEquals(0, file.path("started_at").asLong());
+	}
+
+	@Test
+	void turningCentralOffThenOnShouldKeepTheIdentityInTheStatusFile() throws Exception {
+		final EnrollmentCoordinator coordinator = coordinator(new AgentCredentialStore(directory));
+		assertTrue(enrollWith(coordinator, central(KEY)));
+		final String uid = storedUid(directory);
+
+		coordinator.ready(CentralConfig.builder().enabled(false).build(), DESCRIPTION);
+		JsonNode file = statusOf(coordinator);
+		assertEquals("disabled", file.path("state").asText());
+		assertEquals(uid, file.path("agent_uid").asText());
+
+		assertTrue(coordinator.ready(central(KEY), DESCRIPTION));
+		file = statusOf(coordinator);
+		assertEquals("enrolled", file.path("state").asText());
+		assertEquals(uid, file.path("agent_uid").asText());
+	}
+
+	@Test
+	void aRevokedAgentShouldShowItInTheStatusFile() throws Exception {
+		tokensRefused = true;
+		final EnrollmentCoordinator coordinator = coordinator(new AgentCredentialStore(directory));
+		enrollWith(coordinator, central(KEY));
+
+		final JsonNode file = statusOf(coordinator);
+		assertEquals("revoked", file.path("state").asText());
+		assertEquals("invalid_client", file.path("reason").asText());
+		assertEquals("stopped", file.path("opamp").asText());
+		assertEquals("stopped", file.path("tunnel").asText());
+	}
+
+	@Test
+	void aSuspendedWorkspaceShouldBeShownUntilATokenComes() throws Exception {
+		tokensSuspended = true;
+		final EnrollmentCoordinator coordinator = coordinator(new AgentCredentialStore(directory));
+		final List<String> seen = new CopyOnWriteArrayList<>();
+		coordinator.beforePause = delay -> {
+			seen.add(stateOf(coordinator));
+			tokensSuspended = false;
+		};
+
+		assertTrue(enrollWith(coordinator, central(KEY)));
+
+		assertEquals("enrolled/workspace_suspended", seen.get(0));
+		assertEquals("enrolled/", stateOf(coordinator));
+	}
+
+	@Test
+	void theStartupRefusalsShouldCarryTheirReason() throws Exception {
+		final AgentCredentialStore store = new AgentCredentialStore(directory);
+		CentralConfigurationException refused = assertThrows(
+			CentralConfigurationException.class,
+			() -> EnrollmentCoordinator.checkConfiguration(central(null), () -> store)
+		);
+		assertEquals(AgentStatus.NO_ENROLLMENT_KEY, refused.getReason());
+
+		final CentralConfig cleartext = central(KEY);
+		cleartext.getAuth().setIssuerUrl("http://central.example.com");
+		refused = assertThrows(
+			CentralConfigurationException.class,
+			() -> EnrollmentCoordinator.checkConfiguration(cleartext, () -> store)
+		);
+		assertEquals(AgentStatus.INVALID_CONFIGURATION, refused.getReason());
+
+		Files.writeString(store.stateFile(), "{\"state\":\"ready\"}");
+		refused = assertThrows(
+			CentralConfigurationException.class,
+			() -> EnrollmentCoordinator.checkConfiguration(central(KEY), () -> store)
+		);
+		assertEquals(AgentStatus.IDENTITY_INCOMPLETE, refused.getReason());
 	}
 }

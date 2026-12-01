@@ -131,6 +131,8 @@ public class CentralTokenProvider {
 	private Instant nextAttemptAt = Instant.MIN;
 	private String lastFailure;
 	private boolean invalidClient;
+	/** Whether the last answer of the token endpoint said the agent's workspace is suspended. */
+	private volatile boolean suspended;
 
 	/**
 	 * Creates a provider.
@@ -335,6 +337,13 @@ public class CentralTokenProvider {
 		}
 	}
 
+	/**
+	 * @return whether the token endpoint last refused a token because the agent's workspace is suspended: retried
+	 */
+	public boolean isSuspended() {
+		return suspended;
+	}
+
 	private void fetch() throws IOException, InterruptedException {
 		final URI endpoint = tokenEndpoint();
 		final Credential credential = credentials.get();
@@ -348,6 +357,7 @@ public class CentralTokenProvider {
 		final HttpResponse<String> response = send(request);
 		final int status = response.statusCode();
 		if (status == 200) {
+			suspended = false;
 			accept(response.body());
 			return;
 		}
@@ -365,6 +375,7 @@ public class CentralTokenProvider {
 			throw new InvalidClientException("The agent credential was refused by Central (invalid_client).");
 		}
 		if (status == 400 && "unauthorized_client".equals(error)) {
+			suspended = true;
 			log.warn(
 				"Central refused a token to agent {}: its workspace is suspended. Retrying later.",
 				credential.agentUid()

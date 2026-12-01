@@ -34,12 +34,14 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import lombok.extern.slf4j.Slf4j;
 import org.metricshub.agent.config.OpAmpConfig;
 import org.metricshub.agent.config.UpgradeConfig;
 import org.metricshub.agent.context.AgentContext;
 import org.metricshub.agent.fleet.AgentCredentialStore;
 import org.metricshub.agent.fleet.AgentInstanceUid;
+import org.metricshub.agent.fleet.AgentStatus;
 import org.metricshub.agent.fleet.EnrollmentCoordinator;
 import org.metricshub.agent.fleet.FleetHeaders;
 import org.metricshub.agent.upgrade.opamp.OpampUpgradeAdapter;
@@ -114,6 +116,11 @@ public class OpAmpService {
 	 */
 	private EnrollmentCoordinator enrollment = EnrollmentCoordinator.global();
 
+	/**
+	 * The agent status file the channel is reported to, the process's coordinator's. Tests may replace it.
+	 */
+	private AgentStatus status = EnrollmentCoordinator.global().status();
+
 	private OpampClient client;
 	private OpAmpConfig activeConfig;
 	/**
@@ -143,7 +150,10 @@ public class OpAmpService {
 		this(
 			agentContextHolder,
 			packagesHandler,
-			settings -> HttpPollingOpampClient.builder().withSettings(settings).withCallbacks(new LoggingCallbacks()).build()
+			settings -> HttpPollingOpampClient.builder()
+				.withSettings(settings)
+				.withCallbacks(new LoggingCallbacks(() -> EnrollmentCoordinator.global().status()))
+				.build()
 		);
 	}
 
@@ -298,6 +308,15 @@ public class OpAmpService {
 	}
 
 	/**
+	 * Replaces the agent status file the channel is reported to (used by tests).
+	 *
+	 * @param status the status to report to
+	 */
+	void setStatus(final AgentStatus status) {
+		this.status = status;
+	}
+
+	/**
 	 * Replaces the check of a persisted enrolled identity (used by tests).
 	 *
 	 * @param enrolledIdentity whether one exists
@@ -324,20 +343,25 @@ public class OpAmpService {
 		// Asked first, whatever the channel: it also stops an enrollment a reload no longer configures
 		final boolean enrolled = enrollment.ready(agentContext);
 		if (newConfig == null || !newConfig.isEnabled()) {
+			status.channel(AgentStatus.Channel.OPAMP, AgentStatus.CHANNEL_DISABLED);
 			log.info("OpAMP is disabled.");
 			return;
 		}
 		final String endpoint = newConfig.getEndpoint();
 		if (endpoint == null || endpoint.isBlank()) {
+			status.channel(AgentStatus.Channel.OPAMP, AgentStatus.NO_ENDPOINT);
 			log.warn("OpAMP is enabled but no endpoint is configured; the OpAMP client is not started.");
 			return;
 		}
 		if (!enrolled) {
+			status.channel(AgentStatus.Channel.OPAMP, AgentStatus.WAITING);
 			// Retried on the next tick: with central.auth, nothing connects before the agent is enrolled
 			activeConfig = null;
 			log.debug("OpAMP waits for the enrollment of the agent into MetricsHub Central.");
 			return;
 		}
+		// Before the start: the client's first answer may come at once, on its own thread
+		status.channel(AgentStatus.Channel.OPAMP, AgentStatus.CONNECTING);
 
 		OpampClient newClient = null;
 		try {
@@ -478,14 +502,29 @@ public class OpAmpService {
 	}
 
 	/**
-	 * Callbacks logging that the OpAMP server answered. A failure is not logged here: the client logs
-	 * every one itself, with its cause and the next attempt.
+	 * Callbacks logging that the OpAMP server answered, and reporting the channel to the agent status file. A failure
+	 * is not logged here: the client logs every one itself, with its cause and the next attempt.
 	 */
 	static class LoggingCallbacks implements OpampClientCallbacks {
 
+		private final Supplier<AgentStatus> status;
+
+		/**
+		 * @param status the agent status file the channel is reported to
+		 */
+		LoggingCallbacks(final Supplier<AgentStatus> status) {
+			this.status = status;
+		}
+
 		@Override
 		public void onConnect() {
+			status.get().channel(AgentStatus.Channel.OPAMP, AgentStatus.CHANNEL_CONNECTED);
 			log.info("Connected to the OpAMP server.");
+		}
+
+		@Override
+		public void onConnectFailed(final Throwable error, final Duration nextAttemptDelay) {
+			status.get().channel(AgentStatus.Channel.OPAMP, AgentStatus.CONNECTING);
 		}
 	}
 }

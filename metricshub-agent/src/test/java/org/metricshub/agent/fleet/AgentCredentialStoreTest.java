@@ -181,6 +181,7 @@ class AgentCredentialStoreTest {
 		store.beginAttempt(ATTEMPT_ID, RECOVERY);
 		store.complete(AGENT_UID, SECRET.toCharArray());
 		store.writeBootstrap("{}".getBytes(StandardCharsets.UTF_8));
+		store.writeStatus("{}".getBytes(StandardCharsets.UTF_8));
 
 		assertEquals("rwx------", PosixFilePermissions.toString(Files.getPosixFilePermissions(directory)));
 		for (final String file : List.of(
@@ -188,7 +189,8 @@ class AgentCredentialStoreTest {
 			AgentInstanceUid.FILENAME,
 			AgentCredentialStore.STATE_FILENAME,
 			AgentCredentialStore.LOCK_FILENAME,
-			AgentCredentialStore.BOOTSTRAP_FILENAME
+			AgentCredentialStore.BOOTSTRAP_FILENAME,
+			AgentCredentialStore.STATUS_FILENAME
 		)) {
 			assertEquals(
 				"rw-------",
@@ -228,6 +230,24 @@ class AgentCredentialStoreTest {
 	}
 
 	@Test
+	void theStatusFileShouldCreateItsDirectoryRestrictedAndReplaceTheFileWhole() throws Exception {
+		final Path security = directory.resolve("security");
+		final AgentCredentialStore store = new AgentCredentialStore(security);
+
+		store.writeStatus("{\"state\":\"enrolling\"}".getBytes(StandardCharsets.UTF_8));
+		store.writeStatus("{\"state\":\"connected\"}".getBytes(StandardCharsets.UTF_8));
+
+		assertEquals("{\"state\":\"connected\"}", Files.readString(store.statusFile()));
+		try (var files = Files.list(security)) {
+			assertEquals(List.of(store.statusFile()), files.toList(), "no temporary file left, no lock taken");
+		}
+		if (FileSystems.getDefault().supportedFileAttributeViews().contains("posix")) {
+			assertEquals("rwx------", PosixFilePermissions.toString(Files.getPosixFilePermissions(security)));
+			assertEquals("rw-------", PosixFilePermissions.toString(Files.getPosixFilePermissions(store.statusFile())));
+		}
+	}
+
+	@Test
 	void theTokenFileShouldBeTheOwnersOnlyOnPosix() throws Exception {
 		assumeTrue(FileSystems.getDefault().supportedFileAttributeViews().contains("posix"));
 		final AgentCredentialStore store = new AgentCredentialStore(directory);
@@ -259,8 +279,9 @@ class AgentCredentialStoreTest {
 
 		store.writeToken("token");
 		store.writeBootstrap("{}".getBytes(StandardCharsets.UTF_8));
+		store.writeStatus("{}".getBytes(StandardCharsets.UTF_8));
 
-		for (final Path written : List.of(store.tokenFile(), store.bootstrapFile())) {
+		for (final Path written : List.of(store.tokenFile(), store.bootstrapFile(), store.statusFile())) {
 			final AclFileAttributeView file = Files.getFileAttributeView(written, AclFileAttributeView.class);
 			assertTrue(file.getAcl().stream().noneMatch(entry -> entry.principal().equals(users)), file.getAcl().toString());
 		}

@@ -14,6 +14,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.net.URI;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
@@ -32,6 +33,7 @@ import org.metricshub.agent.context.AgentContext;
 import org.metricshub.agent.context.AgentInfo;
 import org.metricshub.agent.fleet.AgentCredentialStore;
 import org.metricshub.agent.fleet.AgentInstanceUid;
+import org.metricshub.agent.fleet.AgentStatus;
 import org.metricshub.agent.fleet.EnrollmentCoordinator;
 import org.metricshub.agent.upgrade.runner.DeploymentDetector;
 import org.metricshub.opamp.client.OpampClient;
@@ -554,5 +556,39 @@ class OpAmpServiceTest {
 		final OpampClientSettings settings = opAmpService.buildSettings(config);
 
 		assertEquals(Map.of("X-Tenant", "kept"), settings.getHeaders());
+	}
+
+	@Test
+	void theChannelShouldBeReportedToTheAgentStatus(@TempDir final Path security) {
+		final AgentStatus status = new AgentStatus(() -> new AgentCredentialStore(security));
+		opAmpService.setStatus(status);
+		final EnrollmentCoordinator enrollment = mock(EnrollmentCoordinator.class);
+		when(enrollment.ready(agentContext)).thenReturn(false, true);
+		opAmpService.setEnrollment(enrollment);
+		agentConfig.setCentral(CentralConfig.builder().enabled(true).opamp(enabledConfig(ENDPOINT)).build());
+
+		opAmpService.supervise();
+		assertEquals(AgentStatus.WAITING, status.content().get("opamp"));
+		opAmpService.supervise();
+		assertEquals(AgentStatus.CONNECTING, status.content().get("opamp"));
+
+		final OpAmpService.LoggingCallbacks callbacks = new OpAmpService.LoggingCallbacks(() -> status);
+		callbacks.onConnect();
+		assertEquals(AgentStatus.CHANNEL_CONNECTED, status.content().get("opamp"));
+		callbacks.onConnectFailed(new IllegalStateException("refused"), Duration.ofSeconds(1));
+		assertEquals(AgentStatus.CONNECTING, status.content().get("opamp"));
+
+		agentConfig.setCentral(
+			CentralConfig.builder().enabled(true).opamp(OpAmpConfig.builder().enabled(true).build()).build()
+		);
+		opAmpService.supervise();
+		assertEquals(AgentStatus.NO_ENDPOINT, status.content().get("opamp"));
+
+		agentConfig.setCentral(
+			CentralConfig.builder().enabled(true).opamp(OpAmpConfig.builder().enabled(false).build()).build()
+		);
+		opAmpService.supervise();
+		assertEquals(AgentStatus.CHANNEL_DISABLED, status.content().get("opamp"));
+		assertFalse(Files.exists(security.resolve(AgentCredentialStore.STATUS_FILENAME)), "Central is not active");
 	}
 }

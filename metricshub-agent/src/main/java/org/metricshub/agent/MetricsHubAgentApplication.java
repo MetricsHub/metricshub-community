@@ -134,6 +134,8 @@ public class MetricsHubAgentApplication implements Runnable {
 		} catch (Exception e) {
 			configureGlobalErrorLogger();
 			log.error("Failed to start MetricsHub Agent.", e);
+			// For the installer, which polls it: never for a standalone agent, and never a failure of its own
+			EnrollmentCoordinator.global().status().startupFailed(e);
 			throw new IllegalStateException("Error dectected during MetricsHub agent startup.", e);
 		}
 	}

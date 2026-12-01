@@ -19,6 +19,7 @@ import static org.mockito.Mockito.when;
 
 import java.io.IOException;
 import java.net.URI;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -33,11 +34,14 @@ import java.util.function.Supplier;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.io.TempDir;
 import org.metricshub.agent.config.AgentConfig;
 import org.metricshub.agent.config.CentralAuthConfig;
 import org.metricshub.agent.config.CentralConfig;
 import org.metricshub.agent.config.ResourceConfig;
 import org.metricshub.agent.config.TunnelConfig;
+import org.metricshub.agent.fleet.AgentCredentialStore;
+import org.metricshub.agent.fleet.AgentStatus;
 import org.metricshub.agent.fleet.EnrollmentCoordinator;
 import org.metricshub.agent.context.AgentContext;
 import org.metricshub.agent.context.AgentInfo;
@@ -685,5 +689,49 @@ class TunnelServiceTest {
 		assertNull(null);
 		assertNotNull(service);
 		assertSame(service, service);
+	}
+
+	@Test
+	void theChannelShouldBeReportedToTheAgentStatus(@TempDir final Path security) {
+		final AgentStatus status = new AgentStatus(() -> new AgentCredentialStore(security));
+		service.setStatus(status);
+
+		configure(TunnelConfig.builder().enabled(true).endpoint(ENDPOINT).build());
+		service.supervise();
+		assertEquals(AgentStatus.CONNECTING, status.content().get("tunnel"));
+
+		capturedListeners.get(0).onRegistered(new AgentRegistered(30, 1_048_576L, 2));
+		assertEquals(AgentStatus.CHANNEL_CONNECTED, status.content().get("tunnel"));
+		capturedListeners.get(0).onDisconnected(TunnelClient.CLOSE_SUPERSEDED, "superseded", 1);
+		assertEquals(AgentStatus.CONNECTING, status.content().get("tunnel"));
+
+		configure(TunnelConfig.builder().enabled(true).build());
+		service.supervise();
+		assertEquals(AgentStatus.NO_ENDPOINT, status.content().get("tunnel"));
+
+		configure(TunnelConfig.builder().enabled(false).endpoint(ENDPOINT).build());
+		service.supervise();
+		assertEquals(AgentStatus.CHANNEL_DISABLED, status.content().get("tunnel"));
+	}
+
+	@Test
+	void theTunnelShouldWaitInTheAgentStatusUntilTheAgentIsEnrolled(@TempDir final Path security) {
+		final AgentStatus status = new AgentStatus(() -> new AgentCredentialStore(security));
+		service.setStatus(status);
+		final EnrollmentCoordinator enrollment = mock(EnrollmentCoordinator.class);
+		service.setEnrollment(enrollment);
+		agentConfig = AgentConfig.builder()
+			.central(
+				CentralConfig.builder()
+					.enabled(true)
+					.auth(CentralAuthConfig.builder().issuerUrl("https://central.example.com").build())
+					.tunnel(TunnelConfig.builder().enabled(true).endpoint(ENDPOINT).build())
+					.build()
+			)
+			.build();
+
+		service.supervise();
+
+		assertEquals(AgentStatus.WAITING, status.content().get("tunnel"));
 	}
 }

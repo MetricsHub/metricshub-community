@@ -39,6 +39,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.metricshub.agent.config.TunnelConfig;
 import org.metricshub.agent.context.AgentContext;
 import org.metricshub.agent.fleet.AgentInstanceUid;
+import org.metricshub.agent.fleet.AgentStatus;
 import org.metricshub.agent.fleet.EnrollmentCoordinator;
 import org.metricshub.agent.fleet.FleetHeaders;
 import org.metricshub.agent.tunnel.client.TunnelClient;
@@ -87,6 +88,10 @@ public class TunnelService {
 	 * Says whether the agent may connect to Central. Tests may replace it.
 	 */
 	private EnrollmentCoordinator enrollment = EnrollmentCoordinator.global();
+	/**
+	 * The agent status file the channel is reported to, the process's coordinator's. Tests may replace it.
+	 */
+	private AgentStatus status = EnrollmentCoordinator.global().status();
 	private final ExecutorService toolWorkers;
 	private final ScheduledExecutorService supervisor;
 
@@ -170,6 +175,15 @@ public class TunnelService {
 	 */
 	void setEnrollment(final EnrollmentCoordinator enrollment) {
 		this.enrollment = enrollment;
+	}
+
+	/**
+	 * Replaces the agent status file the channel is reported to (used by tests).
+	 *
+	 * @param status the status to report to
+	 */
+	void setStatus(final AgentStatus status) {
+		this.status = status;
 	}
 
 	/**
@@ -315,20 +329,25 @@ public class TunnelService {
 		final boolean enrolled = !EnrollmentCoordinator.usesToken(agentContext) ||
 			enrollment.isReadyFor(agentContext.getAgentConfig().getCentral());
 		if (newConfig == null || !newConfig.isEnabled()) {
+			status.channel(AgentStatus.Channel.TUNNEL, AgentStatus.CHANNEL_DISABLED);
 			log.info("Central tunnel is disabled.");
 			return;
 		}
 		final String endpoint = newConfig.getEndpoint();
 		if (endpoint == null || endpoint.isBlank()) {
+			status.channel(AgentStatus.Channel.TUNNEL, AgentStatus.NO_ENDPOINT);
 			log.warn("Central tunnel is enabled but no endpoint is configured; the tunnel is not started.");
 			return;
 		}
 		if (!enrolled) {
+			status.channel(AgentStatus.Channel.TUNNEL, AgentStatus.WAITING);
 			// Retried on the next tick: with central.auth, nothing connects before the agent is enrolled
 			activeConfig = null;
 			log.debug("Central tunnel waits for the enrollment of the agent into MetricsHub Central.");
 			return;
 		}
+		// Before the start: the registration may come at once, on the tunnel thread
+		status.channel(AgentStatus.Channel.TUNNEL, AgentStatus.CONNECTING);
 
 		TunnelClient newClient = null;
 		try {
@@ -366,7 +385,7 @@ public class TunnelService {
 					target.send(message, generation);
 				}
 			}, toolWorkers);
-			newClient = clientFactory.apply(settings, new BridgeListener(newBridge));
+			newClient = clientFactory.apply(settings, new BridgeListener(newBridge, status));
 			if (usesToken) {
 				final EnrollmentCoordinator coordinator = enrollment;
 				final long generation = coordinator.tokenGeneration();
@@ -478,9 +497,11 @@ public class TunnelService {
 	private final class BridgeListener implements TunnelListener {
 
 		private final ToolBridge tunnelBridge;
+		private final AgentStatus status;
 
-		private BridgeListener(final ToolBridge tunnelBridge) {
+		private BridgeListener(final ToolBridge tunnelBridge, final AgentStatus status) {
 			this.tunnelBridge = tunnelBridge;
+			this.status = status;
 		}
 
 		@Override
@@ -503,10 +524,16 @@ public class TunnelService {
 		@Override
 		public void onRegistered(final AgentRegistered registered) {
 			tunnelBridge.setLimits(registered);
+			status.channel(AgentStatus.Channel.TUNNEL, AgentStatus.CHANNEL_CONNECTED);
 		}
 
 		@Override
 		public void onDisconnected(final int code, final String reason, final long generation) {
+			// Called for a registered connection only
+			status.channel(AgentStatus.Channel.TUNNEL, AgentStatus.CONNECTING);
+			if (code == TunnelClient.CLOSE_SUPERSEDED) {
+				status.superseded();
+			}
 			// Central discarded whatever it had asked for. The generation binding already stops
 			// an answer from reaching the next session; this is about the slot, which the bridge
 			// outliving the connection would otherwise hold until the invocation's own deadline.

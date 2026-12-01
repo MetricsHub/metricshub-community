@@ -66,7 +66,7 @@ import org.metricshub.engine.security.SecurityManager;
  * </ul>
  * It also owns the two files of the install command: {@value #ENROLLMENT_FILENAME}, the issuer and the key the
  * installer writes and the agent deletes once enrolled, and {@value #BOOTSTRAP_FILENAME}, the URLs Central answered
- * at the enrollment.
+ * at the enrollment. It writes the agent status file, {@value #STATUS_FILENAME} ({@link AgentStatus}), the same way.
  * <p>
  * Each transition holds an inter-process lock on {@value #LOCK_FILENAME}, and each write replaces its file
  * atomically after forcing it to disk, so a crash between two writes leaves a state {@link #read()} classifies
@@ -116,6 +116,11 @@ public final class AgentCredentialStore {
 	 * Name of the file that holds the agent's current access token, for the embedded OpenTelemetry Collector.
 	 */
 	public static final String TOKEN_FILENAME = "metricshub-agent-token";
+
+	/**
+	 * Name of the agent status file the installers poll ({@link AgentStatus}).
+	 */
+	public static final String STATUS_FILENAME = "metricshub-agent-status.json";
 
 	private static final String STATE = "state";
 	private static final String ATTEMPT_ID = "attempt_id";
@@ -389,6 +394,13 @@ public final class AgentCredentialStore {
 	}
 
 	/**
+	 * @return the agent status file, {@link #STATUS_FILENAME} in this store's directory
+	 */
+	public Path statusFile() {
+		return directory.resolve(STATUS_FILENAME);
+	}
+
+	/**
 	 * @return the state file, {@link #STATE_FILENAME} in this store's directory
 	 */
 	public Path stateFile() {
@@ -417,6 +429,21 @@ public final class AgentCredentialStore {
 	 */
 	public void writeToken(final String token) throws IOException {
 		writeAtomically(tokenFile(), token.getBytes(StandardCharsets.US_ASCII));
+	}
+
+	/**
+	 * Replaces the agent status file atomically, restricted like the other files of this directory, which it creates
+	 * when missing. Without the inter-process lock: one process writes it, and its content names that process.
+	 *
+	 * @param content the JSON content
+	 * @throws IOException when the file cannot be written
+	 */
+	public void writeStatus(final byte[] content) throws IOException {
+		if (!Files.isDirectory(directory)) {
+			Files.createDirectories(directory);
+			restrict(directory);
+		}
+		writeAtomically(statusFile(), content);
 	}
 
 	/**

@@ -220,8 +220,10 @@ class CentralBootstrapTest {
 		final String[] parts = testCase.split("\\|");
 		enrollmentFile(parts[0].replace("KEY", KEY));
 
-		final IllegalStateException refused = assertThrows(IllegalStateException.class, () -> apply(""));
+		final CentralConfigurationException refused = assertThrows(CentralConfigurationException.class, () -> apply(""));
 
+		// The agent status file's reason, the message its message
+		assertEquals(AgentStatus.INVALID_CONFIGURATION, refused.getReason());
 		assertTrue(refused.getMessage().contains(AgentCredentialStore.ENROLLMENT_FILENAME), refused.getMessage());
 		assertTrue(refused.getMessage().contains(parts[1]), refused.getMessage());
 		assertFalse(refused.getMessage().contains("s3cr3t"), refused.getMessage());

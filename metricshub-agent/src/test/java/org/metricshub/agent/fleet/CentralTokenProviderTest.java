@@ -453,6 +453,7 @@ class CentralTokenProviderTest {
 
 		// Without jitter, the backoff is half its nominal delay: 0.5 s, then 1 s
 		assertThrows(IOException.class, provider::currentToken);
+		assertTrue(provider.isSuspended(), "shown in the agent status file");
 		clock.advance(Duration.ofMillis(500));
 		assertThrows(IOException.class, provider::currentToken);
 		assertEquals(2, tokenRequests.get());
@@ -464,6 +465,7 @@ class CentralTokenProviderTest {
 		clock.advance(Duration.ofMillis(500));
 		provider.currentToken();
 		assertEquals(3, tokenRequests.get());
+		assertFalse(provider.isSuspended());
 	}
 
 	@Test
