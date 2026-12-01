@@ -40,7 +40,6 @@ public abstract class AbstractSuppressZerosStateMetricRecorder extends AbstractS
 	 * @param unit               the unit of the metric.
 	 * @param description        the description of the metric.
 	 * @param state              the state value.
-	 * @param resourceAttributes the resource attributes associated with the metric.
 	 * @param metricsCache       the metric cache to group data points.
 	 */
 	protected AbstractSuppressZerosStateMetricRecorder(
@@ -48,10 +47,9 @@ public abstract class AbstractSuppressZerosStateMetricRecorder extends AbstractS
 		final String unit,
 		final String description,
 		final String state,
-		final Map<String, String> resourceAttributes,
 		final Map<String, Metric> metricsCache
 	) {
-		super(metric, unit, description, state, resourceAttributes, metricsCache);
+		super(metric, unit, description, state, metricsCache);
 	}
 
 	/**

@@ -136,7 +136,6 @@ class ResourceMeterTest {
 				NumberMetric.builder().name("boom.metric").value(1.0).collectTime(System.currentTimeMillis()).build(),
 				"",
 				"boom",
-				Map.of(),
 				new HashMap<>()
 			);
 		}

@@ -415,13 +415,11 @@ public class AgentLifecycleService {
 
 		// As at boot, the enrollment applies the reloaded central settings before the collector launches: whether the
 		// token file is written depends on them (central.metrics)
-		if (reloadedContext.getAgentConfig() != null) {
-			try {
-				enrollmentStarter.accept(reloadedContext);
-			} catch (RuntimeException e) {
-				log.error("Failed to apply the MetricsHub Central settings of the reloaded context: {}", e.getMessage());
-				log.debug("Failed to apply the MetricsHub Central settings of the reloaded context", e);
-			}
+		try {
+			enrollmentStarter.accept(reloadedContext);
+		} catch (RuntimeException e) {
+			log.error("Failed to apply the MetricsHub Central settings of the reloaded context: {}", e.getMessage());
+			log.debug("Failed to apply the MetricsHub Central settings of the reloaded context", e);
 		}
 
 		// Launch the new OpenTelemetry Collector from the reloaded context — but only if the

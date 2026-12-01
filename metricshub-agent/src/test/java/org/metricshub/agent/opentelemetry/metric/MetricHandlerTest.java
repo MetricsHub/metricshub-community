@@ -4,7 +4,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.when;
 
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
@@ -47,12 +46,7 @@ class MetricHandlerTest {
 	@Test
 	void testHandleReturnsGaugeMetricRecorderForGaugeNumberMetric() {
 		when(mockContext.getType()).thenReturn(MetricType.GAUGE);
-		final List<AbstractMetricRecorder> recorders = MetricHandler.handle(
-			mockContext,
-			mockNumberMetric,
-			Collections.emptyMap(),
-			new HashMap<>()
-		);
+		final List<AbstractMetricRecorder> recorders = MetricHandler.handle(mockContext, mockNumberMetric, new HashMap<>());
 
 		assertEquals(1, recorders.size());
 		assertTrue(recorders.get(0) instanceof GaugeMetricRecorder);
@@ -65,7 +59,6 @@ class MetricHandlerTest {
 		final List<AbstractMetricRecorder> recorders = MetricHandler.handle(
 			mockContext,
 			mockStateSetMetric,
-			Collections.emptyMap(),
 			new HashMap<>()
 		);
 
@@ -82,7 +75,6 @@ class MetricHandlerTest {
 		final List<AbstractMetricRecorder> recorders = MetricHandler.handle(
 			mockContext,
 			mockStateSetMetric,
-			Collections.emptyMap(),
 			new HashMap<>()
 		);
 
@@ -94,12 +86,7 @@ class MetricHandlerTest {
 	@Test
 	void testHandleReturnsCounterMetricRecorderForCounterNumberMetric() {
 		when(mockContext.getType()).thenReturn(MetricType.COUNTER);
-		final List<AbstractMetricRecorder> recorders = MetricHandler.handle(
-			mockContext,
-			mockNumberMetric,
-			Collections.emptyMap(),
-			new HashMap<>()
-		);
+		final List<AbstractMetricRecorder> recorders = MetricHandler.handle(mockContext, mockNumberMetric, new HashMap<>());
 
 		assertEquals(1, recorders.size());
 		assertTrue(recorders.get(0) instanceof CounterMetricRecorder);
@@ -112,7 +99,6 @@ class MetricHandlerTest {
 		final List<AbstractMetricRecorder> recorders = MetricHandler.handle(
 			mockContext,
 			mockStateSetMetric,
-			Collections.emptyMap(),
 			new HashMap<>()
 		);
 
@@ -129,7 +115,6 @@ class MetricHandlerTest {
 		final List<AbstractMetricRecorder> recorders = MetricHandler.handle(
 			mockContext,
 			mockStateSetMetric,
-			Collections.emptyMap(),
 			new HashMap<>()
 		);
 
@@ -141,12 +126,7 @@ class MetricHandlerTest {
 	@Test
 	void testHandleReturnsUpDownCounterMetricRecorderForUpDownCounterNumberMetric() {
 		when(mockContext.getType()).thenReturn(MetricType.UP_DOWN_COUNTER);
-		final List<AbstractMetricRecorder> recorders = MetricHandler.handle(
-			mockContext,
-			mockNumberMetric,
-			Collections.emptyMap(),
-			new HashMap<>()
-		);
+		final List<AbstractMetricRecorder> recorders = MetricHandler.handle(mockContext, mockNumberMetric, new HashMap<>());
 
 		assertEquals(1, recorders.size());
 		assertTrue(recorders.get(0) instanceof UpDownCounterMetricRecorder);
@@ -159,7 +139,6 @@ class MetricHandlerTest {
 		final List<AbstractMetricRecorder> recorders = MetricHandler.handle(
 			mockContext,
 			mockStateSetMetric,
-			Collections.emptyMap(),
 			new HashMap<>()
 		);
 
@@ -176,7 +155,6 @@ class MetricHandlerTest {
 		final List<AbstractMetricRecorder> recorders = MetricHandler.handle(
 			mockContext,
 			mockStateSetMetric,
-			Collections.emptyMap(),
 			new HashMap<>()
 		);
 

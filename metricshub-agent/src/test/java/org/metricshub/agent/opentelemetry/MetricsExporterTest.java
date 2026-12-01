@@ -90,7 +90,7 @@ class MetricsExporterTest {
 	void export_shouldCallClientSend() {
 		final List<ResourceMetrics> metrics = List.of(ResourceMetrics.getDefaultInstance());
 
-		exporter.export(metrics, () -> {});
+		exporter.export(metrics, List.of(), () -> {});
 
 		verify(mockClient, times(1)).send(any(ExportMetricsServiceRequest.class), any());
 	}
@@ -100,7 +100,7 @@ class MetricsExporterTest {
 		doThrow(new RuntimeException("Test exception")).when(mockClient).send(any(), any());
 
 		assertDoesNotThrow(
-			() -> exporter.export(List.of(ResourceMetrics.getDefaultInstance()), () -> {}),
+			() -> exporter.export(List.of(ResourceMetrics.getDefaultInstance()), List.of(), () -> {}),
 			"Exporter should handle exceptions gracefully"
 		);
 	}
@@ -221,7 +221,7 @@ class MetricsExporterTest {
 		MetricsExporter.builder()
 			.withClient(client)
 			.build()
-			.export(List.of(ResourceMetrics.getDefaultInstance()), handled::countDown);
+			.export(List.of(ResourceMetrics.getDefaultInstance()), List.of(), handled::countDown);
 		assertTrue(handled.await(10, TimeUnit.SECONDS), "The client should handle " + responses + " answer(s)");
 	}
 
@@ -526,7 +526,11 @@ class MetricsExporterTest {
 		final MetricsExporter exporter = MetricsExporter.builder().withAppendingClient(otel).withClient(central).build();
 		final ExportMetricsServiceRequest batch = batch();
 
-		exporter.export(batch.getResourceMetricsList(), () -> {});
+		exporter.export(
+			batch.getResourceMetricsList(),
+			batch.getResourceMetricsList().stream().map(MetricsExporter::appendResourceAttributes).toList(),
+			() -> {}
+		);
 
 		final ArgumentCaptor<ExportMetricsServiceRequest> toOtel = ArgumentCaptor.forClass(
 			ExportMetricsServiceRequest.class
@@ -586,7 +590,7 @@ class MetricsExporterTest {
 		doThrow(new RuntimeException("down")).when(failing).send(any(), any());
 		final MetricsExporter both = MetricsExporter.builder().withClient(failing).withClient(mockClient).build();
 
-		both.export(List.of(ResourceMetrics.getDefaultInstance()), () -> {});
+		both.export(List.of(ResourceMetrics.getDefaultInstance()), List.of(), () -> {});
 
 		verify(mockClient, times(1)).send(any(ExportMetricsServiceRequest.class), any());
 	}
@@ -635,7 +639,7 @@ class MetricsExporterTest {
 		try {
 			assertTimeoutPreemptively(
 				Duration.ofSeconds(2),
-				() -> exporter.export(List.of(ResourceMetrics.getDefaultInstance()), () -> {})
+				() -> exporter.export(List.of(ResourceMetrics.getDefaultInstance()), List.of(), () -> {})
 			);
 
 			final long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
@@ -649,14 +653,6 @@ class MetricsExporterTest {
 			exporter.shutdown();
 			customer.stop(0);
 		}
-	}
-
-	@Test
-	void withConfiguration_shouldTurnTheDestinationOffWithNoop() {
-		final MetricsExporter exporter = MetricsExporter.builder()
-			.withConfiguration(Map.of(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, OtelConfigConstants.NOOP))
-			.build();
-		assertTrue(exporter.getClients().get(0) instanceof NoopClient);
 	}
 
 	@Test
@@ -775,11 +771,11 @@ class MetricsExporterTest {
 		final HttpProtobufClient client = centralClient();
 		final MetricsExporter exporter = MetricsExporter.builder().withClient(client).build();
 		final String logged = logsOf(logs -> logs.contains("after a token renewal"), () -> {
-			exporter.export(List.of(ResourceMetrics.getDefaultInstance()), () -> {});
+			exporter.export(List.of(ResourceMetrics.getDefaultInstance()), List.of(), () -> {});
 			// token-1 refused, the batch sent again with token-2, whose answer vmauth holds
 			awaitUntil(() -> received.size() == 2);
 			// Another batch, with token-2 too, refused before the renewal ends
-			exporter.export(List.of(ResourceMetrics.getDefaultInstance()), () -> {});
+			exporter.export(List.of(ResourceMetrics.getDefaultInstance()), List.of(), () -> {});
 			awaitUntil(() -> received.size() == 3);
 			Thread.sleep(300);
 			holdRenewed.countDown();

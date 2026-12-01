@@ -71,17 +71,15 @@ public class MetricHandler {
 	public static List<AbstractMetricRecorder> handle(
 		final MetricContext context,
 		final AbstractMetric metric,
-		final Map<String, String> resourceAttributes,
 		final Map<String, Metric> metricsCache
 	) {
-		return HANDLERS.get(context.getType())
-			.apply(new ResourceMetricContext(context, resourceAttributes, metricsCache), metric);
+		return HANDLERS.get(context.getType()).apply(new ResourceMetricContext(context, metricsCache), metric);
 	}
 
 	/**
 	 * Hander for gauge metrics.
 	 *
-	 * @param resourceMetricContext Metric information context defining the metric type, unit, description, resource attributes etc.
+	 * @param resourceMetricContext Metric information context defining the metric type, unit, description etc.
 	 * @param metric                The metric to handle.
 	 * @return a list of {@link AbstractMetricRecorder} instances.
 	 */
@@ -90,19 +88,10 @@ public class MetricHandler {
 		final AbstractMetric metric
 	) {
 		final MetricContext context = resourceMetricContext.context;
-		final Map<String, String> resourceAttributes = resourceMetricContext.resourceAttributes;
 		final Map<String, Metric> metricsCache = resourceMetricContext.metricsCache;
 
 		if (metric instanceof NumberMetric numberMetric) {
-			return List.of(
-				new GaugeMetricRecorder(
-					numberMetric,
-					context.getUnit(),
-					context.getDescription(),
-					resourceAttributes,
-					metricsCache
-				)
-			);
+			return List.of(new GaugeMetricRecorder(numberMetric, context.getUnit(), context.getDescription(), metricsCache));
 		} else if (metric instanceof StateSetMetric stateSetMetric) {
 			final Function<String, AbstractMetricRecorder> creator = context.isSuppressZerosCompression()
 				? state -> new GaugeSuppressZerosStateMetricRecorder(
@@ -110,7 +99,6 @@ public class MetricHandler {
 					context.getUnit(),
 					context.getDescription(),
 					state,
-					resourceAttributes,
 					metricsCache
 				)
 				: state -> new GaugeStateMetricRecorder(
@@ -118,7 +106,6 @@ public class MetricHandler {
 					context.getUnit(),
 					context.getDescription(),
 					state,
-					resourceAttributes,
 					metricsCache
 				);
 
@@ -131,7 +118,7 @@ public class MetricHandler {
 	/**
 	 * Handler for counter metrics.
 	 *
-	 * @param resourceMetricContext Metric information context defining the metric type, unit, description, resource attributes etc.
+	 * @param resourceMetricContext Metric information context defining the metric type, unit, description etc.
 	 * @param metric                The metric to handle.
 	 * @return a list of {@link AbstractMetricRecorder} instances.
 	 */
@@ -140,17 +127,10 @@ public class MetricHandler {
 		final AbstractMetric metric
 	) {
 		final MetricContext context = resourceMetricContext.context;
-		final Map<String, String> resourceAttributes = resourceMetricContext.resourceAttributes;
 		final Map<String, Metric> metricsCache = resourceMetricContext.metricsCache;
 		if (metric instanceof NumberMetric numberMetric) {
 			return List.of(
-				new CounterMetricRecorder(
-					numberMetric,
-					context.getUnit(),
-					context.getDescription(),
-					resourceAttributes,
-					metricsCache
-				)
+				new CounterMetricRecorder(numberMetric, context.getUnit(), context.getDescription(), metricsCache)
 			);
 		} else if (metric instanceof StateSetMetric stateSetMetric) {
 			final Function<String, AbstractMetricRecorder> creator = context.isSuppressZerosCompression()
@@ -159,7 +139,6 @@ public class MetricHandler {
 					context.getUnit(),
 					context.getDescription(),
 					state,
-					resourceAttributes,
 					metricsCache
 				)
 				: state -> new CounterStateMetricRecorder(
@@ -167,7 +146,6 @@ public class MetricHandler {
 					context.getUnit(),
 					context.getDescription(),
 					state,
-					resourceAttributes,
 					metricsCache
 				);
 
@@ -180,7 +158,7 @@ public class MetricHandler {
 	/**
 	 * Handler for up-down counter metrics.
 	 *
-	 * @param resourceMetricContext Metric information context defining the metric type, unit, description, resource attributes etc.
+	 * @param resourceMetricContext Metric information context defining the metric type, unit, description etc.
 	 * @param metric                The metric to handle.
 	 * @return a list of {@link AbstractMetricRecorder} instances.
 	 */
@@ -189,17 +167,10 @@ public class MetricHandler {
 		final AbstractMetric metric
 	) {
 		final MetricContext context = resourceMetricContext.context;
-		final Map<String, String> resourceAttributes = resourceMetricContext.resourceAttributes;
 		final Map<String, Metric> metricsCache = resourceMetricContext.metricsCache;
 		if (metric instanceof NumberMetric numberMetric) {
 			return List.of(
-				new UpDownCounterMetricRecorder(
-					numberMetric,
-					context.getUnit(),
-					context.getDescription(),
-					resourceAttributes,
-					metricsCache
-				)
+				new UpDownCounterMetricRecorder(numberMetric, context.getUnit(), context.getDescription(), metricsCache)
 			);
 		} else if (metric instanceof StateSetMetric stateSetMetric) {
 			final Function<String, AbstractMetricRecorder> creator = context.isSuppressZerosCompression()
@@ -208,7 +179,6 @@ public class MetricHandler {
 					context.getUnit(),
 					context.getDescription(),
 					state,
-					resourceAttributes,
 					metricsCache
 				)
 				: state -> new UpDownCounterStateMetricRecorder(
@@ -216,7 +186,6 @@ public class MetricHandler {
 					context.getUnit(),
 					context.getDescription(),
 					state,
-					resourceAttributes,
 					metricsCache
 				);
 
@@ -227,11 +196,7 @@ public class MetricHandler {
 	}
 
 	/**
-	 * ResourceMetricContext class used to hold the metric context and the resource attributes.
+	 * ResourceMetricContext class used to hold the metric context and the metrics cache.
 	 */
-	private static record ResourceMetricContext(
-		MetricContext context,
-		Map<String, String> resourceAttributes,
-		Map<String, Metric> metricsCache
-	) {}
+	private static record ResourceMetricContext(MetricContext context, Map<String, Metric> metricsCache) {}
 }

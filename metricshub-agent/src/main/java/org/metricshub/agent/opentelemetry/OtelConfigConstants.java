@@ -81,11 +81,6 @@ public class OtelConfigConstants {
 	public static final String HTTP_PROTOBUF = "http/protobuf";
 
 	/**
-	 * Protocol that turns a destination off.
-	 */
-	public static final String NOOP = "noop";
-
-	/**
 	 * Default OTLP Endpoint: http://localhost:4317
 	 */
 	public static final String DEFAULT_OTLP_GRPC_ENDPOINT = "http://localhost:4317";

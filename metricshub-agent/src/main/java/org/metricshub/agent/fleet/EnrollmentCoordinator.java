@@ -34,7 +34,6 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.SecureRandom;
 import java.time.Duration;
@@ -440,10 +439,8 @@ public class EnrollmentCoordinator {
 		pendingLaunch = null;
 		pendingCentral = null;
 		final Path file = store.tokenFile();
-		if (Files.exists(file)) {
-			if (CentralBootstrap.delete(file)) {
-				log.info("Deleted {}: the agent sends its metrics to MetricsHub Central itself.", file);
-			}
+		if (CentralBootstrap.delete(file)) {
+			log.info("Deleted {}: the agent sends its metrics to MetricsHub Central itself.", file);
 		}
 	}
 

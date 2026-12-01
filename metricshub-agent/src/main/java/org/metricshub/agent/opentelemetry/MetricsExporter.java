@@ -74,23 +74,6 @@ public class MetricsExporter {
 	private List<IOtelClient> appendingClients;
 
 	/**
-	 * Exports metrics that need no enrichment to every destination, the resource attributes appended for the
-	 * {@link #appendingClients}.
-	 *
-	 * @param resourceMetrics  A list of the ScopeMetrics collection from a Resource.
-	 * @param logContextSetter The log context setter to use for asynchronous logging.
-	 */
-	public void export(final List<ResourceMetrics> resourceMetrics, final LogContextSetter logContextSetter) {
-		export(
-			resourceMetrics,
-			appendingClients.isEmpty()
-				? List.of()
-				: resourceMetrics.stream().map(MetricsExporter::appendResourceAttributes).toList(),
-			logContextSetter
-		);
-	}
-
-	/**
 	 * Exports the metrics to every destination. A destination that fails never stops the others.
 	 *
 	 * @param resourceMetrics  The metrics for the {@link #clients}.
@@ -112,9 +95,6 @@ public class MetricsExporter {
 		final List<ResourceMetrics> resourceMetrics,
 		final LogContextSetter logContextSetter
 	) {
-		if (destinations.isEmpty()) {
-			return;
-		}
 		final ExportMetricsServiceRequest request = ExportMetricsServiceRequest.newBuilder()
 			.addAllResourceMetrics(resourceMetrics)
 			.build();
@@ -197,7 +177,7 @@ public class MetricsExporter {
 	 * @param recorded the metrics of one resource, as recorded
 	 * @return a copy where each data point also carries the attributes of its resource
 	 */
-	public static ResourceMetrics appendResourceAttributes(final ResourceMetrics recorded) {
+	static ResourceMetrics appendResourceAttributes(final ResourceMetrics recorded) {
 		final ResourceMetrics.Builder resourceMetrics = recorded.toBuilder();
 		final List<KeyValue> resourceAttributes = resourceMetrics.getResource().getAttributesList();
 		for (final ScopeMetrics.Builder scopeMetrics : resourceMetrics.getScopeMetricsBuilderList()) {
@@ -225,8 +205,8 @@ public class MetricsExporter {
 	}
 
 	/**
-	 * Builder for the MetricsExporter. It is encouraged to call <code>withConfiguration</code> to configure the
-	 * exporter and then build the MetricsExporter.
+	 * Builder for the MetricsExporter: add the destinations with <code>withCentral</code> (MetricsHub Central) and
+	 * <code>withConfiguration</code> ({@code otel:}), then build.
 	 */
 	public static class MetricsExporterBuilder {
 
@@ -258,10 +238,6 @@ public class MetricsExporter {
 					break;
 				case OtelConfigConstants.HTTP_PROTOBUF:
 					newHttpProtobufClient(endpoint, headers, certificate, timeout, poolSize);
-					break;
-				case OtelConfigConstants.NOOP:
-					log.info("The otel: metrics destination is turned off: its protocol is noop.");
-					newNoopClient();
 					break;
 				default:
 					log.debug("Creating no-op client. Protocol: {}", protocol);

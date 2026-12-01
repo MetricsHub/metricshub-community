@@ -29,7 +29,6 @@ import io.opentelemetry.proto.metrics.v1.ResourceMetrics;
 import io.opentelemetry.proto.metrics.v1.ScopeMetrics;
 import io.opentelemetry.proto.resource.v1.Resource;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -123,15 +122,7 @@ public class ResourceMeter {
 	 */
 	public void registerRecorder(final MetricContext context, final AbstractMetric metric) {
 		// Handle the metric and add the metric recorders to the list.
-		metricRecorders.addAll(
-			MetricHandler.handle(
-				context,
-				metric,
-				// Appended per destination when exported (MetricsExporter), never here
-				Collections.emptyMap(),
-				metricsCache
-			)
-		);
+		metricRecorders.addAll(MetricHandler.handle(context, metric, metricsCache));
 	}
 
 	/**

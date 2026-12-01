@@ -11,8 +11,8 @@ otel:
   # MetricsHub Default configuration
   # otel.exporter.otlp.metrics.endpoint: http://localhost:4317
   # otel.exporter.otlp.metrics.protocol: grpc # Options include grpc and http/protobuf
-  # Once enrolled into MetricsHub Central, the agent sends its metrics there itself, and the default above
-  # applies only if a protocol or an endpoint is set here (see central.metrics below).
+  # With MetricsHub Central (central.auth, or the install command), the agent sends its metrics there itself once
+  # enrolled, and the default above applies only if a protocol or an endpoint is set here (see central.metrics below).
 
 # MetricsHub Central: the server that manages this agent. Two channels reach it -- OpAMP polling
 # for status, health and package offers, and the tunnel Central invokes this agent's
