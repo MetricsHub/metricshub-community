@@ -35,7 +35,6 @@ import java.util.Optional;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import org.metricshub.agent.helper.OtelHelper;
-import org.metricshub.agent.opentelemetry.OtelConfigConstants;
 import org.metricshub.engine.telemetry.MetricFactory;
 import org.metricshub.engine.telemetry.metric.AbstractMetric;
 
@@ -52,13 +51,6 @@ public abstract class AbstractMetricRecorder {
 	protected final AbstractMetric metric;
 	protected final String unit;
 	protected final String description;
-	/**
-	 * The resource attributes associated with the metric. Defaults to empty.
-	 * When {@value OtelConfigConstants#OTEL_EXPORTER_OTLP_METRICS_APPEND_RESOURCE_ATTRIBUTES} is set to {@code true}
-	 * in the configuration, these attributes are copied to the metric data point attributes.
-	 */
-	private Map<String, String> resourceAttributes = new HashMap<>();
-
 	/**
 	 * The cache used to group metrics by name and append data points.
 	 */
@@ -251,15 +243,7 @@ public abstract class AbstractMetricRecorder {
 	 * @return The OpenTelemetry data point.
 	 */
 	private NumberDataPoint buildDataPoint(final Double value, final String stateValue) {
-		final Map<String, String> attributes = new HashMap<>();
-
-		// Resource to metric attributes?
-		if (resourceAttributes != null) {
-			attributes.putAll(resourceAttributes);
-		}
-
-		// Add metric attributes
-		attributes.putAll(metric.getAttributes());
+		final Map<String, String> attributes = new HashMap<>(metric.getAttributes());
 
 		// Add state attribute
 		if (stateValue != null) {

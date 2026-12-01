@@ -33,6 +33,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -111,7 +112,10 @@ class CentralBootstrapTest {
 			"ready+bootstrap  | 'central:\n  enabled: false'        | false | -      | -",
 			"ready            | ''                                 | false | -      | -",
 			"ready            | 'central:\n  enabled: true'         | true  | -      | -",
-			"ready            | 'central:\n  enabled: false'        | false | -      | -" }
+			"ready            | 'central:\n  enabled: false'        | false | -      | -",
+			"none             | 'central:\n  otel:\n    otel.exporter.otlp.metrics.endpoint: https://metrics.example.com/v1' | false | -      | -",
+			"enrollment       | 'central:\n  otel:\n    otel.exporter.otlp.metrics.endpoint: https://metrics.example.com/v1' | true  | file   | -",
+			"ready+bootstrap  | 'central:\n  otel:\n    otel.exporter.otlp.metrics.endpoint: https://metrics.example.com/v1' | true  | issuer | bootstrap" }
 	)
 	void theActivationShouldFollowTheEnabledKeyThenTheFiles(
 		final String files,
@@ -166,6 +170,16 @@ class CentralBootstrapTest {
 		final CentralConfig url = apply("central:\n  url: https://url.example.com");
 		assertEquals("https://url.example.com/v1/opamp", url.opamp().getEndpoint());
 		assertEquals("wss://url.example.com/ws/agent", url.tunnel().getEndpoint());
+		final JsonNode withUrl = YAML.readTree("central:\n  url: https://url.example.com");
+		assertEquals(
+			ISSUER + "/v1/metrics",
+			CentralBootstrap.apply(
+				YAML.treeToValue(withUrl.get("central"), CentralConfig.class),
+				withUrl,
+				new AgentCredentialStore(directory)
+			).metricsUrl(),
+			"central.url says nothing of the metrics endpoint"
+		);
 
 		final CentralConfig endpoint = apply("central:\n  opamp:\n    endpoint: https://opamp.example.com/v1/opamp");
 		assertEquals("https://opamp.example.com/v1/opamp", endpoint.opamp().getEndpoint());
@@ -173,6 +187,20 @@ class CentralBootstrapTest {
 
 		final CentralConfig otherIssuer = apply("central:\n  auth:\n    issuerUrl: https://other.example.com");
 		assertNull(otherIssuer.opamp().getEndpoint(), "another issuer's identity never uses this bootstrap");
+		for (final String yaml : List.of(
+			"central:\n  auth:\n    issuerUrl: https://other.example.com",
+			"central:\n  enabled: false"
+		)) {
+			final JsonNode node = YAML.readTree(yaml);
+			assertNull(
+				CentralBootstrap.apply(
+					YAML.treeToValue(node.get("central"), CentralConfig.class),
+					node,
+					new AgentCredentialStore(directory)
+				),
+				yaml
+			);
+		}
 	}
 
 	@Test

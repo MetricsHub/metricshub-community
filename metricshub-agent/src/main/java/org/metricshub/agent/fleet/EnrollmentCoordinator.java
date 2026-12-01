@@ -173,6 +173,11 @@ public class EnrollmentCoordinator {
 	 * {@code central.auth}.
 	 */
 	private volatile boolean enrollmentWanted;
+	/**
+	 * Whether the token file is written: only when the agent does not send its metrics to Central itself
+	 * ({@code central.metrics.enabled: false}), so the embedded collector exports them instead, never both.
+	 */
+	private volatile boolean tokenFileWanted;
 	/** The worker's backoff waits on it; a new issuer or key wakes it up. */
 	private final Object backoff = new Object();
 	private boolean settingsChanged;
@@ -311,6 +316,10 @@ public class EnrollmentCoordinator {
 			return true;
 		}
 		enrollmentWanted = true;
+		if (store == null) {
+			store = storeFactory.get();
+		}
+		applyTokenFileRule(central);
 		final CentralAuthConfig auth = central.getAuth();
 		final Settings latest = new Settings(
 			auth.getIssuerUrl(),
@@ -361,9 +370,6 @@ public class EnrollmentCoordinator {
 			}
 			return true;
 		}
-		if (store == null) {
-			store = storeFactory.get();
-		}
 		if (worker == null) {
 			// A restart of an enrolled agent opens its channels at once, without waiting for the worker
 			try {
@@ -409,6 +415,33 @@ public class EnrollmentCoordinator {
 		}
 		startWorker();
 		return false;
+	}
+
+	/**
+	 * Writes the token file only when the agent does not send its metrics to Central itself: a file left by a
+	 * configuration that wanted it is deleted, and a collector launch waiting for it is dropped (the collector of this
+	 * configuration launches at once).
+	 *
+	 * @param central the {@code central} configuration, with {@code central.auth}
+	 */
+	private void applyTokenFileRule(final CentralConfig central) {
+		final boolean wasWanted = tokenFileWanted;
+		tokenFileWanted = !exportsMetrics(central);
+		if (tokenFileWanted) {
+			if (!wasWanted && ready) {
+				// Switched from the agent's own export once enrolled: the first token came already, and no channel may ask
+				// for another soon, so the file is written now
+				tokenFileRefresher().execute(this::refreshTokenFile);
+			}
+			return;
+		}
+		writtenToken = null;
+		pendingLaunch = null;
+		pendingCentral = null;
+		final Path file = store.tokenFile();
+		if (CentralBootstrap.delete(file)) {
+			log.info("Deleted {}: the agent sends its metrics to MetricsHub Central itself.", file);
+		}
 	}
 
 	private void startWorker() {
@@ -492,25 +525,13 @@ public class EnrollmentCoordinator {
 	 */
 	synchronized Runnable writeTokenFile(final CentralTokenProvider provider, final String token) {
 		// A token a 401 or a 4004 invalidated meanwhile, maybe replaced and written already, is never written over it
-		if (token.equals(writtenToken) || !enrollmentWanted || !provider.isCurrent(token)) {
+		if (token.equals(writtenToken) || !enrollmentWanted || !tokenFileWanted || !provider.isCurrent(token)) {
 			// A token request that ends after central.auth was removed writes nothing: a later launch waits for a token
 			// written once it is back
 			return null;
 		}
 		// Started before the first write succeeds: a failed one is retried even when no channel asks for a token
-		if (tokenFileRefresher == null) {
-			tokenFileRefresher = Executors.newSingleThreadScheduledExecutor(runnable -> {
-				final Thread thread = new Thread(runnable, "metricshub-agent-token-file");
-				thread.setDaemon(true);
-				return thread;
-			});
-			tokenFileRefresher.scheduleWithFixedDelay(
-				this::refreshTokenFile,
-				tokenFileRefresh.toMillis(),
-				tokenFileRefresh.toMillis(),
-				TimeUnit.MILLISECONDS
-			);
-		}
+		tokenFileRefresher();
 		try {
 			store.writeToken(token);
 		} catch (IOException e) {
@@ -531,10 +552,30 @@ public class EnrollmentCoordinator {
 	}
 
 	/**
+	 * @return the executor that keeps the token file renewed, started the first time
+	 */
+	private synchronized ScheduledExecutorService tokenFileRefresher() {
+		if (tokenFileRefresher == null) {
+			tokenFileRefresher = Executors.newSingleThreadScheduledExecutor(runnable -> {
+				final Thread thread = new Thread(runnable, "metricshub-agent-token-file");
+				thread.setDaemon(true);
+				return thread;
+			});
+			tokenFileRefresher.scheduleWithFixedDelay(
+				this::refreshTokenFile,
+				tokenFileRefresh.toMillis(),
+				tokenFileRefresh.toMillis(),
+				TimeUnit.MILLISECONDS
+			);
+		}
+		return tokenFileRefresher;
+	}
+
+	/**
 	 * Asks for the current token, which renews it and its file when due: the file stays valid when no channel asks.
 	 */
 	private void refreshTokenFile() {
-		if (!enrollmentWanted || !ready) {
+		if (!enrollmentWanted || !tokenFileWanted || !ready) {
 			return;
 		}
 		synchronized (this) {
@@ -860,6 +901,15 @@ public class EnrollmentCoordinator {
 			Objects.equals(latest.issuerUrl(), stoppedWith.issuerUrl()) &&
 			Objects.equals(latest.enrollmentKey(), stoppedWith.enrollmentKey()) &&
 			Objects.equals(latest.certificateFile(), stoppedWith.certificateFile()));
+	}
+
+	/**
+	 * @param central the {@code central} configuration
+	 * @return whether the agent sends its metrics to Central itself: {@code central.auth} is configured and
+	 *         {@code central.metrics.enabled} is not {@code false}
+	 */
+	public static boolean exportsMetrics(final CentralConfig central) {
+		return isConfigured(central) && central.metrics().isEnabled();
 	}
 
 	/**

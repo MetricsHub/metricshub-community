@@ -197,16 +197,21 @@ public final class CentralBootstrap {
 	 * @param central    the {@code central} configuration read from the YAML, changed in place
 	 * @param configNode the merged configuration, which tells an unwritten {@code central.enabled} from a {@code false}
 	 * @param store      the credential store of the security directory, opened only when one of the files exists
+	 * @return the bootstrap of the enrolled identity, when it answers the effective issuer, else {@code null}: its
+	 *         {@code metrics_url} is the default endpoint of the Central metrics destination
 	 * @throws IOException           when the local identity cannot be read
 	 * @throws IllegalStateException when a file is refused, naming it
 	 */
-	public static void apply(final CentralConfig central, final JsonNode configNode, final AgentCredentialStore store)
-		throws IOException {
+	public static Bootstrap apply(
+		final CentralConfig central,
+		final JsonNode configNode,
+		final AgentCredentialStore store
+	) throws IOException {
 		final JsonNode enabled = configNode.path("central").path("enabled");
 		final boolean enabledWritten = !enabled.isMissingNode() && !enabled.isNull();
 		if (enabledWritten && !central.isEnabled()) {
 			// The only off switch: no file is read or touched
-			return;
+			return null;
 		}
 		final Path enrollmentFile = store.enrollmentFile();
 		final Path bootstrapFile = store.bootstrapFile();
@@ -214,7 +219,7 @@ public final class CentralBootstrap {
 		final boolean hasBootstrap = Files.exists(bootstrapFile);
 		// The store creates the directory and its lock: opened only when the install command left something there
 		if (!hasEnrollment && !hasBootstrap && (enabledWritten || !Files.exists(store.stateFile()))) {
-			return;
+			return null;
 		}
 		final LocalIdentity identity = store.read();
 		wipe(identity.secret());
@@ -245,7 +250,7 @@ public final class CentralBootstrap {
 						bootstrapFile
 					);
 				}
-				return;
+				return null;
 			}
 			central.setEnabled(true);
 		}
@@ -262,18 +267,21 @@ public final class CentralBootstrap {
 			bootstrap == null ||
 				auth == null ||
 				auth.getIssuerUrl() == null ||
-				!bootstrap.issuerUrl().equals(normalizeIssuer(auth.getIssuerUrl())) ||
-				!isBlank(central.getUrl())
+				!bootstrap.issuerUrl().equals(normalizeIssuer(auth.getIssuerUrl()))
 		) {
-			// central.url wins for both channels, and an identity of another issuer never uses this bootstrap
-			return;
+			// An identity of another issuer never uses this bootstrap
+			return null;
 		}
-		if (central.getOpamp() != null && isBlank(central.getOpamp().getEndpoint())) {
-			central.getOpamp().setEndpoint(bootstrap.opampUrl());
+		// central.url wins for both channels; it says nothing of the metrics endpoint
+		if (isBlank(central.getUrl())) {
+			if (central.getOpamp() != null && isBlank(central.getOpamp().getEndpoint())) {
+				central.getOpamp().setEndpoint(bootstrap.opampUrl());
+			}
+			if (central.getTunnel() != null && isBlank(central.getTunnel().getEndpoint())) {
+				central.getTunnel().setEndpoint(bootstrap.tunnelUrl());
+			}
 		}
-		if (central.getTunnel() != null && isBlank(central.getTunnel().getEndpoint())) {
-			central.getTunnel().setEndpoint(bootstrap.tunnelUrl());
-		}
+		return bootstrap;
 	}
 
 	/**
