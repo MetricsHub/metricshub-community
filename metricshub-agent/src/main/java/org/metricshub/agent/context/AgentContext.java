@@ -190,8 +190,8 @@ public class AgentContext implements AutoCloseable {
 		// A central.auth the agent cannot run with refuses the startup, naming the key to fix
 		EnrollmentCoordinator.checkConfiguration(agentConfig.getCentral(), AgentCredentialStore::standard);
 
-		// The removed otel.exporter.otlp.metrics.auth, and a central.otel the agent cannot run with, refuse the startup
-		MetricsExporter.checkConfiguration(agentConfig.getOtelConfig(), agentConfig.getCentral());
+		// A central.metrics the agent cannot run with refuses the startup
+		MetricsExporter.checkConfiguration(agentConfig.getCentral());
 
 		logProductInformation();
 
@@ -215,9 +215,7 @@ public class AgentContext implements AutoCloseable {
 		final CentralConfig central = agentConfig.getCentral();
 		final MetricsExporter.MetricsExporterBuilder exporter = MetricsExporter.builder()
 			.withCentral(central, bootstrap == null ? null : bootstrap.metricsUrl(), agentConfig.getJobPoolSize());
-		if (EnrollmentCoordinator.exportsMetrics(central) && !MetricsExporter.isDestination(configNode.get("otel"))) {
-			exporter.withAppendResourceAttributes(MetricsExporter.appendsResourceAttributes(otelConfiguration));
-		} else {
+		if (!EnrollmentCoordinator.exportsMetrics(central) || MetricsExporter.isDestination(configNode.get("otel"))) {
 			exporter.withConfiguration(otelConfiguration);
 		}
 		metricsExporter = exporter.build();

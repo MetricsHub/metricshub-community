@@ -414,7 +414,7 @@ public class AgentLifecycleService {
 		runningContext.getOtelCollectorProcessService().stop();
 
 		// As at boot, the enrollment applies the reloaded central settings before the collector launches: whether the
-		// token file is written depends on them (central.otel)
+		// token file is written depends on them (central.metrics)
 		if (reloadedContext.getAgentConfig() != null) {
 			try {
 				enrollmentStarter.accept(reloadedContext);

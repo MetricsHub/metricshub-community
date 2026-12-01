@@ -144,9 +144,9 @@ public class OtelCollectorProcessService extends AbstractProcess {
 
 	/**
 	 * Launch the OpenTelemetry Collector. If the configuration specifies that the collector must
-	 * be disabled, the collector startup will not be initiated. With {@code central.auth} and a {@code central.otel}
-	 * protocol {@code noop}, the launch waits until the agent is enrolled and its first token is written to the token
-	 * file the collector authenticates with.
+	 * be disabled, the collector startup will not be initiated. With {@code central.auth} and
+	 * {@code central.metrics.enabled: false}, the launch waits until the agent is enrolled and its first token is written
+	 * to the token file the collector authenticates with.
 	 */
 	public void launch() {
 		if (agentConfig.getOtelCollector().isDisabled()) {

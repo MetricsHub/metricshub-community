@@ -33,6 +33,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.metricshub.agent.config.AgentConfig;
 import org.metricshub.agent.config.CentralAuthConfig;
 import org.metricshub.agent.config.CentralConfig;
+import org.metricshub.agent.config.CentralMetricsConfig;
 import org.metricshub.agent.config.otel.OtelCollectorConfig;
 import org.metricshub.agent.fleet.EnrollmentCoordinator;
 import org.metricshub.agent.process.config.ProcessConfig;
@@ -72,12 +73,12 @@ class OtelCollectorProcessServiceTest {
 	}
 
 	/**
-	 * @return a {@code central} whose metrics the embedded collector exports: {@code central.otel} protocol
+	 * @return a {@code central} whose metrics the embedded collector exports: {@code central.metrics.enabled:
 	 *         {@code noop}
 	 */
 	private static CentralConfig withAuth() {
 		final CentralConfig central = exporting();
-		central.setOtel(Map.of("otel.exporter.otlp.metrics.protocol", "noop"));
+		central.setMetrics(CentralMetricsConfig.builder().enabled(false).build());
 		return central;
 	}
 

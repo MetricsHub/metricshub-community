@@ -20,7 +20,15 @@ import static org.mockito.Mockito.verify;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpServer;
 import io.opentelemetry.proto.collector.metrics.v1.ExportMetricsServiceRequest;
+import io.opentelemetry.proto.common.v1.AnyValue;
+import io.opentelemetry.proto.common.v1.KeyValue;
+import io.opentelemetry.proto.metrics.v1.Gauge;
+import io.opentelemetry.proto.metrics.v1.Metric;
+import io.opentelemetry.proto.metrics.v1.NumberDataPoint;
 import io.opentelemetry.proto.metrics.v1.ResourceMetrics;
+import io.opentelemetry.proto.metrics.v1.ScopeMetrics;
+import io.opentelemetry.proto.metrics.v1.Sum;
+import io.opentelemetry.proto.resource.v1.Resource;
 import java.io.IOException;
 import java.io.StringWriter;
 import java.io.UncheckedIOException;
@@ -52,6 +60,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.metricshub.agent.config.CentralAuthConfig;
 import org.metricshub.agent.config.CentralConfig;
+import org.metricshub.agent.config.CentralMetricsConfig;
 import org.metricshub.agent.fleet.CentralTokenProvider;
 import org.metricshub.agent.fleet.EnrollmentCoordinator;
 import org.metricshub.agent.opentelemetry.client.GrpcClient;
@@ -59,6 +68,7 @@ import org.metricshub.agent.opentelemetry.client.HttpProtobufClient;
 import org.metricshub.agent.opentelemetry.client.IOtelClient;
 import org.metricshub.agent.opentelemetry.client.NoopClient;
 import org.metricshub.agent.service.TestHelper;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -337,17 +347,17 @@ class MetricsExporterTest {
 	}
 
 	/** A configured central.auth: never enrolled in these tests, so nothing is sent with it. */
-	private static final CentralConfig CENTRAL = central(null);
+	private static final CentralConfig CENTRAL = central(CentralMetricsConfig.builder().build());
 
 	/**
-	 * @param otel the {@code central.otel} overrides, or {@code null}
+	 * @param metrics the {@code central.metrics} settings
 	 * @return an enabled {@code central} with {@code central.auth}
 	 */
-	private static CentralConfig central(final Map<String, String> otel) {
+	private static CentralConfig central(final CentralMetricsConfig metrics) {
 		return CentralConfig.builder()
 			.enabled(true)
 			.auth(CentralAuthConfig.builder().issuerUrl("https://central.example.com").build())
-			.otel(otel)
+			.metrics(metrics)
 			.build();
 	}
 
@@ -360,32 +370,39 @@ class MetricsExporterTest {
 		final HttpProtobufClient client = (HttpProtobufClient) exporter.getClients().get(0);
 		assertEquals("http://127.0.0.1:8427/opentelemetry/v1/metrics", client.getUri().toString());
 		assertNull(client.getCertificate(), "the system trust store, never security/otel.crt");
+		assertEquals(CentralMetricsConfig.DEFAULT_TIMEOUT, client.getTimeout());
 		exporter.shutdown();
 
-		// central.otel's endpoint wins over the metrics URL
-		final MetricsExporter overridden = MetricsExporter.builder()
-			.withCentral(
-				central(Map.of(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT, "https://metrics.example.com/v1")),
-				"http://127.0.0.1:8427/opentelemetry/v1/metrics",
-				2
-			)
-			.build();
-		assertEquals(
-			"https://metrics.example.com/v1",
-			((HttpProtobufClient) overridden.getClients().get(0)).getUri().toString()
+		// central.metrics overrides the endpoint and tunes the client; the certificate is inherited from central
+		final CentralConfig tuned = central(
+			CentralMetricsConfig.builder()
+				.endpoint("http://localhost:9427/v1")
+				.timeout(3)
+				.poolSize(4)
+				.headers(Map.of("X-Site", "lab"))
+				.build()
 		);
+		tuned.setCertificateFile("/opt/metricshub/security/central-ca.pem");
+		final MetricsExporter overridden = MetricsExporter.builder()
+			.withCentral(tuned, "http://127.0.0.1:8427/opentelemetry/v1/metrics", 2)
+			.build();
+		final HttpProtobufClient tunedClient = (HttpProtobufClient) overridden.getClients().get(0);
+		assertEquals("http://localhost:9427/v1", tunedClient.getUri().toString());
+		assertEquals(3, tunedClient.getTimeout());
+		assertEquals(Map.of("X-Site", "lab"), tunedClient.getHeaders());
+		assertEquals("/opt/metricshub/security/central-ca.pem", tunedClient.getCertificate());
 		overridden.shutdown();
 	}
 
 	@Test
-	void withCentral_shouldAddNothingWithoutCentralWithNoopOrBeforeTheMetricsUrl() {
+	void withCentral_shouldAddNothingWithoutCentralWhenDisabledOrBeforeTheMetricsUrl() {
 		final String url = "http://127.0.0.1:8427/opentelemetry/v1/metrics";
 		assertTrue(
 			MetricsExporter.builder().withCentral(CentralConfig.builder().build(), url, 2).build().getClients().isEmpty()
 		);
 		assertTrue(
 			MetricsExporter.builder()
-				.withCentral(central(Map.of(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, "NoOp")), url, 2)
+				.withCentral(central(CentralMetricsConfig.builder().enabled(false).build()), url, 2)
 				.build()
 				.getClients()
 				.isEmpty()
@@ -407,72 +424,136 @@ class MetricsExporterTest {
 	}
 
 	@Test
-	void checkConfiguration_shouldRefuseTheRemovedAuthKeyAndWhatCentralOtelDoesNotAccept() {
-		final IllegalStateException removed = assertThrows(
-			IllegalStateException.class,
-			() -> MetricsExporter.checkConfiguration(Map.of("otel.exporter.otlp.metrics.auth", "central"), null)
+	void checkConfiguration_shouldRefuseWhatCentralMetricsCannotRunWith() {
+		final Map<String, CentralMetricsConfig> refusals = Map.of(
+			"central.metrics.endpoint",
+			CentralMetricsConfig.builder().endpoint("http://metrics.example.com/v1").build(),
+			"central.metrics.timeout",
+			CentralMetricsConfig.builder().timeout(0).build(),
+			"central.metrics.poolSize",
+			CentralMetricsConfig.builder().poolSize(0).build(),
+			"central.metrics.headers",
+			CentralMetricsConfig.builder().headers(Map.of("authorization", "Bearer x")).build()
 		);
-		assertTrue(removed.getMessage().contains("central.otel"), removed.getMessage());
-		for (final Map<String, String> otel : List.of(
-			Map.of("otel.exporter.otlp.metrics.auth", "central"),
-			Map.of(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_HEADERS, "X-Test=1"),
-			Map.of(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_CERTIFICATE, "/tmp/ca.pem"),
-			Map.of(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_APPEND_RESOURCE_ATTRIBUTES, "true"),
-			Map.of(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_POOL_SIZE, "4")
-		)) {
+		refusals.forEach((named, metrics) -> {
 			final IllegalStateException refused = assertThrows(
 				IllegalStateException.class,
-				() -> MetricsExporter.checkConfiguration(Map.of(), central(otel))
+				() -> MetricsExporter.checkConfiguration(central(metrics)),
+				named
 			);
-			assertTrue(
-				refused.getMessage().contains("central.otel." + otel.keySet().iterator().next()),
-				refused.getMessage()
-			);
-		}
-		for (final Map.Entry<String, String> wrong : Map.of(
-			OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_PROTOCOL,
-			"grpc",
-			OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT,
-			"http://metrics.example.com/v1",
-			OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_TIMEOUT,
-			"soon"
-		).entrySet()) {
-			final IllegalStateException refused = assertThrows(
-				IllegalStateException.class,
-				() -> MetricsExporter.checkConfiguration(Map.of(), central(Map.of(wrong.getKey(), wrong.getValue())))
-			);
-			assertTrue(refused.getMessage().contains("central.otel." + wrong.getKey()), refused.getMessage());
-		}
-		for (final String timeout : List.of("0", "0s", "", "500ms")) {
-			final IllegalStateException refused = assertThrows(
-				IllegalStateException.class,
-				() -> MetricsExporter.checkConfiguration(
-					Map.of(),
-					central(Map.of(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_TIMEOUT, timeout))
-				),
-				timeout
-			);
-			assertTrue(refused.getMessage().contains("at least one second"), refused.getMessage());
-		}
+			assertTrue(refused.getMessage().contains(named), refused.getMessage());
+		});
 		// Accepted
 		MetricsExporter.checkConfiguration(
-			OtelConfigConstants.DEFAULT_CONFIGURATION,
 			central(
-				Map.of(
-					OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_PROTOCOL,
-					"http/protobuf",
-					OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT,
-					"http://localhost:8427/opentelemetry/v1/metrics",
-					OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_TIMEOUT,
-					"5s"
-				)
+				CentralMetricsConfig.builder()
+					.endpoint("http://localhost:8427/opentelemetry/v1/metrics")
+					.timeout(5)
+					.poolSize(4)
+					.headers(Map.of("X-Site", "lab"))
+					.build()
 			)
 		);
-		MetricsExporter.checkConfiguration(
-			Map.of(),
-			central(Map.of(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, "noop"))
+		MetricsExporter.checkConfiguration(CENTRAL);
+		MetricsExporter.checkConfiguration(CentralConfig.builder().build());
+		MetricsExporter.checkConfiguration(null);
+	}
+
+	/**
+	 * @return a batch of one resource {@code host.name=srv, site=paris}, with a gauge whose point overrides
+	 *         {@code site}, and a sum
+	 */
+	private static ExportMetricsServiceRequest batch() {
+		return ExportMetricsServiceRequest.newBuilder()
+			.addResourceMetrics(
+				ResourceMetrics.newBuilder()
+					.setResource(
+						Resource.newBuilder().addAttributes(attribute("host.name", "srv")).addAttributes(attribute("site", "paris"))
+					)
+					.addScopeMetrics(
+						ScopeMetrics.newBuilder()
+							.addMetrics(
+								Metric.newBuilder()
+									.setName("hw.status")
+									.setGauge(
+										Gauge.newBuilder()
+											.addDataPoints(
+												NumberDataPoint.newBuilder()
+													.addAttributes(attribute("site", "lyon"))
+													.addAttributes(attribute("state", "ok"))
+											)
+									)
+							)
+							.addMetrics(
+								Metric.newBuilder()
+									.setName("hw.energy")
+									.setSum(Sum.newBuilder().addDataPoints(NumberDataPoint.newBuilder().setAsDouble(1)))
+							)
+					)
+			)
+			.build();
+	}
+
+	private static KeyValue attribute(final String key, final String value) {
+		return KeyValue.newBuilder().setKey(key).setValue(AnyValue.newBuilder().setStringValue(value)).build();
+	}
+
+	private static Map<String, String> attributesOf(final NumberDataPoint point) {
+		final Map<String, String> attributes = new HashMap<>();
+		point.getAttributesList().forEach(kv -> attributes.put(kv.getKey(), kv.getValue().getStringValue()));
+		return attributes;
+	}
+
+	@Test
+	void appendResourceAttributes_shouldCopyThemToEachPointItsOwnWinning() {
+		final ExportMetricsServiceRequest appended = MetricsExporter.appendResourceAttributes(batch());
+
+		final ScopeMetrics scope = appended.getResourceMetrics(0).getScopeMetrics(0);
+		assertEquals(
+			Map.of("host.name", "srv", "site", "lyon", "state", "ok"),
+			attributesOf(scope.getMetrics(0).getGauge().getDataPoints(0))
 		);
-		MetricsExporter.checkConfiguration(Map.of(), CentralConfig.builder().build());
+		assertEquals(
+			Map.of("host.name", "srv", "site", "paris"),
+			attributesOf(scope.getMetrics(1).getSum().getDataPoints(0))
+		);
+	}
+
+	@Test
+	void export_shouldAppendTheResourceAttributesForTheOtelDestinationOnlyNeverForCentral() {
+		final IOtelClient otel = mock(IOtelClient.class);
+		final IOtelClient central = mock(IOtelClient.class);
+		final MetricsExporter exporter = MetricsExporter.builder()
+			.withClient(MetricsExporter.appendingResourceAttributes(otel))
+			.withClient(central)
+			.build();
+		final ExportMetricsServiceRequest batch = batch();
+
+		exporter.export(batch.getResourceMetricsList(), () -> {});
+
+		final ArgumentCaptor<ExportMetricsServiceRequest> toOtel = ArgumentCaptor.forClass(
+			ExportMetricsServiceRequest.class
+		);
+		verify(otel).send(toOtel.capture(), any());
+		assertEquals(MetricsExporter.appendResourceAttributes(batch), toOtel.getValue());
+		final ArgumentCaptor<ExportMetricsServiceRequest> toCentral = ArgumentCaptor.forClass(
+			ExportMetricsServiceRequest.class
+		);
+		verify(central).send(toCentral.capture(), any());
+		assertEquals(batch, toCentral.getValue(), "VictoriaMetrics promotes the resource attributes itself");
+	}
+
+	@Test
+	void withConfiguration_shouldAppendOnlyWithTheSetting() {
+		final Map<String, String> otel = new HashMap<>(
+			Map.of(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, "noop")
+		);
+		assertTrue(MetricsExporter.builder().withConfiguration(otel).build().getClients().get(0) instanceof NoopClient);
+		otel.put(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_APPEND_RESOURCE_ATTRIBUTES, "true");
+		assertFalse(
+			MetricsExporter.builder().withConfiguration(otel).build().getClients().get(0) instanceof NoopClient,
+			"wrapped, so each batch gets the resource attributes"
+		);
 	}
 
 	@Test

@@ -63,8 +63,6 @@ public class ResourceMeter {
 	@Default
 	private Map<String, Metric> metricsCache = new LinkedHashMap<>();
 
-	private boolean isAppendResourceAttributes;
-
 	/**
 	 * Builds ResourceMetrics by invoking all metric recorders safely.
 	 *
@@ -129,7 +127,8 @@ public class ResourceMeter {
 			MetricHandler.handle(
 				context,
 				metric,
-				isAppendResourceAttributes ? attributes : Collections.emptyMap(),
+				// Appended per destination when exported (MetricsExporter), never here
+				Collections.emptyMap(),
 				metricsCache
 			)
 		);

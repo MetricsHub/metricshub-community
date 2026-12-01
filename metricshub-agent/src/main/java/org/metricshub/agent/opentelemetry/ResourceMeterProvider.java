@@ -139,7 +139,6 @@ public class ResourceMeterProvider {
 			.withInstrumentation(instrumentation)
 			.withAttributes(attributes)
 			.withMetricsCache(metricsCache)
-			.withIsAppendResourceAttributes(metricsExporter.isAppendResourceAttributes())
 			.build();
 		meters.add(meter);
 		return meter;

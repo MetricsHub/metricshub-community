@@ -122,13 +122,11 @@ public class CentralConfig {
 	private CentralAuthConfig auth;
 
 	/**
-	 * Overrides of the agent's MetricsHub Central metrics destination, which the agent builds itself once enrolled:
-	 * {@code otel.exporter.otlp.metrics.protocol} ({@code http/protobuf}, or {@code noop} to turn it off),
-	 * {@code otel.exporter.otlp.metrics.endpoint} and {@code otel.exporter.otlp.metrics.timeout} only; {@code null}
-	 * when absent.
+	 * The metrics destination the agent sends to Central itself once enrolled: its settings only override or tune it.
 	 */
+	@Default
 	@JsonSetter(nulls = SKIP)
-	private Map<String, String> otel;
+	private CentralMetricsConfig metrics = CentralMetricsConfig.builder().build();
 
 	/**
 	 * The polling channel: status, health and package offers.
@@ -198,6 +196,24 @@ public class CentralConfig {
 			.heartbeatInterval(channel.getHeartbeatInterval())
 			.excludedTools(channel.getExcludedTools())
 			.insecure(insecure)
+			.build();
+	}
+
+	/**
+	 * The metrics destination as it actually runs: its own settings, with the trusted certificate inherited from this
+	 * roof. Its headers are its own: the metrics endpoint is not the channels' server.
+	 *
+	 * @return a resolved copy, never the configured instance
+	 */
+	public CentralMetricsConfig metrics() {
+		final CentralMetricsConfig own = metrics == null ? CentralMetricsConfig.builder().build() : metrics;
+		return CentralMetricsConfig.builder()
+			.enabled(enabled && own.isEnabled())
+			.endpoint(own.getEndpoint() == null || own.getEndpoint().isBlank() ? null : own.getEndpoint().trim())
+			.headers(own.getHeaders())
+			.certificateFile(inherited(own.getCertificateFile(), certificateFile))
+			.timeout(own.getTimeout())
+			.poolSize(own.getPoolSize())
 			.build();
 	}
 

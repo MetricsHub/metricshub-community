@@ -24,6 +24,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.metricshub.agent.config.AgentConfig;
 import org.metricshub.agent.config.AlertingSystemConfig;
 import org.metricshub.agent.config.CentralConfig;
+import org.metricshub.agent.config.CentralMetricsConfig;
 import org.metricshub.agent.config.OpAmpConfig;
 import org.metricshub.agent.config.ResourceConfig;
 import org.metricshub.agent.config.ResourceGroupConfig;
@@ -546,14 +547,14 @@ class ReloadServiceTest {
 				AgentConfig.builder().otelConfig(Map.of(OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, "noop")).sequential(false).build()
 			),
 			Arguments.of(
-				"central.otel",
+				"central.metrics",
 				AgentConfig.builder()
 					.otelConfig(Map.of(OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, "noop"))
 					.central(CentralConfig.builder().build())
 					.build(),
 				AgentConfig.builder()
 					.otelConfig(Map.of(OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, "noop"))
-					.central(CentralConfig.builder().otel(Map.of(OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, "noop")).build())
+					.central(CentralConfig.builder().metrics(CentralMetricsConfig.builder().enabled(false).build()).build())
 					.build()
 			),
 			Arguments.of(

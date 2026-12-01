@@ -62,7 +62,6 @@ import org.metricshub.agent.config.CentralConfig;
 import org.metricshub.agent.context.AgentContext;
 import org.metricshub.agent.fleet.AgentCredentialStore.LocalIdentity;
 import org.metricshub.agent.fleet.AgentCredentialStore.Status;
-import org.metricshub.agent.opentelemetry.OtelConfigConstants;
 import org.metricshub.opamp.client.http.OpampHttpTransport;
 import org.metricshub.opamp.client.retry.RetrySchedule;
 import org.metricshub.web.service.ApplicationStatusService;
@@ -177,7 +176,7 @@ public class EnrollmentCoordinator {
 	private volatile boolean enrollmentWanted;
 	/**
 	 * Whether the token file is written: only when the agent does not send its metrics to Central itself
-	 * ({@code central.otel} protocol {@code noop}), so the embedded collector exports them instead, never both.
+	 * ({@code central.metrics.enabled: false}), so the embedded collector exports them instead, never both.
 	 */
 	private volatile boolean tokenFileWanted;
 	/** The worker's backoff waits on it; a new issuer or key wakes it up. */
@@ -910,16 +909,10 @@ public class EnrollmentCoordinator {
 	/**
 	 * @param central the {@code central} configuration
 	 * @return whether the agent sends its metrics to Central itself: {@code central.auth} is configured and
-	 *         {@code central.otel} does not set the protocol {@value OtelConfigConstants#NOOP}
+	 *         {@code central.metrics.enabled} is not {@code false}
 	 */
 	public static boolean exportsMetrics(final CentralConfig central) {
-		if (!isConfigured(central)) {
-			return false;
-		}
-		final String protocol = central.getOtel() == null
-			? null
-			: central.getOtel().get(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_PROTOCOL);
-		return protocol == null || !OtelConfigConstants.NOOP.equalsIgnoreCase(protocol.trim());
+		return isConfigured(central) && central.metrics().isEnabled();
 	}
 
 	/**

@@ -58,6 +58,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.metricshub.agent.config.CentralAuthConfig;
 import org.metricshub.agent.config.CentralConfig;
+import org.metricshub.agent.config.CentralMetricsConfig;
 import org.metricshub.agent.config.OpAmpConfig;
 import org.metricshub.agent.config.TunnelConfig;
 import org.metricshub.agent.fleet.AgentCredentialStore.LocalIdentity;
@@ -918,12 +919,12 @@ class EnrollmentCoordinatorTest {
 
 	/**
 	 * @param key the enrollment key
-	 * @return a {@code central} whose metrics the embedded collector exports ({@code central.otel} protocol
+	 * @return a {@code central} whose metrics the embedded collector exports ({@code central.metrics.enabled:
 	 *         {@code noop}), so the token file is written
 	 */
 	private CentralConfig central(final String key) {
 		final CentralConfig central = exporting(key);
-		central.setOtel(Map.of("otel.exporter.otlp.metrics.protocol", "noop"));
+		central.setMetrics(CentralMetricsConfig.builder().enabled(false).build());
 		return central;
 	}
 

@@ -53,7 +53,7 @@ class ResourceMeterProviderTest {
 	@Test
 	void testExportMetricsExportsAllRegisteredMetersWithResourceAttributes() {
 		provider = new ResourceMeterProvider(
-			MetricsExporter.builder().withClient(client).withAppendResourceAttributes(true).build(),
+			MetricsExporter.builder().withClient(MetricsExporter.appendingResourceAttributes(client)).build(),
 			List.of()
 		);
 		provider.newResourceMeter("test.instrumentation1", Map.of("key1", "value1"));

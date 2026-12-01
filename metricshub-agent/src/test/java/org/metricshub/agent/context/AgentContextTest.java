@@ -355,9 +355,9 @@ class AgentContextTest {
 	@CsvSource(
 		delimiter = '|',
 		value = {
-			"'otel:\n  otel.exporter.otlp.metrics.auth: central' | central.otel",
-			"'central:\n  otel:\n    otel.exporter.otlp.metrics.headers: X-Test=1' | central.otel.otel.exporter.otlp.metrics.headers",
-			"'central:\n  otel:\n    otel.exporter.otlp.metrics.protocol: grpc' | central.otel.otel.exporter.otlp.metrics.protocol" }
+			"'central:\n  metrics:\n    endpoint: http://metrics.example.com/v1' | central.metrics.endpoint",
+			"'central:\n  metrics:\n    headers:\n      Authorization: Bearer x' | central.metrics.headers",
+			"'central:\n  metrics:\n    timeout: 0' | central.metrics.timeout" }
 	)
 	void testOtelSettingsTheAgentCannotRunWithAreRefused(
 		final String yaml,
@@ -392,12 +392,12 @@ class AgentContextTest {
 			"-        | central      | ''                                                                     | ''                            | ''",
 			"-        | central      | 'otel:\n  otel.exporter.otlp.metrics.append_resource_attributes: true' | ''                            | ''",
 			"-        | central      | 'otel:\n  otel.exporter.otlp.metrics.endpoint: http://localhost:4317'   | GrpcClient                    | ''",
-			"-        | central-noop | ''                                                                     | GrpcClient                    | ''",
+			"-        | central-off-metrics | ''                                                                     | GrpcClient                    | ''",
 			"-        | central-off  | ''                                                                     | GrpcClient                    | ''",
 			"-        | headers-only | ''                                                                     | GrpcClient                    | ''",
 			"enrolled | none         | ''                                                                     | HttpProtobufClient            | https://central.example.com/v1/metrics",
 			"enrolled | none         | 'otel:\n  otel.exporter.otlp.metrics.endpoint: http://localhost:4317'   | HttpProtobufClient,GrpcClient | https://central.example.com/v1/metrics",
-			"enrolled | otel-only    | ''                                                                     | HttpProtobufClient            | https://metrics.example.com/override",
+			"enrolled | metrics-only | ''                                                                     | HttpProtobufClient            | https://metrics.example.com/override",
 			"enrolled | central-off  | ''                                                                     | GrpcClient                    | ''" }
 	)
 	void testTheDefaultDestinationAppliesOnlyWithoutCentralAndWithoutOtel(
@@ -411,12 +411,11 @@ class AgentContextTest {
 	) throws IOException {
 		final String centralYaml = switch (central) {
 			case "central" -> CENTRAL;
-			case "central-noop" -> CENTRAL + "  otel:\n    otel.exporter.otlp.metrics.protocol: noop\n";
+			case "central-off-metrics" -> CENTRAL + "  metrics:\n    enabled: false\n";
 			case "central-off" -> CENTRAL.replace("enabled: true", "enabled: false");
 			case "headers-only" ->
 				"central:\n  enabled: true\n  url: https://central.example.com\n  headers:\n    X-Site: lab\n";
-			case "otel-only" ->
-				"central:\n  otel:\n    otel.exporter.otlp.metrics.endpoint: https://metrics.example.com/override\n";
+			case "metrics-only" -> "central:\n  metrics:\n    endpoint: https://metrics.example.com/override\n";
 			default -> "";
 		};
 		Files.writeString(configDirectory.resolve("metricshub.yaml"), centralYaml + otel + "\n");
@@ -447,10 +446,6 @@ class AgentContextTest {
 					assertEquals(centralEndpoint, ((HttpProtobufClient) built.get(0)).getUri().toString());
 					assertTrue(agentContext.getAgentConfig().getCentral().isEnabled(), "a central: block without enabled");
 				}
-				assertEquals(
-					otel.contains("append_resource_attributes"),
-					agentContext.getMetricsExporter().isAppendResourceAttributes()
-				);
 			} finally {
 				agentContext.close();
 			}
