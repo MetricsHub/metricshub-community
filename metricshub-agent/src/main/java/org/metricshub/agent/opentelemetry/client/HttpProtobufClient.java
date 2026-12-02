@@ -102,6 +102,16 @@ public class HttpProtobufClient extends AbstractOtelClient {
 		this.credentialHeaders = credentialHeaders;
 		this.invalidateCredential = invalidateCredential;
 		resolveEndpoint();
+		// A header the HTTP client refuses (Host, Content-Length, ...) would fail each send: refused now instead
+		final HttpRequest.Builder probe = HttpRequest.newBuilder(uri);
+		headers.forEach((key, value) -> {
+			try {
+				probe.header(key, value);
+			} catch (IllegalArgumentException e) {
+				// Never the value, nor the cause that may quote it: it may hold a credential
+				throw new IllegalStateException("The HTTP client cannot send the header %s.".formatted(key));
+			}
+		});
 		this.client = createHttpClient();
 	}
 

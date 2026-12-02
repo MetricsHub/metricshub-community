@@ -105,6 +105,10 @@ public abstract class AbstractOtelClient implements IOtelClient {
 				e
 			);
 		}
+		// URL accepts http:///v1/metrics, which no request can be sent to
+		if (uri.getHost() == null) {
+			throw new IllegalStateException("No host in endpoint: %s".formatted(endpoint));
+		}
 	}
 
 	/**

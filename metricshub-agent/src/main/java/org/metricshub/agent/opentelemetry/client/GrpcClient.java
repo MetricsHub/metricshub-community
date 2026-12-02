@@ -123,7 +123,8 @@ public class GrpcClient extends AbstractOtelClient {
 	@Override
 	public void send(final ExportMetricsServiceRequest request, final LogContextSetter logContextSetter) {
 		final long startTime = System.currentTimeMillis();
-		asyncStub.export(request, new StreamObserver<>() {
+		// The timeout bounds each export: an RPC never answered would otherwise stay open, one more at each collect
+		asyncStub.withDeadlineAfter(timeout, TimeUnit.SECONDS).export(request, new StreamObserver<>() {
 			@Override
 			public void onNext(ExportMetricsServiceResponse response) {
 				logContextSetter.setContext();

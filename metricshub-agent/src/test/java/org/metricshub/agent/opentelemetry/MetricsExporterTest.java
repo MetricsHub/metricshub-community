@@ -32,7 +32,10 @@ import io.opentelemetry.proto.resource.v1.Resource;
 import java.io.IOException;
 import java.io.StringWriter;
 import java.io.UncheckedIOException;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.HashMap;
@@ -795,6 +798,33 @@ class MetricsExporterTest {
 		// otel/a was built before the refusal: shut down too
 		final HttpProtobufClient a = (HttpProtobufClient) builder.build().getClients().get(1);
 		assertTrue(a.getExecutorService().isShutdown());
+	}
+
+	@Test
+	void withDestinations_shouldEndAGrpcExportNeverAnsweredAtItsTimeout() throws Exception {
+		// Accepts the connection and never answers
+		try (ServerSocket silent = new ServerSocket(0, 50, InetAddress.getLoopbackAddress())) {
+			final Thread accepting = Thread.ofVirtual().start(() -> {
+				try (Socket held = silent.accept()) {
+					Thread.sleep(30_000);
+				} catch (Exception e) {
+					// The test is over
+				}
+			});
+			final Map<String, String> grpc = new HashMap<>();
+			grpc.put(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT, "http://127.0.0.1:" + silent.getLocalPort());
+			grpc.put(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_TIMEOUT, "1");
+			final MetricsExporter exporter = MetricsExporter.builder().withDestinations(Map.of("otel/lab", grpc), 1).build();
+			try {
+				// The client sets the log context when the RPC ends
+				final CountDownLatch ended = new CountDownLatch(1);
+				exporter.export(List.of(ResourceMetrics.getDefaultInstance()), List.of(), ended::countDown);
+				assertTrue(ended.await(10, TimeUnit.SECONDS), "the export ends at its 1 s deadline");
+			} finally {
+				exporter.shutdown();
+				accepting.interrupt();
+			}
+		}
 	}
 
 	@Test
