@@ -93,6 +93,9 @@ public class AgentConfig {
 	/** An HTTP header name: a token of RFC 9110. */
 	private static final Pattern HEADER_NAME = Pattern.compile("[!#$%&'*+.^_`|~0-9A-Za-z-]+");
 
+	/** A URI scheme (RFC 3986): {@code file:/tmp}, {@code grpc://x}; not {@code host:4317}, a host and its port. */
+	private static final Pattern URI_SCHEME = Pattern.compile("^[A-Za-z][A-Za-z0-9+.-]*:(?!\\d)");
+
 	private static final List<String> OTEL_DESTINATION_KEYS = List.of(
 		OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_PROTOCOL,
 		OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT,
@@ -271,7 +274,7 @@ public class AgentConfig {
 			case OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT -> {
 				final String lowerCase = text.toLowerCase(Locale.ROOT);
 				yield text.isEmpty() ||
-					((!lowerCase.contains("://") || lowerCase.startsWith("http://") || lowerCase.startsWith("https://")) &&
+					((!URI_SCHEME.matcher(text).find() || lowerCase.startsWith("http://") || lowerCase.startsWith("https://")) &&
 						isValidEndpoint(text));
 			}
 			// name=value pairs separated by commas, each name a valid header name: a pair without '=' is never dropped

@@ -385,6 +385,8 @@ class AgentContextTest {
 			"'otel/lab:\n  otel.exporter.otlp.metrics.endpoint: http://127.0.0.1:1/v1/metrics\n  otel.exporter.otlp.metrics.headers: Bearer secret-token'                     | 'otel/lab.otel.exporter.otlp.metrics.headers: invalid value'",
 			"'otel/lab:\n  otel.exporter.otlp.metrics.endpoint: http://127.0.0.1:1/v1/metrics\n  otel.exporter.otlp.metrics.headers: Bad Name=secret-token'                   | 'otel/lab.otel.exporter.otlp.metrics.headers: invalid value'",
 			"'otel/lab:\n  otel.exporter.otlp.metrics.endpoint: grpc://collector:4317'                  | 'otel/lab.otel.exporter.otlp.metrics.endpoint: invalid value'",
+			"'otel/lab:\n  otel.exporter.otlp.metrics.endpoint: file:/tmp'                              | 'otel/lab.otel.exporter.otlp.metrics.endpoint: invalid value'",
+			"'otel/lab:\n  otel.exporter.otlp.metrics.endpoint: mailto:user@example.com'                | 'otel/lab.otel.exporter.otlp.metrics.endpoint: invalid value'",
 			"'otel/lab:\n  otel.exporter.otlp.metrics.protocol: http/protobuf\n  otel.exporter.otlp.metrics.endpoint: http:///v1/metrics' | 'otel/lab.otel.exporter.otlp.metrics.endpoint: invalid value'",
 			"'otel/lab:\n  otel.exporter.otlp.metrics.protocol: http/protobuf\n  otel.exporter.otlp.metrics.endpoint: http://127.0.0.1:1/v1/metrics\n  otel.exporter.otlp.metrics.headers: Host=secret-token' | 'otel/lab: the metrics destination cannot be built: The HTTP client cannot send the header Host'",
 			"'otel/lab:\n  otel.exporter.otlp.metrics.protocol: grpc'                                    | 'otel/lab: otel.exporter.otlp.metrics.endpoint is required'",
@@ -410,6 +412,7 @@ class AgentContextTest {
 		final AgentConfig config = AgentContext.newAgentConfigObjectMapper(extensionManager).readValue("""
 			otel/zeta:
 			  otel.exporter.otlp.metrics.protocol: noop
+			  otel.exporter.otlp.metrics.endpoint: collector:4317
 			unknownKey: 1
 			otel/alpha:
 			  otel.exporter.otlp.metrics.protocol: http/protobuf
