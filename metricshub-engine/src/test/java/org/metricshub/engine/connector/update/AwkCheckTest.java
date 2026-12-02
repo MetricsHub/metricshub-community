@@ -346,6 +346,7 @@ class AwkCheckTest {
 			  i: '= documented * 2 # documented = the column 2'
 			  j: = ($ spaced = 2) spaced
 			  k: = (nested[parts[1]] = 2) nested[$1]
+			  l: '= missing[1] # split("x", missing)'
 			""")));
 		final String unknown = "EXPRESSION_UNKNOWN_NAME " + MAPPING + "attributes.";
 		assertEquals(
@@ -355,7 +356,8 @@ class AwkCheckTest {
 				unknown + "g 'quoted'",
 				unknown + "h 'used'",
 				unknown + "i 'documented'",
-				unknown + "j 'spaced'"
+				unknown + "j 'spaced'",
+				unknown + "l 'missing'"
 			),
 			lines(findings)
 		);

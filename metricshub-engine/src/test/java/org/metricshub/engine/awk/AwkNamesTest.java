@@ -46,6 +46,9 @@ class AwkNamesTest {
 		assertTrue(AwkNames.holdsReference("${source::x}"));
 		assertTrue(AwkNames.holdsReference("${file::3}"));
 		assertTrue(AwkNames.holdsReference("${attribute::id}"));
+		assertTrue(AwkNames.holdsReference("${resource.attribute::host.name}"));
+		assertTrue(AwkNames.holdsReference("${esc(json)::attribute::id}"));
+		assertFalse(AwkNames.holdsReference("${a.::x}"));
 		assertFalse(AwkNames.holdsReference("echo ${HOME}"));
 		assertFalse(AwkNames.holdsReference(null));
 	}

@@ -414,13 +414,13 @@ final class AwkCheck {
 
 	/**
 	 * Whether the expression fills the array itself: the array argument of <code>split</code>, <code>patsplit</code>
-	 * or a 3-argument <code>match</code>. A text test, outside the string literals.
+	 * or a 3-argument <code>match</code>. A text test, outside the string literals and the comments.
 	 */
 	private static boolean fillsArray(final String body, final String name) {
 		return Pattern.compile(
 			"\\b(?:split|patsplit|match)\\s*\\(.*,\\s*" + Pattern.quote(name) + "\\s*[,)]",
 			Pattern.DOTALL
-		).matcher(MappingExpression.withoutStringLiterals(body)).find();
+		).matcher(MappingExpression.code(body)).find();
 	}
 
 	/**
