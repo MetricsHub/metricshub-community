@@ -311,7 +311,7 @@ class MappingEvaluatorTest {
 	}
 
 	@Test
-	void globalsNotKeptBetweenValues() {
+	void globalsKeptForTheTable() {
 		final MappingEvaluator evaluator = new MappingEvaluator(
 			TelemetryManager.builder().build(),
 			connector(Map.of(), Map.of("scale", "2")),
@@ -320,9 +320,9 @@ class MappingEvaluatorTest {
 			0L,
 			null
 		);
-		final Map<String, String> expected = Map.of("count", "1", "scaled", "20", "seen", ":2");
-		assertEquals(expected, attributesOf(evaluator, "x"));
-		assertEquals(expected, attributesOf(evaluator, "y"));
+		// evaluated in key order: count, scaled, seen
+		assertEquals(Map.of("count", "1", "scaled", "20", "seen", "1:20"), attributesOf(evaluator, "x"));
+		assertEquals(Map.of("count", "2", "scaled", "200", "seen", "2:200"), attributesOf(evaluator, "y"));
 	}
 
 	@Test

@@ -54,6 +54,9 @@ import org.metricshub.engine.telemetry.TelemetryManager;
  * Evaluates the values of a mapping that start with <code>=</code> (AWK expressions) for one table on one thread. The
  * other values are left to the legacy {@link MappingProcessor}, through {@link #getLegacyMapping()}. Not thread-safe.
  * <p>
+ * Every value of the table runs on one AVM, which keeps the AWK global variables: what a value assigns, a later value
+ * of the same row or of a later row reads. A connector value starts as the initial value of its variable.
+ * <p>
  * A value that has no value (a function that cannot answer, a failed evaluation, an invalid or empty expression) is
  * left out of the result, except under <code>conditionalCollection</code> where it is the empty text. The logs never
  * hold a cell, a text source, a connector value or an exception message.
@@ -223,11 +226,8 @@ public class MappingEvaluator {
 			case EVAL:
 				extension.prepare(section == Section.ATTRIBUTES ? null : monitor, key);
 				try {
-					// The AVM keeps the globals from one evaluation to the next: each value starts without what another assigned
-					final AVM evaluatorAvm = avm();
-					evaluatorAvm.clearGlobals();
 					text = MappingExpression.toText(
-						evaluatorAvm.eval(expression.getExpression(), TableInputSource.ofRow(row, FIELD_SEPARATOR))
+						avm().eval(expression.getExpression(), TableInputSource.ofRow(row, FIELD_SEPARATOR))
 					);
 				} catch (Exception e) {
 					logFailure(section, key, e);
