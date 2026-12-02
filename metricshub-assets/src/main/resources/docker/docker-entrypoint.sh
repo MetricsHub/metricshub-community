@@ -14,20 +14,7 @@ copy_defaults() {
     fi
 }
 
-add_default_config() {
-    TARGET_FILE="$1"
-    DEFAULT_FILE="$2"
-
-    if [ ! -f "$TARGET_FILE" ]; then
-        echo "File $TARGET_FILE does not exist. Copying default configuration from $DEFAULT_FILE..."
-        cp "$DEFAULT_FILE" "$TARGET_FILE"
-    else
-        echo "File $TARGET_FILE already exists."
-    fi
-}
-
+# An empty volume receives the example (config/example), from which the agent generates metricshub.yaml
 copy_defaults "/opt/metricshub/lib/config" "/opt/metricshub/defaults/config"
-
-add_default_config "/opt/metricshub/lib/config/metricshub.yaml" "/opt/metricshub/defaults/config/metricshub-example.yaml"
 
 exec "$@"

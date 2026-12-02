@@ -22,6 +22,7 @@ package org.metricshub.agent.helper;
  */
 
 import static org.metricshub.agent.helper.AgentConstants.CONFIG_DIRECTORY_NAME;
+import static org.metricshub.agent.helper.AgentConstants.CONFIG_EXAMPLE_DIRECTORY_NAME;
 import static org.metricshub.agent.helper.AgentConstants.CONFIG_EXAMPLE_FILENAME;
 import static org.metricshub.agent.helper.AgentConstants.DEFAULT_CONFIG_FILENAME;
 import static org.metricshub.agent.helper.AgentConstants.FILE_PATH_FORMAT;
@@ -254,15 +255,15 @@ public class ConfigHelper {
 	 *   <li>If the user has configured the configDirectory via <em>--config=$Dir</em> then it is the chosen directory</li>
 	 *   <li>Else if <em>config/</em> path exists, the resulting directory is the one representing this path</li>
 	 *   <li>
-	 *        In any case we copy <em>config/metricshub-example.yaml</em> to the host file <em>config/metricshub.yaml</em>
-	 *        only if the configuration directory is empty
+	 *        In any case we copy <em>config/example/metricshub-example.yaml</em> to the host file <em>config/metricshub.yaml</em>
+	 *        only if the configuration directory holds no regular file
 	 *    </li>
 	 * </ol>
 	 *
 	 * The program fails if
 	 * <ul>
 	 *   <li>The configured directory path doesn't exist</li>
-	 *   <li>config/metricshub-example.yaml is not present</li>
+	 *   <li>The configuration directory holds no regular file and config/example/metricshub-example.yaml is not present</li>
 	 *   <li>If an I/O error occurs</li>
 	 * </ul>
 	 *
@@ -323,9 +324,10 @@ public class ConfigHelper {
 	}
 
 	/**
-	 * Generate the default configuration file if the configuration directory is empty.
-	 * This method copies the example configuration file to the configuration directory
-	 * if the directory is empty.
+	 * Generate the default configuration file if the configuration directory holds no regular file.
+	 * This method copies the example configuration file <em>config/example/metricshub-example.yaml</em>
+	 * to <em>metricshub.yaml</em> in the configuration directory. Packages that still ship the example
+	 * directly under <em>config</em> (MetricsHub Enterprise) are read from there.
 	 *
 	 * @param configDirectory Directory of the configuration files.
 	 *                        (e.g. /opt/metricshub/lib/config or %PROGRAMDATA%/metricshub/config)
@@ -341,16 +343,21 @@ public class ConfigHelper {
 			}
 		}
 
-		// Now we will proceed with a copy of the example file (e.g. metricshub-example.yaml to config/metricshub.yaml)
+		// Now we will proceed with a copy of the example file (config/example/metricshub-example.yaml to config/metricshub.yaml)
 		final var exampleConfigPath = ConfigHelper.getSubPath(
-			String.format(FILE_PATH_FORMAT, CONFIG_DIRECTORY_NAME, CONFIG_EXAMPLE_FILENAME)
+			String.format("%s/%s/%s", CONFIG_DIRECTORY_NAME, CONFIG_EXAMPLE_DIRECTORY_NAME, CONFIG_EXAMPLE_FILENAME)
 		);
+
+		// MetricsHub Enterprise packages still ship the example directly under config
+		final var sourceConfigPath = Files.exists(exampleConfigPath)
+			? exampleConfigPath
+			: ConfigHelper.getSubPath(String.format(FILE_PATH_FORMAT, CONFIG_DIRECTORY_NAME, CONFIG_EXAMPLE_FILENAME));
 
 		// The actual configuration file
 		final var targetConfigPath = configDirectory.resolve(DEFAULT_CONFIG_FILENAME);
 
 		// User has messed up the installation directory and deleted the example file
-		if (!Files.exists(exampleConfigPath)) {
+		if (!Files.exists(sourceConfigPath)) {
 			throw new IllegalStateException(
 				String.format(
 					"Cannot find '%s'. Please create the configuration file '%s' before starting the MetricsHub Agent.",
@@ -361,7 +368,7 @@ public class ConfigHelper {
 		}
 
 		// Copy the example configuration file to the configuration directory
-		Files.copy(exampleConfigPath, targetConfigPath, StandardCopyOption.REPLACE_EXISTING).toFile();
+		Files.copy(sourceConfigPath, targetConfigPath, StandardCopyOption.REPLACE_EXISTING).toFile();
 	}
 
 	/**

@@ -1,0 +1,43 @@
+#!/bin/sh
+# preinst script for APPLICATION_PACKAGE
+#
+# see: dh_installdeb(1)
+
+set -e
+
+# summary of how this script can be called:
+#        * <new-preinst> `install'
+#        * <new-preinst> `install' <old-version>
+#        * <new-preinst> `upgrade' <old-version>
+#        * <old-preinst> `abort-upgrade' <new-version>
+# for details, see https://www.debian.org/doc/debian-policy/ or
+# the debian-policy package
+
+package_type=deb
+COMMON_SCRIPTS
+LAUNCHER_AS_SERVICE_SCRIPTS
+
+case "$1" in
+    install|upgrade)
+if [ -n "$2" ]; then
+  :; LAUNCHER_AS_SERVICE_COMMANDS_UNINSTALL
+fi
+    ;;
+
+    abort-upgrade)
+    ;;
+
+    *)
+        echo "preinst called with unknown argument \`$1'" >&2
+        exit 1
+    ;;
+esac
+
+# Older packages shipped the example as lib/config/metricshub-example.yaml, which the agent loaded as
+# configuration. This package ships it under lib/config/example and dpkg removes the old file: keep the file
+# in use (edited or not) as metricshub.yaml so that the agent monitors the same resources
+if [ "$1" = "upgrade" ] && [ -f /opt/metricshub/lib/config/metricshub-example.yaml ] && [ ! -e /opt/metricshub/lib/config/metricshub.yaml ]; then
+  cp -p /opt/metricshub/lib/config/metricshub-example.yaml /opt/metricshub/lib/config/metricshub.yaml
+fi
+
+exit 0

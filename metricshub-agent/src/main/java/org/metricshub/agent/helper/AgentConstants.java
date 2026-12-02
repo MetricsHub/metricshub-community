@@ -55,6 +55,11 @@ public class AgentConstants {
 	 */
 	public static final String CONFIG_EXAMPLE_FILENAME = PRODUCT_CODE + "-example.yaml";
 	/**
+	 * Directory of the configuration example, under the configuration directory: the YAML provider only loads
+	 * the files at the top of the configuration directory, so the example is never loaded as configuration
+	 */
+	public static final String CONFIG_EXAMPLE_DIRECTORY_NAME = "example";
+	/**
 	 * Default configuration filename
 	 */
 	public static final String DEFAULT_CONFIG_FILENAME = PRODUCT_CODE + ".yaml";
