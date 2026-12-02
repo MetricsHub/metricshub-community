@@ -27,7 +27,22 @@ class MappingValueReplacementTest {
 			MappingValueReplacement.isMappingValue("resourceGroups.g.resources.r1.monitors.cpu.simple.mapping.metrics.m")
 		);
 
+		// A resource or a monitor named like a reserved key
+		assertTrue(MappingValueReplacement.isMappingValue("monitors.sources.discovery.mapping.metrics.label"));
+		assertTrue(MappingValueReplacement.isMappingValue("monitors.computes.collect.mapping.attributes.id"));
+		assertTrue(MappingValueReplacement.isMappingValue("resources.variables.monitors.cpu.simple.mapping.metrics.m"));
+		assertTrue(
+			MappingValueReplacement.isMappingValue(
+				"resourceGroups.sources.resources.r1.monitors.variables.simple.mapping.metrics.m"
+			)
+		);
+
 		assertFalse(MappingValueReplacement.isMappingValue("monitors.cpu.discovery.sources.s.computes[0].exclude"));
+		assertFalse(
+			MappingValueReplacement.isMappingValue(
+				"monitors.sources.simple.sources.raw.variables.monitors.a.collect.mapping.metrics.x"
+			)
+		);
 		assertFalse(MappingValueReplacement.isMappingValue("monitors.cpu.discovery.mapping.source"));
 		assertFalse(MappingValueReplacement.isMappingValue("constants.X"));
 		// Nested keys of a script's variables that look like a mapping path

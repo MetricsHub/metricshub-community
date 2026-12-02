@@ -40,11 +40,12 @@ final class MappingValueReplacement {
 
 	/**
 	 * The path of a mapping value, in a connector or in the <code>monitors</code> of <code>metricshub.yaml</code>
-	 * (under a resource, itself maybe under a resource group); never inside a source, a compute or the
-	 * <code>variables</code> of a script, whatever their nested keys.
+	 * (under a resource, itself maybe under a resource group); never inside the sources of a job (their computes, the
+	 * <code>variables</code> of a script), whatever their nested keys. A resource or a monitor may be named
+	 * <code>sources</code>, <code>computes</code> or <code>variables</code>.
 	 */
 	private static final Pattern MAPPING_VALUE_PATH = Pattern.compile(
-		"^(?!.*\\.(?:sources|computes|variables)\\..*\\.mapping\\.)" +
+		"^(?!.*\\.(?:discovery|collect|simple)\\.sources\\.)" +
 			"(?:resourceGroups\\..+?\\.)?(?:resources\\..+?\\.)?monitors\\..+?\\.(?:discovery|collect|simple)\\.mapping\\." +
 			"(?:attributes|metrics|conditionalCollection|legacyTextParameters)\\..+$"
 	);
