@@ -232,7 +232,7 @@
         "resetMetricTime" : false,
         "value" : "ON",
         "previousValue" : null,
-        "stateSet" : [ "false", "true", "suspended" ],
+        "stateSet" : [ "off", "on", "suspended" ],
         "type" : "StateSetMetric",
         "updated" : true
       },
@@ -294,7 +294,7 @@
         "resetMetricTime" : false,
         "value" : "SUSPENDED",
         "previousValue" : null,
-        "stateSet" : [ "false", "true", "suspended" ],
+        "stateSet" : [ "off", "on", "suspended" ],
         "type" : "StateSetMetric",
         "updated" : true
       },

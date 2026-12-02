@@ -72,8 +72,8 @@ metrics:
     description: Blade power state.
     type:
       stateSet:
-      - off
-      - on
+      - "off"
+      - "on"
       - suspended
 
   metricshub.connector.status:
