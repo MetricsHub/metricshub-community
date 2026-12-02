@@ -54,6 +54,7 @@ import org.metricshub.agent.deserialization.PostConfigDeserializer;
 import org.metricshub.agent.deserialization.TrackingDeserializationProblemHandler;
 import org.metricshub.agent.helper.ConfigHelper;
 import org.metricshub.agent.helper.PostConfigDeserializeHelper;
+import org.metricshub.engine.connector.parser.EnvironmentProcessor;
 import org.metricshub.engine.extension.ExtensionManager;
 import org.metricshub.web.AgentContextHolder;
 import org.metricshub.web.dto.ConfigurationFile;
@@ -528,7 +529,9 @@ public class ConfigurationFilesService {
 		try {
 			final var mapper = AgentContext.newAgentConfigObjectMapper(agentContext.getExtensionManager());
 			mapper.addHandler(tracking);
-			mapper.readValue(content, AgentConfig.class);
+			// Substituted once, as the startup does before it reads the configuration; on the text, so that the errors keep
+			// their line numbers
+			mapper.readValue(new EnvironmentProcessor().performEnvReplacements(content), AgentConfig.class);
 			return Validation.ok(fileName);
 		} catch (JsonProcessingException e) {
 			enrichErrors(deserializationFailure, e);

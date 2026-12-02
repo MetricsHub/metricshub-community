@@ -52,7 +52,6 @@ import org.metricshub.agent.helper.AgentConstants;
 import org.metricshub.agent.opentelemetry.OtelConfigConstants;
 import org.metricshub.engine.common.helpers.JsonHelper;
 import org.metricshub.engine.common.helpers.MetricsHubConstants;
-import org.metricshub.engine.connector.parser.EnvironmentProcessor;
 import org.metricshub.engine.deserialization.TimeDeserializer;
 import org.springframework.core.io.ClassPathResource;
 
@@ -262,10 +261,8 @@ public class AgentConfig {
 		if (value == null || !value.isValueNode() || value.isNull()) {
 			throw new IllegalArgumentException("%s.%s must be a value.".formatted(block, key));
 		}
-		final String setting = value.asText().trim();
-		// Checked as substituted, as at startup where the merged configuration is substituted before it is read: the web
-		// UI validates a file as written. Kept as read: substituted once, never twice
-		final String text = new EnvironmentProcessor().performEnvReplacements(setting);
+		// Already substituted by the caller, once: the startup and the web UI's validation of a file
+		final String text = value.asText().trim();
 		final boolean valid = switch (key) {
 			case OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_PROTOCOL -> OTEL_DESTINATION_PROTOCOLS.contains(text);
 			// Without a scheme, the client prepends https://; any other scheme would be read as a host. Schemes ignore case
@@ -296,7 +293,7 @@ public class AgentConfig {
 					: "%s.%s: invalid value '%s'.".formatted(block, key, text)
 			);
 		}
-		return setting;
+		return text;
 	}
 
 	/**
