@@ -1128,7 +1128,7 @@ monitors:
           id: $2
         metrics:
           hw.vm.vcpu.count: $3
-          hw.vm.power_state: $4
+          hw.power_state{hw.type="vm"}: $4
 translations:
   LUNStatusTranslationTable:
     alive: ok

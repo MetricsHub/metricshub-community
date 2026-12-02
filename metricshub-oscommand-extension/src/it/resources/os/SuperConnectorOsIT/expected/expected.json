@@ -52010,15 +52010,17 @@
         "type" : "NumberMetric",
         "updated" : true
       },
-      "hw.vm.power_state" : {
-        "name" : "hw.vm.power_state",
+      "hw.power_state{hw.type=\"vm\"}" : {
+        "name" : "hw.power_state{hw.type=\"vm\"}",
         "collectTime" : 1709803030590,
         "previousCollectTime" : null,
-        "attributes" : { },
+        "attributes" : {
+          "hw.type" : "vm"
+        },
         "resetMetricTime" : false,
-        "value" : "SUSPENDED",
+        "value" : "suspended",
         "previousValue" : null,
-        "stateSet" : [ "false", "true", "suspended" ],
+        "stateSet" : [ "off", "on", "suspended" ],
         "type" : "StateSetMetric",
         "updated" : true
       }
@@ -52055,15 +52057,17 @@
         "type" : "NumberMetric",
         "updated" : true
       },
-      "hw.vm.power_state" : {
-        "name" : "hw.vm.power_state",
+      "hw.power_state{hw.type=\"vm\"}" : {
+        "name" : "hw.power_state{hw.type=\"vm\"}",
         "collectTime" : 1709803030590,
         "previousCollectTime" : null,
-        "attributes" : { },
+        "attributes" : {
+          "hw.type" : "vm"
+        },
         "resetMetricTime" : false,
-        "value" : "ON",
+        "value" : "on",
         "previousValue" : null,
-        "stateSet" : [ "false", "true", "suspended" ],
+        "stateSet" : [ "off", "on", "suspended" ],
         "type" : "StateSetMetric",
         "updated" : true
       }
@@ -52100,15 +52104,17 @@
         "type" : "NumberMetric",
         "updated" : true
       },
-      "hw.vm.power_state" : {
-        "name" : "hw.vm.power_state",
+      "hw.power_state{hw.type=\"vm\"}" : {
+        "name" : "hw.power_state{hw.type=\"vm\"}",
         "collectTime" : 1709803030590,
         "previousCollectTime" : null,
-        "attributes" : { },
+        "attributes" : {
+          "hw.type" : "vm"
+        },
         "resetMetricTime" : false,
-        "value" : "OFF",
+        "value" : "on",
         "previousValue" : null,
-        "stateSet" : [ "false", "true", "suspended" ],
+        "stateSet" : [ "off", "on", "suspended" ],
         "type" : "StateSetMetric",
         "updated" : true
       }

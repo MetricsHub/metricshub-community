@@ -8,7 +8,7 @@ BEGIN {
 
     # VM  Collect
     # VM  COLLECT;DeviceID;vCPUs;PowerState
-    print "COLLECT;weil;2;SUSPENDED;"
-    print "COLLECT;weil2;8;ON;"
-    print "COLLECT;weil3;4;OFF;"
+    print "COLLECT;weil;2;suspended;"
+    print "COLLECT;weil2;8;on;"
+    print "COLLECT;weil3;4;on;"
 }
