@@ -91,10 +91,15 @@ if [ "$1" -gt 1 ]; then
   # Never fail here: systemd refuses to disable the linked unit that JDK 21 builds created
   systemctl stop 'metricshub-*-service.service' || :
   # Older packages shipped the example as lib/config/metricshub-example.yaml, which the agent loaded as
-  # configuration. This package ships it under lib/config/example and rpm removes the old file: keep the file
-  # in use (edited or not) as metricshub.yaml so that the agent monitors the same resources
-  if [ -f APPLICATION_DIRECTORY/lib/config/metricshub-example.yaml ] && [ ! -e APPLICATION_DIRECTORY/lib/config/metricshub.yaml ]; then
-    cp -p APPLICATION_DIRECTORY/lib/config/metricshub-example.yaml APPLICATION_DIRECTORY/lib/config/metricshub.yaml
+  # configuration, merged with the other files. This package ships it under lib/config/example and rpm removes
+  # the old file: keep the file in use (edited or not) so that the agent monitors the same resources, as
+  # metricshub.yaml when there is none, else as metricshub-example-preserved.yaml (delete it to stop merging it)
+  if [ -f APPLICATION_DIRECTORY/lib/config/metricshub-example.yaml ]; then
+    if [ ! -e APPLICATION_DIRECTORY/lib/config/metricshub.yaml ]; then
+      cp -p APPLICATION_DIRECTORY/lib/config/metricshub-example.yaml APPLICATION_DIRECTORY/lib/config/metricshub.yaml
+    elif [ ! -e APPLICATION_DIRECTORY/lib/config/metricshub-example-preserved.yaml ]; then
+      cp -p APPLICATION_DIRECTORY/lib/config/metricshub-example.yaml APPLICATION_DIRECTORY/lib/config/metricshub-example-preserved.yaml
+    fi
   fi
 fi
 
