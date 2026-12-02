@@ -87,6 +87,11 @@
     <CustomAction Id="WixQuietExecEncryptInit_Cmd" Property="WixQuietExecCmdLine" Value="&quot;[INSTALLDIR]metricshub-encrypt.exe&quot; init-key-store" />
     <CustomAction Id="WixQuietExecEncryptInit" BinaryKey="WixCA" DllEntry="WixQuietExec" Execute="immediate" Return="ignore"/>
 
+    <!-- Drop every explicit entry of the KeyStore: every rewrite copies its ACL, turning the entries inherited from
+         ProgramData (BUILTIN\Users read) into explicit ones that the restriction below would otherwise keep -->
+    <CustomAction Id="WixQuietExecResetKeyStoreAcl_Cmd" Property="WixQuietExecCmdLine" Value="&quot;icacls&quot; &quot;[CommonAppDataFolder]MetricsHub\security\metricshub-keystore.p12&quot; /reset" />
+    <CustomAction Id="WixQuietExecResetKeyStoreAcl" BinaryKey="WixCA" DllEntry="WixQuietExec" Execute="immediate" Return="ignore"/>
+
     <!-- Restrict the KeyStore to SYSTEM and Administrators (SIDs, any Windows language) -->
     <CustomAction Id="WixQuietExecSetAdminRightsToKeyStore_Cmd" Property="WixQuietExecCmdLine" Value="&quot;icacls&quot; &quot;[CommonAppDataFolder]MetricsHub\security\metricshub-keystore.p12&quot; /inheritance:r /grant:r *S-1-5-18:F *S-1-5-32-544:F" />
     <CustomAction Id="WixQuietExecSetAdminRightsToKeyStore" BinaryKey="WixCA" DllEntry="WixQuietExec" Execute="immediate" Return="ignore"/>
@@ -139,7 +144,9 @@
       <RemoveExistingProducts Before="CostInitialize"/>
       <Custom Action="JpFindRelatedProducts" After="FindRelatedProducts"/>
       <Custom Action="WixQuietExecEncryptInit_Cmd" Before="WixQuietExecEncryptInit"/>
-      <Custom Action="WixQuietExecEncryptInit" Before="WixQuietExecSetAdminRightsToKeyStore_Cmd"/>
+      <Custom Action="WixQuietExecEncryptInit" Before="WixQuietExecResetKeyStoreAcl_Cmd"/>
+      <Custom Action="WixQuietExecResetKeyStoreAcl_Cmd" Before="WixQuietExecResetKeyStoreAcl"/>
+      <Custom Action="WixQuietExecResetKeyStoreAcl" Before="WixQuietExecSetAdminRightsToKeyStore_Cmd"/>
       <Custom Action="WixQuietExecSetAdminRightsToKeyStore_Cmd" Before="WixQuietExecSetAdminRightsToKeyStore"/>
       <Custom Action="WixQuietExecSetAdminRightsToKeyStore" After="InstallFinalize"/>
     </InstallExecuteSequence>
