@@ -90,8 +90,14 @@ public class AgentConfig {
 
 	private static final Pattern OTEL_DESTINATION_ID = Pattern.compile("[A-Za-z0-9][A-Za-z0-9_-]{0,63}");
 
-	/** An HTTP header name: a token of RFC 9110. */
-	private static final Pattern HEADER_NAME = Pattern.compile("[!#$%&'*+.^_`|~0-9A-Za-z-]+");
+	/**
+	 * A header name both protocols send: an RFC 9110 token that gRPC metadata accepts as text, never ending with
+	 * {@code -bin}, which gRPC sends as binary.
+	 */
+	private static final Pattern HEADER_NAME = Pattern.compile("(?i)(?![0-9A-Za-z._-]*-bin$)[0-9A-Za-z._-]+");
+
+	/** A header value both protocols send: printable ASCII, from the space to the tilde. */
+	private static final Pattern HEADER_VALUE = Pattern.compile("[ -~]*");
 
 	/**
 	 * An endpoint without a scheme: a host (RFC 3986 reg-name or bracketed IPv6), an optional port, an optional path.
@@ -289,7 +295,9 @@ public class AgentConfig {
 					.map(String::trim)
 					.filter(pair -> !pair.isEmpty())
 					.allMatch(
-						pair -> pair.indexOf('=') > 0 && HEADER_NAME.matcher(pair.substring(0, pair.indexOf('=')).trim()).matches()
+						pair -> pair.indexOf('=') > 0 &&
+							HEADER_NAME.matcher(pair.substring(0, pair.indexOf('=')).trim()).matches() &&
+							HEADER_VALUE.matcher(pair.substring(pair.indexOf('=') + 1).trim()).matches()
 					);
 			case OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_TIMEOUT ->
 				isAtLeastOne(() -> TimeDeserializer.interpretValueOf(text));

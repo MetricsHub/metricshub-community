@@ -31,6 +31,7 @@ import io.opentelemetry.proto.metrics.v1.ScopeMetrics;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.URI;
+import java.net.URL;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -314,6 +315,20 @@ public class MetricsExporter {
 			final int threads = poolSize == null ? jobPoolSize : Integer.parseInt(poolSize);
 			final AbstractOtelClient client;
 			try {
+				if (!OtelConfigConstants.HTTP_PROTOBUF.equals(protocol)) {
+					final URL url = AbstractOtelClient.toUrl(endpoint);
+					// gRPC targets a host and a port: the channel would drop the rest, a credential in it included
+					if (
+						url.getUserInfo() != null ||
+							url.getQuery() != null ||
+							url.getRef() != null ||
+							!(url.getPath().isEmpty() || "/".equals(url.getPath()))
+					) {
+						throw new IllegalArgumentException(
+							"a gRPC endpoint is a host and a port, without a path, a query or user information"
+						);
+					}
+				}
 				client = OtelConfigConstants.HTTP_PROTOBUF.equals(protocol)
 					? HttpProtobufClient.builder()
 						.withName(name)
