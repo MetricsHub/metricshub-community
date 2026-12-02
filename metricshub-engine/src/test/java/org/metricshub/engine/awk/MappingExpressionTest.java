@@ -112,24 +112,7 @@ class MappingExpressionTest {
 	}
 
 	@Test
-	void wholeValueRule() {
-		assertWholeValue("= computePowerShareRatio($4)", "computePowerShareRatio");
-		assertWholeValue("= computePowerShareRatio($1 > 0 ? $1 : 0)", "computePowerShareRatio");
-		// AWK comments after the call
-		assertWholeValue("= computePowerShareRatio($2) # vCPUs", "computePowerShareRatio");
-		assertWholeValue("= computePowerShareRatio($2) # a\n", "computePowerShareRatio");
-		assertNotWholeValue("= computePowerShareRatio($2) + 1 # c", "computePowerShareRatio");
-		// A comment that holds a parenthesis, a string that holds a parenthesis and a #
-		assertWholeValue("= computePowerShareRatio($2) # see rate()", "computePowerShareRatio");
-		assertWholeValue("= computePowerShareRatio(int(length($1))) # (x)", "computePowerShareRatio");
-		assertWholeValue("= computePowerShareRatio($1 \")# \" $2)", "computePowerShareRatio");
-		assertNotWholeValue("= computePowerShareRatio($2) + 1 # see rate()", "computePowerShareRatio");
-
-		assertNotWholeValue("= computePowerShareRatio($4) * 2", "computePowerShareRatio");
-		assertNotWholeValue("= (computePowerShareRatio($4))", "computePowerShareRatio");
-		assertNotWholeValue("= computePowerShareRatio(rate($5))", "computePowerShareRatio");
-		assertNotWholeValue("= ($1 ~ /\"/) + computePowerShareRatio($2) + ($3 ~ /\"/)", "computePowerShareRatio");
-
+	void stateFunctionsAnyArithmetic() {
 		// fakeCounter and accumulate keep their total under an id: any arithmetic around them
 		for (final String value : new String[] {
 			"= fakeCounter($5) / 1000",
@@ -137,30 +120,10 @@ class MappingExpressionTest {
 			"= $1 ? accumulate($2) : 0",
 			"= fakeCounter(rate($5))",
 			"= accumulate($1, \"in\") + accumulate($2, \"out\")" }) {
-			final MappingExpression expression = MappingExpression.of(true, value);
-			assertEquals(Kind.EVAL, expression.getKind(), value);
-			assertNull(expression.getFunction(), value);
+			assertEquals(Kind.EVAL, MappingExpression.of(true, value).getKind(), value);
 		}
-
-		final MappingExpression text = MappingExpression.of(true, "= \"computePowerShareRatio(\" $1");
-		assertEquals(Kind.EVAL, text.getKind());
-		assertNull(text.getFunction());
-		final MappingExpression rate = MappingExpression.of(true, "= rate($1) * 8");
-		assertEquals(Kind.EVAL, rate.getKind());
-		assertNull(rate.getFunction());
-	}
-
-	private static void assertWholeValue(final String value, final String function) {
-		final MappingExpression expression = MappingExpression.of(true, value);
-		assertEquals(Kind.EVAL, expression.getKind(), value);
-		assertEquals(function, expression.getFunction(), value);
-	}
-
-	private static void assertNotWholeValue(final String value, final String function) {
-		final MappingExpression expression = MappingExpression.of(true, value);
-		assertEquals(Kind.INVALID, expression.getKind(), value);
-		assertEquals(Problem.NOT_WHOLE_VALUE, expression.getProblem(), value);
-		assertEquals(function, expression.getFunction(), value);
+		// The power share is a rule of the hardware extension
+		assertInvalid(true, "= computePowerShareRatio($1)", Problem.UNKNOWN_FUNCTION);
 	}
 
 	@Test
@@ -220,11 +183,5 @@ class MappingExpressionTest {
 			"\"_\" / 2 / 3" }) {
 			assertEquals(division, MappingExpression.code(division));
 		}
-	}
-
-	@Test
-	void withoutStringLiterals() {
-		assertEquals(" $2", MappingExpression.withoutStringLiterals("\"a$1b\" $2"));
-		assertEquals(" $3", MappingExpression.withoutStringLiterals("\"a\\\"$1\" $3"));
 	}
 }

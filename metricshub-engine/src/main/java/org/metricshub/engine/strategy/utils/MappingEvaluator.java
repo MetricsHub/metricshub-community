@@ -179,8 +179,7 @@ public class MappingEvaluator {
 	 * @param row     The row of the table
 	 * @param monitor The monitor, <code>null</code> while attributes are evaluated
 	 * @return a new map holding the values that have one, the empty text for a <code>conditionalCollection</code>
-	 *         value that has none; under {@link Section#METRICS}, <code>__&lt;key&gt;.raw_power_share</code> for a
-	 *         <code>computePowerShareRatio</code> value
+	 *         value that has none
 	 */
 	public Map<String, String> evaluate(final Section section, final List<String> row, final Monitor monitor) {
 		final Map<String, String> result = new HashMap<>();
@@ -191,12 +190,6 @@ public class MappingEvaluator {
 				result.put(key, text);
 			} else if (section == Section.CONDITIONAL_COLLECTION) {
 				result.put(key, "");
-			}
-			if (section == Section.METRICS && entry.getValue().getKind() == Kind.EVAL) {
-				final String share = MappingExpression.toText(extension.getPowerShare());
-				if (share != null) {
-					result.put(MappingFunctions.powerShareName(key), share);
-				}
 			}
 		}
 		return result;
@@ -271,15 +264,11 @@ public class MappingEvaluator {
 	}
 
 	/**
-	 * Logs a failed evaluation: nothing for {@link NoValue#POWER_SHARE}, WARN once for
-	 * {@link NoValue#SECOND_STATE_CALL}, DEBUG for another {@link NoValue} or a strict number error, WARN once for any
+	 * Logs a failed evaluation: WARN once for {@link NoValue#SECOND_STATE_CALL}, DEBUG for another {@link NoValue} or a strict number error, WARN once for any
 	 * other exception.
 	 */
 	private void logFailure(final Section section, final String key, final Exception failure) {
 		final NoValue noValue = find(failure, NoValue.class);
-		if (noValue == NoValue.POWER_SHARE) {
-			return;
-		}
 		if (noValue == NoValue.SECOND_STATE_CALL) {
 			warnOnce(section, key, "has no value: " + describe(failure));
 		} else if (noValue != null || find(failure, AwkNumberFormatException.class) != null) {

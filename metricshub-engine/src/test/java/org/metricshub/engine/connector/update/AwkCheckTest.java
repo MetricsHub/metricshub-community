@@ -198,23 +198,6 @@ class AwkCheckTest {
 	}
 
 	@Test
-	void stateFunctionNotWholeValue() throws IOException {
-		final List<ContentTypeFinding> findings = check(parse(discovery("""
-			attributes:
-			  id: $1
-			metrics:
-			  a: = fakeCounter($2) / 1000
-			  b: = computePowerShareRatio($2) * 2
-			  c: = computePowerShareRatio($2 / 1000)
-			""")));
-		assertEquals(
-			Set.of("STATE_FUNCTION_NOT_WHOLE_VALUE " + MAPPING + "metrics.b computePowerShareRatio"),
-			lines(findings)
-		);
-		assertEquals("= computePowerShareRatio(argument)", findings.get(0).expected());
-	}
-
-	@Test
 	void stateIds() throws IOException {
 		final List<ContentTypeFinding> findings = check(parse(discovery("""
 			attributes:

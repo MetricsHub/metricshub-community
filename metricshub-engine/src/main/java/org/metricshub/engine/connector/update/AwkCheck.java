@@ -366,14 +366,6 @@ final class AwkCheck {
 						"a value under metrics",
 						"a function of the metrics section"
 					);
-				case NOT_WHOLE_VALUE ->
-					add(
-						NONE,
-						location,
-						Rule.STATE_FUNCTION_NOT_WHOLE_VALUE,
-						"= " + expression.getFunction() + "(argument)",
-						expression.getFunction()
-					);
 				default -> {
 					add(NONE, location, Rule.EXPRESSION_SYNTAX, "one AWK expression", syntaxActual(expression.getProblem()));
 					// The compiler message: connector code, never run-time data

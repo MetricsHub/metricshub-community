@@ -60,25 +60,7 @@ public class MappingExtensionForJawk extends AbstractExtension {
 		"legacyPowerSupplyUtilization",
 		"rate",
 		"fakeCounter",
-		"accumulate",
-		"computePowerShareRatio"
-	);
-
-	/**
-	 * The functions that must be the whole value of a metric, with any arithmetic inside their argument.
-	 */
-	public static final Set<String> WHOLE_VALUE_FUNCTIONS = Set.of("computePowerShareRatio");
-
-	/**
-	 * The functions that keep a state on the monitor. <code>rate</code>, <code>fakeCounter</code> and
-	 * <code>accumulate</code> take an optional id (the key computed by default): two calls of one function with the
-	 * same id in an evaluation are refused.
-	 */
-	public static final Set<String> STATE_FUNCTIONS = Set.of(
-		"rate",
-		"fakeCounter",
-		"accumulate",
-		"computePowerShareRatio"
+		"accumulate"
 	);
 
 	private final TelemetryManager telemetryManager;
@@ -88,7 +70,6 @@ public class MappingExtensionForJawk extends AbstractExtension {
 	private Monitor monitor;
 	private String key;
 	private final Set<String> stateIds = new HashSet<>();
-	private Double powerShare;
 
 	/**
 	 * A prototype that compiles expressions of the metrics section: no context, never called.
@@ -125,7 +106,7 @@ public class MappingExtensionForJawk extends AbstractExtension {
 	}
 
 	/**
-	 * Sets the context of the next evaluation, and resets the ids of the state calls and the power share.
+	 * Sets the context of the next evaluation, and resets the ids of the state calls.
 	 *
 	 * @param monitor The monitor, <code>null</code> while attributes are evaluated
 	 * @param key     The key computed
@@ -134,17 +115,6 @@ public class MappingExtensionForJawk extends AbstractExtension {
 		this.monitor = monitor;
 		this.key = key;
 		this.stateIds.clear();
-		this.powerShare = null;
-	}
-
-	/**
-	 * The argument of the <code>computePowerShareRatio</code> call of the last evaluation: the evaluator stores it as
-	 * the hidden metric <code>__&lt;key&gt;.raw_power_share</code>.
-	 *
-	 * @return the power share, or <code>null</code>
-	 */
-	public Double getPowerShare() {
-		return powerShare;
 	}
 
 	@Override
@@ -417,20 +387,6 @@ public class MappingExtensionForJawk extends AbstractExtension {
 	}
 
 	/**
-	 * Keeps the power share for the hidden metric <code>__&lt;key&gt;.raw_power_share</code>: the key itself has no
-	 * value.
-	 *
-	 * @param value The power share
-	 * @return never
-	 */
-	@JawkFunction("computePowerShareRatio")
-	public Double computePowerShareRatio(final Object value) {
-		stateId("computePowerShareRatio", null);
-		powerShare = num(value);
-		throw NoValue.POWER_SHARE;
-	}
-
-	/**
 	 * A number argument, with the strict grammar of the arithmetic of the expression.
 	 *
 	 * @param value The argument
@@ -525,11 +481,6 @@ public class MappingExtensionForJawk extends AbstractExtension {
 		public static final NoValue SECOND_STATE_CALL = new NoValue(
 			"a second call of a function that keeps a state, with the same id"
 		);
-
-		/**
-		 * computePowerShareRatio: the key has no value, the hidden metric is in {@link #getPowerShare()}
-		 */
-		public static final NoValue POWER_SHARE = new NoValue("the power share is a hidden metric");
 
 		private NoValue(final String reason) {
 			super(reason, null, false, false);

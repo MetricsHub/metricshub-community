@@ -96,10 +96,8 @@ public record ContentTypeFinding(
 		),
 		/** A function that needs the monitor in a mapping expression outside <code>metrics</code>. */
 		MONITOR_FUNCTION_OUTSIDE_METRICS(
-			"rate, fakeCounter, accumulate, computePowerShareRatio, legacyLedStatus and legacyPowerSupplyUtilization need the monitor: write them under metrics"
+			"rate, fakeCounter, accumulate, legacyLedStatus and legacyPowerSupplyUtilization need the monitor: write them under metrics"
 		),
-		/** computePowerShareRatio that is not the whole mapping expression. */
-		STATE_FUNCTION_NOT_WHOLE_VALUE("write = computePowerShareRatio(...) alone, the arithmetic inside the argument"),
 		/** The id of rate, fakeCounter or accumulate that is not a text in quotes. */
 		STATE_ID_NOT_A_LITERAL("write the id as a text in quotes, made of letters, digits, _, . and -"),
 		/** Two calls of rate, fakeCounter or accumulate with the same id in a mapping. */

@@ -27,8 +27,6 @@ import io.jawk.jrt.JRT;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import lombok.Getter;
 
@@ -90,26 +88,10 @@ public final class MappingExpression {
 		 */
 		METRICS_FUNCTION_OUTSIDE_METRICS,
 		/**
-		 * computePowerShareRatio that is not the whole value
-		 */
-		NOT_WHOLE_VALUE,
-		/**
 		 * Another compile error
 		 */
 		OTHER
 	}
-
-	/**
-	 * The start of a whole-value call, up to its opening parenthesis
-	 */
-	private static final Pattern WHOLE_VALUE_CALL = Pattern.compile("^(computePowerShareRatio)\\s*\\(");
-
-	/**
-	 * AWK comments at most
-	 */
-	private static final Pattern COMMENTS_ONLY = Pattern.compile("(?:\\s*#[^\\n]*)*");
-
-	private static final Pattern STRING_LITERAL = Pattern.compile("\"(?:[^\"\\\\]|\\\\.)*\"", Pattern.DOTALL);
 
 	private static final double TWO_POWER_63 = 0x1p63;
 
@@ -126,22 +108,6 @@ public final class MappingExpression {
 		MappingExtensionForJawk.without(MappingExtensionForJawk.METRICS_FUNCTIONS)
 	);
 
-	/**
-	 * Finds a whole-value function by compilation
-	 */
-	private static final Awk NO_WHOLE_VALUE_ENGINE = AwkExecutor.newAwk(
-		";",
-		MappingExtensionForJawk.without(MappingExtensionForJawk.WHOLE_VALUE_FUNCTIONS)
-	);
-
-	/**
-	 * Compiles the argument of a whole-value function: no function that keeps a state
-	 */
-	private static final Awk NO_STATE_ENGINE = AwkExecutor.newAwk(
-		";",
-		MappingExtensionForJawk.without(MappingExtensionForJawk.STATE_FUNCTIONS)
-	);
-
 	// ponytail: unbounded, bounded by the values of the connectors and by human edits in the web editor; LRU if it
 	// ever matters
 	private static final ConcurrentHashMap<String, MappingExpression> CACHE = new ConcurrentHashMap<>();
@@ -154,7 +120,6 @@ public final class MappingExpression {
 	private final AwkExpression expression;
 	private final Set<String> referencedNames;
 	private final Set<String> arrayNames;
-	private final String function;
 
 	/**
 	 * The Jawk compiler message for a compile failure, <code>null</code>
@@ -167,14 +132,12 @@ public final class MappingExpression {
 		final Problem problem,
 		final String body,
 		final AwkExpression expression,
-		final String function,
 		final String error
 	) {
 		this.kind = kind;
 		this.problem = problem;
 		this.body = body;
 		this.expression = expression;
-		this.function = function;
 		this.error = error;
 		this.fieldIndex = kind == Kind.FIELD ? expression.getFieldIndex() : -1;
 		this.constantText = kind == Kind.CONSTANT ? toText(expression.getConstantValue()) : null;
@@ -250,16 +213,6 @@ public final class MappingExpression {
 			return String.valueOf(number.longValue());
 		}
 		return String.valueOf(result);
-	}
-
-	/**
-	 * The expression without its string literals (<code>"..."</code> with their escapes), for the text checks.
-	 *
-	 * @param body The expression
-	 * @return the expression without its string literals
-	 */
-	public static String withoutStringLiterals(final String body) {
-		return STRING_LITERAL.matcher(body).replaceAll("");
 	}
 
 	/**
@@ -341,7 +294,7 @@ public final class MappingExpression {
 
 	private static MappingExpression compile(final boolean metrics, final String body) {
 		if (AwkNames.holdsReference(body)) {
-			return invalid(Problem.REFERENCE, body, null, null);
+			return invalid(Problem.REFERENCE, body, null);
 		}
 
 		final AwkExpression expression;
@@ -349,18 +302,9 @@ public final class MappingExpression {
 			expression = (metrics ? METRICS_ENGINE : BASE_ENGINE).compileExpression(body);
 		} catch (Exception e) {
 			if (!metrics && compiles(METRICS_ENGINE, body)) {
-				return invalid(Problem.METRICS_FUNCTION_OUTSIDE_METRICS, body, null, null);
+				return invalid(Problem.METRICS_FUNCTION_OUTSIDE_METRICS, body, null);
 			}
-			return invalid(problemOf(e), body, null, e.getMessage());
-		}
-
-		String function = null;
-		if (metrics && !compiles(NO_WHOLE_VALUE_ENGINE, body)) {
-			// It calls computePowerShareRatio: the call must be the whole value
-			function = wholeValueFunction(body.trim());
-			if (function == null) {
-				return invalid(Problem.NOT_WHOLE_VALUE, body, firstWholeValueFunction(body), null);
-			}
+			return invalid(problemOf(e), body, e.getMessage());
 		}
 
 		final Kind kind;
@@ -371,16 +315,11 @@ public final class MappingExpression {
 		} else {
 			kind = Kind.EVAL;
 		}
-		return new MappingExpression(kind, null, body, expression, function, null);
+		return new MappingExpression(kind, null, body, expression, null);
 	}
 
-	private static MappingExpression invalid(
-		final Problem problem,
-		final String body,
-		final String function,
-		final String error
-	) {
-		return new MappingExpression(Kind.INVALID, problem, body, null, function, error);
+	private static MappingExpression invalid(final Problem problem, final String body, final String error) {
+		return new MappingExpression(Kind.INVALID, problem, body, null, error);
 	}
 
 	private static boolean compiles(final Awk engine, final String text) {
@@ -400,42 +339,5 @@ public final class MappingExpression {
 			case "AwkSandboxException" -> Problem.SANDBOX;
 			default -> Problem.OTHER;
 		};
-	}
-
-	/**
-	 * The function whose call is the whole value, followed by AWK comments at most. Any <code>)</code> can close the
-	 * call, a comment may hold one too: the first one followed by comments only whose argument compiles closes it. Once
-	 * the argument compiles, its literals are closed, so a <code>#</code> after it starts a comment.
-	 *
-	 * @param text The trimmed expression
-	 * @return the function name, <code>null</code> when no whole-value call is the whole value
-	 */
-	private static String wholeValueFunction(final String text) {
-		final Matcher call = WHOLE_VALUE_CALL.matcher(text);
-		if (!call.lookingAt()) {
-			return null;
-		}
-		for (int close = text.indexOf(')', call.end()); close >= 0; close = text.indexOf(')', close + 1)) {
-			if (
-				COMMENTS_ONLY.matcher(text).region(close + 1, text.length()).matches() &&
-					compiles(NO_STATE_ENGINE, text.substring(call.end(), close))
-			) {
-				return call.group(1);
-			}
-		}
-		return null;
-	}
-
-	private static String firstWholeValueFunction(final String body) {
-		String first = null;
-		int firstIndex = Integer.MAX_VALUE;
-		for (final String name : MappingExtensionForJawk.WHOLE_VALUE_FUNCTIONS) {
-			final int index = body.indexOf(name);
-			if (index >= 0 && index < firstIndex) {
-				first = name;
-				firstIndex = index;
-			}
-		}
-		return first;
 	}
 }

@@ -275,24 +275,6 @@ class MappingExtensionForJawkTest {
 	}
 
 	@Test
-	void computePowerShareRatio() {
-		final MappingExtensionForJawk extension = new MappingExtensionForJawk(
-			TelemetryManager.builder().build(),
-			HOSTNAME,
-			0L
-		);
-		extension.prepare(Monitor.builder().build(), "hw.vm.power_ratio");
-		final Throwable thrown = failure(extension, true, "= computePowerShareRatio($1)", "10");
-		assertSame(NoValue.POWER_SHARE, thrown);
-		assertEquals(10.0, extension.getPowerShare());
-
-		extension.prepare(Monitor.builder().build(), "hw.vm.power_ratio");
-		assertNull(extension.getPowerShare());
-		assertSame(NoValue.NOT_A_NUMBER, failure(extension, true, "= computePowerShareRatio($1)", "N/A"));
-		assertNull(extension.getPowerShare());
-	}
-
-	@Test
 	void strictNumbersRefuseNotANumber() {
 		assertTrue(failure(new MappingExtensionForJawk(), false, "= $1 * 2", "N/A") instanceof AwkNumberFormatException);
 	}

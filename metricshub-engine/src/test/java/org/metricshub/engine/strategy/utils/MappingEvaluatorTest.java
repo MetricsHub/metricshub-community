@@ -409,18 +409,4 @@ class MappingEvaluatorTest {
 		assertEquals(1, warnings(logs), logs);
 		assertFalse(logs.contains(SECRET), logs);
 	}
-
-	@Test
-	void powerShare() throws Exception {
-		final MappingEvaluator evaluator = evaluator(metrics("hw.vm.power_ratio", "= computePowerShareRatio($1)"));
-		final Monitor monitor = Monitor.builder().build();
-		final String logs = logsOf(
-			() -> assertEquals(
-				Map.of("__hw.vm.power_ratio.raw_power_share", "10"),
-				evaluator.evaluate(Section.METRICS, List.of("10"), monitor)
-			)
-		);
-		assertEquals("", logs);
-		assertEquals(Map.of(), evaluator.evaluate(Section.METRICS, List.of("N/A"), monitor));
-	}
 }
