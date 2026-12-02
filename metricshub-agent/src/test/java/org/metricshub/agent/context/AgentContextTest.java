@@ -415,6 +415,25 @@ class AgentContextTest {
 		assertFalse(refused.getMessage().contains("secret-token"), "never a header value");
 	}
 
+	@ParameterizedTest
+	@CsvSource(
+		{
+			"collector:4317",
+			"[::1]:4317",
+			"[fe80::1%25eth0]:4317",
+			"HTTPS://collector:4318/v1/metrics",
+			"http://[::1]:4318" }
+	)
+	void testOtelDestinationEndpointsTheClientCanSendToAreAccepted(final String endpoint) throws IOException {
+		final AgentConfig config = AgentContext.newAgentConfigObjectMapper(extensionManager)
+			.readValue("otel/lab:\n  otel.exporter.otlp.metrics.endpoint: '%s'\n".formatted(endpoint), AgentConfig.class);
+
+		assertEquals(
+			endpoint,
+			config.getOtelDestinations().get("otel/lab").get(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT)
+		);
+	}
+
 	@Test
 	void testOtelDestinationsAreReadInTheirOrderOtherUnknownKeysIgnored() throws IOException {
 		final AgentConfig config = AgentContext.newAgentConfigObjectMapper(extensionManager).readValue("""

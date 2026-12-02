@@ -276,8 +276,9 @@ public class HttpProtobufClient extends AbstractOtelClient {
 			refusedAfterRenewal = authorization;
 			// Never the body: a proxy may echo the request's headers, the token included
 			log.error("Failed to send metrics to {}. HTTP Response Code: 401, after a token renewal.", destination());
-		} else if (credentialHeaders != null || (headers != null && !headers.isEmpty())) {
-			// Never the body: a proxy may echo the request's headers, the token or the customer's credential included
+		} else if (credentialHeaders != null || (headers != null && !headers.isEmpty()) || url.getQuery() != null) {
+			// Never the body: a proxy may echo the request's headers or its query, the token or the customer's credential
+			// included
 			log.error("Failed to send metrics to {}. HTTP Response Code: {}.", destination(), response.statusCode());
 		} else {
 			log.error(

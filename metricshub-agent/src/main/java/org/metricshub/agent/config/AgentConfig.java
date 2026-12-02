@@ -100,11 +100,12 @@ public class AgentConfig {
 	private static final Pattern HEADER_VALUE = Pattern.compile("[ -~]*");
 
 	/**
-	 * An endpoint without a scheme: a host (RFC 3986 reg-name or bracketed IPv6), an optional port, an optional path.
-	 * Anything else, {@code file:/tmp} or {@code mailto:1@example.com}, has a scheme the client would read as a host.
+	 * An endpoint without a scheme: a host (RFC 3986 reg-name, or bracketed IPv6 with an optional RFC 6874 zone), an
+	 * optional port, an optional path. Anything else, {@code file:/tmp} or {@code mailto:1@example.com}, has a scheme the
+	 * client would read as a host.
 	 */
 	private static final Pattern SCHEME_LESS_ENDPOINT = Pattern.compile(
-		"(\\[[0-9A-Fa-f:.]+]|[A-Za-z0-9._~%!$&'()*+,;=-]+)(:\\d+)?([/?#].*)?"
+		"(\\[[0-9A-Fa-f:.]+(%25[A-Za-z0-9._~-]+)?]|[A-Za-z0-9._~%!$&'()*+,;=-]+)(:\\d+)?([/?#].*)?"
 	);
 
 	private static final List<String> OTEL_DESTINATION_KEYS = List.of(

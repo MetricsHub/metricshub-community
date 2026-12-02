@@ -64,6 +64,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.metricshub.agent.config.CentralAuthConfig;
 import org.metricshub.agent.config.CentralConfig;
 import org.metricshub.agent.config.CentralMetricsConfig;
@@ -752,22 +754,34 @@ class MetricsExporterTest {
 		}
 	}
 
-	@Test
-	void withDestinations_shouldNeverLogTheCredentialOfADestination() throws Exception {
+	/**
+	 * A credential in the headers, the user information or the query: never in the logs.
+	 */
+	@ParameterizedTest
+	@CsvSource(
+		delimiter = '|',
+		value = { "Authorization=Bearer secret-token | user:secret-password@ | ''", "'' | '' | ?api_key=secret-key" }
+	)
+	void withDestinations_shouldNeverLogTheCredentialOfADestination(
+		final String headers,
+		final String userInfo,
+		final String query
+	) throws Exception {
 		final HttpServer echoing = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-		// A proxy echoing the request's headers in its error page
+		// A proxy echoing the request's headers and target in its error page
 		echoing.createContext("/v1/metrics", exchange -> {
-			final byte[] echo = String.valueOf(exchange.getRequestHeaders().getFirst("Authorization")).getBytes();
+			final byte[] echo = (exchange.getRequestHeaders().getFirst("Authorization") + " " + exchange.getRequestURI())
+				.getBytes();
 			exchange.sendResponseHeaders(400, echo.length);
 			exchange.getResponseBody().write(echo);
 			exchange.close();
 		});
 		echoing.start();
 		final String endpoint = "http://127.0.0.1:" + echoing.getAddress().getPort() + "/v1/metrics";
-		final Map<String, String> settings = new HashMap<>(
-			http(endpoint.replace("//", "//user:secret-password@") + "?api_key=secret-key")
-		);
-		settings.put(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_HEADERS, "Authorization=Bearer secret-token");
+		final Map<String, String> settings = new HashMap<>(http(endpoint.replace("//", "//" + userInfo) + query));
+		if (!headers.isEmpty()) {
+			settings.put(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_HEADERS, headers);
+		}
 		final MetricsExporter exporter = MetricsExporter.builder()
 			.withDestinations(Map.of("otel/lab", settings), 1)
 			.build();
