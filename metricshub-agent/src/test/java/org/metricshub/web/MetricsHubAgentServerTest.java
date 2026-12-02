@@ -22,13 +22,34 @@ package org.metricshub.web;
  */
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import java.util.HashMap;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.metricshub.agent.config.AgentConfig;
+import org.metricshub.agent.fleet.AgentStatus;
+import org.mockito.MockedStatic;
 
 class MetricsHubAgentServerTest {
+
+	@Test
+	void aServerThatCannotStartShouldFailTheStartupInTheStatusFile() {
+		final AgentContextHolder holder = mock(AgentContextHolder.class);
+		final IllegalStateException failure = new IllegalStateException("The port is in use.");
+		when(holder.getAgentContext()).thenThrow(failure);
+		final AgentStatus status = mock(AgentStatus.class);
+		try (MockedStatic<AgentStatus> global = mockStatic(AgentStatus.class)) {
+			global.when(AgentStatus::global).thenReturn(status);
+
+			MetricsHubAgentServer.startServer(holder);
+		}
+
+		verify(status).startupFailed(failure);
+	}
 
 	@Test
 	void shouldMergeDefaultAndUserWebConfiguration() {

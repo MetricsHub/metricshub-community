@@ -3,6 +3,7 @@ package org.metricshub.agent.tunnel;
 import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -11,6 +12,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -38,6 +40,9 @@ import org.metricshub.agent.config.CentralAuthConfig;
 import org.metricshub.agent.config.CentralConfig;
 import org.metricshub.agent.config.ResourceConfig;
 import org.metricshub.agent.config.TunnelConfig;
+import org.metricshub.agent.fleet.AgentStatus;
+import org.metricshub.agent.fleet.AgentStatus.Channel;
+import org.metricshub.agent.fleet.AgentStatus.ChannelState;
 import org.metricshub.agent.fleet.EnrollmentCoordinator;
 import org.metricshub.agent.context.AgentContext;
 import org.metricshub.agent.context.AgentInfo;
@@ -57,6 +62,7 @@ import org.metricshub.web.mcp.ToolAccess;
 import org.metricshub.web.mcp.tool.DynamicToolCallback;
 import org.metricshub.web.mcp.tool.ProductToolCallback;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
@@ -206,6 +212,60 @@ class TunnelServiceTest {
 		rebuilding.snapshotOf(Set.of());
 
 		verify(provider, times(2)).getToolCallbacks();
+	}
+
+	@Test
+	void theStatusFileShouldFollowWhatTheSupervisorDoes() {
+		final AgentStatus status = mock(AgentStatus.class);
+		service.setStatus(status);
+		final EnrollmentCoordinator enrollment = mock(EnrollmentCoordinator.class);
+		when(enrollment.isReadyFor(any())).thenReturn(false, true);
+		when(enrollment.agentUid()).thenReturn(UID);
+		service.setEnrollment(enrollment);
+
+		service.supervise();
+		verify(status).set(Channel.TUNNEL, null, ChannelState.DISABLED);
+
+		configure(TunnelConfig.builder().enabled(true).build());
+		service.supervise();
+		verify(status).set(Channel.TUNNEL, null, ChannelState.NO_ENDPOINT);
+
+		configure(TunnelConfig.builder().enabled(true).endpoint(ENDPOINT).build());
+		agentConfig.getCentral().setAuth(CentralAuthConfig.builder().issuerUrl("https://issuer.example.com").build());
+		service.supervise();
+		verify(status).set(Channel.TUNNEL, null, ChannelState.WAITING);
+
+		service.supervise();
+		final ArgumentCaptor<Object> owner = ArgumentCaptor.forClass(Object.class);
+		final InOrder order = inOrder(status, createdClients.get(0));
+		order.verify(status).set(eq(Channel.TUNNEL), owner.capture(), eq(ChannelState.CONNECTING));
+		order.verify(createdClients.get(0)).start();
+
+		final TunnelListener listener = capturedListeners.get(0);
+		listener.onRegistered(new AgentRegistered(30, 1_048_576L, 2));
+		verify(status).report(Channel.TUNNEL, owner.getValue(), ChannelState.CONNECTED);
+		listener.onDisconnected(1006, "lost", 1);
+		verify(status).report(Channel.TUNNEL, owner.getValue(), ChannelState.CONNECTING);
+		listener.onDisconnected(TunnelClient.CLOSE_SUPERSEDED, "superseded", 2);
+		verify(status).superseded(owner.getValue());
+	}
+
+	@Test
+	void aReplacedTunnelShouldReportForItsOwnClientOnly() {
+		final AgentStatus status = mock(AgentStatus.class);
+		service.setStatus(status);
+		configure(TunnelConfig.builder().enabled(true).endpoint(ENDPOINT).build());
+		service.supervise();
+		configure(TunnelConfig.builder().enabled(true).endpoint("wss://other.example.com/ws/agent").build());
+		service.supervise();
+		final ArgumentCaptor<Object> owners = ArgumentCaptor.forClass(Object.class);
+		verify(status, times(2)).set(eq(Channel.TUNNEL), owners.capture(), eq(ChannelState.CONNECTING));
+
+		capturedListeners.get(0).onRegistered(new AgentRegistered(30, 1_048_576L, 2));
+
+		// The former listener names the former client, which the status file no longer follows
+		verify(status).report(Channel.TUNNEL, owners.getAllValues().get(0), ChannelState.CONNECTED);
+		assertNotSame(owners.getAllValues().get(0), owners.getAllValues().get(1));
 	}
 
 	@Test
@@ -534,8 +594,12 @@ class TunnelServiceTest {
 	void shouldRetryAFailedStartupOnTheNextTick() {
 		configure(TunnelConfig.builder().enabled(true).endpoint(ENDPOINT).build());
 		failClientCreation = true;
+		final AgentStatus status = mock(AgentStatus.class);
+		service.setStatus(status);
 		service.supervise();
 		assertTrue(createdClients.isEmpty());
+		// Never the value of the client it replaces: retried at the next tick
+		verify(status).set(Channel.TUNNEL, null, ChannelState.CONNECTING);
 
 		failClientCreation = false;
 		service.supervise();

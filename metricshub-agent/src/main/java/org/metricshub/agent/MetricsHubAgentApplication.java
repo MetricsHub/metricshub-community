@@ -29,6 +29,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.logging.log4j.Level;
 import org.apache.logging.log4j.ThreadContext;
 import org.metricshub.agent.context.AgentContext;
+import org.metricshub.agent.fleet.AgentStatus;
 import org.metricshub.agent.fleet.EnrollmentCoordinator;
 import org.metricshub.agent.helper.AgentConstants;
 import org.metricshub.agent.helper.ConfigHelper;
@@ -134,6 +135,8 @@ public class MetricsHubAgentApplication implements Runnable {
 		} catch (Exception e) {
 			configureGlobalErrorLogger();
 			log.error("Failed to start MetricsHub Agent.", e);
+			// Before the process stops: the installer reads why
+			AgentStatus.global().startupFailed(e);
 			throw new IllegalStateException("Error dectected during MetricsHub agent startup.", e);
 		}
 	}

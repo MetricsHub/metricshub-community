@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -32,6 +33,9 @@ import org.metricshub.agent.context.AgentContext;
 import org.metricshub.agent.context.AgentInfo;
 import org.metricshub.agent.fleet.AgentCredentialStore;
 import org.metricshub.agent.fleet.AgentInstanceUid;
+import org.metricshub.agent.fleet.AgentStatus;
+import org.metricshub.agent.fleet.AgentStatus.Channel;
+import org.metricshub.agent.fleet.AgentStatus.ChannelState;
 import org.metricshub.agent.fleet.EnrollmentCoordinator;
 import org.metricshub.agent.upgrade.runner.DeploymentDetector;
 import org.metricshub.opamp.client.OpampClient;
@@ -40,6 +44,7 @@ import org.metricshub.opamp.proto.AgentDescription;
 import org.metricshub.opamp.proto.KeyValue;
 import org.metricshub.web.AgentContextHolder;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
@@ -306,6 +311,60 @@ class OpAmpServiceTest {
 	}
 
 	@Test
+	void theStatusFileShouldFollowWhatTheSupervisorDoes() {
+		final AgentStatus status = mock(AgentStatus.class);
+		opAmpService.setStatus(status);
+		final EnrollmentCoordinator enrollment = mock(EnrollmentCoordinator.class);
+		// Not enrolled for the first three ticks
+		when(enrollment.ready(agentContext)).thenReturn(false, false, false, true);
+		opAmpService.setEnrollment(enrollment);
+
+		opAmpService.supervise();
+		verify(status).set(Channel.OPAMP, null, ChannelState.DISABLED);
+
+		agentConfig.setCentral(
+			CentralConfig.builder().enabled(true).opamp(OpAmpConfig.builder().enabled(true).build()).build()
+		);
+		opAmpService.supervise();
+		verify(status).set(Channel.OPAMP, null, ChannelState.NO_ENDPOINT);
+
+		agentConfig.setCentral(CentralConfig.builder().enabled(true).opamp(enabledConfig(ENDPOINT)).build());
+		opAmpService.supervise();
+		verify(status).set(Channel.OPAMP, null, ChannelState.WAITING);
+
+		opAmpService.supervise();
+		// Before the start: a callback of the new client is never ignored
+		final InOrder order = inOrder(status, client);
+		order.verify(status).set(Channel.OPAMP, capturedSettings.get(), ChannelState.CONNECTING);
+		order.verify(client).start();
+	}
+
+	@Test
+	void theCallbacksShouldReportForTheirOwnClientOnly() {
+		final AgentStatus status = mock(AgentStatus.class);
+		opAmpService.setStatus(status);
+		agentConfig.setCentral(CentralConfig.builder().enabled(true).opamp(enabledConfig(ENDPOINT)).build());
+		opAmpService.supervise();
+		final OpampClientSettings former = capturedSettings.get();
+		agentConfig.setCentral(
+			CentralConfig.builder().enabled(true).opamp(enabledConfig("https://other.example.com/v1/opamp")).build()
+		);
+		opAmpService.supervise();
+		final OpampClientSettings current = capturedSettings.get();
+
+		final OpAmpService.LoggingCallbacks callbacks = new OpAmpService.LoggingCallbacks(status, current);
+		callbacks.onConnect();
+		callbacks.onConnectFailed(new IllegalStateException("refused"), Duration.ofSeconds(1));
+
+		verify(status).set(Channel.OPAMP, former, ChannelState.CONNECTING);
+		verify(status).set(Channel.OPAMP, current, ChannelState.CONNECTING);
+		verify(status).report(Channel.OPAMP, current, ChannelState.CONNECTED);
+		verify(status).report(Channel.OPAMP, current, ChannelState.CONNECTING);
+		// The former client's callbacks name another client than the one the status file follows now
+		assertFalse(former == current);
+	}
+
+	@Test
 	void enabledConfigurationWithoutEndpointShouldNotStartTheClient() {
 		agentConfig.setCentral(
 			CentralConfig.builder().enabled(true).opamp(OpAmpConfig.builder().enabled(true).build()).build()
@@ -362,10 +421,14 @@ class OpAmpServiceTest {
 			throw new IllegalStateException("Simulated client creation failure");
 		});
 		stubDeploymentDetection(failingService);
+		final AgentStatus status = mock(AgentStatus.class);
+		failingService.setStatus(status);
 
 		failingService.supervise();
 
 		verify(client, never()).start();
+		// Never the value of the client it replaces: retried at the next tick
+		verify(status).set(Channel.OPAMP, null, ChannelState.CONNECTING);
 	}
 
 	@Test
