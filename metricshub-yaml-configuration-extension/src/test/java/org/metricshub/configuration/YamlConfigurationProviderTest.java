@@ -99,6 +99,24 @@ class YamlConfigurationProviderTest {
 	}
 
 	@Test
+	void testLoadReturnsPreservedExampleFirst(@TempDir Path tempDir) throws IOException {
+		// Names that list before and after the preserved example, whatever the filesystem order
+		Files.writeString(tempDir.resolve("a-site.yaml"), "collectPeriod: 3m");
+		Files.writeString(tempDir.resolve("metricshub.yaml"), "collectPeriod: 2m");
+		Files.writeString(tempDir.resolve(YamlConfigurationProvider.PRESERVED_EXAMPLE_FILENAME), "collectPeriod: 1m");
+		Files.writeString(tempDir.resolve("z-site.yaml"), "collectPeriod: 4m");
+
+		final Collection<JsonNode> configurations = provider.load(tempDir);
+
+		assertEquals(4, configurations.size());
+		assertEquals(
+			"1m",
+			getJsonNodeAsText(configurations.iterator().next(), "collectPeriod"),
+			"The preserved example must be merged first so that every other file overrides it"
+		);
+	}
+
+	@Test
 	void testLoadUiFragmentsReturnsOnlyUiConfigurationFile(@TempDir Path tempDir) throws IOException {
 		Files.writeString(tempDir.resolve("config1.yaml"), "key1: value1");
 		Files.writeString(tempDir.resolve(YamlConfigurationProvider.UI_CONFIGURATION_FILENAME), "key1: uiValue");

@@ -28,10 +28,12 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import lombok.extern.slf4j.Slf4j;
 import org.metricshub.engine.common.helpers.JsonHelper;
@@ -53,20 +55,32 @@ public class YamlConfigurationProvider implements IConfigurationProvider {
 	 */
 	static final String UI_CONFIGURATION_FILENAME = "metricshub-ui.yaml";
 
+	/**
+	 * Name under which a deb or rpm upgrade keeps the example that older packages shipped in the configuration
+	 * directory, when <em>metricshub.yaml</em> already existed. It is merged before every other fragment so that
+	 * the user's files keep precedence over it.
+	 */
+	static final String PRESERVED_EXAMPLE_FILENAME = "metricshub-example-preserved.yaml";
+
 	@Override
 	public Collection<JsonNode> load(final Path configDirectory) {
 		final List<JsonNode> configurations = new ArrayList<>();
 
 		try (Stream<Path> stream = Files.list(configDirectory)) {
-			stream.filter((Path path) -> !Files.isDirectory(path)).filter((Path path) -> {
+			final List<Path> paths = stream.filter((Path path) -> !Files.isDirectory(path)).filter((Path path) -> {
 				String fileName = path.getFileName().toString().toLowerCase(Locale.ROOT);
 				return getFileExtensions().stream().anyMatch(fileName::endsWith);
-			})
-				.filter((Path path) -> !isUiConfigurationFile(path))
-				.forEach((Path path) -> readFragment(path).ifPresent((JsonNode jsonNode) -> {
-					configurations.add(jsonNode);
-					log.debug("Successfully loaded YAML configuration fragment: '{}'", path);
-				}));
+			}).filter((Path path) -> !isUiConfigurationFile(path)).collect(Collectors.toCollection(ArrayList::new));
+
+			// Stable sort: the preserved example first, the other files in listing order
+			paths.sort(
+				Comparator.comparing((Path path) -> !PRESERVED_EXAMPLE_FILENAME.equals(path.getFileName().toString()))
+			);
+
+			paths.forEach((Path path) -> readFragment(path).ifPresent((JsonNode jsonNode) -> {
+				configurations.add(jsonNode);
+				log.debug("Successfully loaded YAML configuration fragment: '{}'", path);
+			}));
 		} catch (IOException e) {
 			log.error("Failed to list configuration directory: '{}'. Error: {}", configDirectory, e.getMessage());
 			log.debug("Failed to list configuration directory: '{}'. Exception:", configDirectory, e);
