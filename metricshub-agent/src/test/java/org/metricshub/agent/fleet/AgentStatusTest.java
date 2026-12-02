@@ -243,6 +243,44 @@ class AgentStatusTest {
 
 		status.report(Channel.TUNNEL, tunnel, ChannelState.CONNECTED);
 		assertEquals("connected", awaitStatus(directory, "reason", "").path("tunnel").asText());
+
+		// Superseded again, then turned off before it reconnects
+		status.superseded(tunnel);
+		awaitStatus(directory, "reason", "superseded");
+		status.set(Channel.TUNNEL, null, ChannelState.DISABLED);
+		assertEquals("disabled", awaitStatus(directory, "reason", "").path("tunnel").asText());
+	}
+
+	@Test
+	void aReplacedTokenProviderShouldChangeNothingAndClearWhatItLearnt() {
+		final AgentStatus status = status(new AgentCredentialStore(directory));
+		final Object former = new Object();
+		final Object current = new Object();
+		status.activate(ISSUER, "1.0.00");
+		status.enrolled(AGENT_UID);
+		status.tokenProvider(former);
+		status.suspended(former, true);
+		awaitStatus(directory, "reason", "workspace_suspended");
+
+		status.tokenProvider(current);
+		awaitStatus(directory, "reason", "");
+		status.suspended(former, true);
+		status.set(Channel.OPAMP, null, ChannelState.CONNECTING);
+		assertEquals("", awaitStatus(directory, "opamp", "connecting").path("reason").asText(), "a late refusal");
+
+		status.suspended(current, true);
+		awaitStatus(directory, "reason", "workspace_suspended");
+		status.suspended(former, false);
+		status.set(Channel.OPAMP, null, ChannelState.WAITING);
+		assertEquals("workspace_suspended", awaitStatus(directory, "opamp", "waiting").path("reason").asText());
+
+		status.revoked("The agent credential was refused by Central (invalid_client).");
+		awaitStatus(directory, "state", "revoked");
+		status.tokenProvider(new Object());
+		final JsonNode written = awaitStatus(directory, "state", "enrolled");
+		assertEquals("", written.path("reason").asText());
+		assertEquals("waiting", written.path("opamp").asText());
+		assertEquals(AGENT_UID, written.path("agent_uid").asText());
 	}
 
 	@Test

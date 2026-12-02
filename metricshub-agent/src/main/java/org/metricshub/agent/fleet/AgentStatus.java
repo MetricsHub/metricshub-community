@@ -186,6 +186,8 @@ public final class AgentStatus {
 	);
 	/** The client each channel's value describes: a replaced client's callbacks change nothing. */
 	private final Map<Channel, Object> owners = new EnumMap<>(Channel.class);
+	/** The token provider in use: a replaced one's answers change nothing. */
+	private Object tokenOwner;
 	/** The last snapshot handed to the writer. */
 	private Snapshot queued;
 	/** The snapshot the writer has yet to write. */
@@ -286,10 +288,29 @@ public final class AgentStatus {
 	}
 
 	/**
+	 * The agent asks its tokens from a new provider, a reload having moved the issuer or its certificate: what the
+	 * former one learnt (a revoked credential, a suspended workspace) is the former issuer's.
+	 *
+	 * @param owner the provider
+	 */
+	void tokenProvider(final Object owner) {
+		synchronized (lock) {
+			tokenOwner = owner;
+			if (REVOKED.equals(state) || WORKSPACE_SUSPENDED.equals(reason)) {
+				transition(ENROLLED, "", "");
+			}
+		}
+	}
+
+	/**
+	 * @param owner     the provider given to {@link #tokenProvider}
 	 * @param suspended whether Central refused a token because the workspace is suspended, or answered one
 	 */
-	void suspended(final boolean suspended) {
+	void suspended(final Object owner, final boolean suspended) {
 		synchronized (lock) {
+			if (owner != tokenOwner) {
+				return;
+			}
 			if (suspended && ENROLLED.equals(state)) {
 				reason = WORKSPACE_SUSPENDED;
 				message = "Central refuses a token: the workspace is suspended. Retrying later.";
@@ -313,6 +334,11 @@ public final class AgentStatus {
 		synchronized (lock) {
 			owners.put(channel, owner);
 			channels.put(channel, value);
+			if (channel == Channel.TUNNEL && SUPERSEDED.equals(reason)) {
+				// The superseded client is replaced, or the tunnel turned off
+				reason = "";
+				message = "";
+			}
 			publish();
 		}
 	}

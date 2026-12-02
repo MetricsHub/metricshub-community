@@ -244,7 +244,7 @@ public class CentralTokenProvider {
 		}
 		try {
 			fetch();
-			agentStatus.suspended(false);
+			agentStatus.suspended(this, false);
 			retrySchedule.reset();
 			nextAttemptAt = Instant.MIN;
 			return token;
@@ -383,7 +383,7 @@ public class CentralTokenProvider {
 			throw new InvalidClientException("The agent credential was refused by Central (invalid_client).");
 		}
 		if (status == 400 && "unauthorized_client".equals(error)) {
-			agentStatus.suspended(true);
+			agentStatus.suspended(this, true);
 			log.warn(
 				"Central refused a token to agent {}: its workspace is suspended. Retrying later.",
 				credential.agentUid()

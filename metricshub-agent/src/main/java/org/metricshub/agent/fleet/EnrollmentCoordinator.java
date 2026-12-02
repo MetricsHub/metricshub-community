@@ -783,6 +783,7 @@ public class EnrollmentCoordinator {
 					throw new UncheckedIOException(e);
 				}
 			}, current.certificateFile(), status);
+			status.tokenProvider(tokenProvider);
 		}
 		return tokenProvider;
 	}

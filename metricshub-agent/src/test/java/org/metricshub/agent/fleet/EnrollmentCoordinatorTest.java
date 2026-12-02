@@ -515,6 +515,26 @@ class EnrollmentCoordinatorTest {
 	}
 
 	@Test
+	void anotherIssuerAcceptingARevokedCredentialShouldEndTheRevokedStatus() throws Exception {
+		final EnrollmentCoordinator coordinator = coordinator(new AgentCredentialStore(directory));
+		assertTrue(enrollWith(coordinator, central(KEY)));
+		coordinator.currentToken();
+		tokensRefused = true;
+		coordinator.invalidateToken();
+		assertThrows(CentralTokenProvider.InvalidClientException.class, coordinator::currentToken);
+		awaitStatus("state", "revoked");
+
+		// Another issuer string (the same stub here), which accepts the credential: no worker runs any more
+		tokensRefused = false;
+		final CentralConfig moved = central(KEY);
+		moved.getAuth().setIssuerUrl(issuer + "/");
+		assertTrue(coordinator.ready(moved, DESCRIPTION));
+		coordinator.currentToken();
+
+		assertEquals("", awaitStatus("state", "enrolled").path("reason").asText());
+	}
+
+	@Test
 	void aCollectorLaunchedWhenCentralAuthComesBackShouldWaitForAFreshToken() throws Exception {
 		final AgentCredentialStore store = new AgentCredentialStore(directory);
 		final EnrollmentCoordinator coordinator = coordinator(store);

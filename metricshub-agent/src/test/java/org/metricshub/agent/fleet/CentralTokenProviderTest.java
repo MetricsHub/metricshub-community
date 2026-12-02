@@ -483,6 +483,7 @@ class CentralTokenProviderTest {
 		agentStatus.enrolled(AGENT_UID);
 		script.add(new Answer(400, "{\"error\":\"unauthorized_client\"}", null));
 		final CentralTokenProvider provider = provider();
+		agentStatus.tokenProvider(provider);
 
 		assertThrows(IOException.class, provider::currentToken);
 		assertEquals(
