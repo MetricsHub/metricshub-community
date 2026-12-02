@@ -440,6 +440,18 @@ class AwkCheckTest {
 			          - type: awk
 			            script: "{ print REF }"
 			            output: table
+			          # Never injected: a variables entry, an array or a function of that name is the script's own
+			          - type: awk
+			            script: "{ print REF }"
+			            variables:
+			              REF: x
+			            output: table
+			          - type: awk
+			            script: "function REF() { return 1 } { print REF() }"
+			            output: table
+			          - type: awk
+			            script: "{ REF[1] = $1; print REF[1] }"
+			            output: table
 			      mapping:
 			        source: ${source::disks}
 			        attributes:

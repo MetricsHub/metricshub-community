@@ -30,6 +30,18 @@ class MappingValueReplacementTest {
 		assertFalse(MappingValueReplacement.isMappingValue("monitors.cpu.discovery.sources.s.computes[0].exclude"));
 		assertFalse(MappingValueReplacement.isMappingValue("monitors.cpu.discovery.mapping.source"));
 		assertFalse(MappingValueReplacement.isMappingValue("constants.X"));
+		// Nested keys of a script's variables that look like a mapping path
+		assertFalse(
+			MappingValueReplacement.isMappingValue(
+				"monitors.cpu.discovery.sources.raw.variables.options.collect.mapping.metrics.label"
+			)
+		);
+		assertFalse(
+			MappingValueReplacement.isMappingValue(
+				"resources.r1.monitors.cpu.discovery.sources.raw.variables.monitors.a.collect.mapping.metrics.x"
+			)
+		);
+		assertFalse(MappingValueReplacement.isMappingValue("beforeAll.s.variables.monitors.a.collect.mapping.metrics.x"));
 		assertFalse(MappingValueReplacement.isMappingValue(null));
 	}
 

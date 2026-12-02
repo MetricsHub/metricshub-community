@@ -443,7 +443,7 @@ final class AwkCheck {
 
 	/**
 	 * The category of a connector value name: a text source wins over a connector variable, which wins over a
-	 * constant.
+	 * constant. A constant that holds a reference is never injected: it is none of them.
 	 *
 	 * @return the category, or <code>null</code> when the name is none of them
 	 */
@@ -454,7 +454,7 @@ final class AwkCheck {
 		if (variables.contains(name)) {
 			return CONNECTOR_VARIABLE;
 		}
-		return constants.containsKey(name) ? CONSTANT : null;
+		return constants.containsKey(name) && !AwkNames.holdsReference(constants.get(name)) ? CONSTANT : null;
 	}
 
 	/**
@@ -471,12 +471,15 @@ final class AwkCheck {
 	) {
 		final String category = category(name, texts);
 		if (category == null) {
+			// A constant that holds a reference, read by its name: it has no AWK value
+			if (!array && constants.containsKey(name) && AwkNames.holdsReference(constants.get(name))) {
+				add(sourceKey, location, Rule.CONSTANT_HOLDS_REFERENCE, "a constant without reference", quote(name));
+				return true;
+			}
 			return false;
 		}
 		if (array) {
 			add(sourceKey, location, Rule.NAME_USED_AS_ARRAY, "a scalar", quote(name) + " (" + category + ")");
-		} else if (CONSTANT.equals(category) && AwkNames.holdsReference(constants.get(name))) {
-			add(sourceKey, location, Rule.CONSTANT_HOLDS_REFERENCE, "a constant without reference", quote(name));
 		}
 		return true;
 	}
