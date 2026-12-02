@@ -382,6 +382,9 @@ class AgentContextTest {
 			"'otel/lab:\n  otel.exporter.otlp.metrics.auth: central'                                     | otel/lab.otel.exporter.otlp.metrics.auth",
 			"'otel/lab:\n  otel.exporter.otlp.metrics.timeout: 0'                                        | otel/lab.otel.exporter.otlp.metrics.timeout",
 			"'otel/lab:\n  otel.exporter.otlp.metrics.headers:\n    Authorization: x'                     | otel/lab.otel.exporter.otlp.metrics.headers must be a value",
+			"'otel/lab:\n  otel.exporter.otlp.metrics.endpoint: http://127.0.0.1:1/v1/metrics\n  otel.exporter.otlp.metrics.headers: Bearer secret-token'                     | 'otel/lab.otel.exporter.otlp.metrics.headers: invalid value'",
+			"'otel/lab:\n  otel.exporter.otlp.metrics.endpoint: http://127.0.0.1:1/v1/metrics\n  otel.exporter.otlp.metrics.headers: Bad Name=secret-token'                   | 'otel/lab.otel.exporter.otlp.metrics.headers: invalid value'",
+			"'otel/lab:\n  otel.exporter.otlp.metrics.endpoint: grpc://collector:4317'                  | 'otel/lab.otel.exporter.otlp.metrics.endpoint: invalid value'",
 			"'otel/lab:\n  otel.exporter.otlp.metrics.protocol: grpc'                                    | 'otel/lab: otel.exporter.otlp.metrics.endpoint is required'",
 			"'otel/lab:\n  otel.exporter.otlp.metrics.endpoint: http://bad host:4317'                    | 'otel/lab: the metrics destination cannot be built'",
 			"'otel/lab:\n  otel.exporter.otlp.metrics.endpoint: https://x:4317\n  otel.exporter.otlp.metrics.certificate: missing.crt' | 'otel/lab: the metrics destination cannot be built'" }
@@ -397,6 +400,7 @@ class AgentContextTest {
 			() -> new AgentContext(configDirectory.toString(), extensionManager).close()
 		);
 		assertTrue(refused.getMessage().contains(named), refused.getMessage());
+		assertFalse(refused.getMessage().contains("secret-token"), "never a header value");
 	}
 
 	@Test

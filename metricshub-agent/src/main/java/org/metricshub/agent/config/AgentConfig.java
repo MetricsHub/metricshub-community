@@ -32,6 +32,7 @@ import com.fasterxml.jackson.annotation.JsonSetter;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -86,6 +87,9 @@ public class AgentConfig {
 	private static final String OTEL_DESTINATION_PREFIX = "otel/";
 
 	private static final Pattern OTEL_DESTINATION_ID = Pattern.compile("[A-Za-z0-9][A-Za-z0-9_-]{0,63}");
+
+	/** An HTTP header name: a token of RFC 9110. */
+	private static final Pattern HEADER_NAME = Pattern.compile("[!#$%&'*+.^_`|~0-9A-Za-z-]+");
 
 	private static final List<String> OTEL_DESTINATION_KEYS = List.of(
 		OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_PROTOCOL,
@@ -259,6 +263,17 @@ public class AgentConfig {
 		final String text = value.asText().trim();
 		final boolean valid = switch (key) {
 			case OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_PROTOCOL -> OTEL_DESTINATION_PROTOCOLS.contains(text);
+			// Without a scheme, the client prepends https://; any other scheme would be read as a host
+			case OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT ->
+				!text.contains("://") || text.startsWith("http://") || text.startsWith("https://");
+			// name=value pairs separated by commas, each name a valid header name: a pair without '=' is never dropped
+			case OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_HEADERS ->
+				Arrays.stream(text.split(","))
+					.map(String::trim)
+					.filter(pair -> !pair.isEmpty())
+					.allMatch(
+						pair -> pair.indexOf('=') > 0 && HEADER_NAME.matcher(pair.substring(0, pair.indexOf('=')).trim()).matches()
+					);
 			case OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_TIMEOUT ->
 				isAtLeastOne(() -> TimeDeserializer.interpretValueOf(text));
 			case OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_POOL_SIZE -> isAtLeastOne(() -> Integer.parseInt(text));
@@ -267,7 +282,12 @@ public class AgentConfig {
 			default -> true;
 		};
 		if (!valid) {
-			throw new IllegalArgumentException("%s.%s: invalid value '%s'.".formatted(block, key, text));
+			// Never the headers' value: it may hold the customer's credential
+			throw new IllegalArgumentException(
+				OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_HEADERS.equals(key)
+					? "%s.%s: invalid value, expected name=value pairs separated by commas.".formatted(block, key)
+					: "%s.%s: invalid value '%s'.".formatted(block, key, text)
+			);
 		}
 		return text;
 	}
