@@ -414,7 +414,8 @@ final class AwkCheck {
 	}
 
 	/**
-	 * Whether the expression assigns the name, or an element of it (one level of nested subscripts):
+	 * Whether the expression assigns the name, or an element of it (<code>a[i][j]</code>, one level of brackets
+	 * inside a subscript):
 	 * <code>=</code>, an operator-assignment, <code>++</code> or <code>--</code>; <code>$name = ...</code> assigns a
 	 * field. A text test, outside the literals and the comments.
 	 */
@@ -423,7 +424,7 @@ final class AwkCheck {
 		return Pattern.compile(
 			"(?<![\\w$])(?<!\\$\\s{1,20})" +
 				quoted +
-				"(?:\\s*\\[(?:[^\\[\\]]|\\[[^\\[\\]]*\\])*\\])?\\s*(?:[-+*/%^]?=(?!=)|\\+\\+|--)|(?:\\+\\+|--)\\s*" +
+				"(?:\\s*\\[(?:[^\\[\\]]|\\[[^\\[\\]]*\\])*\\])*\\s*(?:[-+*/%^]?=(?!=)|\\+\\+|--)|(?:\\+\\+|--)\\s*" +
 				quoted +
 				"(?!\\w)"
 		).matcher(MappingExpression.code(body)).find();

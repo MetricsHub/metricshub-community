@@ -360,6 +360,7 @@ class AwkCheckTest {
 			  i: '= documented * 2 # documented = the column 2'
 			  j: = ($ spaced = 2) spaced
 			  k: = (nested[parts[1]] = 2) nested[$1]
+			  n: = (state["a"]["b"] = $1) state["a"]["b"]
 			  l: '= missing[1] # split("x", missing)'
 			  m: '= ($1 ~ /ghost = 1/) ghost'
 			""")));
@@ -498,6 +499,7 @@ class AwkCheckTest {
 			          g: = $ i
 			          h: '= vendor ~ /^HP$/ ? 1 : 0'
 			          i: '= vendor ~ /a$|b$/'
+			          j: = $/x/
 			"""));
 		final String column = "COLUMN_IN_SIMPLE_MAPPING monitors.cpu.simple.mapping.attributes.";
 		assertEquals(
@@ -506,6 +508,7 @@ class AwkCheckTest {
 				column + "e a column",
 				column + "f a column",
 				column + "g a column",
+				column + "j a column",
 				"EXPRESSION_UNKNOWN_NAME monitors.cpu.simple.mapping.attributes.g 'i'"
 			),
 			lines(findings)

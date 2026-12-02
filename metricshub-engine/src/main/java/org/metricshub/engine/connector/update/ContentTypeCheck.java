@@ -144,9 +144,10 @@ public class ContentTypeCheck {
 
 	/**
 	 * The AWK field operator in the code of an expression: <code>$1</code>, <code>$NF</code>, <code>$(i + 1)</code>,
-	 * <code>$"2"</code>, <code>$-1</code>... A regex anchor (<code>/a$/</code>, <code>/a$|b/</code>) is not one.
+	 * <code>$"2"</code>, <code>$-1</code>, <code>$/x/</code>... A regex anchor (<code>/a$/</code>) is masked in the
+	 * code.
 	 */
-	private static final Pattern FIELD_OPERATOR = Pattern.compile("\\$\\s*[\\w(\"+\\-!$]");
+	private static final Pattern FIELD_OPERATOR = Pattern.compile("\\$\\s*[\\w(\"+\\-!$/]");
 
 	private final String connectorId;
 	private final Map<String, Source> sources = new LinkedHashMap<>();

@@ -131,7 +131,10 @@ public final class AwkNames {
 	 * The start of a reference: an optional <code>esc(TYPE)::</code> prefix, then a namespace, dotted or not
 	 * (<code>source</code>, <code>resource.attribute</code>), then <code>::</code>
 	 */
-	private static final Pattern REFERENCE = Pattern.compile("\\$\\{(?:esc\\([^)]*\\)::)?[A-Za-z]+(?:\\.[A-Za-z]+)*::");
+	private static final Pattern REFERENCE = Pattern.compile(
+		"\\$\\{(?:esc\\([^)]*\\)::)?[A-Za-z]+(?:\\.[A-Za-z]+)*::",
+		Pattern.CASE_INSENSITIVE
+	);
 
 	private static final String SOURCE_PREFIX = "${source::";
 
