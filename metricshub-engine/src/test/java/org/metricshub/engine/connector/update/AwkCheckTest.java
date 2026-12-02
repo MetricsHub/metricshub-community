@@ -205,17 +205,81 @@ class AwkCheckTest {
 			metrics:
 			  a: = fakeCounter($2) / 1000
 			  b: = computePowerShareRatio($2) * 2
-			  c: = fakeCounter($2 / 1000)
-			  d: '= accumulate($2 > 0 ? $2 : 0)'
+			  c: = computePowerShareRatio($2 / 1000)
+			""")));
+		assertEquals(
+			Set.of("STATE_FUNCTION_NOT_WHOLE_VALUE " + MAPPING + "metrics.b computePowerShareRatio"),
+			lines(findings)
+		);
+		assertEquals("= computePowerShareRatio(argument)", findings.get(0).expected());
+	}
+
+	@Test
+	void stateIds() throws IOException {
+		final List<ContentTypeFinding> findings = check(parse(discovery("""
+			attributes:
+			  id: $1
+			metrics:
+			  a: = fakeCounter($2) / 1000
+			  b: = fakeCounter($3, "b.in") + fakeCounter($4, "b-out") + rate($3, "b.in")
+			  c: = accumulate($2, "c" ) + accumulate(substr($3, 1, 2), "c")
+			  d: = rate($2, $1)
+			  e: = fakeCounter($2, "a")
+			  f: '= rate(substr($2, 1, 2), "f # \\"x") # rate($1, "a") rate($1, "f")'
+			  g: = accumulate($2, "with space")
+			  h: = "rate(" rate($2)
+			  i: |-
+			    = $1 ? # 3.5" disks
+			      rate($2, "io") + rate($3, "io") : 0
+			  j: |-
+			    = accumulate($2, # the inbound total
+			      "in") # its id
 			""")));
 		assertEquals(
 			Set.of(
-				"STATE_FUNCTION_NOT_WHOLE_VALUE " + MAPPING + "metrics.a fakeCounter",
-				"STATE_FUNCTION_NOT_WHOLE_VALUE " + MAPPING + "metrics.b computePowerShareRatio"
+				"STATE_ID_REUSED " + MAPPING + "metrics.c accumulate 'c'",
+				"STATE_ID_NOT_A_LITERAL " + MAPPING + "metrics.d rate id",
+				"STATE_ID_REUSED " + MAPPING + "metrics.e fakeCounter 'a'",
+				"STATE_ID_NOT_A_LITERAL " + MAPPING + "metrics.f rate id",
+				"STATE_ID_NOT_A_LITERAL " + MAPPING + "metrics.g accumulate id",
+				"STATE_ID_REUSED " + MAPPING + "metrics.i rate 'io'"
 			),
 			lines(findings)
 		);
-		assertEquals("= fakeCounter(argument)", findings.get(0).expected());
+	}
+
+	@Test
+	void stateIdsSharedByDiscoveryAndCollect() throws IOException {
+		final List<ContentTypeFinding> findings = check(parse(discovery("""
+			attributes:
+			  id: $1
+			metrics:
+			  a: = rate($2)
+			  t: = accumulate($2, "total")
+			""") + """
+			    collect:
+			      type: multiInstance
+			      sources:
+			        io:
+			          type: snmpTable
+			          oid: 1.4
+			          selectColumns: "ID,1"
+			      mapping:
+			        source: ${source::io}
+			        attributes:
+			          id: $1
+			        metrics:
+			          b: = accumulate($2, "total")
+			          c: = rate($2, "a")
+			          d: = fakeCounter($2, "total")
+			"""));
+		assertEquals(
+			Set.of(
+				"STATE_ID_REUSED monitors.disk.collect.mapping.metrics.b accumulate 'total'",
+				"STATE_ID_REUSED monitors.disk.collect.mapping.metrics.c rate 'a'"
+			),
+			lines(findings)
+		);
 	}
 
 	@Test
@@ -410,6 +474,7 @@ class AwkCheckTest {
 			          a: = $1 " x"
 			          b: = "costs $5"
 			          c: = vendor
+			          d: = vendor # formerly $1
 			"""));
 		assertEquals(Set.of("COLUMN_IN_SIMPLE_MAPPING monitors.cpu.simple.mapping.attributes.a a column"), lines(findings));
 	}

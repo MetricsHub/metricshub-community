@@ -52,9 +52,12 @@ monitors:
         source: ${source::counters}
         attributes:
           id: = $1
+        conditionalCollection:
+          disk.io: = (bits = 8)      # collect evaluates it, for the variable the metric reads
         metrics:
-          disk.io: = rate($2) * 8
+          disk.io: = rate($2) * bits
           disk.energy: = fakeCounter($3 / 1000)
+          disk.energy.kilo: = fakeCounter($3, "milli") / 1000000 # the same counter, its own id
   cpu:
     simple:
       sources:

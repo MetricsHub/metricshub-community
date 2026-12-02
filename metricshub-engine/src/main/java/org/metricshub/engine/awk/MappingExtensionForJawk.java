@@ -24,8 +24,10 @@ package org.metricshub.engine.awk;
 import io.jawk.ext.AbstractExtension;
 import io.jawk.ext.ExtensionFunction;
 import io.jawk.ext.annotations.JawkFunction;
+import io.jawk.ext.annotations.JawkOptional;
 import io.jawk.jrt.JRT;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
@@ -65,10 +67,12 @@ public class MappingExtensionForJawk extends AbstractExtension {
 	/**
 	 * The functions that must be the whole value of a metric, with any arithmetic inside their argument.
 	 */
-	public static final Set<String> WHOLE_VALUE_FUNCTIONS = Set.of("fakeCounter", "accumulate", "computePowerShareRatio");
+	public static final Set<String> WHOLE_VALUE_FUNCTIONS = Set.of("computePowerShareRatio");
 
 	/**
-	 * The functions that keep a state: at most one call per evaluation.
+	 * The functions that keep a state on the monitor. <code>rate</code>, <code>fakeCounter</code> and
+	 * <code>accumulate</code> take an optional id (the key computed by default): two calls of one function with the
+	 * same id in an evaluation are refused.
 	 */
 	public static final Set<String> STATE_FUNCTIONS = Set.of(
 		"rate",
@@ -83,7 +87,7 @@ public class MappingExtensionForJawk extends AbstractExtension {
 
 	private Monitor monitor;
 	private String key;
-	private int stateCalls;
+	private final Set<String> stateIds = new HashSet<>();
 	private Double powerShare;
 
 	/**
@@ -121,7 +125,7 @@ public class MappingExtensionForJawk extends AbstractExtension {
 	}
 
 	/**
-	 * Sets the context of the next evaluation, and resets the count of state calls and the power share.
+	 * Sets the context of the next evaluation, and resets the ids of the state calls and the power share.
 	 *
 	 * @param monitor The monitor, <code>null</code> while attributes are evaluated
 	 * @param key     The key computed
@@ -129,7 +133,7 @@ public class MappingExtensionForJawk extends AbstractExtension {
 	public void prepare(final Monitor monitor, final String key) {
 		this.monitor = monitor;
 		this.key = key;
-		this.stateCalls = 0;
+		this.stateIds.clear();
 		this.powerShare = null;
 	}
 
@@ -342,18 +346,19 @@ public class MappingExtensionForJawk extends AbstractExtension {
 	}
 
 	/**
-	 * The rate of a counter.
+	 * The rate of a counter, kept in <code>__&lt;id&gt;.rate_from</code>.
 	 *
 	 * @param value The counter
+	 * @param id    The id of the counter, the key computed when omitted
 	 * @return the increase per second since the previous collect
 	 */
 	@JawkFunction("rate")
-	public Double rate(final Object value) {
+	public Double rate(final Object value, @JawkOptional final Object id) {
 		final Monitor current = requireMonitor();
-		countStateCall();
+		final String stateId = stateId("rate", id);
 		final Double result = MappingFunctions.rate(
 			current,
-			key,
+			stateId,
 			num(value),
 			collectTime,
 			hostname,
@@ -366,18 +371,19 @@ public class MappingExtensionForJawk extends AbstractExtension {
 	}
 
 	/**
-	 * A counter made from a rate.
+	 * A counter made from a rate, kept in <code>__&lt;id&gt;.fake_counter</code>.
 	 *
 	 * @param value The rate
+	 * @param id    The id of the counter, the key computed when omitted
 	 * @return the counter
 	 */
 	@JawkFunction("fakeCounter")
-	public Double fakeCounter(final Object value) {
+	public Double fakeCounter(final Object value, @JawkOptional final Object id) {
 		final Monitor current = requireMonitor();
-		countStateCall();
-		final Double result = MappingFunctions.fakeCounter(
+		final String stateId = stateId("fakeCounter", id);
+		final Double result = MappingFunctions.fakeCounterTotal(
 			current,
-			key,
+			stateId,
 			num(value),
 			collectTime,
 			hostname,
@@ -390,16 +396,24 @@ public class MappingExtensionForJawk extends AbstractExtension {
 	}
 
 	/**
-	 * A counter made from deltas.
+	 * A total made from deltas, kept in <code>__&lt;id&gt;.accumulate</code>.
 	 *
 	 * @param value The delta
-	 * @return the delta plus the previous value
+	 * @param id    The id of the total, the key computed when omitted
+	 * @return the delta plus the previous total
 	 */
 	@JawkFunction("accumulate")
-	public Double accumulate(final Object value) {
+	public Double accumulate(final Object value, @JawkOptional final Object id) {
 		final Monitor current = requireMonitor();
-		countStateCall();
-		return MappingFunctions.accumulate(current, key, num(value), collectTime);
+		final String stateId = stateId("accumulate", id);
+		return MappingFunctions.accumulateTotal(
+			current,
+			stateId,
+			num(value),
+			collectTime,
+			hostname,
+			telemetryManager.getConnectorStore()
+		);
 	}
 
 	/**
@@ -411,7 +425,7 @@ public class MappingExtensionForJawk extends AbstractExtension {
 	 */
 	@JawkFunction("computePowerShareRatio")
 	public Double computePowerShareRatio(final Object value) {
-		countStateCall();
+		stateId("computePowerShareRatio", null);
 		powerShare = num(value);
 		throw NoValue.POWER_SHARE;
 	}
@@ -444,10 +458,20 @@ public class MappingExtensionForJawk extends AbstractExtension {
 		return monitor;
 	}
 
-	private void countStateCall() {
-		if (++stateCalls > 1) {
+	/**
+	 * The id of a state call: the given id, or the key computed. A second call of the function with the same id in
+	 * this evaluation is refused.
+	 *
+	 * @param function The function called
+	 * @param id       The id argument, <code>null</code> when omitted
+	 * @return the id
+	 */
+	private String stateId(final String function, final Object id) {
+		final String stateId = id == null ? key : String.valueOf(id);
+		if (!stateIds.add(function + ':' + stateId)) {
 			throw NoValue.SECOND_STATE_CALL;
 		}
+		return stateId;
 	}
 
 	/**
@@ -498,7 +522,9 @@ public class MappingExtensionForJawk extends AbstractExtension {
 		/**
 		 * A second call of a function that keeps a state
 		 */
-		public static final NoValue SECOND_STATE_CALL = new NoValue("a second call of a function that keeps a state");
+		public static final NoValue SECOND_STATE_CALL = new NoValue(
+			"a second call of a function that keeps a state, with the same id"
+		);
 
 		/**
 		 * computePowerShareRatio: the key has no value, the hidden metric is in {@link #getPowerShare()}

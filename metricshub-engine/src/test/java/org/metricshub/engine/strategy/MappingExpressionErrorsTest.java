@@ -66,7 +66,7 @@ class MappingExpressionErrorsTest {
 				"MONITOR_FUNCTION_OUTSIDE_METRICS " + MAPPING + "attributes.speed",
 				"EXPRESSION_UNKNOWN_NAME " + MAPPING + "attributes.model",
 				"REFERENCE_IN_EXPRESSION " + MAPPING + "attributes.ref",
-				"STATE_FUNCTION_NOT_WHOLE_VALUE " + MAPPING + "metrics.disk.energy"
+				"STATE_ID_REUSED " + MAPPING + "metrics.disk.io"
 			),
 			findings
 		);

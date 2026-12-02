@@ -98,9 +98,13 @@ public record ContentTypeFinding(
 		MONITOR_FUNCTION_OUTSIDE_METRICS(
 			"rate, fakeCounter, accumulate, computePowerShareRatio, legacyLedStatus and legacyPowerSupplyUtilization need the monitor: write them under metrics"
 		),
-		/** fakeCounter, accumulate or computePowerShareRatio that is not the whole mapping expression. */
-		STATE_FUNCTION_NOT_WHOLE_VALUE(
-			"write = fakeCounter(...), = accumulate(...) or = computePowerShareRatio(...) alone, the arithmetic inside the argument"
+		/** computePowerShareRatio that is not the whole mapping expression. */
+		STATE_FUNCTION_NOT_WHOLE_VALUE("write = computePowerShareRatio(...) alone, the arithmetic inside the argument"),
+		/** The id of rate, fakeCounter or accumulate that is not a text in quotes. */
+		STATE_ID_NOT_A_LITERAL("write the id as a text in quotes, made of letters, digits, _, . and -"),
+		/** Two calls of rate, fakeCounter or accumulate with the same id in a mapping. */
+		STATE_ID_REUSED(
+			"give each call its own id, the second argument: the id is the key of the metric when it is omitted"
 		),
 		/** A name in a mapping expression that is no constant, connector variable or text source of the job. */
 		EXPRESSION_UNKNOWN_NAME(

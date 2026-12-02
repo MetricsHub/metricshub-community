@@ -33,6 +33,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import lombok.extern.slf4j.Slf4j;
 import org.metricshub.engine.awk.AwkExecutor;
@@ -71,9 +72,14 @@ final class AwkCheck {
 	private static final String CONSTANT = "constant";
 
 	/**
-	 * An AWK comment, once the string literals are removed
+	 * A call of a function that keeps a state under an id, up to its opening parenthesis
 	 */
-	private static final Pattern COMMENT = Pattern.compile("#[^\n]*");
+	private static final Pattern STATE_CALL = Pattern.compile("(?<![\\w$])(rate|fakeCounter|accumulate)\\s*\\(");
+
+	/**
+	 * A valid state id, quotes included
+	 */
+	private static final Pattern STATE_ID = Pattern.compile("\"[\\w.-]+\"");
 
 	/**
 	 * Compiles the awk sources, as the Jawk source extension does
@@ -134,11 +140,13 @@ final class AwkCheck {
 
 		if (connector.getMonitors() != null) {
 			connector.getMonitors().forEach((name, job) -> {
+				// The state of rate, fakeCounter and accumulate lives on the monitor: one id namespace per monitor job
+				final Set<String> stateIds = new HashSet<>();
 				if (job instanceof StandardMonitorJob standard) {
-					checkTask(name, "discovery", standard.getDiscovery());
-					checkTask(name, "collect", standard.getCollect());
+					checkTask(name, "discovery", standard.getDiscovery(), stateIds);
+					checkTask(name, "collect", standard.getCollect(), stateIds);
 				} else if (job instanceof SimpleMonitorJob simple) {
-					checkTask(name, "simple", simple.getSimple());
+					checkTask(name, "simple", simple.getSimple(), stateIds);
 				}
 			});
 		}
@@ -165,7 +173,12 @@ final class AwkCheck {
 		}
 	}
 
-	private void checkTask(final String monitorType, final String job, final AbstractMonitorTask task) {
+	private void checkTask(
+		final String monitorType,
+		final String job,
+		final AbstractMonitorTask task,
+		final Set<String> stateIds
+	) {
 		if (task == null) {
 			return;
 		}
@@ -202,6 +215,66 @@ final class AwkCheck {
 			assigned
 		);
 		checkSection(location + "legacyTextParameters.", false, mapping.getLegacyTextParameters(), texts, tables, assigned);
+		checkStateIds(location + "metrics.", mapping.getMetrics(), stateIds);
+	}
+
+	/**
+	 * Checks the ids of the calls of <code>rate</code>, <code>fakeCounter</code> and <code>accumulate</code> in the
+	 * metrics: a text in quotes, the key of the metric when omitted, used once per function in the monitor job (its
+	 * discovery and its collect write the same monitor).
+	 * <p>
+	 * ponytail: a text scan, a parenthesis or a comma in a regex literal of the call confuses it; and a legacy
+	 * <code>rate(...)</code> or <code>fakeCounter(...)</code> value (without <code>=</code>) is not counted, its key
+	 * could match an id. Read the calls from Jawk if that ever matters.
+	 */
+	private void checkStateIds(final String prefix, final Map<String, String> metrics, final Set<String> used) {
+		if (metrics == null) {
+			return;
+		}
+		metrics.forEach((key, value) -> {
+			if (value == null || !MappingExpression.isExpression(value)) {
+				return;
+			}
+			final MappingExpression expression = MappingExpression.of(true, value);
+			if (expression.getKind() == MappingExpression.Kind.INVALID) {
+				return;
+			}
+			final String body = expression.getBody();
+			final String masked = MappingExpression.code(body);
+			final Matcher call = STATE_CALL.matcher(masked);
+			while (call.find()) {
+				// The second argument: from the comma at the depth of the call to its closing parenthesis
+				int depth = 0;
+				int comma = -1;
+				int close = masked.length();
+				for (int i = call.end(); i < masked.length(); i++) {
+					final char c = masked.charAt(i);
+					if (c == '(' || c == '[') {
+						depth++;
+					} else if ((c == ')' || c == ']') && depth-- == 0) {
+						close = i;
+						break;
+					} else if (c == ',' && depth == 0 && comma < 0) {
+						comma = i;
+					}
+				}
+				String id = key;
+				if (comma >= 0) {
+					// Cut from the body within the bounds of the code, so a comment around the id is left out
+					final String code = masked.substring(comma + 1, close);
+					final int start = comma + 1 + code.length() - code.stripLeading().length();
+					final String argument = body.substring(start, Math.max(start, comma + 1 + code.stripTrailing().length()));
+					if (!STATE_ID.matcher(argument).matches()) {
+						add(NONE, prefix + key, Rule.STATE_ID_NOT_A_LITERAL, "an id in quotes", call.group(1) + " id");
+						continue;
+					}
+					id = argument.substring(1, argument.length() - 1);
+				}
+				if (!used.add(call.group(1) + ':' + id)) {
+					add(NONE, prefix + key, Rule.STATE_ID_REUSED, "a new id", call.group(1) + " " + quote(id));
+				}
+			}
+		});
 	}
 
 	/**
@@ -336,7 +409,7 @@ final class AwkCheck {
 				"(?:\\s*\\[(?:[^\\[\\]]|\\[[^\\[\\]]*\\])*\\])?\\s*(?:[-+*/%^]?=(?!=)|\\+\\+|--)|(?:\\+\\+|--)\\s*" +
 				quoted +
 				"(?!\\w)"
-		).matcher(COMMENT.matcher(MappingExpression.withoutStringLiterals(body)).replaceAll("")).find();
+		).matcher(MappingExpression.code(body)).find();
 	}
 
 	/**

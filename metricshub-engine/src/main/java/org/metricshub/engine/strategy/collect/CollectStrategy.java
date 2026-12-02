@@ -535,6 +535,8 @@ public class CollectStrategy extends AbstractStrategy {
 				final Map<String, String> metrics = new HashMap<>(mappingProcessor.interpretNonContextMappingMetrics());
 
 				metrics.putAll(mappingProcessor.interpretContextMappingMetrics(monitor));
+				// Evaluated for the AWK variables it assigns, which the metrics read; collect does not apply it, as before
+				evaluator.evaluate(Section.CONDITIONAL_COLLECTION, row, monitor);
 				metrics.putAll(evaluator.evaluate(Section.METRICS, row, monitor));
 
 				final MetricFactory metricFactory = new MetricFactory(hostname, telemetryManager.getConnectorStore());

@@ -113,31 +113,36 @@ class MappingExpressionTest {
 
 	@Test
 	void wholeValueRule() {
-		assertWholeValue("= fakeCounter($5 / 1000)", "fakeCounter");
-		assertWholeValue("= fakeCounter($1 > 0 ? $1 : 0)", "fakeCounter");
-		assertWholeValue("= fakeCounter(legacyPowerSupplyUtilization($1))", "fakeCounter");
-		assertWholeValue("= accumulate($2)", "accumulate");
 		assertWholeValue("= computePowerShareRatio($4)", "computePowerShareRatio");
+		assertWholeValue("= computePowerShareRatio($1 > 0 ? $1 : 0)", "computePowerShareRatio");
 		// AWK comments after the call
-		assertWholeValue("= fakeCounter($2) # joules", "fakeCounter");
-		assertWholeValue("= accumulate($2) # a\n", "accumulate");
-		assertNotWholeValue("= fakeCounter($2) + 1 # c", "fakeCounter");
+		assertWholeValue("= computePowerShareRatio($2) # vCPUs", "computePowerShareRatio");
+		assertWholeValue("= computePowerShareRatio($2) # a\n", "computePowerShareRatio");
+		assertNotWholeValue("= computePowerShareRatio($2) + 1 # c", "computePowerShareRatio");
 		// A comment that holds a parenthesis, a string that holds a parenthesis and a #
-		assertWholeValue("= fakeCounter($2) # see rate()", "fakeCounter");
-		assertWholeValue("= fakeCounter($2) # power (W)", "fakeCounter");
-		assertWholeValue("= fakeCounter(int(length($1))) # (x)", "fakeCounter");
-		assertWholeValue("= fakeCounter($1 \")# \" $2)", "fakeCounter");
-		assertNotWholeValue("= fakeCounter($2) + 1 # see rate()", "fakeCounter");
+		assertWholeValue("= computePowerShareRatio($2) # see rate()", "computePowerShareRatio");
+		assertWholeValue("= computePowerShareRatio(int(length($1))) # (x)", "computePowerShareRatio");
+		assertWholeValue("= computePowerShareRatio($1 \")# \" $2)", "computePowerShareRatio");
+		assertNotWholeValue("= computePowerShareRatio($2) + 1 # see rate()", "computePowerShareRatio");
 
-		assertNotWholeValue("= fakeCounter($5) / 1000", "fakeCounter");
-		assertNotWholeValue("= (fakeCounter($5))", "fakeCounter");
-		assertNotWholeValue("= $1 ? accumulate($2) : 0", "accumulate");
-		assertNotWholeValue("= fakeCounter(rate($5))", "fakeCounter");
 		assertNotWholeValue("= computePowerShareRatio($4) * 2", "computePowerShareRatio");
-		assertNotWholeValue("= fakeCounter($1) + fakeCounter($2)", "fakeCounter");
-		assertNotWholeValue("= ($1 ~ /\"/) + fakeCounter($2) + ($3 ~ /\"/)", "fakeCounter");
+		assertNotWholeValue("= (computePowerShareRatio($4))", "computePowerShareRatio");
+		assertNotWholeValue("= computePowerShareRatio(rate($5))", "computePowerShareRatio");
+		assertNotWholeValue("= ($1 ~ /\"/) + computePowerShareRatio($2) + ($3 ~ /\"/)", "computePowerShareRatio");
 
-		final MappingExpression text = MappingExpression.of(true, "= \"fakeCounter(\" $1");
+		// fakeCounter and accumulate keep their total under an id: any arithmetic around them
+		for (final String value : new String[] {
+			"= fakeCounter($5) / 1000",
+			"= fakeCounter($5, \"energy\") / 1000",
+			"= $1 ? accumulate($2) : 0",
+			"= fakeCounter(rate($5))",
+			"= accumulate($1, \"in\") + accumulate($2, \"out\")" }) {
+			final MappingExpression expression = MappingExpression.of(true, value);
+			assertEquals(Kind.EVAL, expression.getKind(), value);
+			assertNull(expression.getFunction(), value);
+		}
+
+		final MappingExpression text = MappingExpression.of(true, "= \"computePowerShareRatio(\" $1");
 		assertEquals(Kind.EVAL, text.getKind());
 		assertNull(text.getFunction());
 		final MappingExpression rate = MappingExpression.of(true, "= rate($1) * 8");
@@ -184,6 +189,15 @@ class MappingExpressionTest {
 		assertEquals("42", MappingExpression.toText(Long.valueOf(42)));
 		assertEquals("1", MappingExpression.toText(new GawkBool(true)));
 		assertEquals("", MappingExpression.toText(new UninitializedObject()));
+	}
+
+	@Test
+	void code() {
+		// Literals masked, quotes kept; comments blanked; positions kept
+		assertEquals("\"____\" $2   ", MappingExpression.code("\"a#$1\" $2 #x"));
+		assertEquals("\"_____\" $3", MappingExpression.code("\"a\\\"$1\" $3"));
+		// A quote in a comment opens no literal: the next line is code
+		assertEquals("$1 ?          \n rate($2)", MappingExpression.code("$1 ? # 3.5\" in\n rate($2)"));
 	}
 
 	@Test

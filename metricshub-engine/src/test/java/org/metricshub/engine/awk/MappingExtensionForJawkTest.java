@@ -219,9 +219,16 @@ class MappingExtensionForJawkTest {
 
 		final Monitor twice = rateMonitor();
 		final MappingExtensionForJawk extension = extension(twice, 240000L);
-		final Throwable second = failure(extension, true, "= rate($1) + rate($2)", "3000", "4000");
+		final Throwable second = failure(extension, true, "= rate($1) + rate($2, \"k\")", "3000", "4000");
 		assertSame(NoValue.SECOND_STATE_CALL, second);
 		assertEquals(3000.0, CollectHelper.getNumberMetricValue(twice, "__k.rate_from", false));
+
+		// Two counters, each under its own id
+		final Monitor two = rateMonitor();
+		new MetricFactory(HOSTNAME, null).collectNumberMetric(two, "__out.rate_from", 500.0, 120000L);
+		two.getMetric("__out.rate_from", NumberMetric.class).save();
+		assertEquals("12.5", text(extension(two, 240000L), "= rate($1) + rate($2, \"out\")", "2000", "1000"));
+		assertEquals(1000.0, CollectHelper.getNumberMetricValue(two, "__out.rate_from", false));
 
 		// No state written for an argument that is not a number
 		final Monitor notANumber = rateMonitor();
@@ -237,18 +244,34 @@ class MappingExtensionForJawkTest {
 		monitor.getMetric("__k.fake_counter_from", NumberMetric.class).save();
 		assertEquals("240000", text(extension(monitor, 240000L), "= fakeCounter($1)", "2000"));
 
+		assertEquals(240000.0, CollectHelper.getNumberMetricValue(monitor, "__k.fake_counter", false));
+
+		// The total is kept in __<id>.fake_counter, not read from the metric: any arithmetic around the call
 		final Monitor withPrevious = Monitor.builder().build();
-		metricFactory.collectNumberMetric(withPrevious, "__k.fake_counter_from", 1000.0, 120000L);
-		metricFactory.collectNumberMetric(withPrevious, KEY, 120000.0, 120000L);
-		assertEquals("360000", text(extension(withPrevious, 240000L), "= fakeCounter($1)", "2000"));
+		metricFactory.collectNumberMetric(withPrevious, "__energy.fake_counter_from", 1000.0, 120000L);
+		metricFactory.collectNumberMetric(withPrevious, "__energy.fake_counter", 120000.0, 120000L);
+		metricFactory.collectNumberMetric(withPrevious, KEY, 120.0, 120000L);
+		assertEquals("360", text(extension(withPrevious, 240000L), "= fakeCounter($1, \"energy\") / 1000", "2000"));
+		assertEquals(360000.0, CollectHelper.getNumberMetricValue(withPrevious, "__energy.fake_counter", false));
 
 		// Two runs at different times, without PrepareCollectStrategy: the total moves by one delta per run
 		final Monitor total = Monitor.builder().build();
 		assertEquals("5", text(extension(total, 1000L), "= accumulate($1)", "5"));
-		metricFactory.collectNumberMetric(total, KEY, 5.0, 1000L);
 		assertEquals("8", text(extension(total, 2000L), "= accumulate($1)", "3"));
-		metricFactory.collectNumberMetric(total, KEY, 8.0, 2000L);
-		assertEquals("12", text(extension(total, 3000L), "= accumulate($1)", "4"));
+		// A second row of the same run: the previous total stays the one of the last run
+		assertEquals("9", text(extension(total, 2000L), "= accumulate($1)", "4"));
+		// The total of the last row of a run is kept
+		assertEquals("13", text(extension(total, 3000L), "= accumulate($1)", "4"));
+		assertEquals(13.0, CollectHelper.getNumberMetricValue(total, "__k.accumulate", false));
+
+		// Two totals in one value, each under its own id
+		final Monitor both = Monitor.builder().build();
+		assertEquals("7", text(extension(both, 1000L), "= accumulate($1, \"in\") + accumulate($2, \"out\")", "5", "2"));
+		assertEquals("10", text(extension(both, 2000L), "= accumulate($1, \"in\") + accumulate($2, \"out\")", "1", "2"));
+		assertSame(
+			NoValue.SECOND_STATE_CALL,
+			failure(extension(both, 3000L), true, "= accumulate($1, \"in\") + accumulate($2, \"in\")", "1", "2")
+		);
 	}
 
 	@Test

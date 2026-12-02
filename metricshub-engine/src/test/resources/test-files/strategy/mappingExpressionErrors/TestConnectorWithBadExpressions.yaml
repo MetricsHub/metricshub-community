@@ -31,4 +31,5 @@ monitors:
           model: = unknownName                  # a name that is nothing
           ref: ${constant::REF}                 # a text that becomes an expression holding a reference
         metrics:
-          disk.energy: = fakeCounter($2) / 1000 # a state function that is not the whole value
+          disk.energy: = fakeCounter($2) / 1000
+          disk.io: = fakeCounter($2, "disk.energy") # the id of another counter

@@ -265,6 +265,92 @@ public final class MappingFunctions {
 	}
 
 	/**
+	 * The <code>fakeCounter(rate, id)</code> function of the <code>=</code> expressions: records the rate in
+	 * <code>__&lt;id&gt;.fake_counter_from</code>, adds the rate multiplied by the seconds elapsed since the previous
+	 * one to the total of the last run, kept in <code>__&lt;id&gt;.fake_counter</code>, and records the new total
+	 * there. The metric that the expression computes is not read, so it can be any expression of the counter.
+	 *
+	 * @param monitor        The monitor collected
+	 * @param id             The id of the counter
+	 * @param rate           The rate
+	 * @param collectTime    The collect time, in milliseconds
+	 * @param hostname       The host, for the logs
+	 * @param connectorStore The connector store, for the metric definitions
+	 * @return the total, or <code>null</code> without a previous time or for a negative product
+	 */
+	public static Double fakeCounterTotal(
+		final Monitor monitor,
+		final String id,
+		final double rate,
+		final long collectTime,
+		final String hostname,
+		final ConnectorStore connectorStore
+	) {
+		final String rateName = fakeCounterStateName(id);
+		final String totalName = fakeCounterTotalName(id);
+
+		// The previous reading and the previous total must be those of the last run
+		saveLastRun(monitor, rateName, collectTime);
+		saveLastRun(monitor, totalName, collectTime);
+
+		final MetricFactory metricFactory = new MetricFactory(hostname, connectorStore);
+		metricFactory.collectNumberMetric(monitor, rateName, rate, collectTime);
+
+		final Double deltaTimeMs = MathOperationsHelper.subtract(
+			rateName,
+			Double.valueOf(collectTime),
+			CollectHelper.getNumberMetricCollectTime(monitor, rateName, true),
+			hostname
+		);
+		final Double usageDelta = MathOperationsHelper.multiply(
+			rateName,
+			rate,
+			deltaTimeMs != null ? deltaTimeMs / 1000.0 : null,
+			hostname
+		);
+		if (usageDelta == null) {
+			return null;
+		}
+
+		final Double previousTotal = CollectHelper.getNumberMetricValue(monitor, totalName, true);
+		final double total = previousTotal != null ? previousTotal + usageDelta : usageDelta;
+		metricFactory.collectNumberMetric(monitor, totalName, total, collectTime);
+		return total;
+	}
+
+	/**
+	 * The <code>accumulate(delta, id)</code> function of the <code>=</code> expressions: adds the delta to the total
+	 * of the last run, kept in <code>__&lt;id&gt;.accumulate</code>, and records the new total there. The metric that
+	 * the expression computes is not read, so it can be any expression of the total.
+	 *
+	 * @param monitor        The monitor collected
+	 * @param id             The id of the total
+	 * @param delta          The delta
+	 * @param collectTime    The collect time, in milliseconds
+	 * @param hostname       The host, for the logs
+	 * @param connectorStore The connector store, for the metric definitions
+	 * @return the delta plus the previous total, or the delta alone without one
+	 */
+	public static double accumulateTotal(
+		final Monitor monitor,
+		final String id,
+		final double delta,
+		final long collectTime,
+		final String hostname,
+		final ConnectorStore connectorStore
+	) {
+		final String totalName = accumulateTotalName(id);
+
+		// The previous total must be the one of the last run
+		saveLastRun(monitor, totalName, collectTime);
+
+		final Double previousTotal = CollectHelper.getNumberMetricValue(monitor, totalName, true);
+		final double total = previousTotal != null ? delta + previousTotal : delta;
+		new MetricFactory(hostname, connectorStore).collectNumberMetric(monitor, totalName, total, collectTime);
+		return total;
+	}
+
+	/**
 	 * Save the value and the collect time of the given metric as its previous ones, unless this run already collected
 	 * it. The functions that add to the total of the last run read these previous values:
 	 * <code>PrepareCollectStrategy</code> saves them before a collect, but not before the simple jobs of the discovery
@@ -300,6 +386,26 @@ public final class MappingFunctions {
 	 */
 	public static String fakeCounterStateName(final String key) {
 		return "__" + key + ".fake_counter_from";
+	}
+
+	/**
+	 * The hidden metric where <code>fakeCounter(rate, id)</code> keeps its total.
+	 *
+	 * @param id The id of the counter
+	 * @return <code>__&lt;id&gt;.fake_counter</code>
+	 */
+	public static String fakeCounterTotalName(final String id) {
+		return "__" + id + ".fake_counter";
+	}
+
+	/**
+	 * The hidden metric where <code>accumulate(delta, id)</code> keeps its total.
+	 *
+	 * @param id The id of the total
+	 * @return <code>__&lt;id&gt;.accumulate</code>
+	 */
+	public static String accumulateTotalName(final String id) {
+		return "__" + id + ".accumulate";
 	}
 
 	/**

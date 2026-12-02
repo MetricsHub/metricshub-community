@@ -231,10 +231,14 @@ class MappingExpressionsTest {
 		assertEquals(1000.0 / 120 * 8, metric(d1, "disk.io"), 1e-9);
 		assertEquals(2000.0, metric(d1, "__disk.io.rate_from"));
 		assertEquals(240.0, metric(d1, "disk.energy"));
+		// The same counter in millijoules, kept under its id, divided around the call
+		assertEquals(240000.0, metric(d1, "__milli.fake_counter"));
+		assertEquals(0.24, metric(d1, "disk.energy.kilo"), 1e-12);
 
-		// The counter adds up
+		// The counters add up
 		collect(STRATEGY_TIME + 240_000);
 		assertEquals(480.0, metric(d1, "disk.energy"));
+		assertEquals(0.48, metric(d1, "disk.energy.kilo"), 1e-12);
 	}
 
 	@Test

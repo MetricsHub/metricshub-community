@@ -90,7 +90,7 @@ public final class MappingExpression {
 		 */
 		METRICS_FUNCTION_OUTSIDE_METRICS,
 		/**
-		 * fakeCounter, accumulate or computePowerShareRatio that is not the whole value
+		 * computePowerShareRatio that is not the whole value
 		 */
 		NOT_WHOLE_VALUE,
 		/**
@@ -102,9 +102,7 @@ public final class MappingExpression {
 	/**
 	 * The start of a whole-value call, up to its opening parenthesis
 	 */
-	private static final Pattern WHOLE_VALUE_CALL = Pattern.compile(
-		"^(fakeCounter|accumulate|computePowerShareRatio)\\s*\\("
-	);
+	private static final Pattern WHOLE_VALUE_CALL = Pattern.compile("^(computePowerShareRatio)\\s*\\(");
 
 	/**
 	 * AWK comments at most
@@ -260,6 +258,47 @@ public final class MappingExpression {
 		return STRING_LITERAL.matcher(body).replaceAll("");
 	}
 
+	/**
+	 * The code of the expression, for the text checks: the characters of its string literals, quotes excluded, are
+	 * replaced by <code>_</code> and its comments by spaces, in one pass, so a <code>"</code> in a comment or a
+	 * <code>#</code> in a literal is read as AWK reads it. The positions are kept.
+	 * <p>
+	 * ponytail: a regex literal is read as code, a <code>"</code> or a <code>#</code> in it misleads the scan.
+	 *
+	 * @param body The expression
+	 * @return the expression with its string literals and its comments masked
+	 */
+	public static String code(final String body) {
+		final StringBuilder code = new StringBuilder(body);
+		boolean literal = false;
+		boolean comment = false;
+		for (int i = 0; i < code.length(); i++) {
+			final char c = code.charAt(i);
+			if (comment) {
+				if (c == '\n') {
+					comment = false;
+				} else {
+					code.setCharAt(i, ' ');
+				}
+			} else if (literal) {
+				if (c == '"') {
+					literal = false;
+				} else {
+					code.setCharAt(i, '_');
+					if (c == '\\' && i + 1 < code.length()) {
+						code.setCharAt(++i, '_');
+					}
+				}
+			} else if (c == '"') {
+				literal = true;
+			} else if (c == '#') {
+				comment = true;
+				code.setCharAt(i, ' ');
+			}
+		}
+		return code.toString();
+	}
+
 	private static MappingExpression compile(final boolean metrics, final String body) {
 		if (AwkNames.holdsReference(body)) {
 			return invalid(Problem.REFERENCE, body, null, null);
@@ -277,7 +316,7 @@ public final class MappingExpression {
 
 		String function = null;
 		if (metrics && !compiles(NO_WHOLE_VALUE_ENGINE, body)) {
-			// It calls fakeCounter, accumulate or computePowerShareRatio: the call must be the whole value
+			// It calls computePowerShareRatio: the call must be the whole value
 			function = wholeValueFunction(body.trim());
 			if (function == null) {
 				return invalid(Problem.NOT_WHOLE_VALUE, body, firstWholeValueFunction(body), null);

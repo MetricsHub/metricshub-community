@@ -540,9 +540,9 @@ public class ContentTypeCheck {
 			add(NONE, location, Rule.TABLE_MAPPING_WITHOUT_SOURCE, "a source", NONE);
 		}
 		walk(toTree(task.getMapping()), "", (field, value) -> {
-			// An expression (= ...): a column outside its string literals; its references are AwkCheck's
+			// An expression (= ...): a column outside its string literals and its comments; its references are AwkCheck's
 			if (isSectionField(field) && MappingExpression.isExpression(value)) {
-				if (simple && readsColumn(MappingExpression.withoutStringLiterals(value.substring(1)))) {
+				if (simple && readsColumn(MappingExpression.code(value.substring(1)))) {
 					add(NONE, location + "." + field, Rule.COLUMN_IN_SIMPLE_MAPPING, "a constant or a text source", "a column");
 				}
 				return;
