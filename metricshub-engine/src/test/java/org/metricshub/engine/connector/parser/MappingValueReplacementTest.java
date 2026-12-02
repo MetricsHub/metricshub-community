@@ -44,6 +44,37 @@ class MappingValueReplacementTest {
 	}
 
 	@Test
+	void laterReplacementsReachTheLiteral() {
+		final UnaryOperator<String> constants = value -> value.replace("${constant::prefix}", "=");
+		final UnaryOperator<String> variables = value -> value.replace("${var::suffix}", "a\"b\n");
+
+		final String afterConstants = MappingValueReplacement.replace("${constant::prefix}${var::suffix}", constants);
+		assertEquals("= \"=${var::suffix}\"", afterConstants);
+		assertEquals("= \"=a\\\"b\\n\"", MappingValueReplacement.replace(afterConstants, variables));
+		// Unchanged when the pass has nothing to replace
+		assertEquals(afterConstants, MappingValueReplacement.replace(afterConstants, constants));
+
+		// The same form written by hand is a text too: replaced
+		assertEquals("= \"=a\\\"b\\n\"", MappingValueReplacement.replace("= \"=${var::suffix}\"", variables));
+		// Any other expression is never replaced: a literal of a text without "=", two literals, another escape
+		for (final String expression : new String[] {
+			"= \"${var::suffix}\"",
+			"= \"=a\" \"${var::suffix}\"",
+			"= \"=\\/${var::suffix}\"",
+			"= \"=${var::suffix}\" $1",
+			"= \"=${var::suffix}\\0\"" }) {
+			assertEquals(expression, MappingValueReplacement.replace(expression, variables));
+		}
+	}
+
+	@Test
+	void literalTextRoundTrip() {
+		for (final String text : new String[] { "=x", "=a\"b\\c", "=line1\nline2\r\t", "=a\0" + "1b", "=" }) {
+			assertEquals(text, MappingValueReplacement.literalText("= " + MappingValueReplacement.awkStringLiteral(text)));
+		}
+	}
+
+	@Test
 	void awkStringLiteralRoundTrip() {
 		assertEquals("\"a\\\\b\\\"c\\n\\r\\t\"", MappingValueReplacement.awkStringLiteral("a\\b\"c\n\r\t"));
 		assertEquals("\"a\\0001\"", MappingValueReplacement.awkStringLiteral("a\0" + "1"));

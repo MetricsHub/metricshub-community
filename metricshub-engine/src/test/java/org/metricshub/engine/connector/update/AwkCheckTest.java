@@ -267,6 +267,37 @@ class AwkCheckTest {
 	}
 
 	@Test
+	void namesAssignedInTheMappingAccepted() throws IOException {
+		final List<ContentTypeFinding> findings = check(parse(discovery("""
+			attributes:
+			  id: $1
+			  a: = (factor = $2)
+			  b: = (seen[$1] = 1) + (++count)
+			  c: = (total += $3)
+			  d: '= split($1, parts, ".")'
+			  e: = factor * count total seen[$1] parts[1] used["x"]
+			  f: = compared == 1
+			  g: = "label = 1" quoted
+			  h: = ($used = 2) used
+			  i: '= documented * 2 # documented = the column 2'
+			  j: = ($ spaced = 2) spaced
+			  k: = (nested[parts[1]] = 2) nested[$1]
+			""")));
+		final String unknown = "EXPRESSION_UNKNOWN_NAME " + MAPPING + "attributes.";
+		assertEquals(
+			Set.of(
+				unknown + "e 'used'",
+				unknown + "f 'compared'",
+				unknown + "g 'quoted'",
+				unknown + "h 'used'",
+				unknown + "i 'documented'",
+				unknown + "j 'spaced'"
+			),
+			lines(findings)
+		);
+	}
+
+	@Test
 	void visibleNamesAccepted() throws IOException {
 		final Connector connector = parse(VARIABLES, discovery("""
 			attributes:

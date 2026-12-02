@@ -32,7 +32,8 @@ import org.metricshub.engine.awk.MappingExpression;
  * The first-character rule of mapping values for the load-time replacements (<code>${constant::}</code>,
  * <code>${var::}</code>, <code>${env::}</code>): a mapping value that starts with <code>=</code> is an expression
  * and is never replaced, and a mapping text that a replacement turns into <code>=...</code> stays a text, written
- * as the AWK string literal of its text.
+ * as the AWK string literal of its text. The later replacements still replace the text of that literal: also in an
+ * expression written by hand in that exact form (<code>= "=..."</code>), which is a text as well.
  */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class MappingValueReplacement {
@@ -68,7 +69,8 @@ final class MappingValueReplacement {
 
 	/**
 	 * Replaces the references of a mapping value: an expression is returned unchanged, a text that the replacement
-	 * turns into <code>=...</code> is returned as <code>= "&lt;literal&gt;"</code>, so it stays a text.
+	 * turns into <code>=...</code> is returned as <code>= "&lt;literal&gt;"</code>, so it stays a text. The text of
+	 * such a literal, written by an earlier replacement, is still replaced by the later ones.
 	 *
 	 * @param value       The mapping value
 	 * @param replacement The replacement of the references
@@ -76,10 +78,68 @@ final class MappingValueReplacement {
 	 */
 	static String replace(final String value, final UnaryOperator<String> replacement) {
 		if (MappingExpression.isExpression(value)) {
-			return value;
+			final String text = literalText(value);
+			if (text == null) {
+				return value;
+			}
+			final String replaced = replacement.apply(text);
+			return replaced.equals(text) ? value : asText(replaced);
 		}
-		final String replaced = replacement.apply(value);
-		return MappingExpression.isExpression(replaced) ? "= " + awkStringLiteral(replaced) : replaced;
+		return asText(replacement.apply(value));
+	}
+
+	/**
+	 * The mapping value of a text: the text itself, or <code>= "&lt;literal&gt;"</code> when it starts with
+	 * <code>=</code>.
+	 */
+	private static String asText(final String text) {
+		return MappingExpression.isExpression(text) ? "= " + awkStringLiteral(text) : text;
+	}
+
+	/**
+	 * The text of a value written as {@link #replace} writes a text that starts with <code>=</code>:
+	 * <code>= "</code>, the escapes of {@link #awkStringLiteral}, <code>"</code>.
+	 *
+	 * @param value The mapping value, an expression
+	 * @return the text, <code>null</code> when the value is another expression
+	 */
+	static String literalText(final String value) {
+		final int end = value.length() - 1;
+		if (end < 3 || !value.startsWith("= \"") || value.charAt(end) != '"') {
+			return null;
+		}
+		final StringBuilder text = new StringBuilder(end);
+		for (int i = 3; i < end; i++) {
+			final char c = value.charAt(i);
+			if (c == '"') {
+				return null;
+			}
+			if (c != '\\') {
+				text.append(c);
+				continue;
+			}
+			if (++i >= end) {
+				return null;
+			}
+			switch (value.charAt(i)) {
+				case '\\' -> text.append('\\');
+				case '"' -> text.append('"');
+				case 'n' -> text.append('\n');
+				case 'r' -> text.append('\r');
+				case 't' -> text.append('\t');
+				case '0' -> {
+					if (i + 2 >= end || !value.startsWith("000", i)) {
+						return null;
+					}
+					text.append('\0');
+					i += 2;
+				}
+				default -> {
+					return null;
+				}
+			}
+		}
+		return MappingExpression.isExpression(text.toString()) ? text.toString() : null;
 	}
 
 	/**

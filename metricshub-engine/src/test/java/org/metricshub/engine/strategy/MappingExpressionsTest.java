@@ -253,8 +253,9 @@ class MappingExpressionsTest {
 
 		collect(STRATEGY_TIME);
 
-		assertEquals(11.0, metric(monitor("sensor", "s1"), "sensor.reading"));
-		assertEquals(22.0, metric(monitor("sensor", "s2"), "sensor.reading"));
+		// The attributes run before the metrics, also when the monitor is known: factor is 2
+		assertEquals(22.0, metric(monitor("sensor", "s1"), "sensor.reading"));
+		assertEquals(44.0, metric(monitor("sensor", "s2"), "sensor.reading"));
 	}
 
 	@Test

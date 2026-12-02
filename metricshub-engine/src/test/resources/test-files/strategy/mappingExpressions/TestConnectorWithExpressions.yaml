@@ -96,8 +96,10 @@ monitors:
           selectColumns: "ID"
       mapping:
         source: ${source::one}
+        attributes:
+          factor: = (factor = 2)         # assigned by an attribute, read by a metric
         metrics:
-          sensor.reading: = reading * 1
+          sensor.reading: = reading * factor
   # A key attribute without value: the row is skipped
   fan:
     discovery:

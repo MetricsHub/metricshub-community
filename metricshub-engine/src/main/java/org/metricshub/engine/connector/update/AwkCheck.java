@@ -71,6 +71,11 @@ final class AwkCheck {
 	private static final String CONSTANT = "constant";
 
 	/**
+	 * An AWK comment, once the string literals are removed
+	 */
+	private static final Pattern COMMENT = Pattern.compile("#[^\n]*");
+
+	/**
 	 * Compiles the awk sources, as the Jawk source extension does
 	 */
 	private static final io.jawk.Awk SOURCE_ENGINE = AwkExecutor.newAwk(
@@ -178,11 +183,55 @@ final class AwkCheck {
 				}
 			});
 		}
+		// The values of a table run on one AVM, which keeps the globals: a name that one value assigns, every value reads
+		final Set<String> assigned = new HashSet<>();
+		addAssigned(assigned, false, mapping.getAttributes());
+		addAssigned(assigned, true, mapping.getMetrics());
+		addAssigned(assigned, false, mapping.getConditionalCollection());
+		addAssigned(assigned, false, mapping.getLegacyTextParameters());
+
 		final String location = "monitors." + monitorType + "." + job + ".mapping.";
-		checkSection(location + "attributes.", false, mapping.getAttributes(), texts, tables);
-		checkSection(location + "metrics.", true, mapping.getMetrics(), texts, tables);
-		checkSection(location + "conditionalCollection.", false, mapping.getConditionalCollection(), texts, tables);
-		checkSection(location + "legacyTextParameters.", false, mapping.getLegacyTextParameters(), texts, tables);
+		checkSection(location + "attributes.", false, mapping.getAttributes(), texts, tables, assigned);
+		checkSection(location + "metrics.", true, mapping.getMetrics(), texts, tables, assigned);
+		checkSection(
+			location + "conditionalCollection.",
+			false,
+			mapping.getConditionalCollection(),
+			texts,
+			tables,
+			assigned
+		);
+		checkSection(location + "legacyTextParameters.", false, mapping.getLegacyTextParameters(), texts, tables, assigned);
+	}
+
+	/**
+	 * Adds the names that the expressions of the section assign: <code>name = ...</code>, <code>name += ...</code>,
+	 * <code>name[...] = ...</code>, <code>name++</code>, <code>++name</code>, or an array that <code>split</code>,
+	 * <code>patsplit</code> or <code>match</code> fills. A text test, outside the string literals.
+	 */
+	private static void addAssigned(
+		final Set<String> assigned,
+		final boolean metrics,
+		final Map<String, String> section
+	) {
+		if (section == null) {
+			return;
+		}
+		section.values().forEach(value -> {
+			if (value != null && MappingExpression.isExpression(value)) {
+				final MappingExpression expression = MappingExpression.of(metrics, value);
+				if (expression.getKind() != MappingExpression.Kind.INVALID) {
+					for (final String name : expression.getReferencedNames()) {
+						if (
+							assigns(expression.getBody(), name) ||
+								(expression.getArrayNames().contains(name) && fillsArray(expression.getBody(), name))
+						) {
+							assigned.add(name);
+						}
+					}
+				}
+			}
+		});
 	}
 
 	private void checkSection(
@@ -190,7 +239,8 @@ final class AwkCheck {
 		final boolean metrics,
 		final Map<String, String> section,
 		final Set<String> texts,
-		final Set<String> tables
+		final Set<String> tables,
+		final Set<String> assigned
 	) {
 		if (section == null) {
 			return;
@@ -200,7 +250,7 @@ final class AwkCheck {
 			if (value == null) {
 				add(NONE, location, Rule.NULL_MAPPING_VALUE, "a text or an expression", "nothing");
 			} else if (MappingExpression.isExpression(value)) {
-				checkExpression(location, MappingExpression.of(metrics, value), texts, tables);
+				checkExpression(location, MappingExpression.of(metrics, value), texts, tables, assigned);
 			}
 		});
 	}
@@ -209,9 +259,9 @@ final class AwkCheck {
 		final String location,
 		final MappingExpression expression,
 		final Set<String> texts,
-		final Set<String> tables
+		final Set<String> tables,
+		final Set<String> assigned
 	) {
-		final String body = expression.getBody();
 		if (expression.getKind() == MappingExpression.Kind.INVALID) {
 			switch (expression.getProblem()) {
 				case REFERENCE -> add(NONE, location, Rule.REFERENCE_IN_EXPRESSION, "no reference", "a reference");
@@ -247,8 +297,7 @@ final class AwkCheck {
 
 		for (final String name : expression.getReferencedNames()) {
 			if (
-				!checkName(NONE, location, name, expression.getArrayNames().contains(name), texts) &&
-					!(expression.getArrayNames().contains(name) && fillsArray(body, name))
+				!checkName(NONE, location, name, expression.getArrayNames().contains(name), texts) && !assigned.contains(name)
 			) {
 				add(
 					NONE,
@@ -269,6 +318,25 @@ final class AwkCheck {
 			case SANDBOX -> "a command or a file";
 			default -> "a compile error";
 		};
+	}
+
+	/**
+	 * Whether the expression assigns the name, or an element of it (one level of nested subscripts):
+	 * <code>=</code>, an operator-assignment, <code>++</code> or <code>--</code>; <code>$name = ...</code> assigns a
+	 * field. A text test, outside the string literals and the comments.
+	 * <p>
+	 * ponytail: a regex literal holding <code>name =</code> counts as an assignment, so a misspelled name used beside
+	 * it is not reported; read the lvalues from Jawk if that ever matters.
+	 */
+	private static boolean assigns(final String body, final String name) {
+		final String quoted = Pattern.quote(name);
+		return Pattern.compile(
+			"(?<![\\w$])(?<!\\$\\s{1,20})" +
+				quoted +
+				"(?:\\s*\\[(?:[^\\[\\]]|\\[[^\\[\\]]*\\])*\\])?\\s*(?:[-+*/%^]?=(?!=)|\\+\\+|--)|(?:\\+\\+|--)\\s*" +
+				quoted +
+				"(?!\\w)"
+		).matcher(COMMENT.matcher(MappingExpression.withoutStringLiterals(body)).replaceAll("")).find();
 	}
 
 	/**

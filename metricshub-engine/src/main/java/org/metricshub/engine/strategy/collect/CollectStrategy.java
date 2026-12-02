@@ -522,10 +522,13 @@ public class CollectStrategy extends AbstractStrategy {
 				.indexCounter(i + 1)
 				.build();
 
+			// Evaluated also when the monitor is known: the metrics read the AWK variables the attributes assign
+			final Map<String, String> expressionAttributes = evaluator.evaluate(Section.ATTRIBUTES, row, null);
+
 			// In case of multi-instance, maybeMonitor is empty. So, we try to find it by type, connector id and attribute keys
 			maybeMonitor.or(() -> {
 				final Map<String, String> attributes = new HashMap<>(mappingProcessor.interpretNonContextMappingAttributes());
-				attributes.putAll(evaluator.evaluate(Section.ATTRIBUTES, row, null));
+				attributes.putAll(expressionAttributes);
 				return findMonitor(connectorId, sameTypeMonitors, attributes, attributeKeys);
 			}).ifPresent(monitor -> {
 				// Collect metrics
