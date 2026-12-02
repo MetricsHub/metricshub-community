@@ -1388,6 +1388,7 @@ class HardwareEnergyPostExecutionServiceTest {
 
 		assertEquals(80.0, CollectHelper.getNumberMetricValue(measuredVm, HW_POWER_VM_METRIC, false));
 		assertEquals(20.0, CollectHelper.getNumberMetricValue(estimatedVm, HW_POWER_VM_METRIC, false));
+		assertEquals(0.2, CollectHelper.getNumberMetricValue(estimatedVm, HW_VM_POWER_RATIO_METRIC, false), 1e-9);
 	}
 
 	@Test
@@ -1444,7 +1445,7 @@ class HardwareEnergyPostExecutionServiceTest {
 		assertEquals(30.0, CollectHelper.getNumberMetricValue(mappedVm, HW_POWER_VM_METRIC, false));
 		assertEquals(0.3, CollectHelper.getNumberMetricValue(mappedVm, HW_VM_POWER_RATIO_METRIC, false));
 		assertEquals(35.0, CollectHelper.getNumberMetricValue(vms.get(1), HW_POWER_VM_METRIC, false));
-		assertEquals(0.5, CollectHelper.getNumberMetricValue(vms.get(1), HW_VM_POWER_RATIO_METRIC, false));
+		assertEquals(0.35, CollectHelper.getNumberMetricValue(vms.get(1), HW_VM_POWER_RATIO_METRIC, false), 1e-9);
 
 		// Next cycle, the connector no longer maps the ratio: the 3 VMs share the host power by vCPU count
 		vms.forEach(vm -> vm.getMetrics().values().forEach(metric -> metric.save()));
@@ -1472,10 +1473,13 @@ class HardwareEnergyPostExecutionServiceTest {
 				HW_VM_POWER_STATE_METRIC,
 				StateSetMetric.builder().value(VM_OFFLINE_2.equals(id) ? "off" : ON).build()
 			);
-			metricFactory.collectNumberMetric(vm, HW_VM_VCPU_COUNT_METRIC, 2.0, STRATEGY_TIME);
+			metricFactory.collectNumberMetric(vm, HW_VM_VCPU_COUNT_METRIC, 1.0, STRATEGY_TIME);
 			telemetryManager.addNewMonitor(vm, KnownMonitorType.VM.getKey(), id);
 			return vm;
 		}).toList();
+
+		// An infinite vCPU count weighs 1, like a missing one
+		metricFactory.collectNumberMetric(vms.get(1), HW_VM_VCPU_COUNT_METRIC, Double.POSITIVE_INFINITY, STRATEGY_TIME);
 
 		// Out of range ratio: the VM is shared by vCPU count. Offline VM: no power, whatever its ratio
 		metricFactory.collectNumberMetric(vms.get(0), HW_VM_POWER_RATIO_METRIC, 1.5, STRATEGY_TIME);

@@ -183,7 +183,7 @@ public class HwCollectHelper {
 	 * A VM without a valid vCPU count weighs 1, so that such VMs share the power source equally.
 	 *
 	 * @param vm VM {@link Monitor} instance
-	 * @return the vCPU count, 1.0 if it is missing or negative, 0.0 if the VM is not online
+	 * @return the vCPU count, 1.0 if it is missing, negative or infinite, 0.0 if the VM is not online
 	 */
 	public static Double getVmPowerShare(Monitor vm) {
 		if (!isVmOnline(vm)) {
@@ -191,7 +191,7 @@ public class HwCollectHelper {
 		}
 
 		final Double vcpuCount = CollectHelper.getNumberMetricValue(vm, HW_VM_VCPU_COUNT_METRIC, false);
-		if (vcpuCount != null && vcpuCount >= 0.0) {
+		if (vcpuCount != null && vcpuCount >= 0.0 && Double.isFinite(vcpuCount)) {
 			return vcpuCount;
 		}
 

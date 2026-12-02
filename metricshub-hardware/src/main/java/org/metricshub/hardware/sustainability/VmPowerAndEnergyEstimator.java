@@ -149,6 +149,9 @@ public class VmPowerAndEnergyEstimator extends HardwarePowerAndEnergyEstimator {
 			}
 		}
 
+		// The fraction of the power source shared by vCPU count: what the mapped ratios (and the measured VMs) leave
+		double sharedFraction = Math.max(0.0, 1.0 - mappedPowerRatioByPowerSource.getOrDefault(powerSourceId, 0.0));
+
 		// Setting the VM's power consumption, energy and energy usage values
 		if (powerSourcePowerConsumption != null && powerSourcePowerConsumption >= 0.0) {
 			// The VMs measured by the connector, or with a power ratio collected by the connector, keep their power:
@@ -157,10 +160,12 @@ public class VmPowerAndEnergyEstimator extends HardwarePowerAndEnergyEstimator {
 				? powerSourcePowerConsumption
 				: Math.max(
 					0.0,
-					powerSourcePowerConsumption * (1.0 - mappedPowerRatioByPowerSource.getOrDefault(powerSourceId, 0.0)) -
-						measuredVmPowerByPowerSource.getOrDefault(powerSourceId, 0.0)
+					powerSourcePowerConsumption * sharedFraction - measuredVmPowerByPowerSource.getOrDefault(powerSourceId, 0.0)
 				);
 			estimatedPower = NumberHelper.round(sharedPowerConsumption * powerShareRatio, 2, RoundingMode.HALF_UP);
+			if (powerSourcePowerConsumption > 0.0) {
+				sharedFraction = sharedPowerConsumption / powerSourcePowerConsumption;
+			}
 		}
 
 		// The power ratio collected by the connector is kept as is
@@ -168,6 +173,7 @@ public class VmPowerAndEnergyEstimator extends HardwarePowerAndEnergyEstimator {
 			return estimatedPower;
 		}
 
+		// The ratio is a share of the whole power source
 		final MetricFactory metricFactory = new MetricFactory(
 			telemetryManager.getHostname(),
 			telemetryManager.getConnectorStore()
@@ -175,7 +181,7 @@ public class VmPowerAndEnergyEstimator extends HardwarePowerAndEnergyEstimator {
 		metricFactory.collectNumberMetric(
 			monitor,
 			HW_VM_POWER_RATIO_METRIC,
-			powerShareRatio,
+			powerShareRatio * sharedFraction,
 			telemetryManager.getStrategyTime()
 		);
 		return estimatedPower;
