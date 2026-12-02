@@ -126,6 +126,10 @@ public abstract class AbstractOtelClient implements IOtelClient {
 		if (uri.getHost() == null) {
 			throw new IllegalStateException("No host in endpoint: %s".formatted(endpoint));
 		}
+		// URI accepts any number: each export would fail, and nothing can be sent to port 0
+		if (uri.getPort() == 0 || uri.getPort() > 65535) {
+			throw new IllegalStateException("Port out of range in endpoint: %s".formatted(endpoint));
+		}
 		return url;
 	}
 

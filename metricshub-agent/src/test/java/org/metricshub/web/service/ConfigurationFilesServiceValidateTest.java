@@ -111,7 +111,8 @@ class ConfigurationFilesServiceValidateTest {
 			"'otel/lab: x'                                                  | otel/lab must hold",
 			"'otel/lab:\n  otel.exporter.otlp.metrics.endpont: http://x'   | otel/lab.otel.exporter.otlp.metrics.endpont",
 			"'otel/lab:\n  otel.exporter.otlp.metrics.protocol: http/json' | otel/lab.otel.exporter.otlp.metrics.protocol",
-			"'otel/lab:\n  otel.exporter.otlp.metrics.endpoint: http://bad host:4317' | otel/lab.otel.exporter.otlp.metrics.endpoint" }
+			"'otel/lab:\n  otel.exporter.otlp.metrics.endpoint: http://bad host:4317' | otel/lab.otel.exporter.otlp.metrics.endpoint",
+			"'otel/lab:\n  otel.exporter.otlp.metrics.protocol: ${env::METRICSHUB_TEST_UNSET_PROTOCOL:-secret-value}' | otel/lab.otel.exporter.otlp.metrics.protocol" }
 	)
 	void validateShouldReportAnOtelDestinationThatCannotBeRight(
 		final String yaml,
@@ -128,6 +129,8 @@ class ConfigurationFilesServiceValidateTest {
 			validation.getErrors().stream().anyMatch(error -> error.getMessage().contains(named)),
 			validation.getErrors().toString()
 		);
+		// Never the value, which may come from an environment variable the file does not show
+		assertFalse(validation.toString().contains("secret-value"), validation.toString());
 	}
 
 	/**

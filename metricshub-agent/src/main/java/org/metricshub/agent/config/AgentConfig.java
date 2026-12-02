@@ -93,8 +93,13 @@ public class AgentConfig {
 	/** An HTTP header name: a token of RFC 9110. */
 	private static final Pattern HEADER_NAME = Pattern.compile("[!#$%&'*+.^_`|~0-9A-Za-z-]+");
 
-	/** A URI scheme (RFC 3986): {@code file:/tmp}, {@code grpc://x}; not {@code host:4317}, a host and its port. */
-	private static final Pattern URI_SCHEME = Pattern.compile("^[A-Za-z][A-Za-z0-9+.-]*:(?!\\d)");
+	/**
+	 * An endpoint without a scheme: a host (RFC 3986 reg-name or bracketed IPv6), an optional port, an optional path.
+	 * Anything else, {@code file:/tmp} or {@code mailto:1@example.com}, has a scheme the client would read as a host.
+	 */
+	private static final Pattern SCHEME_LESS_ENDPOINT = Pattern.compile(
+		"(\\[[0-9A-Fa-f:.]+]|[A-Za-z0-9._~%!$&'()*+,;=-]+)(:\\d+)?([/?#].*)?"
+	);
 
 	private static final List<String> OTEL_DESTINATION_KEYS = List.of(
 		OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_PROTOCOL,
@@ -269,13 +274,14 @@ public class AgentConfig {
 		final String text = value.asText().trim();
 		final boolean valid = switch (key) {
 			case OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_PROTOCOL -> OTEL_DESTINATION_PROTOCOLS.contains(text);
-			// Without a scheme, the client prepends https://; any other scheme would be read as a host. Schemes ignore case.
+			// http(s), or no scheme: the client prepends https://. Schemes ignore case.
 			// Empty: whether the merged block needs one is checked once the files are merged
 			case OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT -> {
 				final String lowerCase = text.toLowerCase(Locale.ROOT);
 				yield text.isEmpty() ||
-					((!URI_SCHEME.matcher(text).find() || lowerCase.startsWith("http://") || lowerCase.startsWith("https://")) &&
-						isValidEndpoint(text));
+					((lowerCase.startsWith("http://") ||
+						lowerCase.startsWith("https://") ||
+						SCHEME_LESS_ENDPOINT.matcher(text).matches()) && isValidEndpoint(text));
 			}
 			// name=value pairs separated by commas, each name a valid header name: a pair without '=' is never dropped
 			case OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_HEADERS ->
@@ -293,11 +299,11 @@ public class AgentConfig {
 			default -> true;
 		};
 		if (!valid) {
-			// Never the headers' value: it may hold the customer's credential
+			// Never the value: it may hold a credential, or an environment variable's value the file does not show
 			throw new IllegalArgumentException(
 				OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_HEADERS.equals(key)
 					? "%s.%s: invalid value, expected name=value pairs separated by commas.".formatted(block, key)
-					: "%s.%s: invalid value '%s'.".formatted(block, key, text)
+					: "%s.%s: invalid value.".formatted(block, key)
 			);
 		}
 		return text;
