@@ -92,13 +92,15 @@ if [ "$1" -gt 1 ]; then
   systemctl stop 'metricshub-*-service.service' || :
   # Older packages shipped the example as lib/config/metricshub-example.yaml, which the agent loaded as
   # configuration, merged with the other files. This package ships it under lib/config/example and rpm removes
-  # the old file: keep the file in use (edited or not) so that the agent monitors the same resources, as
-  # metricshub.yaml when there is none, else as metricshub-example-preserved.yaml (delete it to stop merging it)
-  if [ -f APPLICATION_DIRECTORY/lib/config/metricshub-example.yaml ]; then
-    if [ ! -e APPLICATION_DIRECTORY/lib/config/metricshub.yaml ]; then
-      cp -p APPLICATION_DIRECTORY/lib/config/metricshub-example.yaml APPLICATION_DIRECTORY/lib/config/metricshub.yaml
-    elif [ ! -e APPLICATION_DIRECTORY/lib/config/metricshub-example-preserved.yaml ]; then
-      cp -p APPLICATION_DIRECTORY/lib/config/metricshub-example.yaml APPLICATION_DIRECTORY/lib/config/metricshub-example-preserved.yaml
+  # the old file: keep the file in use (edited or not) so that the agent monitors the same resources. When it is
+  # the only configuration file, it becomes metricshub.yaml; otherwise it becomes metricshub-example-preserved.yaml,
+  # which the agent merges before the other files so that they keep precedence (delete it to stop merging it)
+  config_dir=APPLICATION_DIRECTORY/lib/config
+  if [ -f "$config_dir/metricshub-example.yaml" ]; then
+    if [ -z "$(find "$config_dir" -maxdepth 1 -type f \( -iname '*.yaml' -o -iname '*.yml' \) ! -name metricshub-example.yaml ! -name metricshub-ui.yaml)" ]; then
+      cp -p "$config_dir/metricshub-example.yaml" "$config_dir/metricshub.yaml"
+    elif [ ! -e "$config_dir/metricshub-example-preserved.yaml" ]; then
+      cp -p "$config_dir/metricshub-example.yaml" "$config_dir/metricshub-example-preserved.yaml"
     fi
   fi
 fi
