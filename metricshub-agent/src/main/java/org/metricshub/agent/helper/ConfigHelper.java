@@ -107,6 +107,12 @@ import org.springframework.core.io.ClassPathResource;
 @Slf4j
 public class ConfigHelper {
 
+	/**
+	 * Extensions of the files loaded by the configuration providers shipped with the agent: YAML and programmable
+	 * (Velocity) configuration
+	 */
+	private static final Set<String> CONFIGURATION_FILE_EXTENSIONS = Set.of(".yaml", ".yml", ".vm");
+
 	public static final String TOP_LEVEL_VIRTUAL_RESOURCE_GROUP_KEY = "metricshub-top-level-rg";
 
 	/**
@@ -325,7 +331,8 @@ public class ConfigHelper {
 	}
 
 	/**
-	 * Generate the default configuration file if the configuration directory holds no YAML file.
+	 * Generate the default configuration file if the configuration directory holds no configuration file
+	 * (<em>.yaml</em>, <em>.yml</em> or <em>.vm</em>).
 	 * This method copies the example configuration file <em>config/example/metricshub-example.yaml</em>
 	 * to <em>metricshub.yaml</em> in the configuration directory. Packages that still ship the example
 	 * directly under <em>config</em> (MetricsHub Enterprise) are read from there.
@@ -335,10 +342,11 @@ public class ConfigHelper {
 	 * @throws IOException if the copy fails
 	 */
 	public static void generateDefaultConfigurationFileIfEmptyDir(final Path configDirectory) throws IOException {
-		// Only YAML files are configuration: a directory holding other files (README, .gitkeep) still gets the default
+		// Only the files of the configuration providers count: a directory holding other files (README, .gitkeep)
+		// still gets the default
 		try (Stream<Path> stream = Files.list(configDirectory).filter(Files::isRegularFile).filter((Path path) -> {
 			final String fileName = path.getFileName().toString().toLowerCase(Locale.ROOT);
-			return fileName.endsWith(".yaml") || fileName.endsWith(".yml");
+			return CONFIGURATION_FILE_EXTENSIONS.stream().anyMatch(fileName::endsWith);
 		})) {
 			if (stream.findAny().isPresent()) {
 				return;

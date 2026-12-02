@@ -172,6 +172,16 @@ class ConfigHelperTest {
 	}
 
 	@Test
+	void testGenerateDefaultConfigurationFileSkipsProgrammableConfiguration(@TempDir final Path configDir)
+		throws IOException {
+		Files.writeString(configDir.resolve("resources.vm"), "resources: {}");
+
+		ConfigHelper.generateDefaultConfigurationFileIfEmptyDir(configDir);
+
+		assertFalse(Files.exists(configDir.resolve(DEFAULT_CONFIG_FILENAME)));
+	}
+
+	@Test
 	void testGenerateDefaultConfigurationFileFromLegacyExample(@TempDir final Path installDirectory) throws IOException {
 		// MetricsHub Enterprise packages still ship the example directly under the installation config directory
 		final Path configDir = Files.createDirectories(installDirectory.resolve("programdata-config"));

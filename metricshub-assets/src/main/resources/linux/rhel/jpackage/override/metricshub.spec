@@ -97,7 +97,7 @@ if [ "$1" -gt 1 ]; then
   # which the agent merges before the other files so that they keep precedence (delete it to stop merging it)
   config_dir=APPLICATION_DIRECTORY/lib/config
   if [ -f "$config_dir/metricshub-example.yaml" ]; then
-    if [ -z "$(find -L "$config_dir" -maxdepth 1 -type f \( -iname '*.yaml' -o -iname '*.yml' \) ! -name metricshub-example.yaml ! -name metricshub-ui.yaml)" ]; then
+    if [ -z "$(find -L "$config_dir" -maxdepth 1 -type f \( -iname '*.yaml' -o -iname '*.yml' -o -iname '*.vm' \) ! -name metricshub-example.yaml ! -name metricshub-ui.yaml)" ]; then
       cp -p "$config_dir/metricshub-example.yaml" "$config_dir/metricshub.yaml"
     elif [ ! -e "$config_dir/metricshub-example-preserved.yaml" ]; then
       cp -p "$config_dir/metricshub-example.yaml" "$config_dir/metricshub-example-preserved.yaml"
