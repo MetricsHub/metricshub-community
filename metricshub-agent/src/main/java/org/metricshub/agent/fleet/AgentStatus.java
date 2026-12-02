@@ -406,7 +406,7 @@ public final class AgentStatus {
 	}
 
 	/**
-	 * Writes {@code startup_failed} at once, the process being about to stop, and nothing after it: when the failure
+	 * Writes {@code startup_failed} at once, the process being about to stop or its channels never to start, and nothing after it: when the failure
 	 * is a refusal of the Central configuration, or over a status file or an enrollment file already there, or once Central was active in this process. Without
 	 * Central, nothing is created. The agent uid and the issuer of the file it replaces are kept.
 	 *
