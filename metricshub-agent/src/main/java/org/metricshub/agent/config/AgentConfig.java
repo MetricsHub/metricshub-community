@@ -50,6 +50,7 @@ import org.metricshub.agent.config.otel.OtelCollectorConfig;
 import org.metricshub.agent.deserialization.AttributesDeserializer;
 import org.metricshub.agent.helper.AgentConstants;
 import org.metricshub.agent.opentelemetry.OtelConfigConstants;
+import org.metricshub.agent.opentelemetry.client.AbstractOtelClient;
 import org.metricshub.engine.common.helpers.JsonHelper;
 import org.metricshub.engine.common.helpers.MetricsHubConstants;
 import org.metricshub.engine.deserialization.TimeDeserializer;
@@ -265,10 +266,13 @@ public class AgentConfig {
 		final String text = value.asText().trim();
 		final boolean valid = switch (key) {
 			case OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_PROTOCOL -> OTEL_DESTINATION_PROTOCOLS.contains(text);
-			// Without a scheme, the client prepends https://; any other scheme would be read as a host. Schemes ignore case
+			// Without a scheme, the client prepends https://; any other scheme would be read as a host. Schemes ignore case.
+			// Empty: whether the merged block needs one is checked once the files are merged
 			case OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT -> {
 				final String lowerCase = text.toLowerCase(Locale.ROOT);
-				yield !lowerCase.contains("://") || lowerCase.startsWith("http://") || lowerCase.startsWith("https://");
+				yield text.isEmpty() ||
+					((!lowerCase.contains("://") || lowerCase.startsWith("http://") || lowerCase.startsWith("https://")) &&
+						isValidEndpoint(text));
 			}
 			// name=value pairs separated by commas, each name a valid header name: a pair without '=' is never dropped
 			case OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_HEADERS ->
@@ -304,6 +308,19 @@ public class AgentConfig {
 		try {
 			return parser.getAsLong() >= 1;
 		} catch (RuntimeException e) {
+			return false;
+		}
+	}
+
+	/**
+	 * @param endpoint an endpoint
+	 * @return whether the client would send requests to it
+	 */
+	private static boolean isValidEndpoint(final String endpoint) {
+		try {
+			AbstractOtelClient.toUrl(endpoint);
+			return true;
+		} catch (IllegalStateException e) {
 			return false;
 		}
 	}

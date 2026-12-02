@@ -110,7 +110,8 @@ class ConfigurationFilesServiceValidateTest {
 			"'otel/bad id:\n  otel.exporter.otlp.metrics.protocol: grpc' | otel/bad id",
 			"'otel/lab: x'                                                  | otel/lab must hold",
 			"'otel/lab:\n  otel.exporter.otlp.metrics.endpont: http://x'   | otel/lab.otel.exporter.otlp.metrics.endpont",
-			"'otel/lab:\n  otel.exporter.otlp.metrics.protocol: http/json' | otel/lab.otel.exporter.otlp.metrics.protocol" }
+			"'otel/lab:\n  otel.exporter.otlp.metrics.protocol: http/json' | otel/lab.otel.exporter.otlp.metrics.protocol",
+			"'otel/lab:\n  otel.exporter.otlp.metrics.endpoint: http://bad host:4317' | otel/lab.otel.exporter.otlp.metrics.endpoint" }
 	)
 	void validateShouldReportAnOtelDestinationThatCannotBeRight(
 		final String yaml,
@@ -130,14 +131,15 @@ class ConfigurationFilesServiceValidateTest {
 	}
 
 	/**
-	 * The file is validated as written: its {@code ${env::...}} values are substituted as at startup before they are
-	 * checked.
+	 * The file is validated as written: its {@code ${env::...}} values are substituted as at startup, value by value,
+	 * before they are checked; a value YAML would read as a list once substituted stays the value.
 	 */
 	@Test
 	void validateShouldSubstituteTheEnvironmentInAnOtelDestination(@TempDir Path tempDir) throws Exception {
 		final String yaml = """
 			otel/lab:
 			  otel.exporter.otlp.metrics.protocol: ${env::METRICSHUB_TEST_UNSET_PROTOCOL:-http/protobuf}
+			  otel.exporter.otlp.metrics.endpoint: ${env::METRICSHUB_TEST_UNSET_ENDPOINT:-[::1]:4318}
 			  otel.exporter.otlp.metrics.timeout: ${env::METRICSHUB_TEST_UNSET_TIMEOUT:-5s}
 			""";
 

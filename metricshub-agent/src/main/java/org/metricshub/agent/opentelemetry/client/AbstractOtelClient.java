@@ -84,12 +84,27 @@ public abstract class AbstractOtelClient implements IOtelClient {
 	 * Validates the Endpoint's syntax using Java's URL and URI classes.
 	 */
 	void resolveEndpoint() {
+		url = toUrl(endpoint);
+		endpoint = url.toString();
+		uri = URI.create(endpoint);
+	}
+
+	/**
+	 * The one rule for an endpoint, also applied when a file declaring it is validated.
+	 *
+	 * @param endpoint the URL of an OpenTelemetry receiver, {@code https://} prepended when it has no http(s) scheme
+	 * @return its URL
+	 * @throws IllegalStateException when no request can be sent to it
+	 */
+	public static URL toUrl(String endpoint) {
 		// if the protocol isn't included in the URL, we add https://: a scheme, not a host starting with "http"
 		final String lowerCase = endpoint == null ? null : endpoint.toLowerCase(Locale.ROOT);
 		if (lowerCase != null && !lowerCase.startsWith(HTTP + "://") && !lowerCase.startsWith(HTTPS + "://")) {
 			endpoint = "https://" + endpoint;
 		}
 
+		final URL url;
+		final URI uri;
 		try {
 			// Performing a basic validation of the URL format
 			url = URI.create(endpoint).toURL();
@@ -111,6 +126,7 @@ public abstract class AbstractOtelClient implements IOtelClient {
 		if (uri.getHost() == null) {
 			throw new IllegalStateException("No host in endpoint: %s".formatted(endpoint));
 		}
+		return url;
 	}
 
 	/**

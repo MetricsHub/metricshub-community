@@ -23,7 +23,10 @@ package org.metricshub.web.service;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.core.JsonLocation;
+import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.JsonToken;
+import com.fasterxml.jackson.core.util.JsonParserDelegate;
 import com.fasterxml.jackson.databind.InjectableValues;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
@@ -529,9 +532,9 @@ public class ConfigurationFilesService {
 		try {
 			final var mapper = AgentContext.newAgentConfigObjectMapper(agentContext.getExtensionManager());
 			mapper.addHandler(tracking);
-			// Substituted once, as the startup does before it reads the configuration; on the text, so that the errors keep
-			// their line numbers
-			mapper.readValue(new EnvironmentProcessor().performEnvReplacements(content), AgentConfig.class);
+			try (var parser = new EnvironmentParser(mapper.getFactory().createParser(content))) {
+				mapper.readValue(parser, AgentConfig.class);
+			}
 			return Validation.ok(fileName);
 		} catch (JsonProcessingException e) {
 			enrichErrors(deserializationFailure, e);
@@ -772,5 +775,61 @@ public class ConfigurationFilesService {
 		objectMapper.setInjectableValues(injectableValues);
 
 		return objectMapper;
+	}
+
+	/**
+	 * Substitutes the environment in each string value as it is read, as the startup does on each value of the parsed
+	 * configuration: a value YAML would read differently once substituted is never re-parsed, and the errors keep the
+	 * file's line numbers.
+	 */
+	private static class EnvironmentParser extends JsonParserDelegate {
+
+		private static final EnvironmentProcessor ENVIRONMENT = new EnvironmentProcessor();
+
+		EnvironmentParser(final JsonParser parser) {
+			super(parser);
+		}
+
+		@Override
+		public String getText() throws IOException {
+			final String text = super.getText();
+			return hasToken(JsonToken.VALUE_STRING) ? ENVIRONMENT.performEnvReplacements(text) : text;
+		}
+
+		@Override
+		public String getValueAsString() throws IOException {
+			return hasToken(JsonToken.VALUE_STRING) ? getText() : super.getValueAsString();
+		}
+
+		@Override
+		public String getValueAsString(final String defaultValue) throws IOException {
+			return hasToken(JsonToken.VALUE_STRING) ? getText() : super.getValueAsString(defaultValue);
+		}
+
+		@Override
+		public String nextTextValue() throws IOException {
+			final String text = super.nextTextValue();
+			return text == null ? null : ENVIRONMENT.performEnvReplacements(text);
+		}
+
+		@Override
+		public boolean hasTextCharacters() {
+			return !hasToken(JsonToken.VALUE_STRING) && super.hasTextCharacters();
+		}
+
+		@Override
+		public char[] getTextCharacters() throws IOException {
+			return hasToken(JsonToken.VALUE_STRING) ? getText().toCharArray() : super.getTextCharacters();
+		}
+
+		@Override
+		public int getTextLength() throws IOException {
+			return hasToken(JsonToken.VALUE_STRING) ? getText().length() : super.getTextLength();
+		}
+
+		@Override
+		public int getTextOffset() throws IOException {
+			return hasToken(JsonToken.VALUE_STRING) ? 0 : super.getTextOffset();
+		}
 	}
 }
