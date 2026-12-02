@@ -30,7 +30,7 @@ import lombok.NoArgsConstructor;
 
 /**
  * The rules of the names that connector values (constants, connector variables, text sources) take in AWK: in mapping
- * expressions, in awk sources and computes, and in the load-time checks.
+ * expressions, in awk sources and computes.
  */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class AwkNames {

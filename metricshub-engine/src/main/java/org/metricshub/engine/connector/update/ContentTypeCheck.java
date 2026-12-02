@@ -110,8 +110,7 @@ import org.metricshub.engine.strategy.source.SourceUpdaterProcessor;
  * <li>{@link Rule#MIXED_MAPPING_TYPES}: a monitor job whose mappings (discovery, collect) do not all have the same
  * type: a simple mapping makes the monitor type a singleton for the connector;</li>
  * <li>{@link Rule#KEYS_WITH_SIMPLE_MAPPING}: <code>keys</code> written on a job with a simple mapping, whose one
- * instance has no key attribute;</li>
- * <li>the AWK rules of mapping expressions, connector values and scripts ({@link AwkCheck}).</li>
+ * instance has no key attribute.</li>
  * </ul>
  * The check also records the static types the engine reads at run time: what each <code>copy</code> produces
  * ({@link CopySource#getOutputContentType()}) and whether a tool returns a text (the <code>textResult</code> of a
@@ -141,13 +140,6 @@ public class ContentTypeCheck {
 	 * <code>$$</code>.
 	 */
 	private static final Pattern ANY_COLUMN_PATTERN = Pattern.compile("(?<!\\$)\\$\\d+");
-
-	/**
-	 * The AWK field operator in the code of an expression: <code>$1</code>, <code>$NF</code>, <code>$(i + 1)</code>,
-	 * <code>$"2"</code>, <code>$-1</code>, <code>$/x/</code>... A regex anchor (<code>/a$/</code>) is masked in the
-	 * code.
-	 */
-	private static final Pattern FIELD_OPERATOR = Pattern.compile("\\$\\s*[\\w(\"+\\-!$/.]");
 
 	private final String connectorId;
 	private final Map<String, Source> sources = new LinkedHashMap<>();
@@ -255,7 +247,6 @@ public class ContentTypeCheck {
 				copy.setOutputContentType(startType(copy));
 			}
 		});
-		findings.addAll(AwkCheck.check(connector, connectorId, this::typeOf));
 	}
 
 	private void checkSource(final Source source) {
@@ -547,11 +538,8 @@ public class ContentTypeCheck {
 			add(NONE, location, Rule.TABLE_MAPPING_WITHOUT_SOURCE, "a source", NONE);
 		}
 		walk(toTree(task.getMapping()), "", (field, value) -> {
-			// An expression (= ...): a column outside its string literals and its comments; its references are AwkCheck's
+			// An expression (= ...) is AWK: no reference, and a "$1" may be in a string literal
 			if (isSectionField(field) && MappingExpression.isExpression(value)) {
-				if (simple && FIELD_OPERATOR.matcher(MappingExpression.code(value.substring(1))).find()) {
-					add(NONE, location + "." + field, Rule.COLUMN_IN_SIMPLE_MAPPING, "a constant or a text source", "a column");
-				}
 				return;
 			}
 			// What the mapping reads as a column: $0 too, anywhere

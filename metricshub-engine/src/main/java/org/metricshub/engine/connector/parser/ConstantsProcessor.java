@@ -91,8 +91,8 @@ public class ConstantsProcessor extends AbstractNodeProcessor {
 				final JsonNode value = entry.getValue();
 				if (value.isValueNode() && !value.isNull()) {
 					final String text = value.asText();
-					// A constant with a reference stays a text macro: its kept value only tells AwkCheck that it holds
-					// one, and must not make EmbeddedFilesResolver load a ${file::} that nothing uses
+					// A constant with a reference stays a text macro: its kept value only keeps it out of the AWK values
+					// (AwkNames.values), and must not make EmbeddedFilesResolver load a ${file::} that nothing uses
 					keptConstants.put(entry.getKey(), AwkNames.holdsReference(text) ? REFERENCE_PLACEHOLDER : text);
 				}
 			});

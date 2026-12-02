@@ -24,7 +24,6 @@ package org.metricshub.engine.awk;
 import io.jawk.Awk;
 import io.jawk.AwkExpression;
 import io.jawk.jrt.JRT;
-import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
@@ -119,7 +118,6 @@ public final class MappingExpression {
 	private final String constantText;
 	private final AwkExpression expression;
 	private final Set<String> referencedNames;
-	private final Set<String> arrayNames;
 
 	/**
 	 * The Jawk compiler message for a compile failure, <code>null</code>
@@ -143,16 +141,11 @@ public final class MappingExpression {
 		this.constantText = kind == Kind.CONSTANT ? toText(expression.getConstantValue()) : null;
 		if (expression == null) {
 			referencedNames = Set.of();
-			arrayNames = Set.of();
 		} else {
-			final Map<String, Boolean> arrays = expression.getGlobalVariableAarrayMap();
 			referencedNames = expression.getGlobalVariableOffsetMap()
 				.keySet()
 				.stream()
 				.filter(name -> !AwkNames.SPECIAL_VARIABLES.contains(name))
-				.collect(Collectors.toUnmodifiableSet());
-			arrayNames = referencedNames.stream()
-				.filter(name -> Boolean.TRUE.equals(arrays.get(name)))
 				.collect(Collectors.toUnmodifiableSet());
 		}
 	}
@@ -213,82 +206,6 @@ public final class MappingExpression {
 			return String.valueOf(number.longValue());
 		}
 		return String.valueOf(result);
-	}
-
-	/**
-	 * The code of the expression, for the text checks: the characters of its string literals and its regex literals,
-	 * delimiters excluded, are replaced by <code>_</code> and its comments by spaces, in one pass, so a <code>"</code>
-	 * in a comment, a <code>#</code> in a literal or a <code>,</code> in a regex is read as AWK reads it. A
-	 * <code>/</code> starts a regex where an operand is expected, and divides after an operand (a name, a number,
-	 * <code>)</code>, <code>]</code>, a literal, <code>x++</code>).
-	 * The backslash of a line continuation becomes a space. The positions are kept.
-	 *
-	 * @param body The expression
-	 * @return the expression with its literals and its comments masked
-	 */
-	public static String code(final String body) {
-		final StringBuilder code = new StringBuilder(body);
-		// What the character is in: 'c' code, '"' a string literal, '/' a regex literal, '#' a comment
-		char in = 'c';
-		// In a bracket expression of a regex, where "/" does not end it
-		boolean bracket = false;
-		// Whether the code before ends with an operand
-		boolean operand = false;
-		for (int i = 0; i < code.length(); i++) {
-			final char c = code.charAt(i);
-			if (in == '#') {
-				if (c == '\n') {
-					in = 'c';
-				} else {
-					code.setCharAt(i, ' ');
-				}
-			} else if (in != 'c') {
-				if (c == in && !bracket) {
-					in = 'c';
-					operand = true;
-				} else {
-					code.setCharAt(i, '_');
-					if (c == '\\' && i + 1 < code.length()) {
-						code.setCharAt(++i, '_');
-					} else if (in == '/' && !bracket && c == '[') {
-						// As Jawk reads it: a "]" right after "[" or "[^" is a character of the bracket expression
-						bracket = true;
-						if (i + 1 < code.length() && code.charAt(i + 1) == '^') {
-							code.setCharAt(++i, '_');
-						}
-						if (i + 1 < code.length() && code.charAt(i + 1) == ']') {
-							code.setCharAt(++i, '_');
-						}
-					} else if (bracket && c == '[' && i + 1 < code.length() && ":.=".indexOf(code.charAt(i + 1)) >= 0) {
-						// [:alpha:], [.x.] and [=e=] end at their own "]", inside the bracket expression
-						final int end = code.indexOf(code.charAt(i + 1) + "]", i + 2);
-						if (end >= 0) {
-							for (int j = i + 1; j <= end + 1; j++) {
-								code.setCharAt(j, '_');
-							}
-							i = end + 1;
-						}
-					} else if (c == ']') {
-						bracket = false;
-					}
-				}
-			} else if (c == '"' || (c == '/' && !operand)) {
-				in = c;
-				bracket = false;
-			} else if (c == '#') {
-				in = '#';
-				code.setCharAt(i, ' ');
-			} else if ((c == '+' || c == '-') && operand && i + 1 < code.length() && code.charAt(i + 1) == c) {
-				// x++ and x-- end an operand
-				i++;
-			} else if (c == '\\' && (code.indexOf("\n", i + 1) == i + 1 || code.indexOf("\r\n", i + 1) == i + 1)) {
-				// A line continuation is white space, as Jawk reads it
-				code.setCharAt(i, ' ');
-			} else if (!Character.isWhitespace(c)) {
-				operand = Character.isLetterOrDigit(c) || c == '_' || c == '.' || c == ')' || c == ']';
-			}
-		}
-		return code.toString();
 	}
 
 	private static MappingExpression compile(final boolean metrics, final String body) {

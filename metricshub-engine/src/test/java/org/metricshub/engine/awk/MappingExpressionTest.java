@@ -65,7 +65,6 @@ class MappingExpressionTest {
 		final MappingExpression product = MappingExpression.of(false, "= $1 * BLOCK_SIZE * scale");
 		assertEquals(Kind.EVAL, product.getKind());
 		assertEquals(Set.of("BLOCK_SIZE", "scale"), product.getReferencedNames());
-		assertEquals(Set.of(), product.getArrayNames());
 
 		assertEquals(Set.of(), MappingExpression.of(false, "= NF").getReferencedNames());
 		assertEquals(Set.of(), MappingExpression.of(false, "= OFS").getReferencedNames());
@@ -73,7 +72,6 @@ class MappingExpressionTest {
 		final MappingExpression split = MappingExpression.of(false, "= split($1, a, \".\") ? a[1] : \"\"");
 		assertEquals(Kind.EVAL, split.getKind());
 		assertEquals(Set.of("a"), split.getReferencedNames());
-		assertEquals(Set.of("a"), split.getArrayNames());
 	}
 
 	@Test
@@ -154,37 +152,5 @@ class MappingExpressionTest {
 		assertEquals("42", MappingExpression.toText(Long.valueOf(42)));
 		assertEquals("1", MappingExpression.toText(new GawkBool(true)));
 		assertEquals("", MappingExpression.toText(new UninitializedObject()));
-	}
-
-	@Test
-	void code() {
-		// Literals masked, quotes kept; comments blanked; positions kept
-		assertEquals("\"____\" $2   ", MappingExpression.code("\"a#$1\" $2 #x"));
-		assertEquals("\"_____\" $3", MappingExpression.code("\"a\\\"$1\" $3"));
-		// A quote in a comment opens no literal: the next line is code
-		assertEquals("$1 ?          \n rate($2)", MappingExpression.code("$1 ? # 3.5\" in\n rate($2)"));
-		// A regex literal where an operand is expected; a division after an operand
-		assertEquals("$1 ~ /______/ ? $2 : $3", MappingExpression.code("$1 ~ /a,b\"#$/ ? $2 : $3"));
-		assertEquals("rate(/___/ ? 1 : 0, \"_\")", MappingExpression.code("rate(/a,b/ ? 1 : 0, \"c\")"));
-		// A "/" in a bracket expression or escaped does not end the regex
-		assertEquals("/______/", MappingExpression.code("/[/]\\/x/"));
-		// A "]" right after "[" or "[^", and the "]" of [:alpha:], do not end the bracket expression
-		assertEquals("/_____/ $1", MappingExpression.code("/[]/]+/ $1"));
-		assertEquals("/_____/ $1", MappingExpression.code("/[^]/]/ $1"));
-		assertEquals("/_____________/ $1", MappingExpression.code("/[[:alpha:]/]+/ $1"));
-		// A line continuation is white space: before a division, between a name or $ and what follows
-		assertEquals("rate($3  \n  / 1024, \"_\")", MappingExpression.code("rate($3 \\\n  / 1024, \"x\")"));
-		assertEquals("$3  \r\n / 2", MappingExpression.code("$3 \\\r\n / 2"));
-		assertEquals("rate \n($1) $ \n1", MappingExpression.code("rate\\\n($1) $\\\n1"));
-		// A backslash in a literal is masked, not a continuation
-		assertEquals("\"__\"\n$1", MappingExpression.code("\"\\\\\"\n$1"));
-		for (final String division : new String[] {
-			"a / 2 / b",
-			"(a) / 2 / (b)",
-			"x[1] / 2 / 3",
-			"i++ / 2 / 3",
-			"\"_\" / 2 / 3" }) {
-			assertEquals(division, MappingExpression.code(division));
-		}
 	}
 }

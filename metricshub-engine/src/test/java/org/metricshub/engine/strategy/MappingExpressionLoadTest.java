@@ -2,15 +2,12 @@ package org.metricshub.engine.strategy;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
-import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 import org.metricshub.engine.common.helpers.JsonHelper;
 import org.metricshub.engine.connector.deserializer.ConnectorDeserializer;
@@ -25,15 +22,12 @@ import org.metricshub.engine.connector.parser.ConnectorStoreComposer;
 import org.metricshub.engine.connector.update.ContentTypeCheck;
 
 /**
- * A connector whose mapping expressions break the load-time checks (#1684) does not load; a connector whose
- * expressions are valid does.
+ * A connector with mapping expressions (#1684) loads, with the values of its connector variables.
  */
-class MappingExpressionErrorsTest {
+class MappingExpressionLoadTest {
 
 	private static final Path STRATEGY_FILES = Paths.get("src", "test", "resources", "test-files", "strategy");
-	private static final String BAD_CONNECTOR_ID = "TestConnectorWithBadExpressions";
 	private static final String GOOD_CONNECTOR_ID = "TestConnectorWithExpressions";
-	private static final String MAPPING = "monitors.disk.discovery.mapping.";
 
 	/**
 	 * The connector of the directory, parsed and updated as the agent does, not checked.
@@ -48,29 +42,6 @@ class MappingExpressionErrorsTest {
 		);
 		ConnectorParser.createUpdateChain().update(connector);
 		return connector;
-	}
-
-	@Test
-	void badExpressionsAreRefusedAtLoad() throws IOException {
-		final Path directory = STRATEGY_FILES.resolve("mappingExpressionErrors");
-		assertTrue(new ConnectorStore(directory).getStore().isEmpty());
-
-		final Connector connector = parse(directory, BAD_CONNECTOR_ID);
-		final Set<String> findings = ContentTypeCheck.check(connector, BAD_CONNECTOR_ID)
-			.stream()
-			.map(finding -> finding.rule() + " " + finding.location())
-			.collect(Collectors.toSet());
-		assertEquals(
-			Set.of(
-				"REFERENCE_IN_EXPRESSION " + MAPPING + "attributes.size",
-				"MONITOR_FUNCTION_OUTSIDE_METRICS " + MAPPING + "attributes.speed",
-				"EXPRESSION_UNKNOWN_NAME " + MAPPING + "attributes.model",
-				"REFERENCE_IN_EXPRESSION " + MAPPING + "attributes.ref",
-				"STATE_ID_REUSED " + MAPPING + "metrics.disk.io"
-			),
-			findings
-		);
-		assertEquals(5, ContentTypeCheck.check(connector, BAD_CONNECTOR_ID).size());
 	}
 
 	@Test
