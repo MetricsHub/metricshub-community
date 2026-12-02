@@ -26,6 +26,7 @@ import static org.metricshub.engine.common.helpers.MetricsHubConstants.FILE_PATT
 import io.jawk.AwkProgram;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -80,6 +81,13 @@ final class AwkCheck {
 	 * A valid state id, quotes included
 	 */
 	private static final Pattern STATE_ID = Pattern.compile("\"[\\w.-]+\"");
+
+	/**
+	 * A legacy value (without <code>=</code>) of <code>rate</code> or <code>fakeCounter</code>: its state is
+	 * <code>__&lt;key&gt;.rate_from</code> or <code>__&lt;key&gt;.fake_counter_from</code>, as for an id. A legacy
+	 * <code>accumulate</code> keeps its total in the metric itself, no id.
+	 */
+	private static final Pattern LEGACY_STATE_CALL = Pattern.compile("(rate|fakeCounter)\\(", Pattern.CASE_INSENSITIVE);
 
 	/**
 	 * Compiles the awk sources, as the Jawk source extension does
@@ -140,8 +148,9 @@ final class AwkCheck {
 
 		if (connector.getMonitors() != null) {
 			connector.getMonitors().forEach((name, job) -> {
-				// The state of rate, fakeCounter and accumulate lives on the monitor: one id namespace per monitor job
-				final Set<String> stateIds = new HashSet<>();
+				// The state of rate, fakeCounter and accumulate lives on the monitor: one id namespace per monitor job,
+				// each id taken by a legacy value (true) or an expression (false)
+				final Map<String, Boolean> stateIds = new HashMap<>();
 				if (job instanceof StandardMonitorJob standard) {
 					checkTask(name, "discovery", standard.getDiscovery(), stateIds);
 					checkTask(name, "collect", standard.getCollect(), stateIds);
@@ -177,7 +186,7 @@ final class AwkCheck {
 		final String monitorType,
 		final String job,
 		final AbstractMonitorTask task,
-		final Set<String> stateIds
+		final Map<String, Boolean> stateIds
 	) {
 		if (task == null) {
 			return;
@@ -221,16 +230,29 @@ final class AwkCheck {
 	/**
 	 * Checks the ids of the calls of <code>rate</code>, <code>fakeCounter</code> and <code>accumulate</code> in the
 	 * metrics: a text in quotes, the key of the metric when omitted, used once per function in the monitor job (its
-	 * discovery and its collect write the same monitor).
+	 * discovery and its collect write the same monitor). A legacy <code>rate(...)</code> or
+	 * <code>fakeCounter(...)</code> value takes its key as id: an expression may not reuse it, legacy values may share
+	 * it as they do today.
 	 * <p>
-	 * ponytail: a text scan, a parenthesis or a comma in a regex literal of the call confuses it; and a legacy
-	 * <code>rate(...)</code> or <code>fakeCounter(...)</code> value (without <code>=</code>) is not counted, its key
-	 * could match an id. Read the calls from Jawk if that ever matters.
+	 * ponytail: a text scan, a parenthesis or a comma in a regex literal of the call confuses it. Read the calls from
+	 * Jawk if that ever matters.
 	 */
-	private void checkStateIds(final String prefix, final Map<String, String> metrics, final Set<String> used) {
+	private void checkStateIds(final String prefix, final Map<String, String> metrics, final Map<String, Boolean> used) {
 		if (metrics == null) {
 			return;
 		}
+		metrics.forEach((key, value) -> {
+			if (value == null || MappingExpression.isExpression(value)) {
+				return;
+			}
+			final Matcher legacy = LEGACY_STATE_CALL.matcher(value.trim());
+			if (legacy.lookingAt()) {
+				final String function = "rate".equalsIgnoreCase(legacy.group(1)) ? "rate" : "fakeCounter";
+				if (Boolean.FALSE.equals(used.putIfAbsent(function + ':' + key, true))) {
+					add(NONE, prefix + key, Rule.STATE_ID_REUSED, "a new id", function + " " + quote(key));
+				}
+			}
+		});
 		metrics.forEach((key, value) -> {
 			if (value == null || !MappingExpression.isExpression(value)) {
 				return;
@@ -270,7 +292,7 @@ final class AwkCheck {
 					}
 					id = argument.substring(1, argument.length() - 1);
 				}
-				if (!used.add(call.group(1) + ':' + id)) {
+				if (used.putIfAbsent(call.group(1) + ':' + id, false) != null) {
 					add(NONE, prefix + key, Rule.STATE_ID_REUSED, "a new id", call.group(1) + " " + quote(id));
 				}
 			}

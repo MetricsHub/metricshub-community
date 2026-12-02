@@ -256,6 +256,9 @@ class AwkCheckTest {
 			metrics:
 			  a: = rate($2)
 			  t: = accumulate($2, "total")
+			  raw: rate($2)
+			  old: fakeCounter($2)
+			  sum: accumulate($2)
 			""") + """
 			    collect:
 			      type: multiInstance
@@ -272,11 +275,20 @@ class AwkCheckTest {
 			          b: = accumulate($2, "total")
 			          c: = rate($2, "a")
 			          d: = fakeCounter($2, "total")
+			          raw: rate($2)
+			          e: = rate($2, "raw")
+			          f: = fakeCounter($2, "old")
+			          g: = accumulate($2, "sum")
+			          a: rate($2)
 			"""));
+		// Legacy values share an id as they do today; an expression may not take the id of another value
 		assertEquals(
 			Set.of(
 				"STATE_ID_REUSED monitors.disk.collect.mapping.metrics.b accumulate 'total'",
-				"STATE_ID_REUSED monitors.disk.collect.mapping.metrics.c rate 'a'"
+				"STATE_ID_REUSED monitors.disk.collect.mapping.metrics.c rate 'a'",
+				"STATE_ID_REUSED monitors.disk.collect.mapping.metrics.e rate 'raw'",
+				"STATE_ID_REUSED monitors.disk.collect.mapping.metrics.f fakeCounter 'old'",
+				"STATE_ID_REUSED monitors.disk.collect.mapping.metrics.a rate 'a'"
 			),
 			lines(findings)
 		);
@@ -477,8 +489,23 @@ class AwkCheckTest {
 			          b: = "costs $5"
 			          c: = vendor
 			          d: = vendor # formerly $1
+			          e: = $NF
+			          f: = $(1)
+			          g: = $ i
+			          h: '= vendor ~ /^HP$/ ? 1 : 0'
+			          i: '= vendor ~ /a$|b$/'
 			"""));
-		assertEquals(Set.of("COLUMN_IN_SIMPLE_MAPPING monitors.cpu.simple.mapping.attributes.a a column"), lines(findings));
+		final String column = "COLUMN_IN_SIMPLE_MAPPING monitors.cpu.simple.mapping.attributes.";
+		assertEquals(
+			Set.of(
+				column + "a a column",
+				column + "e a column",
+				column + "f a column",
+				column + "g a column",
+				"EXPRESSION_UNKNOWN_NAME monitors.cpu.simple.mapping.attributes.g 'i'"
+			),
+			lines(findings)
+		);
 	}
 
 	@Test

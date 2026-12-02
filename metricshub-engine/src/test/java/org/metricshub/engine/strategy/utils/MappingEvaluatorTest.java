@@ -343,6 +343,15 @@ class MappingEvaluatorTest {
 	}
 
 	@Test
+	void notFiniteHasNoValue() {
+		// An overflow, computed or constant, is no value: never the text "Infinity"
+		final MappingEvaluator evaluator = evaluator(
+			attributes("big", "= $1 * 1e308", "constant", "= 1e400", "small", "= $1 * 2")
+		);
+		assertEquals(Map.of("small", "20"), attributesOf(evaluator, "10"));
+	}
+
+	@Test
 	void emptyAndInvalidExpressions() throws Exception {
 		final MappingEvaluator evaluator = evaluator(attributes("e", "= # todo", "f", "= foo($1)", "g", "="));
 		final String logs = logsOf(() -> {

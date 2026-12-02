@@ -142,6 +142,12 @@ public class ContentTypeCheck {
 	 */
 	private static final Pattern ANY_COLUMN_PATTERN = Pattern.compile("(?<!\\$)\\$\\d+");
 
+	/**
+	 * The AWK field operator in the code of an expression: <code>$1</code>, <code>$NF</code>, <code>$(i + 1)</code>,
+	 * <code>$"2"</code>, <code>$-1</code>... A regex anchor (<code>/a$/</code>, <code>/a$|b/</code>) is not one.
+	 */
+	private static final Pattern FIELD_OPERATOR = Pattern.compile("\\$\\s*[\\w(\"+\\-!$]");
+
 	private final String connectorId;
 	private final Map<String, Source> sources = new LinkedHashMap<>();
 	private final Map<Source, ContentType> types = new IdentityHashMap<>();
@@ -542,7 +548,7 @@ public class ContentTypeCheck {
 		walk(toTree(task.getMapping()), "", (field, value) -> {
 			// An expression (= ...): a column outside its string literals and its comments; its references are AwkCheck's
 			if (isSectionField(field) && MappingExpression.isExpression(value)) {
-				if (simple && readsColumn(MappingExpression.code(value.substring(1)))) {
+				if (simple && FIELD_OPERATOR.matcher(MappingExpression.code(value.substring(1))).find()) {
 					add(NONE, location + "." + field, Rule.COLUMN_IN_SIMPLE_MAPPING, "a constant or a text source", "a column");
 				}
 				return;

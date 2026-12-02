@@ -192,8 +192,11 @@ public class MappingEvaluator {
 			} else if (section == Section.CONDITIONAL_COLLECTION) {
 				result.put(key, "");
 			}
-			if (section == Section.METRICS && entry.getValue().getKind() == Kind.EVAL && extension.getPowerShare() != null) {
-				result.put(MappingFunctions.powerShareName(key), MappingExpression.toText(extension.getPowerShare()));
+			if (section == Section.METRICS && entry.getValue().getKind() == Kind.EVAL) {
+				final String share = MappingExpression.toText(extension.getPowerShare());
+				if (share != null) {
+					result.put(MappingFunctions.powerShareName(key), share);
+				}
 			}
 		}
 		return result;
@@ -239,7 +242,7 @@ public class MappingEvaluator {
 				return null;
 		}
 		if (text == null) {
-			warnOnce(section, key, "is an empty expression: it has no value");
+			warnOnce(section, key, "is empty or not a finite number: it has no value");
 		}
 		return text;
 	}

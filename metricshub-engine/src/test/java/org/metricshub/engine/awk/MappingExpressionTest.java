@@ -181,9 +181,11 @@ class MappingExpressionTest {
 		assertEquals("1.0E-5", MappingExpression.toText(1.0E-5));
 		assertEquals("0", MappingExpression.toText(-0.0));
 		assertEquals("1.0E30", MappingExpression.toText(1e30));
-		assertEquals("NaN", MappingExpression.toText(Double.NaN));
-		assertEquals("Infinity", MappingExpression.toText(Double.POSITIVE_INFINITY));
-		assertEquals("-Infinity", MappingExpression.toText(Double.NEGATIVE_INFINITY));
+		// Not a finite number: no value
+		assertNull(MappingExpression.toText(Double.NaN));
+		assertNull(MappingExpression.toText(Double.POSITIVE_INFINITY));
+		assertNull(MappingExpression.toText(Double.NEGATIVE_INFINITY));
+		assertNull(MappingExpression.toText(Float.POSITIVE_INFINITY));
 		assertEquals("3", MappingExpression.toText(3.0f));
 		assertEquals("1", MappingExpression.toText(Integer.valueOf(1)));
 		assertEquals("42", MappingExpression.toText(Long.valueOf(42)));

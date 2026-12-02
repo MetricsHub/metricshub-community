@@ -223,7 +223,8 @@ public final class MappingExpression {
 	 * The text of an evaluation result: a number is printed as an integer when it is one.
 	 *
 	 * @param result The result
-	 * @return its text, <code>null</code> for <code>null</code> (an empty expression)
+	 * @return its text, <code>null</code> for <code>null</code> (an empty expression) and for a number that is not
+	 *         finite (NaN, an overflow): no value
 	 */
 	public static String toText(final Object result) {
 		if (result == null) {
@@ -234,6 +235,9 @@ public final class MappingExpression {
 		}
 		if (result instanceof Double || result instanceof Float) {
 			final double number = ((Number) result).doubleValue();
+			if (!Double.isFinite(number)) {
+				return null;
+			}
 			if (JRT.isActuallyLong(number)) {
 				final double rounded = Math.rint(number);
 				if (rounded >= -TWO_POWER_63 && rounded < TWO_POWER_63) {
