@@ -311,6 +311,21 @@ class MappingEvaluatorTest {
 	}
 
 	@Test
+	void globalsNotKeptBetweenValues() {
+		final MappingEvaluator evaluator = new MappingEvaluator(
+			TelemetryManager.builder().build(),
+			connector(Map.of(), Map.of("scale", "2")),
+			attributes("count", "= ++n", "scaled", "= (scale = scale * 10) \"\"", "seen", "= n \":\" scale"),
+			JOB_INFO,
+			0L,
+			null
+		);
+		final Map<String, String> expected = Map.of("count", "1", "scaled", "20", "seen", ":2");
+		assertEquals(expected, attributesOf(evaluator, "x"));
+		assertEquals(expected, attributesOf(evaluator, "y"));
+	}
+
+	@Test
 	void emptyAndInvalidExpressions() throws Exception {
 		final MappingEvaluator evaluator = evaluator(attributes("e", "= # todo", "f", "= foo($1)", "g", "="));
 		final String logs = logsOf(() -> {

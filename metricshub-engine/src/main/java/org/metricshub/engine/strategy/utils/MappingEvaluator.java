@@ -223,8 +223,11 @@ public class MappingEvaluator {
 			case EVAL:
 				extension.prepare(section == Section.ATTRIBUTES ? null : monitor, key);
 				try {
+					// The AVM keeps the globals from one evaluation to the next: each value starts without what another assigned
+					final AVM evaluatorAvm = avm();
+					evaluatorAvm.clearGlobals();
 					text = MappingExpression.toText(
-						avm().eval(expression.getExpression(), TableInputSource.ofRow(row, FIELD_SEPARATOR))
+						evaluatorAvm.eval(expression.getExpression(), TableInputSource.ofRow(row, FIELD_SEPARATOR))
 					);
 				} catch (Exception e) {
 					logFailure(section, key, e);
