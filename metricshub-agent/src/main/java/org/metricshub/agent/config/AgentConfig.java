@@ -332,12 +332,12 @@ public class AgentConfig {
 
 	/**
 	 * @param endpoint an endpoint
-	 * @return whether the client would send requests to it
+	 * @return whether the client would send requests to it, as written: never with user information, which neither
+	 *         client sends
 	 */
 	private static boolean isValidEndpoint(final String endpoint) {
 		try {
-			AbstractOtelClient.toUrl(endpoint);
-			return true;
+			return AbstractOtelClient.toUrl(endpoint).getUserInfo() == null;
 		} catch (IllegalStateException e) {
 			return false;
 		}

@@ -317,16 +317,12 @@ public class MetricsExporter {
 			try {
 				if (!OtelConfigConstants.HTTP_PROTOBUF.equals(protocol)) {
 					final URL url = AbstractOtelClient.toUrl(endpoint);
-					// gRPC targets a host and a port: the channel would drop the rest, a credential in it included
+					// gRPC targets a host and a port: the channel would drop the rest, a credential in it included. User
+					// information is refused for every protocol when the block is read
 					if (
-						url.getUserInfo() != null ||
-							url.getQuery() != null ||
-							url.getRef() != null ||
-							!(url.getPath().isEmpty() || "/".equals(url.getPath()))
+						url.getQuery() != null || url.getRef() != null || !(url.getPath().isEmpty() || "/".equals(url.getPath()))
 					) {
-						throw new IllegalArgumentException(
-							"a gRPC endpoint is a host and a port, without a path, a query or user information"
-						);
+						throw new IllegalArgumentException("a gRPC endpoint is a host and a port, without a path or a query");
 					}
 				}
 				client = OtelConfigConstants.HTTP_PROTOBUF.equals(protocol)
