@@ -153,10 +153,11 @@ class ConfigHelperTest {
 	@Test
 	void testGenerateDefaultConfigurationFileFromExampleDirectory(@TempDir final Path installDirectory)
 		throws IOException {
-		// The packaged layout: the configuration directory holds only the example directory
+		// The packaged layout: the configuration directory holds the example directory and no YAML file
 		final Path configDir = Files.createDirectories(installDirectory.resolve("config"));
 		final Path examplePath = Files.createDirectories(configDir.resolve("example")).resolve(CONFIG_EXAMPLE_FILENAME);
 		Files.copy(Path.of("src", "test", "resources", "config", "metricshub", DEFAULT_CONFIG_FILENAME), examplePath);
+		Files.writeString(configDir.resolve("README"), "Not a configuration file");
 
 		try (final MockedStatic<ConfigHelper> mockedConfigHelper = mockStatic(ConfigHelper.class)) {
 			mockedConfigHelper.when(() -> ConfigHelper.generateDefaultConfigurationFileIfEmptyDir(configDir))

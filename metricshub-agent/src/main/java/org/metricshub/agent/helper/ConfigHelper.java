@@ -47,6 +47,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Objects;
@@ -324,7 +325,7 @@ public class ConfigHelper {
 	}
 
 	/**
-	 * Generate the default configuration file if the configuration directory holds no regular file.
+	 * Generate the default configuration file if the configuration directory holds no YAML file.
 	 * This method copies the example configuration file <em>config/example/metricshub-example.yaml</em>
 	 * to <em>metricshub.yaml</em> in the configuration directory. Packages that still ship the example
 	 * directly under <em>config</em> (MetricsHub Enterprise) are read from there.
@@ -334,11 +335,12 @@ public class ConfigHelper {
 	 * @throws IOException if the copy fails
 	 */
 	public static void generateDefaultConfigurationFileIfEmptyDir(final Path configDirectory) throws IOException {
-		// Check if the configuration directory is not empty, means there are already configuration files
-		try (Stream<Path> stream = Files.list(configDirectory).filter(Files::isRegularFile)) {
-			// Check if the configuration directory is empty
-			if (stream.count() > 0) {
-				// The configuration directory is not empty! do nothing
+		// Only YAML files are configuration: a directory holding other files (README, .gitkeep) still gets the default
+		try (Stream<Path> stream = Files.list(configDirectory).filter(Files::isRegularFile).filter((Path path) -> {
+			final String fileName = path.getFileName().toString().toLowerCase(Locale.ROOT);
+			return fileName.endsWith(".yaml") || fileName.endsWith(".yml");
+		})) {
+			if (stream.findAny().isPresent()) {
 				return;
 			}
 		}
