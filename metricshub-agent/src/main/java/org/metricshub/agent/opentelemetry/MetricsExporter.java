@@ -46,6 +46,7 @@ import org.metricshub.agent.config.CentralMetricsConfig;
 import org.metricshub.agent.fleet.CentralTokenProvider;
 import org.metricshub.agent.fleet.EnrollmentCoordinator;
 import org.metricshub.agent.fleet.FleetHeaders;
+import org.metricshub.agent.opentelemetry.client.AbstractOtelClient;
 import org.metricshub.agent.opentelemetry.client.GrpcClient;
 import org.metricshub.agent.opentelemetry.client.HttpProtobufClient;
 import org.metricshub.agent.opentelemetry.client.IOtelClient;
@@ -311,7 +312,7 @@ public class MetricsExporter {
 			final long timeout = parseTimeout(settings.get(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_TIMEOUT));
 			final String poolSize = settings.get(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_POOL_SIZE);
 			final int threads = poolSize == null ? jobPoolSize : Integer.parseInt(poolSize);
-			final IOtelClient client;
+			final AbstractOtelClient client;
 			try {
 				client = OtelConfigConstants.HTTP_PROTOBUF.equals(protocol)
 					? HttpProtobufClient.builder()
@@ -336,8 +337,8 @@ public class MetricsExporter {
 					e
 				);
 			}
-			// Never the headers: they may hold the customer's credential
-			log.info("Metrics destination {}: {} to {}.", name, protocol, endpoint);
+			// Never the headers, nor the endpoint's user information and query: they may hold the customer's credential
+			log.info("Metrics destination {}: {}.", client.destination(), protocol);
 			if (
 				Boolean.parseBoolean(settings.get(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_APPEND_RESOURCE_ATTRIBUTES))
 			) {

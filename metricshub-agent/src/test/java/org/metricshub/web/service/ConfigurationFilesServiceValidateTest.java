@@ -24,6 +24,7 @@ package org.metricshub.web.service;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.IOException;
 import java.nio.file.Path;
@@ -152,6 +153,33 @@ class ConfigurationFilesServiceValidateTest {
 		);
 
 		assertTrue(validation.isValid(), String.valueOf(validation.getErrors()));
+	}
+
+	/**
+	 * Outside an {@code otel/<id>} block, the file is read as written: an error never shows an environment variable's
+	 * value to whoever validates a file.
+	 */
+	@Test
+	void validateShouldNeverShowAnEnvironmentVariableValue(@TempDir Path tempDir) throws Exception {
+		// Any variable of this environment short enough to be quoted by an error, and long enough not to be a coincidence
+		final var variable = System.getenv()
+			.entrySet()
+			.stream()
+			.filter(
+				entry -> entry.getKey().matches("[A-Za-z0-9_]+") &&
+					entry.getValue().trim().length() >= 6 &&
+					entry.getValue().length() <= 100
+			)
+			.findFirst();
+		assumeTrue(variable.isPresent());
+
+		final ConfigurationFilesService.Validation validation = newService(new LightweightAgentContext(tempDir)).validate(
+			"jobPoolSize: ${env::%s}".formatted(variable.get().getKey()),
+			"pool.yaml"
+		);
+
+		assertFalse(validation.isValid());
+		assertFalse(validation.toString().contains(variable.get().getValue()), validation.toString());
 	}
 
 	/**

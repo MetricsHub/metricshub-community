@@ -25,6 +25,7 @@ import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.core.JsonLocation;
 import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.JsonStreamContext;
 import com.fasterxml.jackson.core.JsonToken;
 import com.fasterxml.jackson.core.util.JsonParserDelegate;
 import com.fasterxml.jackson.databind.InjectableValues;
@@ -778,9 +779,10 @@ public class ConfigurationFilesService {
 	}
 
 	/**
-	 * Substitutes the environment in each string value as it is read, as the startup does on each value of the parsed
-	 * configuration: a value YAML would read differently once substituted is never re-parsed, and the errors keep the
-	 * file's line numbers.
+	 * Substitutes the environment in each string value of an {@code otel/<id>} block as it is read, as the startup does
+	 * on each value of the parsed configuration: a value YAML would read differently once substituted is never re-parsed,
+	 * and the errors keep the file's line numbers. Only there, whose refused values are never quoted: elsewhere an error
+	 * would show the variable's value to whoever validates a file.
 	 */
 	private static class EnvironmentParser extends JsonParserDelegate {
 
@@ -790,46 +792,59 @@ public class ConfigurationFilesService {
 			super(parser);
 		}
 
+		/**
+		 * @return whether the current token is a string value of a top-level {@code otel/<id>} block
+		 */
+		private boolean substitutes() {
+			final JsonStreamContext block = getParsingContext().getParent();
+			return (hasToken(JsonToken.VALUE_STRING) &&
+				block != null &&
+				block.getParent() != null &&
+				block.getParent().inRoot() &&
+				block.getCurrentName() != null &&
+				block.getCurrentName().startsWith("otel/"));
+		}
+
 		@Override
 		public String getText() throws IOException {
 			final String text = super.getText();
-			return hasToken(JsonToken.VALUE_STRING) ? ENVIRONMENT.performEnvReplacements(text) : text;
+			return substitutes() ? ENVIRONMENT.performEnvReplacements(text) : text;
 		}
 
 		@Override
 		public String getValueAsString() throws IOException {
-			return hasToken(JsonToken.VALUE_STRING) ? getText() : super.getValueAsString();
+			return substitutes() ? getText() : super.getValueAsString();
 		}
 
 		@Override
 		public String getValueAsString(final String defaultValue) throws IOException {
-			return hasToken(JsonToken.VALUE_STRING) ? getText() : super.getValueAsString(defaultValue);
+			return substitutes() ? getText() : super.getValueAsString(defaultValue);
 		}
 
 		@Override
 		public String nextTextValue() throws IOException {
 			final String text = super.nextTextValue();
-			return text == null ? null : ENVIRONMENT.performEnvReplacements(text);
+			return text != null && substitutes() ? ENVIRONMENT.performEnvReplacements(text) : text;
 		}
 
 		@Override
 		public boolean hasTextCharacters() {
-			return !hasToken(JsonToken.VALUE_STRING) && super.hasTextCharacters();
+			return !substitutes() && super.hasTextCharacters();
 		}
 
 		@Override
 		public char[] getTextCharacters() throws IOException {
-			return hasToken(JsonToken.VALUE_STRING) ? getText().toCharArray() : super.getTextCharacters();
+			return substitutes() ? getText().toCharArray() : super.getTextCharacters();
 		}
 
 		@Override
 		public int getTextLength() throws IOException {
-			return hasToken(JsonToken.VALUE_STRING) ? getText().length() : super.getTextLength();
+			return substitutes() ? getText().length() : super.getTextLength();
 		}
 
 		@Override
 		public int getTextOffset() throws IOException {
-			return hasToken(JsonToken.VALUE_STRING) ? 0 : super.getTextOffset();
+			return substitutes() ? 0 : super.getTextOffset();
 		}
 	}
 }

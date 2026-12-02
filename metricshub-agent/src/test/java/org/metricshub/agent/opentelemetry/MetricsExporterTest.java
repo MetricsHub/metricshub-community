@@ -753,6 +753,41 @@ class MetricsExporterTest {
 	}
 
 	@Test
+	void withDestinations_shouldNeverLogTheCredentialOfADestination() throws Exception {
+		final HttpServer echoing = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+		// A proxy echoing the request's headers in its error page
+		echoing.createContext("/v1/metrics", exchange -> {
+			final byte[] echo = String.valueOf(exchange.getRequestHeaders().getFirst("Authorization")).getBytes();
+			exchange.sendResponseHeaders(400, echo.length);
+			exchange.getResponseBody().write(echo);
+			exchange.close();
+		});
+		echoing.start();
+		final String endpoint = "http://127.0.0.1:" + echoing.getAddress().getPort() + "/v1/metrics";
+		final Map<String, String> settings = new HashMap<>(
+			http(endpoint.replace("//", "//user:secret-password@") + "?api_key=secret-key")
+		);
+		settings.put(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_HEADERS, "Authorization=Bearer secret-token");
+		final MetricsExporter exporter = MetricsExporter.builder()
+			.withDestinations(Map.of("otel/lab", settings), 1)
+			.build();
+		try {
+			final String logs = logsOf(
+				written -> written.contains("400"),
+				() -> exporter.export(List.of(ResourceMetrics.getDefaultInstance()), List.of(), () -> {})
+			);
+			assertTrue(
+				logs.contains("Failed to send metrics to otel/lab (" + endpoint + "). HTTP Response Code: 400."),
+				logs
+			);
+			assertFalse(logs.contains("secret"), logs);
+		} finally {
+			exporter.shutdown();
+			echoing.stop(0);
+		}
+	}
+
+	@Test
 	void withDestinations_shouldApplyEachBlockOwnSettings() {
 		final Map<String, Map<String, String>> destinations = new LinkedHashMap<>();
 		destinations.put("otel/off", Map.of(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, "noop"));
