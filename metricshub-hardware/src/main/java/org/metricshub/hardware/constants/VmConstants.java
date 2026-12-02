@@ -34,7 +34,8 @@ public class VmConstants {
 	public static final String HW_ENERGY_VM_METRIC = "hw.energy{hw.type=\"vm\"}";
 	public static final String HW_POWER_VM_METRIC = "hw.power{hw.type=\"vm\"}";
 	public static final String POWER_SOURCE_ID_ATTRIBUTE = "__power_source_id";
-	public static final String HW_VM_POWER_SHARE_METRIC = "__hw.vm.power_ratio.raw_power_share";
+	public static final String HW_VM_VCPU_COUNT_METRIC = "hw.vm.vcpu.count";
+	public static final String HW_VM_POWER_RATIO_METRIC = "hw.vm.power_ratio";
 	public static final String HW_VM_POWER_STATE_METRIC = "hw.power_state{hw.type=\"vm\"}";
 	public static final String HOSTNAME = "vm.host.name";
 	public static final Pattern VM_TRIM_PATTERN = Pattern.compile("vm", Pattern.CASE_INSENSITIVE);

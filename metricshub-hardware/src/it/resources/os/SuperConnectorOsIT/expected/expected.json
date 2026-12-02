@@ -232,7 +232,7 @@
         "resetMetricTime" : false,
         "value" : "ON",
         "previousValue" : null,
-        "stateSet" : [ "false", "true", "suspended" ],
+        "stateSet" : [ "off", "on", "suspended" ],
         "type" : "StateSetMetric",
         "updated" : true
       },
@@ -294,7 +294,7 @@
         "resetMetricTime" : false,
         "value" : "SUSPENDED",
         "previousValue" : null,
-        "stateSet" : [ "false", "true", "suspended" ],
+        "stateSet" : [ "off", "on", "suspended" ],
         "type" : "StateSetMetric",
         "updated" : true
       },
@@ -63584,15 +63584,17 @@
     "is_endpoint" : false
   }, {
     "metrics" : {
-      "hw.vm.power_state" : {
-        "name" : "hw.vm.power_state",
+      "hw.power_state{hw.type=\"vm\"}" : {
+        "name" : "hw.power_state{hw.type=\"vm\"}",
         "collectTime" : 1732817344387,
         "previousCollectTime" : null,
-        "attributes" : { },
+        "attributes" : {
+          "hw.type" : "vm"
+        },
         "resetMetricTime" : false,
-        "value" : "SUSPENDED",
+        "value" : "suspended",
         "previousValue" : null,
-        "stateSet" : [ "false", "true", "suspended" ],
+        "stateSet" : [ "off", "on", "suspended" ],
         "type" : "StateSetMetric",
         "updated" : true
       },
@@ -63620,13 +63622,13 @@
         "type" : "NumberMetric",
         "updated" : true
       },
-      "__hw.vm.power_ratio.raw_power_share" : {
-        "name" : "__hw.vm.power_ratio.raw_power_share",
+      "hw.vm.vcpu.count" : {
+        "name" : "hw.vm.vcpu.count",
         "collectTime" : 1732817344387,
         "previousCollectTime" : null,
         "attributes" : { },
         "resetMetricTime" : false,
-        "value" : 7.0,
+        "value" : 2.0,
         "previousValue" : null,
         "type" : "NumberMetric",
         "updated" : true
@@ -63654,15 +63656,17 @@
     "is_endpoint" : false
   }, {
     "metrics" : {
-      "hw.vm.power_state" : {
-        "name" : "hw.vm.power_state",
+      "hw.power_state{hw.type=\"vm\"}" : {
+        "name" : "hw.power_state{hw.type=\"vm\"}",
         "collectTime" : 1732817344387,
         "previousCollectTime" : null,
-        "attributes" : { },
+        "attributes" : {
+          "hw.type" : "vm"
+        },
         "resetMetricTime" : false,
-        "value" : "ON",
+        "value" : "on",
         "previousValue" : null,
-        "stateSet" : [ "false", "true", "suspended" ],
+        "stateSet" : [ "off", "on", "suspended" ],
         "type" : "StateSetMetric",
         "updated" : true
       },
@@ -63672,7 +63676,7 @@
         "previousCollectTime" : null,
         "attributes" : { },
         "resetMetricTime" : false,
-        "value" : 0.0,
+        "value" : 0.6666666666666666,
         "previousValue" : null,
         "type" : "NumberMetric",
         "updated" : true
@@ -63685,18 +63689,18 @@
           "hw.type" : "vm"
         },
         "resetMetricTime" : false,
-        "value" : 0.0,
+        "value" : 6806.0,
         "previousValue" : null,
         "type" : "NumberMetric",
         "updated" : true
       },
-      "__hw.vm.power_ratio.raw_power_share" : {
-        "name" : "__hw.vm.power_ratio.raw_power_share",
+      "hw.vm.vcpu.count" : {
+        "name" : "hw.vm.vcpu.count",
         "collectTime" : 1732817344387,
         "previousCollectTime" : null,
         "attributes" : { },
         "resetMetricTime" : false,
-        "value" : 70.0,
+        "value" : 8.0,
         "previousValue" : null,
         "type" : "NumberMetric",
         "updated" : true
@@ -63724,15 +63728,17 @@
     "is_endpoint" : false
   }, {
     "metrics" : {
-      "hw.vm.power_state" : {
-        "name" : "hw.vm.power_state",
+      "hw.power_state{hw.type=\"vm\"}" : {
+        "name" : "hw.power_state{hw.type=\"vm\"}",
         "collectTime" : 1732817344387,
         "previousCollectTime" : null,
-        "attributes" : { },
+        "attributes" : {
+          "hw.type" : "vm"
+        },
         "resetMetricTime" : false,
-        "value" : "OFF",
+        "value" : "on",
         "previousValue" : null,
-        "stateSet" : [ "false", "true", "suspended" ],
+        "stateSet" : [ "off", "on", "suspended" ],
         "type" : "StateSetMetric",
         "updated" : true
       },
@@ -63742,7 +63748,7 @@
         "previousCollectTime" : null,
         "attributes" : { },
         "resetMetricTime" : false,
-        "value" : 0.0,
+        "value" : 0.3333333333333333,
         "previousValue" : null,
         "type" : "NumberMetric",
         "updated" : true
@@ -63755,18 +63761,18 @@
           "hw.type" : "vm"
         },
         "resetMetricTime" : false,
-        "value" : 0.0,
+        "value" : 3403.0,
         "previousValue" : null,
         "type" : "NumberMetric",
         "updated" : true
       },
-      "__hw.vm.power_ratio.raw_power_share" : {
-        "name" : "__hw.vm.power_ratio.raw_power_share",
+      "hw.vm.vcpu.count" : {
+        "name" : "hw.vm.vcpu.count",
         "collectTime" : 1732817344387,
         "previousCollectTime" : null,
         "attributes" : { },
         "resetMetricTime" : false,
-        "value" : 10.0,
+        "value" : 4.0,
         "previousValue" : null,
         "type" : "NumberMetric",
         "updated" : true

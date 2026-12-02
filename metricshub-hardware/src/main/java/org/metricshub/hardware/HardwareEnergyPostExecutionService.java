@@ -299,13 +299,22 @@ public class HardwareEnergyPostExecutionService implements IPostExecutionService
 			return;
 		}
 
-		// Only the VMs to estimate share the power source: the measured VMs keep their power
+		// The power ratios collected by the connector, by power source
+		final Map<String, Double> mappedPowerRatioByPowerSource = vmMonitors.values()
+			.stream()
+			.filter(monitor -> !measuredMonitorIds.contains(monitor.getId()))
+			.filter(monitor -> HwCollectHelper.getMappedVmPowerRatio(monitor) != null)
+			.collect(Collectors.toMap(this::getVmPowerSourceMonitorId, HwCollectHelper::getMappedVmPowerRatio, Double::sum));
+
+		// Only the VMs to estimate share the power source by vCPU count: the measured VMs keep their power,
+		// the VMs with a power ratio collected by the connector keep their ratio
 		final Map<String, Double> totalPowerSharesByPowerSource = vmMonitors.values()
 			.stream()
 			.collect(
 				Collectors.toMap(
 					this::getVmPowerSourceMonitorId,
-					monitor -> measuredMonitorIds.contains(monitor.getId()) ? 0.0 : HwCollectHelper.getVmPowerShare(monitor),
+					monitor -> measuredMonitorIds.contains(monitor.getId()) ||
+						HwCollectHelper.getMappedVmPowerRatio(monitor) != null ? 0.0 : HwCollectHelper.getVmPowerShare(monitor),
 					Double::sum
 				)
 			);
@@ -344,7 +353,8 @@ public class HardwareEnergyPostExecutionService implements IPostExecutionService
 						telemetryManager,
 						totalPowerSharesByPowerSource,
 						isPowerEstimated,
-						measuredVmPowerByPowerSource
+						measuredVmPowerByPowerSource,
+						mappedPowerRatioByPowerSource
 					)
 				);
 			});

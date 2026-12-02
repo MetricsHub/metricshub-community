@@ -72,8 +72,8 @@ metrics:
     description: Blade power state.
     type:
       stateSet:
-      - off
-      - on
+      - "off"
+      - "on"
       - suspended
 
   metricshub.connector.status:
@@ -298,8 +298,8 @@ metrics:
     description: Virtual machine power state. Each of the possible states (off, on and suspended) will either take the value 1 (true) or 0 (false).
     type:
       stateSet:
-      - off
-      - on
+      - "off"
+      - "on"
       - suspended
 
   hw.voltage:

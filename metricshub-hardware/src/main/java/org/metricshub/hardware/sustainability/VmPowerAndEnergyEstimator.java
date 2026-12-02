@@ -26,6 +26,7 @@ import static org.metricshub.hardware.constants.CommonConstants.HW_HOST_MEASURED
 import static org.metricshub.hardware.constants.EnclosureConstants.HW_ENCLOSURE_POWER;
 import static org.metricshub.hardware.constants.VmConstants.HW_ENERGY_VM_METRIC;
 import static org.metricshub.hardware.constants.VmConstants.HW_POWER_VM_METRIC;
+import static org.metricshub.hardware.constants.VmConstants.HW_VM_POWER_RATIO_METRIC;
 import static org.metricshub.hardware.constants.VmConstants.POWER_SOURCE_ID_ATTRIBUTE;
 
 import java.math.RoundingMode;
@@ -55,6 +56,12 @@ public class VmPowerAndEnergyEstimator extends HardwarePowerAndEnergyEstimator {
 	 */
 	private Map<String, Double> measuredVmPowerByPowerSource = Map.of();
 
+	/**
+	 * The power ratios collected by the connector, summed by power source. This share of the power source is
+	 * deducted before the rest is shared among the other VMs.
+	 */
+	private Map<String, Double> mappedPowerRatioByPowerSource = Map.of();
+
 	public VmPowerAndEnergyEstimator(
 		final Monitor monitor,
 		final TelemetryManager telemetryManager,
@@ -72,16 +79,19 @@ public class VmPowerAndEnergyEstimator extends HardwarePowerAndEnergyEstimator {
 	 * @param totalPowerSharesByPowerSource The total power share of the VMs to estimate, by power source
 	 * @param isPowerMeasured               Whether the host power is measured
 	 * @param measuredVmPowerByPowerSource  The power of the VMs measured by the connector, by power source
+	 * @param mappedPowerRatioByPowerSource The power ratios collected by the connector, summed by power source
 	 */
 	public VmPowerAndEnergyEstimator(
 		final Monitor monitor,
 		final TelemetryManager telemetryManager,
 		final Map<String, Double> totalPowerSharesByPowerSource,
 		final boolean isPowerMeasured,
-		final Map<String, Double> measuredVmPowerByPowerSource
+		final Map<String, Double> measuredVmPowerByPowerSource,
+		final Map<String, Double> mappedPowerRatioByPowerSource
 	) {
 		this(monitor, telemetryManager, totalPowerSharesByPowerSource, isPowerMeasured);
 		this.measuredVmPowerByPowerSource = measuredVmPowerByPowerSource;
+		this.mappedPowerRatioByPowerSource = mappedPowerRatioByPowerSource;
 	}
 
 	/**
@@ -91,17 +101,20 @@ public class VmPowerAndEnergyEstimator extends HardwarePowerAndEnergyEstimator {
 	 */
 	@Override
 	protected Double doPowerEstimation() {
-		// Get the vm power share, always >= 0.0 here
-		final double vmPowerShare = HwCollectHelper.getVmPowerShare(monitor);
-
-		// Getting the VM's power share ratio
 		final String powerSourceId = monitor.getAttribute(POWER_SOURCE_ID_ATTRIBUTE);
-		final Double totalPowerShares = totalPowerSharesByPowerSource.get(powerSourceId);
 
-		// totalPowerShares is never null here because the VM always comes with a powerShare value
-		final double powerShareRatio = totalPowerShares != null && totalPowerShares > 0.0
-			? vmPowerShare / totalPowerShares
-			: 0.0;
+		// A power ratio collected by the connector wins: it applies to the whole power of the power source
+		final Double mappedPowerRatio = HwCollectHelper.getMappedVmPowerRatio(monitor);
+
+		final double powerShareRatio;
+		if (mappedPowerRatio != null) {
+			powerShareRatio = mappedPowerRatio;
+		} else {
+			// The VM's share (its vCPU count) out of the shares of the VMs on the same power source
+			final double vmPowerShare = HwCollectHelper.getVmPowerShare(monitor);
+			final Double totalPowerShares = totalPowerSharesByPowerSource.get(powerSourceId);
+			powerShareRatio = totalPowerShares != null && totalPowerShares > 0.0 ? vmPowerShare / totalPowerShares : 0.0;
+		}
 
 		// Getting the power source's power consumption value
 		final Monitor powerSourceMonitor = telemetryManager.findMonitorById(powerSourceId);
@@ -136,24 +149,39 @@ public class VmPowerAndEnergyEstimator extends HardwarePowerAndEnergyEstimator {
 			}
 		}
 
+		// The fraction of the power source shared by vCPU count: what the mapped ratios (and the measured VMs) leave
+		double sharedFraction = Math.max(0.0, 1.0 - mappedPowerRatioByPowerSource.getOrDefault(powerSourceId, 0.0));
+
 		// Setting the VM's power consumption, energy and energy usage values
 		if (powerSourcePowerConsumption != null && powerSourcePowerConsumption >= 0.0) {
-			// The VMs measured by the connector keep their power: only what remains is shared among the other VMs
-			final double remainingPowerConsumption = Math.max(
-				0.0,
-				powerSourcePowerConsumption - measuredVmPowerByPowerSource.getOrDefault(powerSourceId, 0.0)
-			);
-			estimatedPower = NumberHelper.round(remainingPowerConsumption * powerShareRatio, 2, RoundingMode.HALF_UP);
+			// The VMs measured by the connector, or with a power ratio collected by the connector, keep their power:
+			// only what remains is shared among the other VMs
+			final double sharedPowerConsumption = mappedPowerRatio != null
+				? powerSourcePowerConsumption
+				: Math.max(
+					0.0,
+					powerSourcePowerConsumption * sharedFraction - measuredVmPowerByPowerSource.getOrDefault(powerSourceId, 0.0)
+				);
+			estimatedPower = NumberHelper.round(sharedPowerConsumption * powerShareRatio, 2, RoundingMode.HALF_UP);
+			if (powerSourcePowerConsumption > 0.0) {
+				sharedFraction = sharedPowerConsumption / powerSourcePowerConsumption;
+			}
 		}
 
+		// The power ratio collected by the connector is kept as is
+		if (mappedPowerRatio != null) {
+			return estimatedPower;
+		}
+
+		// The ratio is a share of the whole power source
 		final MetricFactory metricFactory = new MetricFactory(
 			telemetryManager.getHostname(),
 			telemetryManager.getConnectorStore()
 		);
 		metricFactory.collectNumberMetric(
 			monitor,
-			"hw.vm.power_ratio",
-			powerShareRatio,
+			HW_VM_POWER_RATIO_METRIC,
+			powerShareRatio * sharedFraction,
 			telemetryManager.getStrategyTime()
 		);
 		return estimatedPower;
