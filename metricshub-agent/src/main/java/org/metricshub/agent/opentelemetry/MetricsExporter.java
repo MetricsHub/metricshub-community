@@ -61,6 +61,9 @@ import org.metricshub.engine.deserialization.TimeDeserializer;
 @Builder(setterPrefix = "with")
 public class MetricsExporter {
 
+	/** The name of the {@code otel:} destination in the logs. */
+	private static final String OTEL = "otel";
+
 	@Getter
 	@Singular
 	private List<IOtelClient> clients;
@@ -257,6 +260,94 @@ public class MetricsExporter {
 		}
 
 		/**
+		 * Adds the customer's named destinations, the {@code otel/<id>:} blocks, in their order. Each block holds only its
+		 * own settings, checked by {@link org.metricshub.agent.config.AgentConfig}: never the Central configuration nor its
+		 * token. Unlike {@code otel:}, a block never falls back: without an endpoint (unless its protocol is
+		 * {@value OtelConfigConstants#NOOP}), or with a client that cannot be built, it refuses the startup, and the
+		 * destinations already added are shut down first. No {@code security/otel.crt} by default: a certificate replaces
+		 * the system trust store, so only an explicit one is used.
+		 *
+		 * @param destinations The {@code otel/<id>} blocks by key, each as key-value pairs.
+		 * @param jobPoolSize  The agent's {@code jobPoolSize}, the pool size of a block that does not set one.
+		 * @return The builder itself.
+		 * @throws IllegalStateException naming the block and the key when a destination cannot be built
+		 */
+		public MetricsExporterBuilder withDestinations(
+			final Map<String, Map<String, String>> destinations,
+			final int jobPoolSize
+		) {
+			try {
+				destinations.forEach((name, settings) -> withDestination(name, settings, jobPoolSize));
+			} catch (RuntimeException e) {
+				// The context is never returned, so never closed: its clients' threads would be left behind
+				build().shutdown();
+				throw e;
+			}
+			return this;
+		}
+
+		private void withDestination(final String name, final Map<String, String> settings, final int jobPoolSize) {
+			final String protocol = settings.getOrDefault(
+				OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_PROTOCOL,
+				OtelConfigConstants.GRPC
+			);
+			if (OtelConfigConstants.NOOP.equals(protocol)) {
+				log.info("The metrics destination {} is turned off: its protocol is noop.", name);
+				return;
+			}
+			final String endpoint = settings.get(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT);
+			if (endpoint == null || endpoint.isBlank()) {
+				throw new IllegalStateException(
+					"%s: %s is required unless the protocol is noop.".formatted(
+						name,
+						OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT
+					)
+				);
+			}
+			final Map<String, String> headers = parseHeaders(
+				settings.get(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_HEADERS)
+			);
+			final String certificate = settings.get(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_CERTIFICATE);
+			final long timeout = parseTimeout(settings.get(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_TIMEOUT));
+			final String poolSize = settings.get(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_POOL_SIZE);
+			final int threads = poolSize == null ? jobPoolSize : Integer.parseInt(poolSize);
+			final IOtelClient client;
+			try {
+				client = OtelConfigConstants.HTTP_PROTOBUF.equals(protocol)
+					? HttpProtobufClient.builder()
+						.withName(name)
+						.withEndpoint(endpoint)
+						.withHeaders(headers)
+						.withCertificate(certificate)
+						.withTimeout(timeout)
+						.withPoolSize(threads)
+						.build()
+					: GrpcClient.builder()
+						.withName(name)
+						.withEndpoint(endpoint)
+						.withHeaders(headers)
+						.withCertificate(certificate)
+						.withTimeout(timeout)
+						.withPoolSize(threads)
+						.build();
+			} catch (Exception e) {
+				throw new IllegalStateException(
+					"%s: the metrics destination cannot be built: %s".formatted(name, e.getMessage()),
+					e
+				);
+			}
+			// Never the headers: they may hold the customer's credential
+			log.info("Metrics destination {}: {} to {}.", name, protocol, endpoint);
+			if (
+				Boolean.parseBoolean(settings.get(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_APPEND_RESOURCE_ATTRIBUTES))
+			) {
+				withAppendingClient(client);
+			} else {
+				withClient(client);
+			}
+		}
+
+		/**
 		 * Adds the agent's MetricsHub Central destination when it is active
 		 * ({@link EnrollmentCoordinator#exportsMetrics(CentralConfig)}): HTTP/Protobuf to the
 		 * {@code central.metrics.endpoint}, else to the metrics URL Central answered at the enrollment, with the agent's
@@ -293,6 +384,7 @@ public class MetricsExporter {
 			// Not built in a try: an endpoint it cannot use refuses the startup instead of a no-op client
 			final Map<String, String> headers = FleetHeaders.decrypt(metrics.getHeaders(), "MetricsHub Central metrics");
 			final HttpProtobufClient centralClient = HttpProtobufClient.builder()
+				.withName("central.metrics")
 				.withEndpoint(endpoint)
 				.withHeaders(headers)
 				.withCertificate(metrics.getCertificateFile())
@@ -420,6 +512,7 @@ public class MetricsExporter {
 			try {
 				withClient(
 					HttpProtobufClient.builder()
+						.withName(OTEL)
 						.withEndpoint(endpoint)
 						.withHeaders(parseHeaders(headers))
 						.withCertificate(certificate)
@@ -462,6 +555,7 @@ public class MetricsExporter {
 			try {
 				withClient(
 					GrpcClient.builder()
+						.withName(OTEL)
 						.withEndpoint(endpoint)
 						.withHeaders(parseHeaders(headers))
 						.withCertificate(certificate)

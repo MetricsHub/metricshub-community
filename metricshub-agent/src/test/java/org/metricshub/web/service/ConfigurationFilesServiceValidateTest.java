@@ -29,6 +29,8 @@ import java.io.IOException;
 import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.metricshub.agent.context.AgentContext;
 import org.metricshub.agent.deserialization.DeserializationFailure;
 import org.metricshub.agent.deserialization.TrackingDeserializationProblemHandler;
@@ -94,6 +96,36 @@ class ConfigurationFilesServiceValidateTest {
 		assertTrue(
 			validation.getErrors().stream().anyMatch(error -> error.getMessage() != null && !error.getMessage().isBlank()),
 			"JsonProcessingException should enrich the failure with at least one message"
+		);
+	}
+
+	/**
+	 * A file is checked alone: an {@code otel/<id>} block that cannot be right whatever the other files hold fails it, the
+	 * message naming the block and the key.
+	 */
+	@ParameterizedTest
+	@CsvSource(
+		delimiter = '|',
+		value = {
+			"'otel/bad id:\n  otel.exporter.otlp.metrics.protocol: grpc' | otel/bad id",
+			"'otel/lab: x'                                                  | otel/lab must hold",
+			"'otel/lab:\n  otel.exporter.otlp.metrics.endpont: http://x'   | otel/lab.otel.exporter.otlp.metrics.endpont",
+			"'otel/lab:\n  otel.exporter.otlp.metrics.protocol: http/json' | otel/lab.otel.exporter.otlp.metrics.protocol" }
+	)
+	void validateShouldReportAnOtelDestinationThatCannotBeRight(
+		final String yaml,
+		final String named,
+		@TempDir Path tempDir
+	) throws Exception {
+		final ConfigurationFilesService.Validation validation = newService(new LightweightAgentContext(tempDir)).validate(
+			yaml.replace("\\n", "\n"),
+			"otel.yaml"
+		);
+
+		assertFalse(validation.isValid());
+		assertTrue(
+			validation.getErrors().stream().anyMatch(error -> error.getMessage().contains(named)),
+			validation.getErrors().toString()
 		);
 	}
 

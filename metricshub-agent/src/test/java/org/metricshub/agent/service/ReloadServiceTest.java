@@ -714,8 +714,40 @@ class ReloadServiceTest {
 					.otelConfig(Map.of(OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, "noop"))
 					.patchDirectory("/b")
 					.build()
-			)
+			),
+			Arguments.of(
+				"otelDestinations added",
+				AgentConfig.builder().otelConfig(Map.of(OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, "noop")).build(),
+				withOtelLab("noop")
+			),
+			Arguments.of(
+				"otelDestinations removed",
+				withOtelLab("noop"),
+				AgentConfig.builder().otelConfig(Map.of(OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, "noop")).build()
+			),
+			Arguments.of("otelDestinations changed", withOtelLab("noop"), withOtelLab("grpc"))
 		);
+	}
+
+	/**
+	 * @param protocol the protocol of the {@code otel/lab} block
+	 * @return a configuration with that block only
+	 */
+	private static AgentConfig withOtelLab(final String protocol) {
+		final AgentConfig config = AgentConfig.builder()
+			.otelConfig(Map.of(OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, "noop"))
+			.build();
+		config.getOtelDestinations().put("otel/lab", Map.of(OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, protocol));
+		return config;
+	}
+
+	@Test
+	void testIdenticalOtelDestinationsAreNoChange() throws IOException, InterruptedException {
+		final ReloadService reloadService = createReloadServiceWithConfigs(withOtelLab("noop"), withOtelLab("noop"));
+
+		assertEquals(ReloadService.ReloadResult.NO_CHANGE, reloadService.reload());
+
+		shutdownAgents(reloadService);
 	}
 
 	@ParameterizedTest(name = "{index} ⇒ field: {0}")

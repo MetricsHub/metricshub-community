@@ -40,6 +40,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -372,6 +373,79 @@ class AgentContextTest {
 		assertTrue(refused.getMessage().contains(named), refused.getMessage());
 	}
 
+	@ParameterizedTest
+	@CsvSource(
+		delimiter = '|',
+		value = {
+			"'otel/:\n  otel.exporter.otlp.metrics.protocol: noop'                                       | 'otel/: the id'",
+			"'otel/lab:'                                                                                 | otel/lab must hold",
+			"'otel/lab:\n  otel.exporter.otlp.metrics.auth: central'                                     | otel/lab.otel.exporter.otlp.metrics.auth",
+			"'otel/lab:\n  otel.exporter.otlp.metrics.timeout: 0'                                        | otel/lab.otel.exporter.otlp.metrics.timeout",
+			"'otel/lab:\n  otel.exporter.otlp.metrics.headers:\n    Authorization: x'                     | otel/lab.otel.exporter.otlp.metrics.headers must be a value",
+			"'otel/lab:\n  otel.exporter.otlp.metrics.protocol: grpc'                                    | 'otel/lab: otel.exporter.otlp.metrics.endpoint is required'",
+			"'otel/lab:\n  otel.exporter.otlp.metrics.endpoint: http://bad host:4317'                    | 'otel/lab: the metrics destination cannot be built'",
+			"'otel/lab:\n  otel.exporter.otlp.metrics.endpoint: https://x:4317\n  otel.exporter.otlp.metrics.certificate: missing.crt' | 'otel/lab: the metrics destination cannot be built'" }
+	)
+	void testOtelDestinationsTheAgentCannotRunWithAreRefused(
+		final String yaml,
+		final String named,
+		@TempDir final Path configDirectory
+	) throws IOException {
+		Files.writeString(configDirectory.resolve("metricshub.yaml"), yaml.replace("\\n", "\n"));
+		final Exception refused = assertThrows(
+			Exception.class,
+			() -> new AgentContext(configDirectory.toString(), extensionManager).close()
+		);
+		assertTrue(refused.getMessage().contains(named), refused.getMessage());
+	}
+
+	@Test
+	void testOtelDestinationsAreReadInTheirOrderOtherUnknownKeysIgnored() throws IOException {
+		final AgentConfig config = AgentContext.newAgentConfigObjectMapper(extensionManager).readValue("""
+			otel/zeta:
+			  otel.exporter.otlp.metrics.protocol: noop
+			unknownKey: 1
+			otel/alpha:
+			  otel.exporter.otlp.metrics.protocol: http/protobuf
+			  otel.exporter.otlp.metrics.timeout: 5s
+			""", AgentConfig.class);
+		assertEquals(List.of("otel/zeta", "otel/alpha"), List.copyOf(config.getOtelDestinations().keySet()));
+		assertEquals(
+			Map.of(
+				OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_PROTOCOL,
+				"http/protobuf",
+				OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_TIMEOUT,
+				"5s"
+			),
+			config.getOtelDestinations().get("otel/alpha")
+		);
+	}
+
+	@Test
+	void testAnOtelDestinationSplitOverTwoFilesIsMerged(@TempDir final Path configDirectory) throws IOException {
+		Files.writeString(
+			configDirectory.resolve("metricshub.yaml"),
+			"otel/lab:\n  otel.exporter.otlp.metrics.protocol: http/protobuf\n"
+		);
+		Files.writeString(
+			configDirectory.resolve("lab.yaml"),
+			"otel/lab:\n  otel.exporter.otlp.metrics.endpoint: http://localhost:14318/v1/metrics\n"
+		);
+		try (AgentContext agentContext = new AgentContext(configDirectory.toString(), extensionManager)) {
+			assertEquals(
+				Map.of(
+					OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_PROTOCOL,
+					"http/protobuf",
+					OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT,
+					"http://localhost:14318/v1/metrics"
+				),
+				agentContext.getAgentConfig().getOtelDestinations().get("otel/lab")
+			);
+			final HttpProtobufClient lab = (HttpProtobufClient) agentContext.getMetricsExporter().getClients().get(0);
+			assertEquals("otel/lab", lab.getName());
+		}
+	}
+
 	/**
 	 * An enabled Central with central.auth, not enrolled yet: the agent will send its metrics to Central, without a
 	 * metrics URL before the enrollment.
@@ -398,7 +472,11 @@ class AgentContextTest {
 			"enrolled | none         | ''                                                                     | HttpProtobufClient            | https://central.example.com/v1/metrics",
 			"enrolled | none         | 'otel:\n  otel.exporter.otlp.metrics.endpoint: http://localhost:4317'   | HttpProtobufClient,GrpcClient | https://central.example.com/v1/metrics",
 			"enrolled | metrics-only | ''                                                                     | HttpProtobufClient            | https://metrics.example.com/override",
-			"enrolled | central-off  | ''                                                                     | GrpcClient                    | ''" }
+			"enrolled | central-off  | ''                                                                     | GrpcClient                    | ''",
+			"-        | none         | 'otel/lab:\n  otel.exporter.otlp.metrics.protocol: noop'               | ''                            | ''",
+			"-        | none         | 'otel:\n  otel.exporter.otlp.metrics.append_resource_attributes: true\notel/lab:\n  otel.exporter.otlp.metrics.protocol: noop' | '' | ''",
+			"-        | none         | 'otel:\n  otel.exporter.otlp.metrics.endpoint: http://localhost:4317\notel/lab:\n  otel.exporter.otlp.metrics.protocol: noop' | GrpcClient | ''",
+			"-        | central      | 'otel/lab:\n  otel.exporter.otlp.metrics.protocol: http/protobuf\n  otel.exporter.otlp.metrics.endpoint: http://localhost:14318/v1/metrics' | HttpProtobufClient | ''" }
 	)
 	void testTheDefaultDestinationAppliesOnlyWithoutCentralAndWithoutOtel(
 		final String identity,
@@ -438,9 +516,12 @@ class AgentContextTest {
 			final AgentContext agentContext = new AgentContext(configDirectory.toString(), extensionManager);
 			try {
 				final List<IOtelClient> built = agentContext.getMetricsExporter().getClients();
+				// The appending ones too: an otel: holding only append_resource_attributes is no destination either
 				assertEquals(
 					clients,
-					built.stream().map(client -> client.getClass().getSimpleName()).collect(Collectors.joining(","))
+					Stream.concat(built.stream(), agentContext.getMetricsExporter().getAppendingClients().stream())
+						.map(client -> client.getClass().getSimpleName())
+						.collect(Collectors.joining(","))
 				);
 				if (!centralEndpoint.isEmpty()) {
 					assertEquals(centralEndpoint, ((HttpProtobufClient) built.get(0)).getUri().toString());

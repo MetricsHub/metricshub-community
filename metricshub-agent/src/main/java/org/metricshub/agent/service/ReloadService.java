@@ -200,6 +200,7 @@ public class ReloadService {
 			runningConf.getJobTimeout() != newConf.getJobTimeout() ||
 			!Objects.equals(runningConf.getOtelCollector(), newConf.getOtelCollector()) ||
 			!Objects.equals(runningConf.getOtelConfig(), newConf.getOtelConfig()) ||
+			!Objects.equals(runningConf.getOtelDestinations(), newConf.getOtelDestinations()) ||
 			!Objects.equals(runningConf.getAttributes(), newConf.getAttributes()) ||
 			!Objects.equals(runningConf.getMetrics(), newConf.getMetrics()) ||
 			!Objects.equals(runningConf.getStateSetCompression(), newConf.getStateSetCompression()) ||

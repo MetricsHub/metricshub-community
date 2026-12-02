@@ -43,6 +43,8 @@ public abstract class AbstractOtelClient implements IOtelClient {
 	protected static final String HTTP = "http";
 	protected static final String HTTPS = "https";
 
+	/** The destination's name in the logs: {@code otel}, {@code otel/<id>} or {@code central.metrics}. */
+	protected String name;
 	protected String endpoint;
 	protected Map<String, String> headers = new HashMap<>();
 	protected String certificate;
@@ -54,6 +56,7 @@ public abstract class AbstractOtelClient implements IOtelClient {
 	/**
 	 * Constructor for an OpenTelemetry client.
 	 *
+	 * @param name        The destination's name in the logs.
 	 * @param endpoint    The URL of the OpenTelemetry receiver.
 	 * @param headers     The headers to be sent on OpenTelemetry requests.
 	 * @param certificate The path to the file containing trusted certificates to use when verifying a server's TLS credentials.
@@ -61,12 +64,14 @@ public abstract class AbstractOtelClient implements IOtelClient {
 	 * @param poolSize    The number of threads in the client pool.
 	 */
 	protected AbstractOtelClient(
+		final String name,
 		final String endpoint,
 		final Map<String, String> headers,
 		final String certificate,
 		final long timeout,
 		final int poolSize
 	) {
+		this.name = name;
 		this.endpoint = endpoint;
 		this.headers = headers;
 		this.certificate = certificate;
@@ -124,6 +129,13 @@ public abstract class AbstractOtelClient implements IOtelClient {
 	 * @return the default port
 	 */
 	protected abstract int defaultPort();
+
+	/**
+	 * @return the destination as the logs name it: its name and its endpoint, e.g. {@code otel/prod (https://otlp:4317)}
+	 */
+	protected String destination() {
+		return "%s (%s)".formatted(name, endpoint);
+	}
 
 	/**
 	 * Checks if the URL is secure.

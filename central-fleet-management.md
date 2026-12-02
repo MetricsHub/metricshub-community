@@ -730,7 +730,38 @@ A value the agent cannot run with refuses the startup, naming the key. The Centr
 
 Each batch carries `Authorization: Bearer <token>`, the agent's current token read at each send (`EnrollmentCoordinator`, the same provider as the channels), never a copy taken at startup. The token is asked on the exporter's threads, never on a collection's; while Central is slow to give one, at most one batch per exporter thread waits for it and the others are dropped with a warning, never queued and sent late. A `401` drops that token, gets a new one and sends the batch once more, never more, one renewal at a time (another batch refused meanwhile is dropped and leaves the token alone, and the renewal counts as a batch waiting for a token); when the renewed token is refused too, later batches refused with it no longer drop the token the Central channels share, until the agent renews it on its own. Any `2xx` is a success; an error answer is logged with its status only, never its body, which a proxy may fill with the request's headers. Without a token (Central unreachable) the batch is not sent and a warning is logged; once the agent is revoked (`invalid_client`), nothing is sent. After a reload that moves `central.auth`, nothing is sent until the agent has applied the new settings: a token of the former issuer never goes to the new endpoint. A failed batch is lost: there is no queue and no retry.
 
-The `otel:` destination is sent the same batches, never with the Central token, and each destination has its own threads: one that fails or hangs never stops the other. `otel.exporter.otlp.metrics.append_resource_attributes` applies to the `otel:` destination only. With `central.auth` and `central.metrics.enabled` not `false` (enrolled or not yet), `otel:` is a destination only when it sets a protocol or an endpoint: an absent, empty or comment-only `otel:`, or one holding only `append_resource_attributes`, no longer sends to the default `localhost:4317`. Without Central, with a `central:` block that has no `auth`, or with `central.metrics.enabled: false`, `otel:` behaves as before, default included.
+The `otel:` destination is sent the same batches, never with the Central token, and each destination has its own threads: one that fails or hangs never stops the other. `otel.exporter.otlp.metrics.append_resource_attributes` applies to the `otel:` destination only. With `central.auth` and `central.metrics.enabled` not `false` (enrolled or not yet), `otel:` is a destination only when it sets a protocol or an endpoint: an absent, empty or comment-only `otel:`, or one holding only `append_resource_attributes`, no longer sends to the default `localhost:4317`. The same applies with at least one `otel/<id>` block ([§9.1.4](#914-otelid-the-customers-named-destinations)). Without Central, with a `central:` block that has no `auth`, or with `central.metrics.enabled: false`, and without `otel/<id>` blocks, `otel:` behaves as before, default included.
+
+#### 9.1.4 `otel/<id>`: the customer's named destinations
+
+Any number of top-level blocks whose key is literally `otel/<id>` add OTLP destinations next to `otel:` and to Central, for instance a production and a lab backend. Each takes the keys of `otel:`, and each batch goes to every destination:
+
+```yaml
+otel/prod:
+  otel.exporter.otlp.metrics.protocol: grpc
+  otel.exporter.otlp.metrics.endpoint: https://otlp.example.com:4317
+  otel.exporter.otlp.metrics.headers: Authorization=Bearer ${env::PROD_OTLP_TOKEN}
+otel/lab:
+  otel.exporter.otlp.metrics.protocol: http/protobuf
+  otel.exporter.otlp.metrics.endpoint: http://lab-collector.example.com:4318/v1/metrics
+```
+
+| Key (`otel.exporter.otlp.metrics.` +) | Default | Notes |
+|---|---|---|
+| `protocol` | `grpc` | `grpc`, `http/protobuf`, or `noop`: the destination is off, and a line says so at startup |
+| `endpoint` | — | Required unless `noop`: never a `localhost` fallback |
+| `headers` | none | `key=value` pairs separated by commas, `Authorization` included: the customer's own credential for the customer's own backend |
+| `certificate` | the system trust store | Only an explicit file: never `security/otel.crt`, since a certificate replaces the system trust store |
+| `timeout` | `10` seconds | At least one second |
+| `pool.size` | `jobPoolSize` | At least 1 |
+| `append_resource_attributes` | `false` | `true` or `false`: appends the resource attributes to this destination's data points only |
+
+* **Id.** 1 to 64 letters, digits, `_` or `-`, starting with a letter or a digit; case-sensitive.
+* **Strict.** A block that is not a map, an unknown key (`auth` included), a value that is not a scalar, an invalid value, a missing endpoint, or a client that cannot be built (malformed endpoint, unreadable certificate) refuses the startup, or the reload, naming the block and the key. Unlike `otel:`, which keeps its fallbacks (an unknown protocol gives a no-op client). The web UI's validation of a file reports what a single file can show: the id, the shape, the keys and their values. Whether the endpoint is set is checked once the files are merged, since a block may be split over several files of the configuration directory.
+* **Never the Central token.** A block is built from its own keys only: no `central` setting and no token ever reach it.
+* **Independent.** Each destination has its own threads; one that fails, hangs or is unreachable never delays the others. Every send error names its destination and its endpoint, e.g. `otel/lab (http://lab-collector.example.com:4318/v1/metrics)`; one startup line per destination gives its name, protocol and endpoint, never its headers.
+* **Reload.** Adding, removing or changing an `otel/<id>` block restarts the agent context, which rebuilds the destinations.
+* Any other unknown top-level key is still ignored.
 
 ### 9.2 `central.opamp:`
 

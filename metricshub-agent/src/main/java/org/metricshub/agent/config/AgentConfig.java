@@ -25,14 +25,20 @@ import static com.fasterxml.jackson.annotation.Nulls.SKIP;
 import static org.metricshub.agent.helper.AgentConstants.APPLICATION_YAML_FILE_NAME;
 import static org.metricshub.agent.helper.AgentConstants.OBJECT_MAPPER;
 
+import com.fasterxml.jackson.annotation.JsonAnySetter;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonSetter;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.LongSupplier;
+import java.util.regex.Pattern;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Builder.Default;
@@ -75,6 +81,27 @@ public class AgentConfig {
 	 * Default discovery cycle in minutes
 	 */
 	public static final int DEFAULT_DISCOVERY_CYCLE = 30;
+
+	/** The key of a named metrics destination is {@code otel/<id>}. */
+	private static final String OTEL_DESTINATION_PREFIX = "otel/";
+
+	private static final Pattern OTEL_DESTINATION_ID = Pattern.compile("[A-Za-z0-9][A-Za-z0-9_-]{0,63}");
+
+	private static final List<String> OTEL_DESTINATION_KEYS = List.of(
+		OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_PROTOCOL,
+		OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT,
+		OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_HEADERS,
+		OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_CERTIFICATE,
+		OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_TIMEOUT,
+		OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_POOL_SIZE,
+		OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_APPEND_RESOURCE_ATTRIBUTES
+	);
+
+	private static final Set<String> OTEL_DESTINATION_PROTOCOLS = Set.of(
+		OtelConfigConstants.GRPC,
+		OtelConfigConstants.HTTP_PROTOBUF,
+		OtelConfigConstants.NOOP
+	);
 
 	@Default
 	private int jobPoolSize = DEFAULT_JOB_POOL_SIZE;
@@ -125,6 +152,14 @@ public class AgentConfig {
 	@JsonProperty("otel")
 	private Map<String, String> otelConfig = OtelConfigConstants.DEFAULT_CONFIGURATION;
 
+	/**
+	 * The customer's named metrics destinations: each top-level {@code otel/<id>:} block by key, in their order, with
+	 * the keys of {@code otel:}. Filled by {@link #setOtherKey(String, JsonNode)}.
+	 */
+	@Default
+	@JsonIgnore
+	private Map<String, Map<String, String>> otelDestinations = new LinkedHashMap<>();
+
 	@Default
 	@JsonSetter(nulls = SKIP)
 	@JsonDeserialize(using = AttributesDeserializer.class)
@@ -169,6 +204,84 @@ public class AgentConfig {
 	 */
 	public static AgentConfig empty() {
 		return AgentConfig.builder().build();
+	}
+
+	/**
+	 * Takes the top-level keys no field maps: an {@code otel/<id>} block is checked and kept in
+	 * {@link #otelDestinations}, any other key is ignored, as before. Checked here, so that the validation of a single
+	 * file reports it: the id, the block's shape, its keys and their values. Whether a block has an endpoint is checked
+	 * when its destination is built, since a block may be split over several files.
+	 *
+	 * @param key   the top-level key
+	 * @param value its value
+	 * @throws IllegalArgumentException naming the block and the key when an {@code otel/<id>} block is refused
+	 */
+	@JsonAnySetter
+	public void setOtherKey(final String key, final JsonNode value) {
+		if (!key.startsWith(OTEL_DESTINATION_PREFIX)) {
+			return;
+		}
+		if (!OTEL_DESTINATION_ID.matcher(key.substring(OTEL_DESTINATION_PREFIX.length())).matches()) {
+			throw new IllegalArgumentException(
+				"%s: the id after otel/ must be 1 to 64 letters, digits, '_' or '-', starting with a letter or a digit."
+					.formatted(key)
+			);
+		}
+		if (value == null || !value.isObject() || value.isEmpty()) {
+			throw new IllegalArgumentException("%s must hold the keys of its destination.".formatted(key));
+		}
+		final Map<String, String> settings = new LinkedHashMap<>();
+		value.properties()
+			.forEach(entry -> settings.put(entry.getKey(), checkSetting(key, entry.getKey(), entry.getValue())));
+		otelDestinations.put(key, settings);
+	}
+
+	/**
+	 * @param block the {@code otel/<id>} key
+	 * @param key   a key of the block
+	 * @param value its value
+	 * @return the value as text
+	 * @throws IllegalArgumentException naming the block and the key when it is refused
+	 */
+	private static String checkSetting(final String block, final String key, final JsonNode value) {
+		if (!OTEL_DESTINATION_KEYS.contains(key)) {
+			throw new IllegalArgumentException(
+				"%s.%s is not a key of a metrics destination. Known keys: %s.".formatted(
+					block,
+					key,
+					String.join(", ", OTEL_DESTINATION_KEYS)
+				)
+			);
+		}
+		if (value == null || !value.isValueNode() || value.isNull()) {
+			throw new IllegalArgumentException("%s.%s must be a value.".formatted(block, key));
+		}
+		final String text = value.asText().trim();
+		final boolean valid = switch (key) {
+			case OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_PROTOCOL -> OTEL_DESTINATION_PROTOCOLS.contains(text);
+			case OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_TIMEOUT ->
+				isAtLeastOne(() -> TimeDeserializer.interpretValueOf(text));
+			case OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_POOL_SIZE -> isAtLeastOne(() -> Integer.parseInt(text));
+			case OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_APPEND_RESOURCE_ATTRIBUTES ->
+				"true".equals(text) || "false".equals(text);
+			default -> true;
+		};
+		if (!valid) {
+			throw new IllegalArgumentException("%s.%s: invalid value '%s'.".formatted(block, key, text));
+		}
+		return text;
+	}
+
+	/**
+	 * @param parser parses a value
+	 * @return whether it parses to at least 1
+	 */
+	private static boolean isAtLeastOne(final LongSupplier parser) {
+		try {
+			return parser.getAsLong() >= 1;
+		} catch (RuntimeException e) {
+			return false;
+		}
 	}
 
 	/**
