@@ -6,7 +6,7 @@
 # Scenarios:
 #   keystore   - after the baseline install, the KeyStore ACL is SYSTEM and Administrators only (by
 #                SID) and metricshub-encrypt still encrypts a password
-#   corrupted  -a corrupted staged MSI with the pristine hash: the runner must fail with exit 10
+#   corrupted  - a corrupted staged MSI with the pristine hash: the runner must fail with exit 10
 #                (hash re-check) and leave the installed service running
 #   reinstall  - the built MSI is force-reinstalled over itself (-Mode reinstall, the same-version
 #                hotfix path: REINSTALL=ALL REINSTALLMODE=vamus); asserts INSTALL_OK, the service
