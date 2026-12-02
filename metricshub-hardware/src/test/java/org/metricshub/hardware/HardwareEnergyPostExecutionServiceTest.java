@@ -1458,6 +1458,37 @@ class HardwareEnergyPostExecutionServiceTest {
 	}
 
 	@Test
+	void testRunVmPowerRatioMappedByConnectorIgnoredWhenOutOfRangeOrOffline() {
+		final MetricFactory metricFactory = newMetricFactory();
+
+		final Monitor host = buildMonitor(HOST, HOST_1);
+		host.setAsEndpoint();
+		metricFactory.collectNumberMetric(host, HW_HOST_ESTIMATED_POWER, 100.0, STRATEGY_TIME);
+		telemetryManager.addNewMonitor(host, HOST, HOST_1);
+
+		final List<Monitor> vms = List.of(VM_1_ONLINE, VM_ONLINE_3, VM_OFFLINE_2).stream().map(id -> {
+			final Monitor vm = buildMonitor(KnownMonitorType.VM.getKey(), id);
+			vm.addMetric(
+				HW_VM_POWER_STATE_METRIC,
+				StateSetMetric.builder().value(VM_OFFLINE_2.equals(id) ? "off" : ON).build()
+			);
+			metricFactory.collectNumberMetric(vm, HW_VM_VCPU_COUNT_METRIC, 2.0, STRATEGY_TIME);
+			telemetryManager.addNewMonitor(vm, KnownMonitorType.VM.getKey(), id);
+			return vm;
+		}).toList();
+
+		// Out of range ratio: the VM is shared by vCPU count. Offline VM: no power, whatever its ratio
+		metricFactory.collectNumberMetric(vms.get(0), HW_VM_POWER_RATIO_METRIC, 1.5, STRATEGY_TIME);
+		metricFactory.collectNumberMetric(vms.get(2), HW_VM_POWER_RATIO_METRIC, 0.4, STRATEGY_TIME);
+		new HardwareEnergyPostExecutionService(telemetryManager).run();
+
+		assertEquals(50.0, CollectHelper.getNumberMetricValue(vms.get(0), HW_POWER_VM_METRIC, false));
+		assertEquals(0.5, CollectHelper.getNumberMetricValue(vms.get(0), HW_VM_POWER_RATIO_METRIC, false));
+		assertEquals(50.0, CollectHelper.getNumberMetricValue(vms.get(1), HW_POWER_VM_METRIC, false));
+		assertEquals(0.0, CollectHelper.getNumberMetricValue(vms.get(2), HW_POWER_VM_METRIC, false));
+	}
+
+	@Test
 	void testRunDerivesEnergyFromMeasuredPowerWhenEnergyIsMissing() {
 		final MetricFactory metricFactory = newMetricFactory();
 

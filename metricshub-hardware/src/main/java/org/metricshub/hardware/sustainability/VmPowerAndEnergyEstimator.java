@@ -104,7 +104,7 @@ public class VmPowerAndEnergyEstimator extends HardwarePowerAndEnergyEstimator {
 		final String powerSourceId = monitor.getAttribute(POWER_SOURCE_ID_ATTRIBUTE);
 
 		// A power ratio collected by the connector wins: it applies to the whole power of the power source
-		final Double mappedPowerRatio = CollectHelper.getUpdatedNumberMetricValue(monitor, HW_VM_POWER_RATIO_METRIC);
+		final Double mappedPowerRatio = HwCollectHelper.getMappedVmPowerRatio(monitor);
 
 		final double powerShareRatio;
 		if (mappedPowerRatio != null) {

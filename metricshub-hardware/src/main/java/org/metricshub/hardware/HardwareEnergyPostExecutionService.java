@@ -39,7 +39,6 @@ import static org.metricshub.hardware.constants.TapeDriveConstants.HW_ENERGY_TAP
 import static org.metricshub.hardware.constants.TapeDriveConstants.HW_POWER_TAPE_DRIVE_METRIC;
 import static org.metricshub.hardware.constants.VmConstants.HW_ENERGY_VM_METRIC;
 import static org.metricshub.hardware.constants.VmConstants.HW_POWER_VM_METRIC;
-import static org.metricshub.hardware.constants.VmConstants.HW_VM_POWER_RATIO_METRIC;
 import static org.metricshub.hardware.constants.VmConstants.POWER_SOURCE_ID_ATTRIBUTE;
 import static org.metricshub.hardware.util.HwCollectHelper.connectorHasHardwareTag;
 
@@ -300,18 +299,12 @@ public class HardwareEnergyPostExecutionService implements IPostExecutionService
 			return;
 		}
 
-		// The power ratios collected by the connector (not estimated by the previous cycle), by power source
+		// The power ratios collected by the connector, by power source
 		final Map<String, Double> mappedPowerRatioByPowerSource = vmMonitors.values()
 			.stream()
 			.filter(monitor -> !measuredMonitorIds.contains(monitor.getId()))
-			.filter(monitor -> CollectHelper.getUpdatedNumberMetricValue(monitor, HW_VM_POWER_RATIO_METRIC) != null)
-			.collect(
-				Collectors.toMap(
-					this::getVmPowerSourceMonitorId,
-					monitor -> CollectHelper.getUpdatedNumberMetricValue(monitor, HW_VM_POWER_RATIO_METRIC),
-					Double::sum
-				)
-			);
+			.filter(monitor -> HwCollectHelper.getMappedVmPowerRatio(monitor) != null)
+			.collect(Collectors.toMap(this::getVmPowerSourceMonitorId, HwCollectHelper::getMappedVmPowerRatio, Double::sum));
 
 		// Only the VMs to estimate share the power source by vCPU count: the measured VMs keep their power,
 		// the VMs with a power ratio collected by the connector keep their ratio
@@ -321,9 +314,7 @@ public class HardwareEnergyPostExecutionService implements IPostExecutionService
 				Collectors.toMap(
 					this::getVmPowerSourceMonitorId,
 					monitor -> measuredMonitorIds.contains(monitor.getId()) ||
-						CollectHelper.getUpdatedNumberMetricValue(monitor, HW_VM_POWER_RATIO_METRIC) != null
-							? 0.0
-							: HwCollectHelper.getVmPowerShare(monitor),
+						HwCollectHelper.getMappedVmPowerRatio(monitor) != null ? 0.0 : HwCollectHelper.getVmPowerShare(monitor),
 					Double::sum
 				)
 			);
