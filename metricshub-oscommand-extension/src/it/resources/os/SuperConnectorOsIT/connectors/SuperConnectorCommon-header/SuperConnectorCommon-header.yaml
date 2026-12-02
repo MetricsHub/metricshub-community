@@ -1115,14 +1115,14 @@ monitors:
         source(1):
           computes:
             # AWK it
-            # COLLECT;DeviceID;PowerShare;PowerState
+            # COLLECT;DeviceID;vCPUs;PowerState
           - type: awk
             script: "${file::embeddedFile-23}"
           - type: toTable
             keep: ^COLLECT;
       mapping:
         # ValueTable = Source(1)
-        # COLLECT;DeviceID;PowerShare;PowerState
+        # COLLECT;DeviceID;vCPUs;PowerState
         source: "${source::monitors.vm.collect.sources.source(1)}"
         attributes:
           id: $2

@@ -52005,7 +52005,7 @@
         "previousCollectTime" : null,
         "attributes" : { },
         "resetMetricTime" : false,
-        "value" : 7.0,
+        "value" : 2.0,
         "previousValue" : null,
         "type" : "NumberMetric",
         "updated" : true
@@ -52050,7 +52050,7 @@
         "previousCollectTime" : null,
         "attributes" : { },
         "resetMetricTime" : false,
-        "value" : 70.0,
+        "value" : 8.0,
         "previousValue" : null,
         "type" : "NumberMetric",
         "updated" : true
@@ -52095,7 +52095,7 @@
         "previousCollectTime" : null,
         "attributes" : { },
         "resetMetricTime" : false,
-        "value" : 10.0,
+        "value" : 4.0,
         "previousValue" : null,
         "type" : "NumberMetric",
         "updated" : true
