@@ -26,6 +26,7 @@ import java.net.URI;
 import java.net.URISyntaxException;
 import java.net.URL;
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -83,8 +84,9 @@ public abstract class AbstractOtelClient implements IOtelClient {
 	 * Validates the Endpoint's syntax using Java's URL and URI classes.
 	 */
 	void resolveEndpoint() {
-		// if the protocol isn't included in the URL, we add https://
-		if (endpoint != null && !endpoint.startsWith(HTTP)) {
+		// if the protocol isn't included in the URL, we add https://: a scheme, not a host starting with "http"
+		final String lowerCase = endpoint == null ? null : endpoint.toLowerCase(Locale.ROOT);
+		if (lowerCase != null && !lowerCase.startsWith(HTTP + "://") && !lowerCase.startsWith(HTTPS + "://")) {
 			endpoint = "https://" + endpoint;
 		}
 

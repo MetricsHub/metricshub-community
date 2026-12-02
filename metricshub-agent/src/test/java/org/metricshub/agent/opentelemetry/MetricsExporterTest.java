@@ -801,6 +801,27 @@ class MetricsExporterTest {
 	}
 
 	@Test
+	void withDestinations_shouldPrependHttpsToAHostStartingWithHttp() {
+		final MetricsExporter exporter = MetricsExporter.builder()
+			.withDestinations(
+				Map.of(
+					"otel/lab",
+					Map.of(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT, "httpcollector.example.com:4317")
+				),
+				1
+			)
+			.build();
+		try {
+			assertEquals(
+				"https://httpcollector.example.com:4317",
+				((GrpcClient) exporter.getClients().get(0)).getUri().toString()
+			);
+		} finally {
+			exporter.shutdown();
+		}
+	}
+
+	@Test
 	void withDestinations_shouldEndAGrpcExportNeverAnsweredAtItsTimeout() throws Exception {
 		// Accepts the connection and never answers
 		try (ServerSocket silent = new ServerSocket(0, 50, InetAddress.getLoopbackAddress())) {

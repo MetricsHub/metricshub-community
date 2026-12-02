@@ -51,6 +51,7 @@ import org.metricshub.agent.helper.AgentConstants;
 import org.metricshub.agent.opentelemetry.OtelConfigConstants;
 import org.metricshub.engine.common.helpers.JsonHelper;
 import org.metricshub.engine.common.helpers.MetricsHubConstants;
+import org.metricshub.engine.connector.parser.EnvironmentProcessor;
 import org.metricshub.engine.deserialization.TimeDeserializer;
 import org.springframework.core.io.ClassPathResource;
 
@@ -260,7 +261,8 @@ public class AgentConfig {
 		if (value == null || !value.isValueNode() || value.isNull()) {
 			throw new IllegalArgumentException("%s.%s must be a value.".formatted(block, key));
 		}
-		final String text = value.asText().trim();
+		// As at startup, where the merged configuration is substituted before it is read: the web UI validates a file as written
+		final String text = new EnvironmentProcessor().performEnvReplacements(value.asText()).trim();
 		final boolean valid = switch (key) {
 			case OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_PROTOCOL -> OTEL_DESTINATION_PROTOCOLS.contains(text);
 			// Without a scheme, the client prepends https://; any other scheme would be read as a host

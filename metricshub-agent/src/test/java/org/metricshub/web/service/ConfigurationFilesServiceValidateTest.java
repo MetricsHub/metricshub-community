@@ -130,6 +130,26 @@ class ConfigurationFilesServiceValidateTest {
 	}
 
 	/**
+	 * The file is validated as written: its {@code ${env::...}} values are substituted as at startup before they are
+	 * checked.
+	 */
+	@Test
+	void validateShouldSubstituteTheEnvironmentInAnOtelDestination(@TempDir Path tempDir) throws Exception {
+		final String yaml = """
+			otel/lab:
+			  otel.exporter.otlp.metrics.protocol: ${env::METRICSHUB_TEST_UNSET_PROTOCOL:-http/protobuf}
+			  otel.exporter.otlp.metrics.timeout: ${env::METRICSHUB_TEST_UNSET_TIMEOUT:-5s}
+			""";
+
+		final ConfigurationFilesService.Validation validation = newService(new LightweightAgentContext(tempDir)).validate(
+			yaml,
+			"otel.yaml"
+		);
+
+		assertTrue(validation.isValid(), String.valueOf(validation.getErrors()));
+	}
+
+	/**
 	 * Ensures that generic exceptions are captured and converted into validation errors instead
 	 * of bubbling up to the caller.
 	 */
