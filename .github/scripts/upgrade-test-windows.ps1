@@ -249,6 +249,9 @@ $stagedMsi = Join-Path $staging $package.Name
 Copy-Item -Path $package.FullName -Destination $stagedMsi -Force
 # The ACL an older MSI left (Administrators only): the reinstall must replace it
 & icacls $keyStore /remove:g *S-1-5-18 | Out-Host
+$olderAclSet = ($LASTEXITCODE -eq 0) -and -not (Get-Acl -Path $keyStore).Access.Where({
+		$_.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value -eq 'S-1-5-18'
+	})
 
 $result = Invoke-Runner $stagedMsi $packageSha256 $serviceName 'MetricsHub' 'reinstall' 600
 $scenario = "$IdPrefix-reinstall"
@@ -256,7 +259,9 @@ $products = @(Get-MetricsHubProducts)
 $aclProblem = Get-KeyStoreAclProblem
 schtasks /Query /TN 'MetricsHub Upgrade' 2>&1 | Out-Null
 $taskStillPresent = ($LASTEXITCODE -eq 0)
-if ($result -ne 'INSTALL_OK') {
+if (-not $olderAclSet) {
+	Write-Result $scenario 'failed' 'the KeyStore ACL of an older MSI could not be set before the reinstall'
+} elseif ($result -ne 'INSTALL_OK') {
 	Write-Result $scenario 'failed' "expected 'INSTALL_OK', got '$result'"
 } elseif ((Get-Service -Name $serviceName).Status -ne 'Running') {
 	Write-Result $scenario 'failed' 'the service is not running after the reinstall'
