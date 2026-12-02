@@ -408,8 +408,8 @@ final class AwkCheck {
 	/**
 	 * Whether the expression assigns the name, or an element of it (<code>a[i][j]</code>, one level of brackets
 	 * inside a subscript):
-	 * <code>=</code>, an operator-assignment, <code>++</code> or <code>--</code>; <code>$name = ...</code> assigns a
-	 * field. A text test, outside the literals and the comments.
+	 * <code>=</code>, an operator-assignment, <code>++</code>, <code>--</code>, the target of <code>sub</code> or
+	 * <code>gsub</code>; <code>$name = ...</code> assigns a field. A text test, outside the literals and the comments.
 	 */
 	private static boolean assigns(final String body, final String name) {
 		final String quoted = Pattern.quote(name);
@@ -418,7 +418,10 @@ final class AwkCheck {
 				quoted +
 				"(?:\\s*\\[(?:[^\\[\\]]|\\[[^\\[\\]]*\\])*\\])*\\s*(?:[-+*/%^]?=(?!=)|\\+\\+|--)|(?:\\+\\+|--)\\s*" +
 				quoted +
-				"(?!\\w)"
+				// The third argument of sub or gsub: two commas of the call, one level of parentheses in its arguments
+				"(?!\\w)|\\b(?:sub|gsub)\\s*\\((?:[^,()]|\\([^()]*\\))*,(?:[^,()]|\\([^()]*\\))*,\\s*" +
+				quoted +
+				"\\s*[\\[)]"
 		).matcher(MappingExpression.code(body)).find();
 	}
 

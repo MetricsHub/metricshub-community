@@ -220,7 +220,8 @@ public final class MappingExpression {
 	 * delimiters excluded, are replaced by <code>_</code> and its comments by spaces, in one pass, so a <code>"</code>
 	 * in a comment, a <code>#</code> in a literal or a <code>,</code> in a regex is read as AWK reads it. A
 	 * <code>/</code> starts a regex where an operand is expected, and divides after an operand (a name, a number,
-	 * <code>)</code>, <code>]</code>, a literal, <code>x++</code>). The positions are kept.
+	 * <code>)</code>, <code>]</code>, a literal, <code>x++</code>).
+	 * The backslash of a line continuation becomes a space. The positions are kept.
 	 *
 	 * @param body The expression
 	 * @return the expression with its literals and its comments masked
@@ -280,11 +281,9 @@ public final class MappingExpression {
 			} else if ((c == '+' || c == '-') && operand && i + 1 < code.length() && code.charAt(i + 1) == c) {
 				// x++ and x-- end an operand
 				i++;
-			} else if (c == '\\' && code.indexOf("\n", i + 1) == i + 1) {
-				// A line continuation is white space
-				i++;
-			} else if (c == '\\' && code.indexOf("\r\n", i + 1) == i + 1) {
-				i += 2;
+			} else if (c == '\\' && (code.indexOf("\n", i + 1) == i + 1 || code.indexOf("\r\n", i + 1) == i + 1)) {
+				// A line continuation is white space, as Jawk reads it
+				code.setCharAt(i, ' ');
 			} else if (!Character.isWhitespace(c)) {
 				operand = Character.isLetterOrDigit(c) || c == '_' || c == '.' || c == ')' || c == ']';
 			}

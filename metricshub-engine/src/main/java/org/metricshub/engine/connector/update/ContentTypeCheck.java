@@ -147,7 +147,7 @@ public class ContentTypeCheck {
 	 * <code>$"2"</code>, <code>$-1</code>, <code>$/x/</code>... A regex anchor (<code>/a$/</code>) is masked in the
 	 * code.
 	 */
-	private static final Pattern FIELD_OPERATOR = Pattern.compile("\\$\\s*[\\w(\"+\\-!$/]");
+	private static final Pattern FIELD_OPERATOR = Pattern.compile("\\$\\s*[\\w(\"+\\-!$/.]");
 
 	private final String connectorId;
 	private final Map<String, Source> sources = new LinkedHashMap<>();

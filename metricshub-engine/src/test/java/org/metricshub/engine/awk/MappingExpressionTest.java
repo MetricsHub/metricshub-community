@@ -172,9 +172,12 @@ class MappingExpressionTest {
 		assertEquals("/_____/ $1", MappingExpression.code("/[]/]+/ $1"));
 		assertEquals("/_____/ $1", MappingExpression.code("/[^]/]/ $1"));
 		assertEquals("/_____________/ $1", MappingExpression.code("/[[:alpha:]/]+/ $1"));
-		// A line continuation before a division
-		assertEquals("rate($3 \\\n  / 1024, \"_\")", MappingExpression.code("rate($3 \\\n  / 1024, \"x\")"));
-		assertEquals("$3 \\\r\n / 2", MappingExpression.code("$3 \\\r\n / 2"));
+		// A line continuation is white space: before a division, between a name or $ and what follows
+		assertEquals("rate($3  \n  / 1024, \"_\")", MappingExpression.code("rate($3 \\\n  / 1024, \"x\")"));
+		assertEquals("$3  \r\n / 2", MappingExpression.code("$3 \\\r\n / 2"));
+		assertEquals("rate \n($1) $ \n1", MappingExpression.code("rate\\\n($1) $\\\n1"));
+		// A backslash in a literal is masked, not a continuation
+		assertEquals("\"__\"\n$1", MappingExpression.code("\"\\\\\"\n$1"));
 		for (final String division : new String[] {
 			"a / 2 / b",
 			"(a) / 2 / (b)",

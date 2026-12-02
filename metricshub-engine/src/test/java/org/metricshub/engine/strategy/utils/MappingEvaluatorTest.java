@@ -326,6 +326,14 @@ class MappingEvaluatorTest {
 	}
 
 	@Test
+	void recordCountersSameForEveryValue() {
+		// Each value reads its row as the one record of its own input: NR is 1, whatever the value or the row
+		final MappingEvaluator evaluator = evaluator(attributes("a", "= NR + 0", "b", "= NR + 0", "c", "= NR + 0"));
+		assertEquals(Map.of("a", "1", "b", "1", "c", "1"), attributesOf(evaluator, "x"));
+		assertEquals(Map.of("a", "1", "b", "1", "c", "1"), attributesOf(evaluator, "y"));
+	}
+
+	@Test
 	void environmentIsEmpty() {
 		// the sandbox of Jawk keeps ENVIRON empty, also when it is reached through SYMTAB
 		// evaluated in key order: count, path, symtab

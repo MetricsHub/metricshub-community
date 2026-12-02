@@ -219,6 +219,9 @@ class AwkCheckTest {
 			      "in") # its id
 			  k: '= rate($1 ~ /a,b/ ? $2 : $3, "counter")'
 			  l: '= rate($1 ~ /[[:alpha:]/,]/ ? $2 : $3, "alpha")'
+			  m: |-
+			    = rate\\
+			    ($2, $1)
 			""")));
 		assertEquals(
 			Set.of(
@@ -227,7 +230,8 @@ class AwkCheckTest {
 				"STATE_ID_REUSED " + MAPPING + "metrics.e fakeCounter 'a'",
 				"STATE_ID_NOT_A_LITERAL " + MAPPING + "metrics.f rate id",
 				"STATE_ID_NOT_A_LITERAL " + MAPPING + "metrics.g accumulate id",
-				"STATE_ID_REUSED " + MAPPING + "metrics.i rate 'io'"
+				"STATE_ID_REUSED " + MAPPING + "metrics.i rate 'io'",
+				"STATE_ID_NOT_A_LITERAL " + MAPPING + "metrics.m rate id"
 			),
 			lines(findings)
 		);
@@ -346,6 +350,9 @@ class AwkCheckTest {
 			  n: = (state["a"]["b"] = $1) state["a"]["b"]
 			  l: '= missing[1] # split("x", missing)'
 			  m: '= ($1 ~ /ghost = 1/) ghost'
+			  o: '= gsub(/^/, "x", generated) ? generated : ""'
+			  p: '= sub(/a/, "b", cells[$1]) cells[$1]'
+			  q: '= gsub(/ /, sep) ? substr($1, 1, maxLen) : ""'
 			""")));
 		final String unknown = "EXPRESSION_UNKNOWN_NAME " + MAPPING + "attributes.";
 		assertEquals(
@@ -357,7 +364,10 @@ class AwkCheckTest {
 				unknown + "i 'documented'",
 				unknown + "j 'spaced'",
 				unknown + "l 'missing'",
-				unknown + "m 'ghost'"
+				unknown + "m 'ghost'",
+				// Not a target: the replacement of a 2-argument gsub, an argument of a later call
+				unknown + "q 'sep'",
+				unknown + "q 'maxLen'"
 			),
 			lines(findings)
 		);
@@ -495,6 +505,10 @@ class AwkCheckTest {
 			          h: '= vendor ~ /^HP$/ ? 1 : 0'
 			          i: '= vendor ~ /a$|b$/'
 			          j: = $/x/
+			          k: = $.5
+			          l: |-
+			            = $\\
+			            1
 			"""));
 		final String column = "COLUMN_IN_SIMPLE_MAPPING monitors.cpu.simple.mapping.attributes.";
 		assertEquals(
@@ -504,6 +518,8 @@ class AwkCheckTest {
 				column + "f a column",
 				column + "g a column",
 				column + "j a column",
+				column + "k a column",
+				column + "l a column",
 				"EXPRESSION_UNKNOWN_NAME monitors.cpu.simple.mapping.attributes.g 'i'"
 			),
 			lines(findings)
