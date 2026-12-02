@@ -23,8 +23,8 @@ package org.metricshub.hardware.util;
 
 import static org.metricshub.engine.common.helpers.MetricsHubConstants.MONITOR_ATTRIBUTE_CONNECTOR_ID;
 import static org.metricshub.hardware.constants.CommonConstants.PRESENT_STATUS;
-import static org.metricshub.hardware.constants.VmConstants.HW_VM_POWER_SHARE_METRIC;
 import static org.metricshub.hardware.constants.VmConstants.HW_VM_POWER_STATE_METRIC;
+import static org.metricshub.hardware.constants.VmConstants.HW_VM_VCPU_COUNT_METRIC;
 
 import java.util.Map;
 import java.util.Optional;
@@ -178,22 +178,23 @@ public class HwCollectHelper {
 	}
 
 	/**
-	 * Get the VM's power share which is assumed not null and >= 0.0
+	 * Get the VM's share of its power source: its number of vCPUs ({@code hw.vm.vcpu.count}).
+	 * A VM without a valid vCPU count weighs 1, so that such VMs share the power source equally.
 	 *
 	 * @param vm VM {@link Monitor} instance
-	 * @return Double value. Returns 0.0 if the power share is null or less than 0.0 or the VM is not online
+	 * @return the vCPU count, 1.0 if it is missing or negative, 0.0 if the VM is not online
 	 */
 	public static Double getVmPowerShare(Monitor vm) {
 		if (!isVmOnline(vm)) {
 			return 0.0;
 		}
 
-		final Double powerShare = CollectHelper.getNumberMetricValue(vm, HW_VM_POWER_SHARE_METRIC, false);
-		if (powerShare != null && powerShare >= 0.0) {
-			return powerShare;
+		final Double vcpuCount = CollectHelper.getNumberMetricValue(vm, HW_VM_VCPU_COUNT_METRIC, false);
+		if (vcpuCount != null && vcpuCount >= 0.0) {
+			return vcpuCount;
 		}
 
-		return 0.0;
+		return 1.0;
 	}
 
 	/**

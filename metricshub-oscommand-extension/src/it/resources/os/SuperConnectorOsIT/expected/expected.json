@@ -51999,8 +51999,8 @@
     "is_endpoint" : false
   }, {
     "metrics" : {
-      "__hw.vm.power_ratio.raw_power_share" : {
-        "name" : "__hw.vm.power_ratio.raw_power_share",
+      "hw.vm.vcpu.count" : {
+        "name" : "hw.vm.vcpu.count",
         "collectTime" : 1709803030590,
         "previousCollectTime" : null,
         "attributes" : { },
@@ -52044,8 +52044,8 @@
     "is_endpoint" : false
   }, {
     "metrics" : {
-      "__hw.vm.power_ratio.raw_power_share" : {
-        "name" : "__hw.vm.power_ratio.raw_power_share",
+      "hw.vm.vcpu.count" : {
+        "name" : "hw.vm.vcpu.count",
         "collectTime" : 1709803030590,
         "previousCollectTime" : null,
         "attributes" : { },
@@ -52089,8 +52089,8 @@
     "is_endpoint" : false
   }, {
     "metrics" : {
-      "__hw.vm.power_ratio.raw_power_share" : {
-        "name" : "__hw.vm.power_ratio.raw_power_share",
+      "hw.vm.vcpu.count" : {
+        "name" : "hw.vm.vcpu.count",
         "collectTime" : 1709803030590,
         "previousCollectTime" : null,
         "attributes" : { },

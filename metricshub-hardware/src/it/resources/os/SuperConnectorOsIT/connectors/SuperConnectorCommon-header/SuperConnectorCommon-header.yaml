@@ -1127,7 +1127,7 @@ monitors:
         attributes:
           id: $2
         metrics:
-          hw.vm.power_ratio: computePowerShareRatio($3)
+          hw.vm.vcpu.count: $3
           hw.vm.power_state: $4
 translations:
   LUNStatusTranslationTable:

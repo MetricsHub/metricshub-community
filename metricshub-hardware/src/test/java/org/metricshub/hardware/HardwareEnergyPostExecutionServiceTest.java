@@ -53,13 +53,15 @@ import static org.metricshub.hardware.constants.CpuConstants.HW_POWER_CPU_METRIC
 import static org.metricshub.hardware.constants.EnclosureConstants.HW_ENCLOSURE_POWER;
 import static org.metricshub.hardware.constants.VmConstants.HW_ENERGY_VM_METRIC;
 import static org.metricshub.hardware.constants.VmConstants.HW_POWER_VM_METRIC;
-import static org.metricshub.hardware.constants.VmConstants.HW_VM_POWER_SHARE_METRIC;
+import static org.metricshub.hardware.constants.VmConstants.HW_VM_POWER_RATIO_METRIC;
 import static org.metricshub.hardware.constants.VmConstants.HW_VM_POWER_STATE_METRIC;
+import static org.metricshub.hardware.constants.VmConstants.HW_VM_VCPU_COUNT_METRIC;
 import static org.metricshub.hardware.constants.VmConstants.POWER_SOURCE_ID_ATTRIBUTE;
 
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
@@ -682,15 +684,15 @@ class HardwareEnergyPostExecutionServiceTest {
 
 		final Monitor vmOnline1 = buildMonitor(KnownMonitorType.VM.getKey(), VM_1_ONLINE);
 		vmOnline1.addMetric(HW_VM_POWER_STATE_METRIC, StateSetMetric.builder().value(ON).build());
-		metricFactory.collectNumberMetric(vmOnline1, HW_VM_POWER_SHARE_METRIC, 5.0, telemetryManager.getStrategyTime());
+		metricFactory.collectNumberMetric(vmOnline1, HW_VM_VCPU_COUNT_METRIC, 4.0, telemetryManager.getStrategyTime());
 
 		final Monitor vmOffline2 = buildMonitor(KnownMonitorType.VM.getKey(), VM_OFFLINE_2);
 		vmOffline2.addMetric(HW_VM_POWER_STATE_METRIC, StateSetMetric.builder().value("Off").build());
-		metricFactory.collectNumberMetric(vmOffline2, HW_VM_POWER_SHARE_METRIC, 10.0, telemetryManager.getStrategyTime());
+		metricFactory.collectNumberMetric(vmOffline2, HW_VM_VCPU_COUNT_METRIC, 10.0, telemetryManager.getStrategyTime());
 
 		final Monitor vmOnline3 = buildMonitor(KnownMonitorType.VM.getKey(), VM_ONLINE_3);
 		vmOnline3.addMetric(HW_VM_POWER_STATE_METRIC, StateSetMetric.builder().value(ON).build());
-		metricFactory.collectNumberMetric(vmOnline3, HW_VM_POWER_SHARE_METRIC, 5.0, telemetryManager.getStrategyTime());
+		metricFactory.collectNumberMetric(vmOnline3, HW_VM_VCPU_COUNT_METRIC, 4.0, telemetryManager.getStrategyTime());
 
 		final Monitor vmOnlineNoPowerShare4 = buildMonitor(KnownMonitorType.VM.getKey(), VM_ONLINE_NO_POWER_SHARE_4);
 		vmOnlineNoPowerShare4.addMetric(HW_VM_POWER_STATE_METRIC, StateSetMetric.builder().value(ON).build());
@@ -699,7 +701,7 @@ class HardwareEnergyPostExecutionServiceTest {
 		vmOnlineBadPowerShare5.addMetric(HW_VM_POWER_STATE_METRIC, StateSetMetric.builder().value(ON).build());
 		metricFactory.collectNumberMetric(
 			vmOnlineBadPowerShare5,
-			HW_VM_POWER_SHARE_METRIC,
+			HW_VM_VCPU_COUNT_METRIC,
 			-15.0,
 			telemetryManager.getStrategyTime()
 		);
@@ -775,20 +777,21 @@ class HardwareEnergyPostExecutionServiceTest {
 		hardwareEnergyPostExecutionService = new HardwareEnergyPostExecutionService(telemetryManager);
 		hardwareEnergyPostExecutionService.run();
 
-		assertEquals(50.0, CollectHelper.getNumberMetricValue(vmOnline1, HW_POWER_VM_METRIC, false));
-		assertEquals(6000, CollectHelper.getNumberMetricValue(vmOnline1, HW_ENERGY_VM_METRIC, false));
+		// Shares by vCPU count: 4 + 4 + 1 (no vCPU count) + 1 (bad vCPU count) = 10 vCPUs for 100 W
+		assertEquals(40.0, CollectHelper.getNumberMetricValue(vmOnline1, HW_POWER_VM_METRIC, false));
+		assertEquals(4800, CollectHelper.getNumberMetricValue(vmOnline1, HW_ENERGY_VM_METRIC, false));
 
 		assertEquals(0.0, CollectHelper.getNumberMetricValue(vmOffline2, HW_POWER_VM_METRIC, false));
 		assertEquals(0.0, CollectHelper.getNumberMetricValue(vmOffline2, HW_ENERGY_VM_METRIC, false));
 
-		assertEquals(50.0, CollectHelper.getNumberMetricValue(vmOnline3, HW_POWER_VM_METRIC, false));
-		assertEquals(6000, CollectHelper.getNumberMetricValue(vmOnline3, HW_ENERGY_VM_METRIC, false));
+		assertEquals(40.0, CollectHelper.getNumberMetricValue(vmOnline3, HW_POWER_VM_METRIC, false));
+		assertEquals(4800, CollectHelper.getNumberMetricValue(vmOnline3, HW_ENERGY_VM_METRIC, false));
 
-		assertEquals(0.0, CollectHelper.getNumberMetricValue(vmOnlineNoPowerShare4, HW_POWER_VM_METRIC, false));
-		assertEquals(0.0, CollectHelper.getNumberMetricValue(vmOnlineNoPowerShare4, HW_ENERGY_VM_METRIC, false));
+		assertEquals(10.0, CollectHelper.getNumberMetricValue(vmOnlineNoPowerShare4, HW_POWER_VM_METRIC, false));
+		assertEquals(1200, CollectHelper.getNumberMetricValue(vmOnlineNoPowerShare4, HW_ENERGY_VM_METRIC, false));
 
-		assertEquals(0.0, CollectHelper.getNumberMetricValue(vmOnlineBadPowerShare5, HW_POWER_VM_METRIC, false));
-		assertEquals(0.0, CollectHelper.getNumberMetricValue(vmOnlineBadPowerShare5, HW_ENERGY_VM_METRIC, false));
+		assertEquals(10.0, CollectHelper.getNumberMetricValue(vmOnlineBadPowerShare5, HW_POWER_VM_METRIC, false));
+		assertEquals(1200, CollectHelper.getNumberMetricValue(vmOnlineBadPowerShare5, HW_ENERGY_VM_METRIC, false));
 	}
 
 	@Test
@@ -804,7 +807,7 @@ class HardwareEnergyPostExecutionServiceTest {
 
 		final Monitor vmOnline1 = buildMonitor(KnownMonitorType.VM.getKey(), VM_1_ONLINE);
 		vmOnline1.addMetric(HW_VM_POWER_STATE_METRIC, StateSetMetric.builder().value(ON).build());
-		metricFactory.collectNumberMetric(vmOnline1, HW_VM_POWER_SHARE_METRIC, 5.0, telemetryManager.getStrategyTime());
+		metricFactory.collectNumberMetric(vmOnline1, HW_VM_VCPU_COUNT_METRIC, 5.0, telemetryManager.getStrategyTime());
 		metricFactory.collectNumberMetric(
 			vmOnline1,
 			String.format(PRESENT_STATUS, vmOnline1.getType()),
@@ -814,11 +817,11 @@ class HardwareEnergyPostExecutionServiceTest {
 
 		final Monitor vmOffline2 = buildMonitor(KnownMonitorType.VM.getKey(), VM_OFFLINE_2);
 		vmOffline2.addMetric(HW_VM_POWER_STATE_METRIC, StateSetMetric.builder().value("Off").build());
-		metricFactory.collectNumberMetric(vmOffline2, HW_VM_POWER_SHARE_METRIC, 10.0, telemetryManager.getStrategyTime());
+		metricFactory.collectNumberMetric(vmOffline2, HW_VM_VCPU_COUNT_METRIC, 10.0, telemetryManager.getStrategyTime());
 
 		final Monitor vmOnline3 = buildMonitor(KnownMonitorType.VM.getKey(), VM_ONLINE_3);
 		vmOnline3.addMetric(HW_VM_POWER_STATE_METRIC, StateSetMetric.builder().value(ON).build());
-		metricFactory.collectNumberMetric(vmOnline3, HW_VM_POWER_SHARE_METRIC, 5.0, telemetryManager.getStrategyTime());
+		metricFactory.collectNumberMetric(vmOnline3, HW_VM_VCPU_COUNT_METRIC, 5.0, telemetryManager.getStrategyTime());
 		metricFactory.collectNumberMetric(
 			vmOnline3,
 			String.format(PRESENT_STATUS, vmOnline3.getType()),
@@ -833,7 +836,7 @@ class HardwareEnergyPostExecutionServiceTest {
 		vmOnlineBadPowerShare5.addMetric(HW_VM_POWER_STATE_METRIC, StateSetMetric.builder().value(ON).build());
 		metricFactory.collectNumberMetric(
 			vmOnlineBadPowerShare5,
-			HW_VM_POWER_SHARE_METRIC,
+			HW_VM_VCPU_COUNT_METRIC,
 			-15.0,
 			telemetryManager.getStrategyTime()
 		);
@@ -897,11 +900,12 @@ class HardwareEnergyPostExecutionServiceTest {
 		assertEquals(0.0, CollectHelper.getNumberMetricValue(vmOffline2, HW_POWER_VM_METRIC, false));
 		assertEquals(0.0, CollectHelper.getNumberMetricValue(vmOffline2, HW_ENERGY_VM_METRIC, false));
 
-		assertEquals(0.0, CollectHelper.getNumberMetricValue(vmOnlineNoPowerShare4, HW_POWER_VM_METRIC, false));
-		assertEquals(0.0, CollectHelper.getNumberMetricValue(vmOnlineNoPowerShare4, HW_ENERGY_VM_METRIC, false));
+		// The missing VMs keep their 5 + 5 vCPUs in the total: the VMs without a (valid) vCPU count weigh 1 out of 12
+		assertEquals(8.33, CollectHelper.getNumberMetricValue(vmOnlineNoPowerShare4, HW_POWER_VM_METRIC, false));
+		assertEquals(999.6, CollectHelper.getNumberMetricValue(vmOnlineNoPowerShare4, HW_ENERGY_VM_METRIC, false));
 
-		assertEquals(0.0, CollectHelper.getNumberMetricValue(vmOnlineBadPowerShare5, HW_POWER_VM_METRIC, false));
-		assertEquals(0.0, CollectHelper.getNumberMetricValue(vmOnlineBadPowerShare5, HW_ENERGY_VM_METRIC, false));
+		assertEquals(8.33, CollectHelper.getNumberMetricValue(vmOnlineBadPowerShare5, HW_POWER_VM_METRIC, false));
+		assertEquals(999.6, CollectHelper.getNumberMetricValue(vmOnlineBadPowerShare5, HW_ENERGY_VM_METRIC, false));
 
 		// Check that power and energy metrics are null on missing monitors vmOnline1 and vmOnline3
 		assertNull(CollectHelper.getNumberMetricValue(vmOnline1, HW_POWER_VM_METRIC, false));
@@ -1368,7 +1372,7 @@ class HardwareEnergyPostExecutionServiceTest {
 		// VM whose power is collected by the connector in this cycle
 		final Monitor measuredVm = buildMonitor(KnownMonitorType.VM.getKey(), VM_1_ONLINE);
 		measuredVm.addMetric(HW_VM_POWER_STATE_METRIC, StateSetMetric.builder().value(ON).build());
-		metricFactory.collectNumberMetric(measuredVm, HW_VM_POWER_SHARE_METRIC, 5.0, STRATEGY_TIME);
+		metricFactory.collectNumberMetric(measuredVm, HW_VM_VCPU_COUNT_METRIC, 5.0, STRATEGY_TIME);
 		metricFactory.collectNumberMetric(measuredVm, HW_POWER_VM_METRIC, 80.0, STRATEGY_TIME);
 		measuredVm.addAttribute(POWER_SOURCE_ID_ATTRIBUTE, host.getId());
 		telemetryManager.addNewMonitor(measuredVm, KnownMonitorType.VM.getKey(), VM_1_ONLINE);
@@ -1376,7 +1380,7 @@ class HardwareEnergyPostExecutionServiceTest {
 		// VM without measured power: it gets what the measured VM leaves of the host power (100 - 80 = 20 W)
 		final Monitor estimatedVm = buildMonitor(KnownMonitorType.VM.getKey(), VM_ONLINE_3);
 		estimatedVm.addMetric(HW_VM_POWER_STATE_METRIC, StateSetMetric.builder().value(ON).build());
-		metricFactory.collectNumberMetric(estimatedVm, HW_VM_POWER_SHARE_METRIC, 5.0, STRATEGY_TIME);
+		metricFactory.collectNumberMetric(estimatedVm, HW_VM_VCPU_COUNT_METRIC, 5.0, STRATEGY_TIME);
 		estimatedVm.addAttribute(POWER_SOURCE_ID_ATTRIBUTE, host.getId());
 		telemetryManager.addNewMonitor(estimatedVm, KnownMonitorType.VM.getKey(), VM_ONLINE_3);
 
@@ -1397,14 +1401,14 @@ class HardwareEnergyPostExecutionServiceTest {
 
 		final Monitor measuredVm = buildMonitor(KnownMonitorType.VM.getKey(), VM_1_ONLINE);
 		measuredVm.addMetric(HW_VM_POWER_STATE_METRIC, StateSetMetric.builder().value(ON).build());
-		metricFactory.collectNumberMetric(measuredVm, HW_VM_POWER_SHARE_METRIC, 5.0, STRATEGY_TIME);
+		metricFactory.collectNumberMetric(measuredVm, HW_VM_VCPU_COUNT_METRIC, 5.0, STRATEGY_TIME);
 		metricFactory.collectNumberMetric(measuredVm, HW_POWER_VM_METRIC, 120.0, STRATEGY_TIME);
 		measuredVm.addAttribute(POWER_SOURCE_ID_ATTRIBUTE, host.getId());
 		telemetryManager.addNewMonitor(measuredVm, KnownMonitorType.VM.getKey(), VM_1_ONLINE);
 
 		final Monitor estimatedVm = buildMonitor(KnownMonitorType.VM.getKey(), VM_ONLINE_3);
 		estimatedVm.addMetric(HW_VM_POWER_STATE_METRIC, StateSetMetric.builder().value(ON).build());
-		metricFactory.collectNumberMetric(estimatedVm, HW_VM_POWER_SHARE_METRIC, 5.0, STRATEGY_TIME);
+		metricFactory.collectNumberMetric(estimatedVm, HW_VM_VCPU_COUNT_METRIC, 5.0, STRATEGY_TIME);
 		estimatedVm.addAttribute(POWER_SOURCE_ID_ATTRIBUTE, host.getId());
 		telemetryManager.addNewMonitor(estimatedVm, KnownMonitorType.VM.getKey(), VM_ONLINE_3);
 
@@ -1412,6 +1416,45 @@ class HardwareEnergyPostExecutionServiceTest {
 
 		assertEquals(120.0, CollectHelper.getNumberMetricValue(measuredVm, HW_POWER_VM_METRIC, false));
 		assertEquals(0.0, CollectHelper.getNumberMetricValue(estimatedVm, HW_POWER_VM_METRIC, false));
+	}
+
+	@Test
+	void testRunVmPowerRatioMappedByConnectorWinsOverVcpuCount() {
+		final MetricFactory metricFactory = newMetricFactory();
+
+		final Monitor host = buildMonitor(HOST, HOST_1);
+		host.setAsEndpoint();
+		metricFactory.collectNumberMetric(host, HW_HOST_ESTIMATED_POWER, 100.0, STRATEGY_TIME);
+		telemetryManager.addNewMonitor(host, HOST, HOST_1);
+
+		final List<Monitor> vms = List.of(VM_1_ONLINE, VM_ONLINE_3, VM_ONLINE_NO_POWER_SHARE_4).stream().map(id -> {
+			final Monitor vm = buildMonitor(KnownMonitorType.VM.getKey(), id);
+			vm.addMetric(HW_VM_POWER_STATE_METRIC, StateSetMetric.builder().value(ON).build());
+			metricFactory.collectNumberMetric(vm, HW_VM_VCPU_COUNT_METRIC, 2.0, STRATEGY_TIME);
+			telemetryManager.addNewMonitor(vm, KnownMonitorType.VM.getKey(), id);
+			return vm;
+		}).toList();
+		final Monitor mappedVm = vms.get(0);
+
+		// The connector maps the power ratio of the first VM: it gets 30% of the host power,
+		// the two others share the remaining 70 W by vCPU count
+		metricFactory.collectNumberMetric(mappedVm, HW_VM_POWER_RATIO_METRIC, 0.3, STRATEGY_TIME);
+		new HardwareEnergyPostExecutionService(telemetryManager).run();
+
+		assertEquals(30.0, CollectHelper.getNumberMetricValue(mappedVm, HW_POWER_VM_METRIC, false));
+		assertEquals(0.3, CollectHelper.getNumberMetricValue(mappedVm, HW_VM_POWER_RATIO_METRIC, false));
+		assertEquals(35.0, CollectHelper.getNumberMetricValue(vms.get(1), HW_POWER_VM_METRIC, false));
+		assertEquals(0.5, CollectHelper.getNumberMetricValue(vms.get(1), HW_VM_POWER_RATIO_METRIC, false));
+
+		// Next cycle, the connector no longer maps the ratio: the 3 VMs share the host power by vCPU count
+		vms.forEach(vm -> vm.getMetrics().values().forEach(metric -> metric.save()));
+		telemetryManager.setStrategyTime(NEXT_STRATEGY_TIME);
+		metricFactory.collectNumberMetric(host, HW_HOST_ESTIMATED_POWER, 90.0, NEXT_STRATEGY_TIME);
+		vms.forEach(vm -> metricFactory.collectNumberMetric(vm, HW_VM_VCPU_COUNT_METRIC, 2.0, NEXT_STRATEGY_TIME));
+		new HardwareEnergyPostExecutionService(telemetryManager).run();
+
+		vms.forEach(vm -> assertEquals(30.0, CollectHelper.getNumberMetricValue(vm, HW_POWER_VM_METRIC, false)));
+		assertEquals(1.0 / 3, CollectHelper.getNumberMetricValue(mappedVm, HW_VM_POWER_RATIO_METRIC, false));
 	}
 
 	@Test
