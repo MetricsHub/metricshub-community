@@ -28,6 +28,7 @@ import java.util.Map;
 import java.util.Objects;
 import lombok.extern.slf4j.Slf4j;
 import org.metricshub.agent.config.AgentConfig;
+import org.metricshub.agent.fleet.AgentStatus;
 import org.slf4j.bridge.SLF4JBridgeHandler;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.builder.SpringApplicationBuilder;
@@ -79,6 +80,8 @@ public class MetricsHubAgentServer {
 			log.info("Started Spring application - Tomcat started on port: {}", applicationPort);
 		} catch (Exception e) {
 			log.error("Failed to start REST API server", e);
+			// The OpAMP and tunnel supervisors start with this context: with Central, nothing would ever connect
+			AgentStatus.global().startupFailed(e);
 		}
 	}
 

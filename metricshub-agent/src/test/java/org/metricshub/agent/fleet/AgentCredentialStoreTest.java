@@ -95,6 +95,21 @@ class AgentCredentialStoreTest {
 	}
 
 	@Test
+	void anIdentityWithoutItsJournalShouldReadAsAbsent() throws Exception {
+		final AgentCredentialStore store = new AgentCredentialStore(directory);
+		store.beginAttempt(ATTEMPT_ID, RECOVERY);
+		store.complete(AGENT_UID, SECRET.toCharArray());
+
+		// The journal of an agent enrolled before it was renamed is never read
+		Files.move(
+			directory.resolve("metricshub-enrollment-state.json"),
+			directory.resolve("metricshub-agent-enrollment.json")
+		);
+
+		assertEquals(Status.ABSENT, store.read().status());
+	}
+
+	@Test
 	void beginAttemptShouldRemoveAUidLeftByAnAgentWithoutEnrollment() throws Exception {
 		final AgentCredentialStore store = new AgentCredentialStore(directory);
 		AgentInstanceUid.loadOrCreate(store.uidFile());
@@ -165,13 +180,15 @@ class AgentCredentialStoreTest {
 		final AgentCredentialStore store = new AgentCredentialStore(directory);
 		store.beginAttempt(ATTEMPT_ID, RECOVERY);
 		store.complete(AGENT_UID, SECRET.toCharArray());
+		store.writeBootstrap("{}".getBytes(StandardCharsets.UTF_8));
 
 		assertEquals("rwx------", PosixFilePermissions.toString(Files.getPosixFilePermissions(directory)));
 		for (final String file : List.of(
 			SecurityManager.METRICSHUB_KEY_STORE_FILE_NAME,
 			AgentInstanceUid.FILENAME,
 			AgentCredentialStore.STATE_FILENAME,
-			AgentCredentialStore.LOCK_FILENAME
+			AgentCredentialStore.LOCK_FILENAME,
+			AgentCredentialStore.BOOTSTRAP_FILENAME
 		)) {
 			assertEquals(
 				"rw-------",
@@ -241,10 +258,37 @@ class AgentCredentialStoreTest {
 		final AgentCredentialStore store = new AgentCredentialStore(directory);
 
 		store.writeToken("token");
+		store.writeBootstrap("{}".getBytes(StandardCharsets.UTF_8));
+		store.writeStatus("{}".getBytes(StandardCharsets.UTF_8));
 
-		final AclFileAttributeView file = Files.getFileAttributeView(store.tokenFile(), AclFileAttributeView.class);
-		assertTrue(file.getAcl().stream().noneMatch(entry -> entry.principal().equals(users)), file.getAcl().toString());
+		for (final Path written : List.of(store.tokenFile(), store.bootstrapFile(), store.statusFile())) {
+			final AclFileAttributeView file = Files.getFileAttributeView(written, AclFileAttributeView.class);
+			assertTrue(file.getAcl().stream().noneMatch(entry -> entry.principal().equals(users)), file.getAcl().toString());
+		}
 		assertEquals("token", Files.readString(store.tokenFile()));
+		assertEquals("{}", Files.readString(store.bootstrapFile()));
+		assertEquals("{}", Files.readString(store.statusFile()));
+	}
+
+	@Test
+	void theStatusFileShouldBeTheOwnersOnlyInADirectoryCreatedForIt() throws Exception {
+		final Path security = directory.resolve("security");
+		final List<String> written = new ArrayList<>();
+		final AgentCredentialStore store = new AgentCredentialStore(security, written::add);
+
+		store.writeStatus("{\"state\":\"enrolling\"}".getBytes(StandardCharsets.UTF_8));
+		store.writeStatus("{\"state\":\"enrolled\"}".getBytes(StandardCharsets.UTF_8));
+
+		assertEquals("{\"state\":\"enrolled\"}", Files.readString(store.statusFile()));
+		assertEquals(List.of(AgentCredentialStore.STATUS_FILENAME, AgentCredentialStore.STATUS_FILENAME), written);
+		// Replaced through a temporary file, which never stays
+		try (var files = Files.list(security)) {
+			assertEquals(List.of(store.statusFile()), files.toList());
+		}
+		if (FileSystems.getDefault().supportedFileAttributeViews().contains("posix")) {
+			assertEquals("rwx------", PosixFilePermissions.toString(Files.getPosixFilePermissions(security)));
+			assertEquals("rw-------", PosixFilePermissions.toString(Files.getPosixFilePermissions(store.statusFile())));
+		}
 	}
 
 	@Test

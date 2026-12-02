@@ -261,6 +261,7 @@ jobs:
         generate_release_notes: true
         files: |
           metricshub-community-windows-${{ inputs.releaseVersion }}-AMD64.zip
+          metricshub-community-${{ inputs.releaseVersion }}.msi
           metricshub-community-linux-${{ inputs.releaseVersion }}-aarch64.tar.gz
           metricshub-community-linux-${{ inputs.releaseVersion }}-x86_64.tar.gz
 

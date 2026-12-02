@@ -3,6 +3,7 @@ package org.metricshub.agent.opentelemetry;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -16,9 +17,18 @@ import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpServer;
 import io.opentelemetry.proto.collector.metrics.v1.ExportMetricsServiceRequest;
+import io.opentelemetry.proto.common.v1.AnyValue;
+import io.opentelemetry.proto.common.v1.KeyValue;
+import io.opentelemetry.proto.metrics.v1.Gauge;
+import io.opentelemetry.proto.metrics.v1.Metric;
+import io.opentelemetry.proto.metrics.v1.NumberDataPoint;
 import io.opentelemetry.proto.metrics.v1.ResourceMetrics;
+import io.opentelemetry.proto.metrics.v1.ScopeMetrics;
+import io.opentelemetry.proto.metrics.v1.Sum;
+import io.opentelemetry.proto.resource.v1.Resource;
 import java.io.IOException;
 import java.io.StringWriter;
 import java.io.UncheckedIOException;
@@ -50,6 +60,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.metricshub.agent.config.CentralAuthConfig;
 import org.metricshub.agent.config.CentralConfig;
+import org.metricshub.agent.config.CentralMetricsConfig;
 import org.metricshub.agent.fleet.CentralTokenProvider;
 import org.metricshub.agent.fleet.EnrollmentCoordinator;
 import org.metricshub.agent.opentelemetry.client.GrpcClient;
@@ -57,6 +68,7 @@ import org.metricshub.agent.opentelemetry.client.HttpProtobufClient;
 import org.metricshub.agent.opentelemetry.client.IOtelClient;
 import org.metricshub.agent.opentelemetry.client.NoopClient;
 import org.metricshub.agent.service.TestHelper;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -78,7 +90,7 @@ class MetricsExporterTest {
 	void export_shouldCallClientSend() {
 		final List<ResourceMetrics> metrics = List.of(ResourceMetrics.getDefaultInstance());
 
-		exporter.export(metrics, () -> {});
+		exporter.export(metrics, List.of(), () -> {});
 
 		verify(mockClient, times(1)).send(any(ExportMetricsServiceRequest.class), any());
 	}
@@ -88,7 +100,7 @@ class MetricsExporterTest {
 		doThrow(new RuntimeException("Test exception")).when(mockClient).send(any(), any());
 
 		assertDoesNotThrow(
-			() -> exporter.export(List.of(ResourceMetrics.getDefaultInstance()), () -> {}),
+			() -> exporter.export(List.of(ResourceMetrics.getDefaultInstance()), List.of(), () -> {}),
 			"Exporter should handle exceptions gracefully"
 		);
 	}
@@ -103,7 +115,7 @@ class MetricsExporterTest {
 		);
 
 		final MetricsExporter exporter = MetricsExporter.builder().withConfiguration(config).build();
-		assertTrue(exporter.getClient() instanceof GrpcClient, "Should use GrpcClient");
+		assertTrue(exporter.getClients().get(0) instanceof GrpcClient, "Should use GrpcClient");
 	}
 
 	@Test
@@ -116,7 +128,7 @@ class MetricsExporterTest {
 		);
 
 		final MetricsExporter exporter = MetricsExporter.builder().withConfiguration(config).build();
-		assertTrue(exporter.getClient() instanceof HttpProtobufClient, "Should use HttpProtobufClient");
+		assertTrue(exporter.getClients().get(0) instanceof HttpProtobufClient, "Should use HttpProtobufClient");
 	}
 
 	@Test
@@ -127,7 +139,7 @@ class MetricsExporterTest {
 		);
 
 		final MetricsExporter exporter = MetricsExporter.builder().withConfiguration(config).build();
-		assertTrue(exporter.getClient() instanceof NoopClient, "Should fallback to NoopClient");
+		assertTrue(exporter.getClients().get(0) instanceof NoopClient, "Should fallback to NoopClient");
 	}
 
 	/** The fake vmauth: the status of each answer, 200 once the script is empty, and each Authorization received. */
@@ -209,7 +221,7 @@ class MetricsExporterTest {
 		MetricsExporter.builder()
 			.withClient(client)
 			.build()
-			.export(List.of(ResourceMetrics.getDefaultInstance()), handled::countDown);
+			.export(List.of(ResourceMetrics.getDefaultInstance()), List.of(), handled::countDown);
 		assertTrue(handled.await(10, TimeUnit.SECONDS), "The client should handle " + responses + " answer(s)");
 	}
 
@@ -335,105 +347,312 @@ class MetricsExporterTest {
 	}
 
 	/** A configured central.auth: never enrolled in these tests, so nothing is sent with it. */
-	private static final CentralConfig CENTRAL = CentralConfig.builder()
-		.enabled(true)
-		.auth(CentralAuthConfig.builder().issuerUrl("https://central.example.com").build())
-		.build();
+	private static final CentralConfig CENTRAL = central(CentralMetricsConfig.builder().build());
 
-	private static Map<String, String> centralConfig(final String protocol, final String endpoint, final String headers) {
-		final Map<String, String> config = new HashMap<>();
-		config.put(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_AUTH, "central");
-		if (protocol != null) {
-			config.put(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, protocol);
-		}
-		if (endpoint != null) {
-			config.put(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT, endpoint);
-		}
-		if (headers != null) {
-			config.put(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_HEADERS, headers);
-		}
-		return config;
-	}
-
-	@Test
-	void centralAuth_shouldBuildAnHttpProtobufClient() {
-		final MetricsExporter exporter = MetricsExporter.builder()
-			.withConfiguration(
-				centralConfig("http/protobuf", "http://127.0.0.1:8427/opentelemetry/v1/metrics", "X-A=b"),
-				CENTRAL
-			)
+	/**
+	 * @param metrics the {@code central.metrics} settings
+	 * @return an enabled {@code central} with {@code central.auth}
+	 */
+	private static CentralConfig central(final CentralMetricsConfig metrics) {
+		return CentralConfig.builder()
+			.enabled(true)
+			.auth(CentralAuthConfig.builder().issuerUrl("https://central.example.com").build())
+			.metrics(metrics)
 			.build();
-		assertTrue(exporter.getClient() instanceof HttpProtobufClient, "Should use HttpProtobufClient");
+	}
+
+	@Test
+	void withCentral_shouldBuildAnHttpProtobufClientToTheMetricsUrl() {
+		final MetricsExporter exporter = MetricsExporter.builder()
+			.withCentral(CENTRAL, "http://127.0.0.1:8427/opentelemetry/v1/metrics", 2)
+			.build();
+		assertEquals(1, exporter.getClients().size());
+		final HttpProtobufClient client = (HttpProtobufClient) exporter.getClients().get(0);
+		assertEquals("http://127.0.0.1:8427/opentelemetry/v1/metrics", client.getUri().toString());
+		assertNull(client.getCertificate(), "the system trust store, never security/otel.crt");
+		assertEquals(CentralMetricsConfig.DEFAULT_TIMEOUT, client.getTimeout());
 		exporter.shutdown();
+
+		// central.metrics overrides the endpoint and tunes the client; the certificate is inherited from central
+		final CentralConfig tuned = central(
+			CentralMetricsConfig.builder()
+				.endpoint("http://localhost:9427/v1")
+				.timeout(3)
+				.poolSize(4)
+				.headers(Map.of("X-Site", "lab"))
+				.build()
+		);
+		tuned.setCertificateFile("/opt/metricshub/security/central-ca.pem");
+		final MetricsExporter overridden = MetricsExporter.builder()
+			.withCentral(tuned, "http://127.0.0.1:8427/opentelemetry/v1/metrics", 2)
+			.build();
+		final HttpProtobufClient tunedClient = (HttpProtobufClient) overridden.getClients().get(0);
+		assertEquals("http://localhost:9427/v1", tunedClient.getUri().toString());
+		assertEquals(3, tunedClient.getTimeout());
+		assertEquals(Map.of("X-Site", "lab"), tunedClient.getHeaders());
+		assertEquals("/opt/metricshub/security/central-ca.pem", tunedClient.getCertificate());
+		overridden.shutdown();
 	}
 
 	@Test
-	void centralAuth_shouldRefuseGrpc() {
-		final IllegalStateException grpc = assertThrows(
-			IllegalStateException.class,
-			() -> MetricsExporter.builder().withConfiguration(centralConfig("grpc", "http://127.0.0.1:4317", null), CENTRAL)
-		);
-		assertTrue(grpc.getMessage().contains(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_PROTOCOL), grpc.getMessage());
-		// No protocol means gRPC
-		assertThrows(
-			IllegalStateException.class,
-			() -> MetricsExporter.builder().withConfiguration(centralConfig(null, "http://127.0.0.1:4317", null), CENTRAL)
-		);
-	}
-
-	@Test
-	void centralAuth_shouldRefuseAMissingEndpointAStaticAuthorizationAndAnotherValue() {
-		final IllegalStateException noEndpoint = assertThrows(
-			IllegalStateException.class,
-			() -> MetricsExporter.builder().withConfiguration(centralConfig("http/protobuf", null, null), CENTRAL)
+	void withCentral_shouldAddNothingWithoutCentralWhenDisabledOrBeforeTheMetricsUrl() {
+		final String url = "http://127.0.0.1:8427/opentelemetry/v1/metrics";
+		assertTrue(
+			MetricsExporter.builder().withCentral(CentralConfig.builder().build(), url, 2).build().getClients().isEmpty()
 		);
 		assertTrue(
-			noEndpoint.getMessage().contains(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT),
-			noEndpoint.getMessage()
+			MetricsExporter.builder()
+				.withCentral(central(CentralMetricsConfig.builder().enabled(false).build()), url, 2)
+				.build()
+				.getClients()
+				.isEmpty()
 		);
-		final IllegalStateException staticAuthorization = assertThrows(
-			IllegalStateException.class,
-			() -> MetricsExporter.builder()
-				.withConfiguration(centralConfig("http/protobuf", "http://127.0.0.1:8427", "authorization=Bearer x"), CENTRAL)
-		);
-		assertTrue(staticAuthorization.getMessage().contains("Authorization"), staticAuthorization.getMessage());
-		final Map<String, String> other = centralConfig("http/protobuf", "http://127.0.0.1:8427", null);
-		other.put(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_AUTH, "basic");
-		assertThrows(IllegalStateException.class, () -> MetricsExporter.builder().withConfiguration(other, CENTRAL));
+		assertTrue(MetricsExporter.builder().withCentral(CENTRAL, null, 2).build().getClients().isEmpty());
 	}
 
 	@Test
-	void centralAuth_shouldRefuseWithoutCentralAuth() {
+	void withCentral_shouldRefuseACleartextEndpoint() {
 		final IllegalStateException refused = assertThrows(
 			IllegalStateException.class,
-			() -> MetricsExporter.builder()
-				.withConfiguration(centralConfig("http/protobuf", "https://metrics.example.com/opentelemetry/v1/metrics", null))
+			() -> MetricsExporter.builder().withCentral(CENTRAL, "http://metrics.example.com/opentelemetry/v1/metrics", 2)
 		);
-		assertTrue(refused.getMessage().contains("central.auth"), refused.getMessage());
-	}
-
-	@Test
-	void centralAuth_shouldRefuseACleartextEndpoint() {
-		final IllegalStateException refused = assertThrows(
-			IllegalStateException.class,
-			() -> MetricsExporter.builder()
-				.withConfiguration(
-					centralConfig("http/protobuf", "http://metrics.example.com/opentelemetry/v1/metrics", null),
-					CENTRAL
-				)
-		);
-		assertTrue(
-			refused.getMessage().contains(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT),
-			refused.getMessage()
-		);
-		// https, and http on a loopback address, are accepted
+		assertTrue(refused.getMessage().contains("https://"), refused.getMessage());
 		MetricsExporter.builder()
-			.withConfiguration(
-				centralConfig("http/protobuf", "https://metrics.example.com/opentelemetry/v1/metrics", null),
-				CENTRAL
-			)
+			.withCentral(CENTRAL, "https://metrics.example.com/opentelemetry/v1/metrics", 2)
 			.build()
 			.shutdown();
+	}
+
+	@Test
+	void checkConfiguration_shouldRefuseWhatCentralMetricsCannotRunWith() {
+		final Map<String, CentralMetricsConfig> refusals = Map.of(
+			"central.metrics.endpoint",
+			CentralMetricsConfig.builder().endpoint("http://metrics.example.com/v1").build(),
+			"central.metrics.timeout",
+			CentralMetricsConfig.builder().timeout(0).build(),
+			"central.metrics.poolSize",
+			CentralMetricsConfig.builder().poolSize(0).build(),
+			"central.metrics.headers",
+			CentralMetricsConfig.builder().headers(Map.of("authorization", "Bearer x")).build()
+		);
+		refusals.forEach((named, metrics) -> {
+			final IllegalStateException refused = assertThrows(
+				IllegalStateException.class,
+				() -> MetricsExporter.checkConfiguration(central(metrics)),
+				named
+			);
+			assertTrue(refused.getMessage().contains(named), refused.getMessage());
+		});
+		// Accepted
+		MetricsExporter.checkConfiguration(
+			central(
+				CentralMetricsConfig.builder()
+					.endpoint("http://localhost:8427/opentelemetry/v1/metrics")
+					.timeout(5)
+					.poolSize(4)
+					.headers(Map.of("X-Site", "lab"))
+					.build()
+			)
+		);
+		MetricsExporter.checkConfiguration(CENTRAL);
+		MetricsExporter.checkConfiguration(CentralConfig.builder().build());
+		MetricsExporter.checkConfiguration(null);
+	}
+
+	/**
+	 * @return a batch of one resource {@code host.name=srv, site=paris}, with a gauge whose point overrides
+	 *         {@code site}, and a sum
+	 */
+	private static ExportMetricsServiceRequest batch() {
+		return ExportMetricsServiceRequest.newBuilder()
+			.addResourceMetrics(
+				ResourceMetrics.newBuilder()
+					.setResource(
+						Resource.newBuilder().addAttributes(attribute("host.name", "srv")).addAttributes(attribute("site", "paris"))
+					)
+					.addScopeMetrics(
+						ScopeMetrics.newBuilder()
+							.addMetrics(
+								Metric.newBuilder()
+									.setName("hw.status")
+									.setGauge(
+										Gauge.newBuilder()
+											.addDataPoints(
+												NumberDataPoint.newBuilder()
+													.addAttributes(attribute("site", "lyon"))
+													.addAttributes(attribute("state", "ok"))
+											)
+									)
+							)
+							.addMetrics(
+								Metric.newBuilder()
+									.setName("hw.energy")
+									.setSum(Sum.newBuilder().addDataPoints(NumberDataPoint.newBuilder().setAsDouble(1)))
+							)
+					)
+			)
+			.build();
+	}
+
+	private static KeyValue attribute(final String key, final String value) {
+		return KeyValue.newBuilder().setKey(key).setValue(AnyValue.newBuilder().setStringValue(value)).build();
+	}
+
+	private static Map<String, String> attributesOf(final NumberDataPoint point) {
+		final Map<String, String> attributes = new HashMap<>();
+		point.getAttributesList().forEach(kv -> attributes.put(kv.getKey(), kv.getValue().getStringValue()));
+		return attributes;
+	}
+
+	@Test
+	void appendResourceAttributes_shouldCopyThemToEachPointItsOwnWinning() {
+		final ResourceMetrics appended = MetricsExporter.appendResourceAttributes(batch().getResourceMetrics(0));
+
+		final ScopeMetrics scope = appended.getScopeMetrics(0);
+		assertEquals(
+			Map.of("host.name", "srv", "site", "lyon", "state", "ok"),
+			attributesOf(scope.getMetrics(0).getGauge().getDataPoints(0))
+		);
+		assertEquals(
+			Map.of("host.name", "srv", "site", "paris"),
+			attributesOf(scope.getMetrics(1).getSum().getDataPoints(0))
+		);
+	}
+
+	@Test
+	void export_shouldAppendTheResourceAttributesForTheOtelDestinationOnlyNeverForCentral() {
+		final IOtelClient otel = mock(IOtelClient.class);
+		final IOtelClient central = mock(IOtelClient.class);
+		final MetricsExporter exporter = MetricsExporter.builder().withAppendingClient(otel).withClient(central).build();
+		final ExportMetricsServiceRequest batch = batch();
+
+		exporter.export(
+			batch.getResourceMetricsList(),
+			batch.getResourceMetricsList().stream().map(MetricsExporter::appendResourceAttributes).toList(),
+			() -> {}
+		);
+
+		final ArgumentCaptor<ExportMetricsServiceRequest> toOtel = ArgumentCaptor.forClass(
+			ExportMetricsServiceRequest.class
+		);
+		verify(otel).send(toOtel.capture(), any());
+		assertEquals(
+			MetricsExporter.appendResourceAttributes(batch.getResourceMetrics(0)),
+			toOtel.getValue().getResourceMetrics(0)
+		);
+		final ArgumentCaptor<ExportMetricsServiceRequest> toCentral = ArgumentCaptor.forClass(
+			ExportMetricsServiceRequest.class
+		);
+		verify(central).send(toCentral.capture(), any());
+		assertEquals(batch, toCentral.getValue(), "VictoriaMetrics promotes the resource attributes itself");
+	}
+
+	@Test
+	void withConfiguration_shouldAppendOnlyWithTheSetting() {
+		final Map<String, String> otel = new HashMap<>(
+			Map.of(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, "noop")
+		);
+		final MetricsExporter plain = MetricsExporter.builder().withConfiguration(otel).build();
+		assertEquals(1, plain.getClients().size());
+		assertTrue(plain.getAppendingClients().isEmpty());
+		otel.put(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_APPEND_RESOURCE_ATTRIBUTES, "true");
+		final MetricsExporter appending = MetricsExporter.builder().withConfiguration(otel).build();
+		assertTrue(appending.getClients().isEmpty());
+		assertTrue(appending.getAppendingClients().get(0) instanceof NoopClient);
+	}
+
+	@Test
+	void isDestination_shouldNeedAProtocolOrAnEndpoint() {
+		final ObjectMapper json = new ObjectMapper();
+		assertFalse(MetricsExporter.isDestination(null));
+		assertFalse(MetricsExporter.isDestination(json.nullNode()));
+		assertFalse(MetricsExporter.isDestination(json.createObjectNode()));
+		assertFalse(
+			MetricsExporter.isDestination(
+				json.createObjectNode().put(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_APPEND_RESOURCE_ATTRIBUTES, "true")
+			)
+		);
+		assertTrue(
+			MetricsExporter.isDestination(
+				json.createObjectNode().put(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, "grpc")
+			)
+		);
+		assertTrue(
+			MetricsExporter.isDestination(
+				json.createObjectNode().put(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT, "https://otlp.example.com")
+			)
+		);
+	}
+
+	@Test
+	void export_shouldReachEveryDestinationWhenOneFails() {
+		final IOtelClient failing = mock(IOtelClient.class);
+		doThrow(new RuntimeException("down")).when(failing).send(any(), any());
+		final MetricsExporter both = MetricsExporter.builder().withClient(failing).withClient(mockClient).build();
+
+		both.export(List.of(ResourceMetrics.getDefaultInstance()), List.of(), () -> {});
+
+		verify(mockClient, times(1)).send(any(ExportMetricsServiceRequest.class), any());
+	}
+
+	@Test
+	void shutdown_shouldStopEveryDestinationWhenOneFails() {
+		final IOtelClient failing = mock(IOtelClient.class);
+		doThrow(new RuntimeException("down")).when(failing).shutdown();
+
+		MetricsExporter.builder().withClient(failing).withClient(mockClient).build().shutdown();
+
+		verify(mockClient, times(1)).shutdown();
+	}
+
+	@Test
+	void export_shouldSendToBothDestinationsTheTokenToCentralOnlyAndNeverWaitForOne() throws Exception {
+		final List<String> customerAuthorizations = new CopyOnWriteArrayList<>();
+		final CountDownLatch customerAnswers = new CountDownLatch(1);
+		final HttpServer customer = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+		customer.createContext("/v1/metrics", exchange -> {
+			exchange.getRequestBody().readAllBytes();
+			customerAuthorizations.add(String.valueOf(exchange.getRequestHeaders().getFirst("Authorization")));
+			try {
+				// Never answers while the test runs
+				customerAnswers.await(10, TimeUnit.SECONDS);
+			} catch (InterruptedException e) {
+				Thread.currentThread().interrupt();
+			}
+			exchange.sendResponseHeaders(200, -1);
+			exchange.close();
+		});
+		customer.setExecutor(Executors.newCachedThreadPool());
+		customer.start();
+		// The customer destination first: a hanging one must not delay the next
+		final MetricsExporter exporter = MetricsExporter.builder()
+			.withConfiguration(
+				Map.of(
+					OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_PROTOCOL,
+					OtelConfigConstants.HTTP_PROTOBUF,
+					OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT,
+					"http://127.0.0.1:" + customer.getAddress().getPort() + "/v1/metrics"
+				)
+			)
+			.withClient(centralClient())
+			.build();
+		try {
+			assertTimeoutPreemptively(
+				Duration.ofSeconds(2),
+				() -> exporter.export(List.of(ResourceMetrics.getDefaultInstance()), List.of(), () -> {})
+			);
+
+			final long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+			while ((received.isEmpty() || customerAuthorizations.isEmpty()) && System.nanoTime() < deadline) {
+				Thread.sleep(20);
+			}
+			assertEquals(List.of("Bearer token-1"), received, "Central receives the batch while the other hangs");
+			assertEquals(List.of("null"), customerAuthorizations, "the token never goes to the otel: destination");
+		} finally {
+			customerAnswers.countDown();
+			exporter.shutdown();
+			customer.stop(0);
+		}
 	}
 
 	@Test
@@ -552,11 +771,11 @@ class MetricsExporterTest {
 		final HttpProtobufClient client = centralClient();
 		final MetricsExporter exporter = MetricsExporter.builder().withClient(client).build();
 		final String logged = logsOf(logs -> logs.contains("after a token renewal"), () -> {
-			exporter.export(List.of(ResourceMetrics.getDefaultInstance()), () -> {});
+			exporter.export(List.of(ResourceMetrics.getDefaultInstance()), List.of(), () -> {});
 			// token-1 refused, the batch sent again with token-2, whose answer vmauth holds
 			awaitUntil(() -> received.size() == 2);
 			// Another batch, with token-2 too, refused before the renewal ends
-			exporter.export(List.of(ResourceMetrics.getDefaultInstance()), () -> {});
+			exporter.export(List.of(ResourceMetrics.getDefaultInstance()), List.of(), () -> {});
 			awaitUntil(() -> received.size() == 3);
 			Thread.sleep(300);
 			holdRenewed.countDown();

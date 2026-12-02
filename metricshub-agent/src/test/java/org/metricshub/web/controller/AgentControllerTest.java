@@ -21,7 +21,6 @@ package org.metricshub.web.controller;
  * ╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱
  */
 
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -30,12 +29,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import java.nio.file.Path;
-import java.util.function.Supplier;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.metricshub.agent.context.AgentContext;
-import org.metricshub.web.AgentContextHolder;
 import org.metricshub.web.dto.RestartStatus;
 import org.metricshub.web.service.AgentLifecycleService;
 import org.metricshub.web.service.AgentLifecycleService.RestartRequestAck;
@@ -46,24 +41,18 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 class AgentControllerTest {
 
 	private MockMvc mockMvc;
-	private AgentContextHolder agentContextHolder;
 	private AgentLifecycleService agentLifecycleService;
 
 	@BeforeEach
 	void setup() {
-		agentContextHolder = mock(AgentContextHolder.class);
 		agentLifecycleService = mock(AgentLifecycleService.class);
-		final AgentController controller = new AgentController(agentContextHolder, agentLifecycleService);
+		final AgentController controller = new AgentController(agentLifecycleService);
 		mockMvc = MockMvcBuilders.standaloneSetup(controller).build();
 	}
 
 	@Test
-	@SuppressWarnings("unchecked")
 	void testRestartShouldBeScheduled() throws Exception {
-		stubHolder();
-		when(agentLifecycleService.restartAsync(any(Supplier.class))).thenReturn(
-			new RestartRequestAck(RestartRequestResult.SCHEDULED, 1L)
-		);
+		when(agentLifecycleService.restartAsync()).thenReturn(new RestartRequestAck(RestartRequestResult.SCHEDULED, 1L));
 
 		mockMvc.perform(post("/api/agent/restart"))
 			.andExpect(status().isAccepted())
@@ -71,16 +60,12 @@ class AgentControllerTest {
 			.andExpect(jsonPath("$.message").value("MetricsHub Agent restart scheduled."))
 			.andExpect(jsonPath("$.requestId").value(1));
 
-		verify(agentLifecycleService).restartAsync(any(Supplier.class));
+		verify(agentLifecycleService).restartAsync();
 	}
 
 	@Test
-	@SuppressWarnings("unchecked")
 	void testRestartShouldBeQueuedWhenAlreadyRunning() throws Exception {
-		stubHolder();
-		when(agentLifecycleService.restartAsync(any(Supplier.class))).thenReturn(
-			new RestartRequestAck(RestartRequestResult.QUEUED, 2L)
-		);
+		when(agentLifecycleService.restartAsync()).thenReturn(new RestartRequestAck(RestartRequestResult.QUEUED, 2L));
 
 		mockMvc.perform(post("/api/agent/restart"))
 			.andExpect(status().isAccepted())
@@ -92,12 +77,8 @@ class AgentControllerTest {
 	}
 
 	@Test
-	@SuppressWarnings("unchecked")
 	void testRestartShouldBeCoalescedWhenAnotherIsAlreadyPending() throws Exception {
-		stubHolder();
-		when(agentLifecycleService.restartAsync(any(Supplier.class))).thenReturn(
-			new RestartRequestAck(RestartRequestResult.COALESCED, 3L)
-		);
+		when(agentLifecycleService.restartAsync()).thenReturn(new RestartRequestAck(RestartRequestResult.COALESCED, 3L));
 
 		mockMvc.perform(post("/api/agent/restart"))
 			.andExpect(status().isAccepted())
@@ -113,7 +94,7 @@ class AgentControllerTest {
 
 	@Test
 	void testRestartShouldHandleException() throws Exception {
-		when(agentContextHolder.getAgentContext()).thenThrow(new RuntimeException("Context error"));
+		when(agentLifecycleService.restartAsync()).thenThrow(new RuntimeException("Context error"));
 
 		mockMvc.perform(post("/api/agent/restart"))
 			.andExpect(status().isInternalServerError())
@@ -136,18 +117,5 @@ class AgentControllerTest {
 			.andExpect(jsonPath("$.message").value("MetricsHub Agent restarted successfully."))
 			.andExpect(jsonPath("$.contextGeneration").value(3))
 			.andExpect(jsonPath("$.requestId").value(7));
-	}
-
-	/**
-	 * Common holder stub used by the "restart is accepted" tests.
-	 */
-	private void stubHolder() {
-		final AgentContext runningContext = mock(AgentContext.class);
-		final Path mockPath = mock(Path.class);
-		final Path absolutePath = mock(Path.class);
-		when(agentContextHolder.getAgentContext()).thenReturn(runningContext);
-		when(runningContext.getConfigDirectory()).thenReturn(mockPath);
-		when(mockPath.toAbsolutePath()).thenReturn(absolutePath);
-		when(absolutePath.toString()).thenReturn("/mock/config");
 	}
 }

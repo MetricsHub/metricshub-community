@@ -8,6 +8,9 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.mockStatic;
 import static org.metricshub.agent.helper.ConfigHelper.TOP_LEVEL_VIRTUAL_RESOURCE_GROUP_KEY;
 import static org.metricshub.agent.helper.TestConstants.GRAFANA_DB_STATE_METRIC;
 import static org.metricshub.agent.helper.TestConstants.GRAFANA_HEALTH_SOURCE_KEY;
@@ -28,6 +31,7 @@ import static org.metricshub.engine.common.helpers.MetricsHubConstants.DEFAULT_K
 import static org.metricshub.engine.common.helpers.MetricsHubConstants.HOST_NAME;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
@@ -35,13 +39,20 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.metricshub.agent.config.AgentConfig;
 import org.metricshub.agent.config.ResourceConfig;
 import org.metricshub.agent.config.ResourceGroupConfig;
+import org.metricshub.agent.fleet.AgentCredentialStore;
 import org.metricshub.agent.opentelemetry.OtelConfigConstants;
+import org.metricshub.agent.opentelemetry.client.HttpProtobufClient;
+import org.metricshub.agent.opentelemetry.client.IOtelClient;
+import org.metricshub.agent.security.PasswordEncrypt;
 import org.metricshub.agent.service.TestHelper;
 import org.metricshub.configuration.YamlConfigurationProvider;
 import org.metricshub.engine.common.helpers.MapHelper;
@@ -56,8 +67,10 @@ import org.metricshub.engine.connector.model.monitor.task.Simple;
 import org.metricshub.engine.connector.model.monitor.task.source.HttpSource;
 import org.metricshub.engine.connector.model.monitor.task.source.compute.ToTable;
 import org.metricshub.engine.extension.ExtensionManager;
+import org.metricshub.engine.security.SecurityManager;
 import org.metricshub.engine.telemetry.TelemetryManager;
 import org.metricshub.extension.snmp.SnmpExtension;
+import org.mockito.MockedStatic;
 
 class AgentContextTest {
 
@@ -338,18 +351,104 @@ class AgentContextTest {
 		assertTrue(agentContext.isClosed(), "Context should still report closed");
 	}
 
-	@Test
-	void testCentralAuthExportWithoutCentralAuthIsRefused(@TempDir final Path configDirectory) throws IOException {
-		Files.writeString(configDirectory.resolve("metricshub.yaml"), """
-			otel:
-			  otel.exporter.otlp.metrics.auth: central
-			  otel.exporter.otlp.metrics.protocol: http/protobuf
-			  otel.exporter.otlp.metrics.endpoint: http://127.0.0.1:8427/opentelemetry/v1/metrics
-			""");
+	@ParameterizedTest
+	@CsvSource(
+		delimiter = '|',
+		value = {
+			"'central:\n  metrics:\n    endpoint: http://metrics.example.com/v1' | central.metrics.endpoint",
+			"'central:\n  metrics:\n    headers:\n      Authorization: Bearer x' | central.metrics.headers",
+			"'central:\n  metrics:\n    timeout: 0' | central.metrics.timeout" }
+	)
+	void testOtelSettingsTheAgentCannotRunWithAreRefused(
+		final String yaml,
+		final String named,
+		@TempDir final Path configDirectory
+	) throws IOException {
+		Files.writeString(configDirectory.resolve("metricshub.yaml"), yaml.replace("\\n", "\n"));
 		final IllegalStateException refused = assertThrows(
 			IllegalStateException.class,
 			() -> new AgentContext(configDirectory.toString(), extensionManager).close()
 		);
-		assertTrue(refused.getMessage().contains("central.auth"), refused.getMessage());
+		assertTrue(refused.getMessage().contains(named), refused.getMessage());
+	}
+
+	/**
+	 * An enabled Central with central.auth, not enrolled yet: the agent will send its metrics to Central, without a
+	 * metrics URL before the enrollment.
+	 */
+	private static final String CENTRAL = """
+		central:
+		  enabled: true
+		  auth:
+		    issuerUrl: http://127.0.0.1:4320
+		    enrollmentKey: mh_enr_test
+		""";
+
+	@ParameterizedTest
+	@CsvSource(
+		delimiter = '|',
+		value = {
+			"-        | none         | ''                                                                     | GrpcClient                    | ''",
+			"-        | central      | ''                                                                     | ''                            | ''",
+			"-        | central      | 'otel:\n  otel.exporter.otlp.metrics.append_resource_attributes: true' | ''                            | ''",
+			"-        | central      | 'otel:\n  otel.exporter.otlp.metrics.endpoint: http://localhost:4317'   | GrpcClient                    | ''",
+			"-        | central-off-metrics | ''                                                                     | GrpcClient                    | ''",
+			"-        | central-off  | ''                                                                     | GrpcClient                    | ''",
+			"-        | headers-only | ''                                                                     | GrpcClient                    | ''",
+			"enrolled | none         | ''                                                                     | HttpProtobufClient            | https://central.example.com/v1/metrics",
+			"enrolled | none         | 'otel:\n  otel.exporter.otlp.metrics.endpoint: http://localhost:4317'   | HttpProtobufClient,GrpcClient | https://central.example.com/v1/metrics",
+			"enrolled | metrics-only | ''                                                                     | HttpProtobufClient            | https://metrics.example.com/override",
+			"enrolled | central-off  | ''                                                                     | GrpcClient                    | ''" }
+	)
+	void testTheDefaultDestinationAppliesOnlyWithoutCentralAndWithoutOtel(
+		final String identity,
+		final String central,
+		final String otel,
+		final String clients,
+		final String centralEndpoint,
+		@TempDir final Path configDirectory,
+		@TempDir final Path security
+	) throws IOException {
+		final String centralYaml = switch (central) {
+			case "central" -> CENTRAL;
+			case "central-off-metrics" -> CENTRAL + "  metrics:\n    enabled: false\n";
+			case "central-off" -> CENTRAL.replace("enabled: true", "enabled: false");
+			case "headers-only" ->
+				"central:\n  enabled: true\n  url: https://central.example.com\n  headers:\n    X-Site: lab\n";
+			case "metrics-only" -> "central:\n  metrics:\n    endpoint: https://metrics.example.com/override\n";
+			default -> "";
+		};
+		Files.writeString(configDirectory.resolve("metricshub.yaml"), centralYaml + otel + "\n");
+		if ("enrolled".equals(identity)) {
+			final AgentCredentialStore store = new AgentCredentialStore(security);
+			store.beginAttempt("a5ccfb10-f1fa-4ae9-803d-32bd1b74b49d", "proof".getBytes(StandardCharsets.US_ASCII));
+			store.complete("0192a6f4-7c1e-7b3a-9f20-4d5e6a7b8c91", "secret".toCharArray());
+			store.writeBootstrap(
+				"""
+					{"issuer_url": "https://central.example.com", "opamp_url": "https://central.example.com/v1/opamp",
+					 "tunnel_url": "wss://central.example.com/ws/agent", "metrics_url": "https://central.example.com/v1/metrics"}"""
+					.getBytes(StandardCharsets.UTF_8)
+			);
+		}
+
+		// The security directory of this test, never the machine's
+		try (MockedStatic<PasswordEncrypt> passwordEncrypt = mockStatic(PasswordEncrypt.class, CALLS_REAL_METHODS)) {
+			passwordEncrypt.when(() -> PasswordEncrypt.getKeyStoreFile(anyBoolean()))
+				.thenReturn(security.resolve(SecurityManager.METRICSHUB_KEY_STORE_FILE_NAME).toFile());
+			final AgentContext agentContext = new AgentContext(configDirectory.toString(), extensionManager);
+			try {
+				final List<IOtelClient> built = agentContext.getMetricsExporter().getClients();
+				assertEquals(
+					clients,
+					built.stream().map(client -> client.getClass().getSimpleName()).collect(Collectors.joining(","))
+				);
+				if (!centralEndpoint.isEmpty()) {
+					assertEquals(centralEndpoint, ((HttpProtobufClient) built.get(0)).getUri().toString());
+					assertTrue(agentContext.getAgentConfig().getCentral().isEnabled(), "a central: block without enabled");
+				}
+			} finally {
+				agentContext.close();
+			}
+		}
 	}
 }

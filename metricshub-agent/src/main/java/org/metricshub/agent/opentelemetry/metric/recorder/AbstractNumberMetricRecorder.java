@@ -40,17 +40,15 @@ public abstract class AbstractNumberMetricRecorder extends AbstractMetricRecorde
 	 * @param metric             the metric to record.
 	 * @param unit               the unit of the metric.
 	 * @param description        the description of the metric.
-	 * @param resourceAttributes the resource attributes associated with the metric.
 	 * @param metricsCache       the metric cache to group data points.
 	 */
 	protected AbstractNumberMetricRecorder(
 		final NumberMetric metric,
 		final String unit,
 		final String description,
-		final Map<String, String> resourceAttributes,
 		final Map<String, Metric> metricsCache
 	) {
-		super(metric, unit, description, resourceAttributes, metricsCache);
+		super(metric, unit, description, metricsCache);
 	}
 
 	/**

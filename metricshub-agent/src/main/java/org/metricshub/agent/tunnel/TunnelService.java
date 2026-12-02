@@ -39,6 +39,9 @@ import lombok.extern.slf4j.Slf4j;
 import org.metricshub.agent.config.TunnelConfig;
 import org.metricshub.agent.context.AgentContext;
 import org.metricshub.agent.fleet.AgentInstanceUid;
+import org.metricshub.agent.fleet.AgentStatus;
+import org.metricshub.agent.fleet.AgentStatus.Channel;
+import org.metricshub.agent.fleet.AgentStatus.ChannelState;
 import org.metricshub.agent.fleet.EnrollmentCoordinator;
 import org.metricshub.agent.fleet.FleetHeaders;
 import org.metricshub.agent.tunnel.client.TunnelClient;
@@ -87,6 +90,10 @@ public class TunnelService {
 	 * Says whether the agent may connect to Central. Tests may replace it.
 	 */
 	private EnrollmentCoordinator enrollment = EnrollmentCoordinator.global();
+	/**
+	 * The agent status file, told what the tunnel does. Tests may replace it.
+	 */
+	private AgentStatus status = AgentStatus.global();
 	private final ExecutorService toolWorkers;
 	private final ScheduledExecutorService supervisor;
 
@@ -170,6 +177,15 @@ public class TunnelService {
 	 */
 	void setEnrollment(final EnrollmentCoordinator enrollment) {
 		this.enrollment = enrollment;
+	}
+
+	/**
+	 * Replaces the agent status file (used by tests).
+	 *
+	 * @param status the status to tell
+	 */
+	void setStatus(final AgentStatus status) {
+		this.status = status;
 	}
 
 	/**
@@ -315,16 +331,19 @@ public class TunnelService {
 		final boolean enrolled = !EnrollmentCoordinator.usesToken(agentContext) ||
 			enrollment.isReadyFor(agentContext.getAgentConfig().getCentral());
 		if (newConfig == null || !newConfig.isEnabled()) {
+			status.set(Channel.TUNNEL, null, ChannelState.DISABLED);
 			log.info("Central tunnel is disabled.");
 			return;
 		}
 		final String endpoint = newConfig.getEndpoint();
 		if (endpoint == null || endpoint.isBlank()) {
+			status.set(Channel.TUNNEL, null, ChannelState.NO_ENDPOINT);
 			log.warn("Central tunnel is enabled but no endpoint is configured; the tunnel is not started.");
 			return;
 		}
 		if (!enrolled) {
 			// Retried on the next tick: with central.auth, nothing connects before the agent is enrolled
+			status.set(Channel.TUNNEL, null, ChannelState.WAITING);
 			activeConfig = null;
 			log.debug("Central tunnel waits for the enrollment of the agent into MetricsHub Central.");
 			return;
@@ -381,9 +400,13 @@ public class TunnelService {
 			owner.set(newClient);
 			bridge = newBridge;
 			client = newClient;
+			// Before the start: the listener of this bridge reports from then on
+			status.set(Channel.TUNNEL, newBridge, ChannelState.CONNECTING);
 			newClient.start();
 			log.info("Central tunnel started toward {} advertising {} tool(s).", endpoint, snapshot.tools().size());
 		} catch (Exception e) {
+			// Retried at the next tick; the failed client's listener no longer reports
+			status.set(Channel.TUNNEL, null, ChannelState.CONNECTING);
 			if (newClient != null) {
 				newClient.stop("Central tunnel startup failed");
 			}
@@ -503,6 +526,7 @@ public class TunnelService {
 		@Override
 		public void onRegistered(final AgentRegistered registered) {
 			tunnelBridge.setLimits(registered);
+			status.report(Channel.TUNNEL, tunnelBridge, ChannelState.CONNECTED);
 		}
 
 		@Override
@@ -511,6 +535,11 @@ public class TunnelService {
 			// an answer from reaching the next session; this is about the slot, which the bridge
 			// outliving the connection would otherwise hold until the invocation's own deadline.
 			tunnelBridge.cancelGeneration(generation);
+			if (code == TunnelClient.CLOSE_SUPERSEDED) {
+				status.superseded(tunnelBridge);
+			} else {
+				status.report(Channel.TUNNEL, tunnelBridge, ChannelState.CONNECTING);
+			}
 		}
 
 		@Override

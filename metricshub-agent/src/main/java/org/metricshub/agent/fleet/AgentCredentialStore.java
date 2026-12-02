@@ -64,6 +64,9 @@ import org.metricshub.engine.security.SecurityManager;
  * <li>the recovery proof of the enrollment attempt under {@value #RECOVERY_ALIAS}, until the first token;</li>
  * <li>the local state in {@value #STATE_FILENAME}: {@code pending} with the attempt id, then {@code ready}.</li>
  * </ul>
+ * It also owns the two files of the install command: {@value #ENROLLMENT_FILENAME}, the issuer and the key the
+ * installer writes and the agent deletes once enrolled, and {@value #BOOTSTRAP_FILENAME}, the URLs Central answered
+ * at the enrollment.
  * <p>
  * Each transition holds an inter-process lock on {@value #LOCK_FILENAME}, and each write replaces its file
  * atomically after forcing it to disk, so a crash between two writes leaves a state {@link #read()} classifies
@@ -92,7 +95,17 @@ public final class AgentCredentialStore {
 	/**
 	 * Name of the local state file.
 	 */
-	public static final String STATE_FILENAME = "metricshub-agent-enrollment.json";
+	public static final String STATE_FILENAME = "metricshub-enrollment-state.json";
+
+	/**
+	 * Name of the file the installer writes with Central's issuer and the enrollment key, deleted once enrolled.
+	 */
+	public static final String ENROLLMENT_FILENAME = "metricshub-enrollment.json";
+
+	/**
+	 * Name of the file that holds the URLs Central answered at the enrollment.
+	 */
+	public static final String BOOTSTRAP_FILENAME = "bootstrap.json";
 
 	/**
 	 * Name of the lock file.
@@ -103,6 +116,11 @@ public final class AgentCredentialStore {
 	 * Name of the file that holds the agent's current access token, for the embedded OpenTelemetry Collector.
 	 */
 	public static final String TOKEN_FILENAME = "metricshub-agent-token";
+
+	/**
+	 * Name of the agent status file, which the installers poll ({@link AgentStatus}).
+	 */
+	public static final String STATUS_FILENAME = "metricshub-agent-status.json";
 
 	private static final String STATE = "state";
 	private static final String ATTEMPT_ID = "attempt_id";
@@ -253,7 +271,7 @@ public final class AgentCredentialStore {
 			final byte[] recoverySecret = readSecret(RECOVERY_ALIAS);
 			if (!PENDING.equals(name) || !isCanonicalUuid(attemptId) || recoverySecret == null) {
 				wipe(recoverySecret);
-				throw new IOException("The enrollment state in " + directory.resolve(STATE_FILENAME) + " is not valid.");
+				throw new IOException("The enrollment state in " + stateFile() + " is not valid.");
 			}
 			final Status status = agentUid == null && !secretStored ? Status.PENDING : Status.INCOMPLETE;
 			return new LocalIdentity(status, attemptId, null, null, recoverySecret);
@@ -362,6 +380,62 @@ public final class AgentCredentialStore {
 	}
 
 	/**
+	 * @return the enrollment file, {@link #ENROLLMENT_FILENAME} in this store's directory
+	 */
+	public Path enrollmentFile() {
+		return directory.resolve(ENROLLMENT_FILENAME);
+	}
+
+	/**
+	 * @return the bootstrap file, {@link #BOOTSTRAP_FILENAME} in this store's directory
+	 */
+	public Path bootstrapFile() {
+		return directory.resolve(BOOTSTRAP_FILENAME);
+	}
+
+	/**
+	 * @return the state file, {@link #STATE_FILENAME} in this store's directory
+	 */
+	public Path stateFile() {
+		return directory.resolve(STATE_FILENAME);
+	}
+
+	/**
+	 * @return the status file, {@link #STATUS_FILENAME} in this store's directory
+	 */
+	public Path statusFile() {
+		return directory.resolve(STATUS_FILENAME);
+	}
+
+	/**
+	 * Replaces the status file atomically, restricted like the other files of this directory, which is created
+	 * restricted when missing. Without the inter-process lock: one process writes it, and its {@code pid} says which.
+	 *
+	 * @param content the JSON content
+	 * @throws IOException when the file cannot be written
+	 */
+	public void writeStatus(final byte[] content) throws IOException {
+		if (!Files.isDirectory(directory)) {
+			Files.createDirectories(directory);
+			restrict(directory);
+		}
+		writeAtomically(statusFile(), content);
+	}
+
+	/**
+	 * Replaces the bootstrap file atomically, restricted like the other files of this directory.
+	 *
+	 * @param content the JSON content
+	 * @throws IOException when the file cannot be written
+	 */
+	public void writeBootstrap(final byte[] content) throws IOException {
+		locked(() -> {
+			writeAtomically(bootstrapFile(), content);
+			return null;
+		});
+	}
+
+	/**
 	 * Replaces the token file atomically, through a temporary file of this directory restricted to the owner: a
 	 * reader sees the former token or the new one, never a part of it.
 	 *
@@ -390,14 +464,14 @@ public final class AgentCredentialStore {
 
 	private JsonNode readState() throws IOException {
 		try {
-			return JSON.readTree(Files.readAllBytes(directory.resolve(STATE_FILENAME)));
+			return JSON.readTree(Files.readAllBytes(stateFile()));
 		} catch (NoSuchFileException e) {
 			return null;
 		}
 	}
 
 	private void writeState(final Map<String, String> state) throws IOException {
-		writeAtomically(directory.resolve(STATE_FILENAME), JSON.writeValueAsBytes(state));
+		writeAtomically(stateFile(), JSON.writeValueAsBytes(state));
 	}
 
 	/**

@@ -33,6 +33,8 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.time.Duration;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
@@ -41,6 +43,7 @@ import org.awaitility.Durations;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.metricshub.agent.config.AgentConfig;
 import org.metricshub.agent.context.AgentContext;
 import org.metricshub.agent.service.OtelCollectorProcessService;
 import org.metricshub.agent.service.TaskSchedulingService;
@@ -372,6 +375,23 @@ class AgentLifecycleServiceTest {
 		assertEquals(reloadedContext, agentContextHolder.getAgentContext());
 		verify(reloadedContext.getTaskSchedulingService(), times(1)).start();
 		verify(bootContext).close();
+	}
+
+	@Test
+	void testRestartAppliesTheCentralSettingsBeforeTheCollectorLaunches() {
+		final AgentContext reloadedContext = mockContext();
+		final AgentConfig agentConfig = AgentConfig.builder().build();
+		when(reloadedContext.getAgentConfig()).thenReturn(agentConfig);
+		final List<String> events = new CopyOnWriteArrayList<>();
+		agentLifecycleService.setEnrollmentStarter(
+			context -> events.add(context == reloadedContext ? "enrollment" : "other")
+		);
+		final OtelCollectorProcessService collector = reloadedContext.getOtelCollectorProcessService();
+		doAnswer(invocation -> events.add("launch")).when(collector).launch();
+
+		agentLifecycleService.restart(bootContext, reloadedContext);
+
+		assertEquals(List.of("enrollment", "launch"), events);
 	}
 
 	@Test

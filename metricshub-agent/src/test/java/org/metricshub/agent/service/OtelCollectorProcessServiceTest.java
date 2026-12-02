@@ -33,6 +33,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.metricshub.agent.config.AgentConfig;
 import org.metricshub.agent.config.CentralAuthConfig;
 import org.metricshub.agent.config.CentralConfig;
+import org.metricshub.agent.config.CentralMetricsConfig;
 import org.metricshub.agent.config.otel.OtelCollectorConfig;
 import org.metricshub.agent.fleet.EnrollmentCoordinator;
 import org.metricshub.agent.process.config.ProcessConfig;
@@ -71,11 +72,38 @@ class OtelCollectorProcessServiceTest {
 		return service;
 	}
 
+	/**
+	 * @return a {@code central} whose metrics the embedded collector exports: {@code central.metrics.enabled:
+	 *         {@code noop}
+	 */
 	private static CentralConfig withAuth() {
+		final CentralConfig central = exporting();
+		central.setMetrics(CentralMetricsConfig.builder().enabled(false).build());
+		return central;
+	}
+
+	/**
+	 * @return a {@code central} whose metrics the agent sends itself
+	 */
+	private static CentralConfig exporting() {
 		return CentralConfig.builder()
 			.enabled(true)
 			.auth(CentralAuthConfig.builder().issuerUrl("https://central.example").build())
 			.build();
+	}
+
+	@Test
+	void whenTheAgentSendsItsMetricsItselfTheCollectorShouldLaunchAtOnceWithoutTheTokenFile() throws Exception {
+		final EnrollmentCoordinator enrollment = Mockito.mock(EnrollmentCoordinator.class);
+		final OtelCollectorProcessService service = service(exporting(), enrollment);
+
+		service.launch();
+		verify(service, timeout(5000)).start();
+		final ProcessBuilder processBuilder = new ProcessBuilder("otelcol-contrib");
+		service.onBeforeProcessStart(processBuilder);
+
+		verifyNoInteractions(enrollment);
+		assertEquals(new ProcessBuilder().environment(), processBuilder.environment());
 	}
 
 	/**

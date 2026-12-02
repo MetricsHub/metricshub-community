@@ -7,8 +7,8 @@ BEGIN {
     print "DISCOVERY;weil3;weil;1;Enclosure;thehostname;Bay2"
 
     # VM  Collect
-    # VM  COLLECT;DeviceID;PowerShare;PowerState
-    print "COLLECT;weil;7;SUSPENDED;"
-    print "COLLECT;weil2;70;ON;"
-    print "COLLECT;weil3;10;OFF;"
+    # VM  COLLECT;DeviceID;vCPUs;PowerState
+    print "COLLECT;weil;2;suspended;"
+    print "COLLECT;weil2;8;on;"
+    print "COLLECT;weil3;4;on;"
 }

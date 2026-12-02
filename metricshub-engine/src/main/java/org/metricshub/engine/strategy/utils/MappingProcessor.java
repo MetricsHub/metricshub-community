@@ -140,10 +140,6 @@ public class MappingProcessor {
 	);
 	private static final Pattern ACCUMULATE_PATTERN = Pattern.compile("accumulate\\((.+)\\)", Pattern.CASE_INSENSITIVE);
 	private static final Pattern RATE_PATTERN = Pattern.compile("rate\\((.+)\\)", Pattern.CASE_INSENSITIVE);
-	private static final Pattern COMPUTE_POWER_SHARE_RATIO_PATTERN = Pattern.compile(
-		"computepowershareratio\\((.+)\\)",
-		Pattern.CASE_INSENSITIVE
-	);
 	private static final Pattern AWK_SCRIPT_PATTERN = Pattern.compile("\\$\\{awk::.+\\}");
 
 	private TelemetryManager telemetryManager;
@@ -269,8 +265,6 @@ public class MappingProcessor {
 			result.put(key, legacyFullDuplex(value, key));
 		} else if (isLookupFunction(value)) {
 			result.put(key, lookup(value, key));
-		} else if (isComputePowerShareRatioFunction(value)) {
-			result.put(MappingFunctions.powerShareName(key), computePowerShareRatio(value, key));
 		} else if (isLegacyPowerSupplyUtilization(value)) {
 			computationFunctions.put(key, this::legacyPowerSupplyUtilization);
 		} else if (isFakeCounterFunction(value)) {
@@ -732,43 +726,6 @@ public class MappingProcessor {
 	 */
 	private boolean isLegacyLinkStatusFunction(String value) {
 		return LEGACY_LINK_STATUS_PATTERN.matcher(value).find();
-	}
-
-	/**
-	 * Creates a metric for this monitor with the power share value
-	 *
-	 * @param value	The power share value (weight)
-	 * @param key	The attribute key
-	 * @return		Double value representing power share weight
-	 */
-	private String computePowerShareRatio(final String value, final String key) {
-		// Extract the function argument. E.g. from rate($1) extract $1
-		final String functionArgument = FunctionArgumentsExtractor.extractArguments(value).get(0);
-
-		// Extract the double value from the current row
-		final Optional<Double> maybeRawPowerRatioValue = extractDoubleValue(functionArgument, key);
-
-		if (maybeRawPowerRatioValue.isEmpty()) {
-			log.warn(
-				"Hostname {} - Unable to extract the 1st argument value passed to the computePowerRatio function." +
-					RESULT_MESSAGE,
-				jobInfo.getHostname(),
-				key
-			);
-			return EMPTY;
-		}
-
-		return maybeRawPowerRatioValue.get().toString();
-	}
-
-	/**
-	 * Checks to see if the value contains a computePowerShareRatio function "computePowerShareRatio()"
-	 *
-	 * @param value		Value to be parsed
-	 * @return 			Returns true if the function is found
-	 */
-	private boolean isComputePowerShareRatioFunction(String value) {
-		return COMPUTE_POWER_SHARE_RATIO_PATTERN.matcher(value).find();
 	}
 
 	/**

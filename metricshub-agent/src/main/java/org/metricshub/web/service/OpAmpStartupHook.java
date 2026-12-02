@@ -60,6 +60,7 @@ public class OpAmpStartupHook implements StartupHook {
 	private final BiFunction<AgentContextHolder, OpampPackagesHandler, OpAmpService> opAmpServiceFactory;
 	private final Consumer<Runnable> shutdownHookRegistrar;
 	private Consumer<AgentContext> enrollmentStarter = context -> EnrollmentCoordinator.global().ready(context);
+	private Runnable bootstrapRestart;
 
 	/**
 	 * Creates the hook with the real collaborators.
@@ -69,11 +70,16 @@ public class OpAmpStartupHook implements StartupHook {
 	 * does not exist.
 	 * </p>
 	 *
-	 * @param agentContextHolder the holder of the current agent context
+	 * @param agentContextHolder    the holder of the current agent context
+	 * @param agentLifecycleService restarts the agent context once the first enrollment wrote Central's bootstrap
 	 */
 	@Autowired
-	public OpAmpStartupHook(final AgentContextHolder agentContextHolder) {
+	public OpAmpStartupHook(
+		final AgentContextHolder agentContextHolder,
+		final AgentLifecycleService agentLifecycleService
+	) {
 		this(agentContextHolder, UpgradeManager::new, OpAmpService::new, ProcessControl::addShutdownHook);
+		this.bootstrapRestart = agentLifecycleService::restartAsync;
 	}
 
 	/**
@@ -111,6 +117,11 @@ public class OpAmpStartupHook implements StartupHook {
 		final AgentContext agentContext = agentContextHolder.getAgentContext();
 		if (agentContext != null && agentContext.getAgentConfig() != null) {
 			enrollmentStarter.accept(agentContext);
+		}
+		// The context was built before the first enrollment, without the channels' endpoints: the enrollment restarts it
+		// once it wrote security/bootstrap.json, or at once when it already did
+		if (bootstrapRestart != null) {
+			EnrollmentCoordinator.global().whenBootstrapWritten(bootstrapRestart);
 		}
 		// Reconcile a pending upgrade transaction before anything reports to OpAMP, so the
 		// upgrade verdict (SUCCEEDED/FAILED) is part of the first OpAMP status report.

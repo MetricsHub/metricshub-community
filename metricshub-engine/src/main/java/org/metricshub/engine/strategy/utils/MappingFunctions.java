@@ -407,14 +407,4 @@ public final class MappingFunctions {
 	public static String accumulateTotalName(final String id) {
 		return "__" + id + ".accumulate";
 	}
-
-	/**
-	 * The hidden metric where <code>computePowerShareRatio()</code> puts its argument.
-	 *
-	 * @param key The metric computed
-	 * @return <code>__&lt;key&gt;.raw_power_share</code>
-	 */
-	public static String powerShareName(final String key) {
-		return "__" + key + ".raw_power_share";
-	}
 }

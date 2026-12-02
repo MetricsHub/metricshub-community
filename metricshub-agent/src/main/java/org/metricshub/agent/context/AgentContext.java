@@ -46,15 +46,18 @@ import lombok.Setter;
 import lombok.ToString;
 import lombok.extern.slf4j.Slf4j;
 import org.metricshub.agent.config.AgentConfig;
+import org.metricshub.agent.config.CentralConfig;
 import org.metricshub.agent.context.ApplicationProperties.Project;
 import org.metricshub.agent.deserialization.PostConfigDeserializer;
 import org.metricshub.agent.fleet.AgentCredentialStore;
+import org.metricshub.agent.fleet.CentralBootstrap;
 import org.metricshub.agent.fleet.EnrollmentCoordinator;
 import org.metricshub.agent.helper.AgentConstants;
 import org.metricshub.agent.helper.ConfigHelper;
 import org.metricshub.agent.helper.OtelConfigHelper;
 import org.metricshub.agent.helper.PostConfigDeserializeHelper;
 import org.metricshub.agent.opentelemetry.MetricsExporter;
+import org.metricshub.agent.security.PasswordEncrypt;
 import org.metricshub.agent.service.ConfigurationService;
 import org.metricshub.agent.service.OtelCollectorProcessService;
 import org.metricshub.agent.service.TaskSchedulingService;
@@ -176,8 +179,19 @@ public class AgentContext implements AutoCloseable {
 		// Read the agent configuration file (Default: metricshub.yaml)
 		agentConfig = loadConfiguration(configNode);
 
+		// The files the install command leaves in the security directory: the enrollment key, then Central's bootstrap.
+		// Located without creating the directory
+		final CentralBootstrap.Bootstrap bootstrap = CentralBootstrap.apply(
+			agentConfig.getCentral(),
+			configNode,
+			new AgentCredentialStore(PasswordEncrypt.getKeyStoreFile(false).toPath().toAbsolutePath().getParent())
+		);
+
 		// A central.auth the agent cannot run with refuses the startup, naming the key to fix
 		EnrollmentCoordinator.checkConfiguration(agentConfig.getCentral(), AgentCredentialStore::standard);
+
+		// A central.metrics the agent cannot run with refuses the startup
+		MetricsExporter.checkConfiguration(agentConfig.getCentral());
 
 		logProductInformation();
 
@@ -196,8 +210,16 @@ public class AgentContext implements AutoCloseable {
 		// Build the Host Metric Definitions
 		hostMetricDefinitions = ConfigHelper.readHostMetricDefinitions();
 
-		// Build the Metrics Exporter
-		metricsExporter = MetricsExporter.builder().withConfiguration(otelConfiguration, agentConfig.getCentral()).build();
+		// Build the Metrics Exporter: the Central destination once enrolled, and the otel: destination. With central.auth
+		// and central.metrics not disabled (enrolled or not), otel: is a destination only when it sets a protocol or an
+		// endpoint: no default localhost:4317
+		final CentralConfig central = agentConfig.getCentral();
+		final MetricsExporter.MetricsExporterBuilder exporter = MetricsExporter.builder()
+			.withCentral(central, bootstrap == null ? null : bootstrap.metricsUrl(), agentConfig.getJobPoolSize());
+		if (!EnrollmentCoordinator.exportsMetrics(central) || MetricsExporter.isDestination(configNode.get("otel"))) {
+			exporter.withConfiguration(otelConfiguration);
+		}
+		metricsExporter = exporter.build();
 
 		// Build the TaskScheduling Service
 		taskSchedulingService = TaskSchedulingService.builder()

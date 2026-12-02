@@ -25,6 +25,7 @@ import jakarta.annotation.PreDestroy;
 import java.time.Instant;
 import java.util.List;
 import java.util.Queue;
+import java.util.ServiceConfigurationError;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
@@ -38,6 +39,8 @@ import java.util.function.Predicate;
 import java.util.function.Supplier;
 import lombok.extern.slf4j.Slf4j;
 import org.metricshub.agent.context.AgentContext;
+import org.metricshub.agent.fleet.EnrollmentCoordinator;
+import org.metricshub.agent.helper.ConfigHelper;
 import org.metricshub.engine.extension.ExtensionManager;
 import org.metricshub.web.AgentContextHolder;
 import org.metricshub.web.AgentContextReaderTracker;
@@ -286,6 +289,20 @@ public class AgentLifecycleService {
 	}
 
 	/**
+	 * Reconciles the enrollment into MetricsHub Central with a reloaded context (tests replace it).
+	 */
+	private Consumer<AgentContext> enrollmentStarter = context -> EnrollmentCoordinator.global().ready(context);
+
+	/**
+	 * Replaces what reconciles the enrollment with a reloaded context (tests).
+	 *
+	 * @param enrollmentStarter called with the reloaded context
+	 */
+	void setEnrollmentStarter(final Consumer<AgentContext> enrollmentStarter) {
+		this.enrollmentStarter = enrollmentStarter;
+	}
+
+	/**
 	 * Constructor.
 	 *
 	 * @param agentContextHolder the shared {@link AgentContextHolder} injected by Spring
@@ -395,6 +412,15 @@ public class AgentLifecycleService {
 		// Stop the current OpenTelemetry Collector
 		log.info("Restarting OpenTelemetry Collector...");
 		runningContext.getOtelCollectorProcessService().stop();
+
+		// As at boot, the enrollment applies the reloaded central settings before the collector launches: whether the
+		// token file is written depends on them (central.metrics)
+		try {
+			enrollmentStarter.accept(reloadedContext);
+		} catch (RuntimeException e) {
+			log.error("Failed to apply the MetricsHub Central settings of the reloaded context: {}", e.getMessage());
+			log.debug("Failed to apply the MetricsHub Central settings of the reloaded context", e);
+		}
 
 		// Launch the new OpenTelemetry Collector from the reloaded context — but only if the
 		// currently installed predicate allows it (enterprise editions gate this on license
@@ -672,6 +698,33 @@ public class AgentLifecycleService {
 			submitRestart(reloadedContextSupplier, requestId);
 		}
 		return new RestartRequestAck(result, requestId);
+	}
+
+	/**
+	 * {@link #restartAsync(Supplier)} with a new context built on the running context's configuration directory, its
+	 * extensions reloaded, so new or updated extension jars are picked up without a JVM restart.
+	 *
+	 * @return the outcome of the enqueue attempt together with its request identifier
+	 */
+	public RestartRequestAck restartAsync() {
+		final String configDir = agentContextHolder.getAgentContext().getConfigDirectory().toAbsolutePath().toString();
+		return restartAsync(() -> {
+			// The isolated class loaders orphaned by the replaced manager are released after a grace delay
+			ExtensionManager extensionManager = null;
+			try {
+				extensionManager = ConfigHelper.loadExtensionManager();
+				return new AgentContext(configDir, extensionManager);
+			} catch (Exception | ServiceConfigurationError | LinkageError e) {
+				// A provider invoked during the context build can throw linkage/service errors
+				// too. The freshly loaded manager never made it into a context: close its isolated
+				// class loaders now, and convert the failure into an exception this service
+				// records (instead of leaving the restart status IN_PROGRESS).
+				if (extensionManager != null) {
+					extensionManager.close();
+				}
+				throw new IllegalStateException("Failed to build reloaded AgentContext: " + e.getMessage(), e);
+			}
+		});
 	}
 
 	/**
