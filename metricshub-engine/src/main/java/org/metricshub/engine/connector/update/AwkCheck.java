@@ -409,12 +409,12 @@ final class AwkCheck {
 	 * Whether the expression assigns the name, or an element of it (<code>a[i][j]</code>, one level of brackets
 	 * inside a subscript):
 	 * <code>=</code>, an operator-assignment, <code>++</code>, <code>--</code>, the target of <code>sub</code> or
-	 * <code>gsub</code>; <code>$name = ...</code> assigns a field. A text test, outside the literals and the comments.
+	 * <code>gsub</code>; <code>$name = ...</code> and <code>$-name = ...</code> assign a field. A text test, outside the literals and the comments.
 	 */
 	private static boolean assigns(final String body, final String name) {
 		final String quoted = Pattern.quote(name);
 		return Pattern.compile(
-			"(?<![\\w$])(?<!\\$\\s{1,20})" +
+			"(?<![\\w$])(?<!\\$[\\s+\\-!]{1,20})" +
 				quoted +
 				"(?:\\s*\\[(?:[^\\[\\]]|\\[[^\\[\\]]*\\])*\\])*\\s*(?:[-+*/%^]?=(?!=)|\\+\\+|--)|(?:\\+\\+|--)\\s*" +
 				quoted +

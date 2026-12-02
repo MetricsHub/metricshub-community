@@ -353,6 +353,7 @@ class AwkCheckTest {
 			  o: '= gsub(/^/, "x", generated) ? generated : ""'
 			  p: '= sub(/a/, "b", cells[$1]) cells[$1]'
 			  q: '= gsub(/ /, sep) ? substr($1, 1, maxLen) : ""'
+			  r: = ($+signed = 1) ($ - negated = 2) (+$--decremented) signed negated decremented
 			""")));
 		final String unknown = "EXPRESSION_UNKNOWN_NAME " + MAPPING + "attributes.";
 		assertEquals(
@@ -367,7 +368,10 @@ class AwkCheckTest {
 				unknown + "m 'ghost'",
 				// Not a target: the replacement of a 2-argument gsub, an argument of a later call
 				unknown + "q 'sep'",
-				unknown + "q 'maxLen'"
+				unknown + "q 'maxLen'",
+				// The operand of $ is read, not assigned; $--x decrements x
+				unknown + "r 'signed'",
+				unknown + "r 'negated'"
 			),
 			lines(findings)
 		);
