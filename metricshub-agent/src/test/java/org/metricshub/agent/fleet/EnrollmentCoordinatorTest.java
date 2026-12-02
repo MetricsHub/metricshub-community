@@ -524,14 +524,80 @@ class EnrollmentCoordinatorTest {
 		assertThrows(CentralTokenProvider.InvalidClientException.class, coordinator::currentToken);
 		awaitStatus("state", "revoked");
 
+		// Central turned off, then back with the same issuer: still revoked
+		assertTrue(coordinator.ready(CentralConfig.builder().enabled(true).build(), DESCRIPTION));
+		awaitStatus("state", "disabled");
+		assertTrue(coordinator.ready(central(KEY), DESCRIPTION));
+		awaitStatus("state", "revoked");
+
 		// Another issuer string (the same stub here), which accepts the credential: no worker runs any more
 		tokensRefused = false;
 		final CentralConfig moved = central(KEY);
 		moved.getAuth().setIssuerUrl(issuer + "/");
 		assertTrue(coordinator.ready(moved, DESCRIPTION));
+		final JsonNode written = awaitStatus("issuer_url", issuer + "/");
+		assertEquals("enrolled", written.path("state").asText(), "never the former issuer's revocation");
+		assertEquals("", written.path("reason").asText());
 		coordinator.currentToken();
+	}
 
-		assertEquals("", awaitStatus("state", "enrolled").path("reason").asText());
+	@Test
+	void refusedSettingsBackAfterAnotherEnrollmentShouldBeAskedAgain() throws Exception {
+		script.add(new Answer(400, "{\"code\":\"invalid_request\",\"message\":\"no\",\"request_id\":\"r\"}", null));
+		final EnrollmentCoordinator coordinator = coordinator(new AgentCredentialStore(directory));
+		assertFalse(enrollWith(coordinator, central(KEY)));
+		awaitStatus("state", "refused");
+
+		// Another key, whose enrollment waits for Central when Central is turned off
+		script.add(new Answer(503, "{}", "60"));
+		assertFalse(coordinator.ready(central(OTHER_KEY), DESCRIPTION));
+		awaitStatus("reason", AgentStatus.CENTRAL_UNAVAILABLE);
+		assertTrue(coordinator.ready(CentralConfig.builder().enabled(true).build(), DESCRIPTION));
+		coordinator.awaitWorker();
+		awaitStatus("state", "disabled");
+
+		// Back with the refused key: asked again, and refused again, never left enrolling with nothing running
+		script.add(new Answer(400, "{\"code\":\"invalid_request\",\"message\":\"no\",\"request_id\":\"r\"}", null));
+		assertFalse(coordinator.ready(central(KEY), DESCRIPTION));
+		coordinator.awaitWorker();
+
+		assertEquals("invalid_request", awaitStatus("state", "refused").path("reason").asText());
+		assertEquals(3, enrollBodies.size());
+	}
+
+	@Test
+	void aRefusalShouldBeWrittenAgainForItsSettingsOnly() throws Exception {
+		script.add(new Answer(400, "{\"code\":\"invalid_request\",\"message\":\"no\",\"request_id\":\"r\"}", null));
+		final List<String> writes = new CopyOnWriteArrayList<>();
+		final AgentCredentialStore recording = new AgentCredentialStore(directory, name -> {
+			final JsonNode written = AgentStatusTest.read(directory);
+			writes.add(written.path("state").asText() + " " + written.path("issuer_url").asText());
+		});
+		final EnrollmentCoordinator coordinator = tracked(
+			new EnrollmentCoordinator(
+				() -> new AgentCredentialStore(directory),
+				Duration.ofMillis(10),
+				new Random(0),
+				status(recording)
+			)
+		);
+		assertFalse(enrollWith(coordinator, central(KEY)));
+		awaitStatus("state", "refused");
+
+		// Central turned off, then back with the refused settings: still refused
+		assertTrue(coordinator.ready(CentralConfig.builder().enabled(true).build(), DESCRIPTION));
+		awaitStatus("state", "disabled");
+		assertFalse(coordinator.ready(central(KEY), DESCRIPTION));
+		awaitStatus("state", "refused");
+
+		// Another issuer string (the same stub here): enrolling at once, never the former refusal
+		final CentralConfig moved = central(KEY);
+		moved.getAuth().setIssuerUrl(issuer + "/");
+		assertFalse(coordinator.ready(moved, DESCRIPTION));
+		coordinator.awaitWorker();
+		awaitStatus("state", "enrolled");
+
+		assertFalse(writes.contains("refused " + issuer + "/"), writes.toString());
 	}
 
 	@Test

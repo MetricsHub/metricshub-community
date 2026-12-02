@@ -339,12 +339,6 @@ public class EnrollmentCoordinator {
 			return true;
 		}
 		enrollmentWanted = true;
-		// Before the transitions below: the first one written already says what this configuration does
-		status.activate(central.getAuth().getIssuerUrl(), description.get("agent_version"));
-		if (store == null) {
-			store = storeFactory.get();
-		}
-		applyTokenFileRule(central);
 		final CentralAuthConfig auth = central.getAuth();
 		final Settings latest = new Settings(
 			auth.getIssuerUrl(),
@@ -353,6 +347,16 @@ public class EnrollmentCoordinator {
 			Map.copyOf(description)
 		);
 		final Settings previous = settings;
+		final boolean issuerMoved = previous != null &&
+			(!Objects.equals(latest.issuerUrl(), previous.issuerUrl()) ||
+				!Objects.equals(latest.certificateFile(), previous.certificateFile()));
+		// Before the transitions below: the first one written already says what this configuration does, never a
+		// refusal or a revocation of other settings
+		status.activate(auth.getIssuerUrl(), description.get("agent_version"), ready ? issuerMoved : !refusedAgain(latest));
+		if (store == null) {
+			store = storeFactory.get();
+		}
+		applyTokenFileRule(central);
 		// Published before the worker is woken: it reads the new settings when it goes on
 		settings = latest;
 		if (
@@ -371,11 +375,7 @@ public class EnrollmentCoordinator {
 			}
 		}
 		if (ready) {
-			if (
-				previous != null &&
-					(!Objects.equals(latest.issuerUrl(), previous.issuerUrl()) ||
-						!Objects.equals(latest.certificateFile(), previous.certificateFile()))
-			) {
+			if (issuerMoved) {
 				// A reload moved the issuer or its certificate: the next token comes from there
 				if (tokenProvider != null) {
 					tokenProvider.shutdown();
@@ -474,6 +474,8 @@ public class EnrollmentCoordinator {
 
 	private void startWorker() {
 		retrySchedule.reset();
+		// A refusal is final for the settings it answered only until another enrollment ran: they are asked again then
+		stoppedWith = null;
 		synchronized (backoff) {
 			// A wake-up meant for a former worker never cuts this one's first backoff
 			settingsChanged = false;

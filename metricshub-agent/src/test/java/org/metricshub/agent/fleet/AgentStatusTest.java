@@ -54,6 +54,7 @@ class AgentStatusTest {
 
 	private static final String AGENT_UID = "0192a6f4-7c1e-7b3a-9f20-4d5e6a7b8c91";
 	private static final String ISSUER = "https://central.example.com";
+	private static final String OTHER_ISSUER = "https://central.example.org";
 	private static final ObjectMapper JSON = new ObjectMapper();
 
 	@TempDir
@@ -129,7 +130,7 @@ class AgentStatusTest {
 		final Object tunnel = new Object();
 		final long before = System.currentTimeMillis() / 1000;
 
-		status.activate(ISSUER, "1.0.00");
+		status.activate(ISSUER, "1.0.00", false);
 		status.enrolling("", "");
 		awaitStatus(directory, "state", "enrolling");
 		status.enrolled(AGENT_UID);
@@ -192,12 +193,12 @@ class AgentStatusTest {
 		final AtomicInteger writes = new AtomicInteger();
 		final AgentStatus status = status(new AgentCredentialStore(directory, name -> writes.incrementAndGet()));
 
-		status.activate(ISSUER, "1.0.00");
+		status.activate(ISSUER, "1.0.00", false);
 		status.enrolled(AGENT_UID);
 		awaitStatus(directory, "state", "enrolled");
 		// The OpAMP supervisor waiting again every tick, the same settings activated again
 		status.set(Channel.OPAMP, null, ChannelState.WAITING);
-		status.activate(ISSUER, "1.0.00");
+		status.activate(ISSUER, "1.0.00", false);
 		status.enrolled(AGENT_UID);
 		Thread.sleep(200);
 
@@ -212,7 +213,7 @@ class AgentStatusTest {
 		final AgentStatus status = status(new AgentCredentialStore(directory));
 		final Object former = new Object();
 		final Object current = new Object();
-		status.activate(ISSUER, "1.0.00");
+		status.activate(ISSUER, "1.0.00", false);
 		status.enrolled(AGENT_UID);
 		status.set(Channel.OPAMP, former, ChannelState.CONNECTING);
 		status.set(Channel.OPAMP, current, ChannelState.CONNECTING);
@@ -231,7 +232,7 @@ class AgentStatusTest {
 	void aSupersededTunnelShouldSayWhyUntilItRegistersAgain() {
 		final AgentStatus status = status(new AgentCredentialStore(directory));
 		final Object tunnel = new Object();
-		status.activate(ISSUER, "1.0.00");
+		status.activate(ISSUER, "1.0.00", false);
 		status.enrolled(AGENT_UID);
 		status.set(Channel.TUNNEL, tunnel, ChannelState.CONNECTING);
 		status.report(Channel.TUNNEL, tunnel, ChannelState.CONNECTED);
@@ -256,14 +257,17 @@ class AgentStatusTest {
 		final AgentStatus status = status(new AgentCredentialStore(directory));
 		final Object former = new Object();
 		final Object current = new Object();
-		status.activate(ISSUER, "1.0.00");
+		status.activate(ISSUER, "1.0.00", false);
 		status.enrolled(AGENT_UID);
 		status.tokenProvider(former);
 		status.suspended(former, true);
 		awaitStatus(directory, "reason", "workspace_suspended");
 
+		// A reload moves the issuer: the former provider's suspension is the former issuer's, and so are its late answers
+		status.activate(OTHER_ISSUER, "1.0.00", true);
+		assertEquals("", awaitStatus(directory, "issuer_url", OTHER_ISSUER).path("reason").asText());
+		status.suspended(former, true);
 		status.tokenProvider(current);
-		awaitStatus(directory, "reason", "");
 		status.suspended(former, true);
 		status.set(Channel.OPAMP, null, ChannelState.CONNECTING);
 		assertEquals("", awaitStatus(directory, "opamp", "connecting").path("reason").asText(), "a late refusal");
@@ -273,20 +277,121 @@ class AgentStatusTest {
 		status.suspended(former, false);
 		status.set(Channel.OPAMP, null, ChannelState.WAITING);
 		assertEquals("workspace_suspended", awaitStatus(directory, "opamp", "waiting").path("reason").asText());
+	}
 
+	@Test
+	void aNewIssuerShouldNeverBeConnectedThroughTheFormerClients() {
+		final AgentStatus status = status(new AgentCredentialStore(directory));
+		final Object tunnel = new Object();
+		status.activate(ISSUER, "1.0.00", false);
+		status.enrolled(AGENT_UID);
+		status.set(Channel.OPAMP, null, ChannelState.DISABLED);
+		status.set(Channel.TUNNEL, tunnel, ChannelState.CONNECTED);
+		awaitStatus(directory, "state", "connected");
+
+		// Revoked: the tunnel's socket stays open, nothing reports it
 		status.revoked("The agent credential was refused by Central (invalid_client).");
 		awaitStatus(directory, "state", "revoked");
-		status.tokenProvider(new Object());
-		final JsonNode written = awaitStatus(directory, "state", "enrolled");
+		status.activate(OTHER_ISSUER, "1.0.00", true);
+		JsonNode written = awaitStatus(directory, "issuer_url", OTHER_ISSUER);
+		assertEquals("enrolled", written.path("state").asText());
+		assertEquals("connecting", written.path("tunnel").asText());
+
+		// Connected again once the tunnel registers with the new issuer's token, then moved again
+		status.report(Channel.TUNNEL, tunnel, ChannelState.CONNECTED);
+		awaitStatus(directory, "state", "connected");
+		status.activate(ISSUER, "1.0.00", true);
+		written = awaitStatus(directory, "issuer_url", ISSUER);
+		assertEquals("enrolled", written.path("state").asText());
+		assertEquals("disabled", written.path("opamp").asText());
+	}
+
+	@Test
+	void aStartupFailureShouldBeWrittenOverWhatCentralHadWrittenEvenNotOnTheDiskYet() throws Exception {
+		final AgentCredentialStore store = new AgentCredentialStore(directory);
+		final AgentStatus status = status(store);
+		status.activate(ISSUER, "1.0.00", false);
+		status.enrolling("", "");
+		awaitStatus(directory, "state", "enrolling");
+		// As if the boot failed before the writer wrote it
+		Files.delete(store.statusFile());
+
+		status.startupFailed(new IllegalStateException("The scheduler cannot start."));
+
+		final JsonNode written = read(directory);
+		assertEquals("startup_failed", written.path("state").asText());
+		assertEquals(ISSUER, written.path("issuer_url").asText());
+	}
+
+	@Test
+	void aSuspendedWorkspaceShouldNeverBeConnected() {
+		final AgentStatus status = status(new AgentCredentialStore(directory));
+		final Object provider = new Object();
+		status.activate(ISSUER, "1.0.00", false);
+		status.enrolled(AGENT_UID);
+		status.tokenProvider(provider);
+		status.set(Channel.OPAMP, null, ChannelState.CONNECTED);
+		status.set(Channel.TUNNEL, null, ChannelState.CONNECTED);
+		awaitStatus(directory, "state", "connected");
+
+		// The cached token still valid: both channels stay connected
+		status.suspended(provider, true);
+		assertEquals("enrolled", awaitStatus(directory, "reason", "workspace_suspended").path("state").asText());
+
+		status.suspended(provider, false);
+		assertEquals("connected", awaitStatus(directory, "reason", "").path("state").asText());
+	}
+
+	@Test
+	void aRefusalOrARevocationShouldNeverBeWrittenForOtherSettings() {
+		final AgentStatus status = status(new AgentCredentialStore(directory));
+		status.activate(ISSUER, "1.0.00", false);
+		status.refused(AgentStatus.NO_ENROLLMENT_KEY, "No enrollment key.");
+		awaitStatus(directory, "state", "refused");
+
+		// Central turned off, then back with the refused settings: still refused
+		status.disabled();
+		awaitStatus(directory, "state", "disabled");
+		status.activate(ISSUER, "1.0.00", false);
+		awaitStatus(directory, "state", "refused");
+
+		// Other settings: the enrollment starts again, the former refusal is never written with them
+		status.activate(OTHER_ISSUER, "1.0.00", true);
+		JsonNode written = awaitStatus(directory, "issuer_url", OTHER_ISSUER);
+		assertEquals("enrolling", written.path("state").asText());
 		assertEquals("", written.path("reason").asText());
-		assertEquals("waiting", written.path("opamp").asText());
-		assertEquals(AGENT_UID, written.path("agent_uid").asText());
+
+		status.enrolled(AGENT_UID);
+		status.revoked("The agent credential was refused by Central (invalid_client).");
+		awaitStatus(directory, "state", "revoked");
+		status.activate(ISSUER, "1.0.00", true);
+		written = awaitStatus(directory, "issuer_url", ISSUER);
+		assertEquals("enrolled", written.path("state").asText());
+		assertEquals("", written.path("reason").asText());
+	}
+
+	@Test
+	void nothingShouldBeWrittenOverAStartupFailure() throws Exception {
+		final AgentStatus status = status(new AgentCredentialStore(directory));
+		status.activate(ISSUER, "1.0.00", false);
+		status.enrolled(AGENT_UID);
+		awaitStatus(directory, "state", "enrolled");
+
+		status.startupFailed(new IllegalStateException("The directory watcher cannot start."));
+		awaitStatus(directory, "state", "startup_failed");
+		// A thread the boot started finishes after it
+		status.activate(ISSUER, "1.0.00", false);
+		status.enrolled(AGENT_UID);
+		status.set(Channel.OPAMP, null, ChannelState.CONNECTING);
+		Thread.sleep(200);
+
+		assertEquals("startup_failed", read(directory).path("state").asText());
 	}
 
 	@Test
 	void revokedAndDisabledShouldShowTheChannelsSoAndKeepTheUid() {
 		final AgentStatus status = status(new AgentCredentialStore(directory));
-		status.activate(ISSUER, "1.0.00");
+		status.activate(ISSUER, "1.0.00", false);
 		status.enrolled(AGENT_UID);
 		status.set(Channel.OPAMP, null, ChannelState.CONNECTING);
 
@@ -296,7 +401,7 @@ class AgentStatusTest {
 		assertEquals("disabled", written.path("tunnel").asText());
 		assertEquals(AGENT_UID, written.path("agent_uid").asText());
 
-		status.activate(ISSUER, "1.0.00");
+		status.activate(ISSUER, "1.0.00", false);
 		written = awaitStatus(directory, "state", "enrolled");
 		assertEquals("connecting", written.path("opamp").asText());
 		status.revoked("The agent credential was refused by Central (invalid_client).");
@@ -313,7 +418,7 @@ class AgentStatusTest {
 		final Path security = Files.writeString(directory.resolve("security"), "");
 		final AgentStatus status = status(new AgentCredentialStore(security));
 
-		status.activate(ISSUER, "1.0.00");
+		status.activate(ISSUER, "1.0.00", false);
 		status.enrolling(AgentStatus.CENTRAL_UNREACHABLE, "Central is unreachable.");
 		Thread.sleep(100);
 		status.enrolled(AGENT_UID);
@@ -335,7 +440,7 @@ class AgentStatusTest {
 				Thread.currentThread().interrupt();
 			}
 		}));
-		status.activate(ISSUER, "1.0.00");
+		status.activate(ISSUER, "1.0.00", false);
 		status.enrolling("", "");
 		assertTrue(writing.await(10, TimeUnit.SECONDS));
 
@@ -352,7 +457,7 @@ class AgentStatusTest {
 	@Test
 	void aStartupFailureShouldKeepTheFormerUidAndNeverQuoteTheError() throws Exception {
 		final AgentStatus former = status(new AgentCredentialStore(directory));
-		former.activate(ISSUER, "1.0.00");
+		former.activate(ISSUER, "1.0.00", false);
 		former.enrolled(AGENT_UID);
 		awaitStatus(directory, "state", "enrolled");
 

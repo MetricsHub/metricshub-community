@@ -479,7 +479,7 @@ class CentralTokenProviderTest {
 
 	@Test
 	void aSuspendedWorkspaceShouldBeInTheStatusFileUntilATokenComes() throws Exception {
-		agentStatus.activate(issuer, "1.0.00");
+		agentStatus.activate(issuer, "1.0.00", false);
 		agentStatus.enrolled(AGENT_UID);
 		script.add(new Answer(400, "{\"error\":\"unauthorized_client\"}", null));
 		final CentralTokenProvider provider = provider();

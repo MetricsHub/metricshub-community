@@ -57,7 +57,7 @@ import org.metricshub.agent.security.PasswordEncrypt;
  * until it succeeds.
  * </p>
  * <p>
- * The states: {@code enrolling}, {@code enrolled}, {@code connected} (enrolled, and every channel neither
+ * The states: {@code enrolling}, {@code enrolled}, {@code connected} (enrolled without a reason, and every channel neither
  * {@code disabled} nor {@code no_endpoint} connected), {@code refused}, {@code revoked}, {@code disabled},
  * {@code startup_failed}. The channels: {@code waiting}, {@code connecting}, {@code connected}, {@code disabled},
  * {@code no_endpoint}, {@code stopped}. The reasons, a contract with the installers:
@@ -174,6 +174,8 @@ public final class AgentStatus {
 	// Guarded by lock
 	private boolean active;
 	private boolean disabled;
+	/** The startup failed: {@code startup_failed} is the last write. */
+	private boolean failed;
 	/** {@code null} before the first transition: nothing is written before it. */
 	private String state;
 	private String reason = "";
@@ -226,18 +228,41 @@ public final class AgentStatus {
 	}
 
 	/**
-	 * Central is active: the file is written from now on.
+	 * Central is active: the file is written from now on, unless the startup failed.
 	 *
 	 * @param issuerUrl    the issuer the agent enrolls or authenticates with
 	 * @param agentVersion the version declared at the enrollment
+	 * @param renewed      whether the enrollment starts again (these settings are not those a refusal was about), or
+	 *                     a new issuer or certificate is asked for the tokens: what the former settings' clients and
+	 *                     token provider learnt (connected, suspended, revoked, refused) is not written for these
 	 */
-	void activate(final String issuerUrl, final String agentVersion) {
+	void activate(final String issuerUrl, final String agentVersion, final boolean renewed) {
 		synchronized (lock) {
+			if (failed) {
+				return;
+			}
 			active = true;
 			disabled = false;
 			this.issuerUrl = text(issuerUrl);
 			this.agentVersion = text(agentVersion);
-			publish();
+			if (renewed) {
+				// Connected with the former issuer's token: connected again once a client reports it with these settings
+				channels.replaceAll((channel, value) -> value == ChannelState.CONNECTED ? ChannelState.CONNECTING : value);
+				// Under the coordinator's lock, as the next provider's registration: the former one's late answers are
+				// ignored from now on
+				tokenOwner = null;
+				if (WORKSPACE_SUSPENDED.equals(reason)) {
+					reason = "";
+					message = "";
+				}
+			}
+			if (renewed && REFUSED.equals(state)) {
+				transition(ENROLLING, "", "");
+			} else if (renewed && REVOKED.equals(state)) {
+				transition(ENROLLED, "", "");
+			} else {
+				publish();
+			}
 		}
 	}
 
@@ -288,17 +313,11 @@ public final class AgentStatus {
 	}
 
 	/**
-	 * The agent asks its tokens from a new provider, a reload having moved the issuer or its certificate: what the
-	 * former one learnt (a revoked credential, a suspended workspace) is the former issuer's.
-	 *
-	 * @param owner the provider
+	 * @param owner the token provider the agent asks its tokens from now on: only its answers suspend the workspace
 	 */
 	void tokenProvider(final Object owner) {
 		synchronized (lock) {
 			tokenOwner = owner;
-			if (REVOKED.equals(state) || WORKSPACE_SUSPENDED.equals(reason)) {
-				transition(ENROLLED, "", "");
-			}
 		}
 	}
 
@@ -385,7 +404,7 @@ public final class AgentStatus {
 
 	/**
 	 * Writes {@code startup_failed} at once, the process being about to stop, and nothing after it: when the failure
-	 * is a refusal of the Central configuration, or over a status file or an enrollment file already there. Without
+	 * is a refusal of the Central configuration, or over a status file or an enrollment file already there, or once Central was active in this process. Without
 	 * Central, nothing is created. The agent uid and the issuer of the file it replaces are kept.
 	 *
 	 * @param error why the startup failed
@@ -397,16 +416,21 @@ public final class AgentStatus {
 				refusal = found;
 			}
 		}
+		// The last content Central had this process write, maybe not on the disk yet
+		final Snapshot published;
 		synchronized (lock) {
-			// The background writer stops: this write is the last one
+			// The background writer stops, and no later activation (a thread the boot started) restarts it: this write
+			// is the last one
+			failed = true;
 			active = false;
 			disabled = false;
 			latest = null;
+			published = queued;
 		}
 		synchronized (writeLock) {
 			try {
 				final Path file = store().statusFile();
-				if (refusal == null && !Files.exists(file) && !Files.exists(store.enrollmentFile())) {
+				if (refusal == null && published == null && !Files.exists(file) && !Files.exists(store.enrollmentFile())) {
 					return;
 				}
 				final JsonNode former = former(file);
@@ -416,8 +440,8 @@ public final class AgentStatus {
 						refusal == null ? STARTUP_FAILED : refusal.getReason(),
 						ChannelState.STOPPED.value(),
 						ChannelState.STOPPED.value(),
-						former.path("agent_uid").asText(""),
-						former.path("issuer_url").asText(""),
+						published == null ? former.path("agent_uid").asText("") : published.agentUid(),
+						published == null ? former.path("issuer_url").asText("") : published.issuerUrl(),
 						agentVersionOf(),
 						// Any other message may quote the configuration
 						refusal == null ? "" : refusal.getMessage()
@@ -463,7 +487,8 @@ public final class AgentStatus {
 		}
 		final boolean revoked = REVOKED.equals(state);
 		return new Snapshot(
-			ENROLLED.equals(state) && connected() ? CONNECTED : state,
+			// A reason (a suspended workspace) holds the agent back, however connected its channels still are
+			ENROLLED.equals(state) && reason.isEmpty() && connected() ? CONNECTED : state,
 			reason,
 			revoked ? ChannelState.STOPPED.value() : channels.get(Channel.OPAMP).value(),
 			revoked ? ChannelState.STOPPED.value() : channels.get(Channel.TUNNEL).value(),
