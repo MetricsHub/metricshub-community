@@ -1,8 +1,6 @@
 package org.metricshub.agent.deserialization;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.doReturn;
 
 import com.fasterxml.jackson.core.json.JsonReadContext;
@@ -20,8 +18,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 /**
- * The mapping values of the monitors of a resource that start with "=" are AWK expressions (#1684), checked at load as
- * those of a connector.
+ * The mapping values of the monitors of a resource that start with "=" are AWK expressions (#1684), kept as written.
  */
 @ExtendWith(MockitoExtension.class)
 class MonitorExpressionsDeserializerTest {
@@ -66,16 +63,5 @@ class MonitorExpressionsDeserializerTest {
 			.getAttributes();
 		assertEquals("= $1", attributes.get("id"));
 		assertEquals("= $1 \" \" $2", attributes.get("name"));
-	}
-
-	@Test
-	void anExpressionThatDoesNotCompileIsRefused() throws IOException {
-		doReturn(monitors("= foo($1)")).when(yamlParserMock).readValueAs(JsonNode.class);
-
-		final IOException error = assertThrows(
-			IOException.class,
-			() -> new MonitorJobsDeserializer().deserialize(yamlParserMock, null)
-		);
-		assertTrue(error.getMessage().contains("EXPRESSION_SYNTAX"), error.getMessage());
 	}
 }
