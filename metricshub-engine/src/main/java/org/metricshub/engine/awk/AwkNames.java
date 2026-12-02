@@ -205,7 +205,8 @@ public final class AwkNames {
 		} else if (path.startsWith(AFTER_ALL)) {
 			name = path.substring(AFTER_ALL.length());
 		} else {
-			final int index = path.indexOf(SOURCES);
+			// The last one: a monitor or a tool may be named sources
+			final int index = path.lastIndexOf(SOURCES);
 			if (index < 0) {
 				return null;
 			}

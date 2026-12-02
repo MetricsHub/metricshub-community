@@ -58,6 +58,8 @@ class AwkNamesTest {
 	void textSourceName() {
 		assertEquals("model", AwkNames.textSourceName("${source::monitors.disk.discovery.sources.model}"));
 		assertEquals("info", AwkNames.textSourceName("${source::tools.t.sources.info}"));
+		assertEquals("model", AwkNames.textSourceName("${source::monitors.sources.discovery.sources.model}"));
+		assertEquals("info", AwkNames.textSourceName("${source::tools.sources.sources.info}"));
 		assertEquals("token", AwkNames.textSourceName("${source::beforeAll.token}"));
 		assertEquals("done", AwkNames.textSourceName("${source::afterAll.done}"));
 		assertNull(AwkNames.textSourceName("${source::monitors.disk.discovery.sources.source(1)}"));
