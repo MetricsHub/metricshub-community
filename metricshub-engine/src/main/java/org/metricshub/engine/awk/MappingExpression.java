@@ -70,10 +70,6 @@ public final class MappingExpression {
 		 */
 		REFERENCE,
 		/**
-		 * The value names <code>ENVIRON</code> or <code>SYMTAB</code>
-		 */
-		ENVIRON,
-		/**
 		 * A syntax error
 		 */
 		SYNTAX,
@@ -102,8 +98,6 @@ public final class MappingExpression {
 		 */
 		OTHER
 	}
-
-	private static final Pattern ENVIRON_PATTERN = Pattern.compile("\\b(ENVIRON|SYMTAB)\\b");
 
 	/**
 	 * The start of a whole-value call, up to its opening parenthesis
@@ -165,7 +159,7 @@ public final class MappingExpression {
 	private final String function;
 
 	/**
-	 * The matched word for {@link Problem#ENVIRON}, the Jawk compiler message for a compile failure, <code>null</code>
+	 * The Jawk compiler message for a compile failure, <code>null</code>
 	 * otherwise: connector code, never run-time data
 	 */
 	private final String error;
@@ -269,10 +263,6 @@ public final class MappingExpression {
 	private static MappingExpression compile(final boolean metrics, final String body) {
 		if (AwkNames.holdsReference(body)) {
 			return invalid(Problem.REFERENCE, body, null, null);
-		}
-		final Matcher environ = ENVIRON_PATTERN.matcher(body);
-		if (environ.find()) {
-			return invalid(Problem.ENVIRON, body, null, environ.group(1));
 		}
 
 		final AwkExpression expression;

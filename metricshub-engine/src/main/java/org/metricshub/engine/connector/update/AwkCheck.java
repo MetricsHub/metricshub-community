@@ -215,7 +215,6 @@ final class AwkCheck {
 		if (expression.getKind() == MappingExpression.Kind.INVALID) {
 			switch (expression.getProblem()) {
 				case REFERENCE -> add(NONE, location, Rule.REFERENCE_IN_EXPRESSION, "no reference", "a reference");
-				case ENVIRON -> add(NONE, location, Rule.ENVIRON_IN_EXPRESSION, "no ENVIRON", expression.getError());
 				case METRICS_FUNCTION_OUTSIDE_METRICS ->
 					add(
 						NONE,

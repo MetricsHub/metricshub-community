@@ -110,8 +110,6 @@ public record ContentTypeFinding(
 		REFERENCE_IN_EXPRESSION(
 			"write the name of the constant, the connector variable or the text source, without ${...}"
 		),
-		/** <code>ENVIRON</code> or <code>SYMTAB</code> in a mapping expression. */
-		ENVIRON_IN_EXPRESSION("the environment of the agent is not readable"),
 		/** The name of a constant that holds a reference, used in AWK. */
 		CONSTANT_HOLDS_REFERENCE("use ${constant::NAME} in a text: a constant that holds a reference has no AWK name"),
 		/** A constant or a connector variable named like an AWK keyword, built-in function or special variable. */

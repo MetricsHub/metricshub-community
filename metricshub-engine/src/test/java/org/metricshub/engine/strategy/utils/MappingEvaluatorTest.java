@@ -326,6 +326,23 @@ class MappingEvaluatorTest {
 	}
 
 	@Test
+	void environmentIsEmpty() {
+		// the sandbox of Jawk keeps ENVIRON empty, also when it is reached through SYMTAB
+		// evaluated in key order: count, path, symtab
+		final MappingEvaluator evaluator = evaluator(
+			attributes(
+				"count",
+				"= length(ENVIRON)",
+				"path",
+				"= \"[\" ENVIRON[\"PATH\"] \"]\"",
+				"symtab",
+				"= length(SYMTAB[\"ENVIRON\"])"
+			)
+		);
+		assertEquals(Map.of("count", "0", "path", "[]", "symtab", "0"), attributesOf(evaluator, "x"));
+	}
+
+	@Test
 	void emptyAndInvalidExpressions() throws Exception {
 		final MappingEvaluator evaluator = evaluator(attributes("e", "= # todo", "f", "= foo($1)", "g", "="));
 		final String logs = logsOf(() -> {

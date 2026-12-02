@@ -83,13 +83,6 @@ class MappingExpressionTest {
 	}
 
 	@Test
-	void environmentIsRefused() {
-		assertInvalid(false, "= ENVIRON[\"PATH\"]", Problem.ENVIRON);
-		assertInvalid(false, "= length(SYMTAB[\"ENV\" \"IRON\"])", Problem.ENVIRON);
-		assertEquals("SYMTAB", MappingExpression.of(false, "= length(SYMTAB[\"ENV\" \"IRON\"])").getError());
-	}
-
-	@Test
 	void trailingWhitespaceIsIgnored() {
 		// The line feed a YAML block scalar (| or >) keeps
 		final MappingExpression field = MappingExpression.of(true, "= $1\n");

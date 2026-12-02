@@ -302,20 +302,13 @@ class AwkCheckTest {
 	}
 
 	@Test
-	void environAndSymtab() throws IOException {
-		final List<ContentTypeFinding> findings = check(parse(discovery("""
+	void environAndSymtabLeftToTheSandbox() throws IOException {
+		assertEquals(List.of(), check(parse(discovery("""
 			attributes:
 			  id: $1
 			  a: = ENVIRON["PATH"]
-			  b: = length(SYMTAB["ENV" "IRON"])
-			""")));
-		assertEquals(
-			Set.of(
-				"ENVIRON_IN_EXPRESSION " + MAPPING + "attributes.a ENVIRON",
-				"ENVIRON_IN_EXPRESSION " + MAPPING + "attributes.b SYMTAB"
-			),
-			lines(findings)
-		);
+			  b: = length(SYMTAB["ENVIRON"])
+			"""))));
 	}
 
 	@Test

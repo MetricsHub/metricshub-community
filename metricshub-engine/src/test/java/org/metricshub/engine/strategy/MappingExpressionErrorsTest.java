@@ -65,13 +65,12 @@ class MappingExpressionErrorsTest {
 				"REFERENCE_IN_EXPRESSION " + MAPPING + "attributes.size",
 				"MONITOR_FUNCTION_OUTSIDE_METRICS " + MAPPING + "attributes.speed",
 				"EXPRESSION_UNKNOWN_NAME " + MAPPING + "attributes.model",
-				"ENVIRON_IN_EXPRESSION " + MAPPING + "attributes.path",
 				"REFERENCE_IN_EXPRESSION " + MAPPING + "attributes.ref",
 				"STATE_FUNCTION_NOT_WHOLE_VALUE " + MAPPING + "metrics.disk.energy"
 			),
 			findings
 		);
-		assertEquals(6, ContentTypeCheck.check(connector, BAD_CONNECTOR_ID).size());
+		assertEquals(5, ContentTypeCheck.check(connector, BAD_CONNECTOR_ID).size());
 	}
 
 	@Test
