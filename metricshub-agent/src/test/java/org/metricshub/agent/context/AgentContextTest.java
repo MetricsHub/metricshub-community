@@ -414,14 +414,21 @@ class AgentContextTest {
 			otel/alpha:
 			  otel.exporter.otlp.metrics.protocol: http/protobuf
 			  otel.exporter.otlp.metrics.timeout: 5s
+			  otel.exporter.otlp.metrics.endpoint: HTTPS://collector.example.com:4318/v1/metrics
+			  otel.exporter.otlp.metrics.headers: X-Token=${env::METRICSHUB_TEST_UNSET_TOKEN:-x}
 			""", AgentConfig.class);
 		assertEquals(List.of("otel/zeta", "otel/alpha"), List.copyOf(config.getOtelDestinations().keySet()));
+		// Kept as read: the startup substitutes the merged configuration once, before it is read, never twice
 		assertEquals(
 			Map.of(
 				OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_PROTOCOL,
 				"http/protobuf",
 				OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_TIMEOUT,
-				"5s"
+				"5s",
+				OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT,
+				"HTTPS://collector.example.com:4318/v1/metrics",
+				OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_HEADERS,
+				"X-Token=${env::METRICSHUB_TEST_UNSET_TOKEN:-x}"
 			),
 			config.getOtelDestinations().get("otel/alpha")
 		);

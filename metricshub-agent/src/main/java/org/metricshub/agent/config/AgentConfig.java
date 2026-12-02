@@ -36,6 +36,7 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.LongSupplier;
@@ -261,13 +262,17 @@ public class AgentConfig {
 		if (value == null || !value.isValueNode() || value.isNull()) {
 			throw new IllegalArgumentException("%s.%s must be a value.".formatted(block, key));
 		}
-		// As at startup, where the merged configuration is substituted before it is read: the web UI validates a file as written
-		final String text = new EnvironmentProcessor().performEnvReplacements(value.asText()).trim();
+		final String setting = value.asText().trim();
+		// Checked as substituted, as at startup where the merged configuration is substituted before it is read: the web
+		// UI validates a file as written. Kept as read: substituted once, never twice
+		final String text = new EnvironmentProcessor().performEnvReplacements(setting);
 		final boolean valid = switch (key) {
 			case OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_PROTOCOL -> OTEL_DESTINATION_PROTOCOLS.contains(text);
-			// Without a scheme, the client prepends https://; any other scheme would be read as a host
-			case OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT ->
-				!text.contains("://") || text.startsWith("http://") || text.startsWith("https://");
+			// Without a scheme, the client prepends https://; any other scheme would be read as a host. Schemes ignore case
+			case OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT -> {
+				final String lowerCase = text.toLowerCase(Locale.ROOT);
+				yield !lowerCase.contains("://") || lowerCase.startsWith("http://") || lowerCase.startsWith("https://");
+			}
 			// name=value pairs separated by commas, each name a valid header name: a pair without '=' is never dropped
 			case OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_HEADERS ->
 				Arrays.stream(text.split(","))
@@ -291,7 +296,7 @@ public class AgentConfig {
 					: "%s.%s: invalid value '%s'.".formatted(block, key, text)
 			);
 		}
-		return text;
+		return setting;
 	}
 
 	/**
