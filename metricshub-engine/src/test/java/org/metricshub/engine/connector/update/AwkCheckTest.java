@@ -234,6 +234,8 @@ class AwkCheckTest {
 			  j: |-
 			    = accumulate($2, # the inbound total
 			      "in") # its id
+			  k: '= rate($1 ~ /a,b/ ? $2 : $3, "counter")'
+			  l: '= rate($1 ~ /[[:alpha:]/,]/ ? $2 : $3, "alpha")'
 			""")));
 		assertEquals(
 			Set.of(
@@ -359,6 +361,7 @@ class AwkCheckTest {
 			  j: = ($ spaced = 2) spaced
 			  k: = (nested[parts[1]] = 2) nested[$1]
 			  l: '= missing[1] # split("x", missing)'
+			  m: '= ($1 ~ /ghost = 1/) ghost'
 			""")));
 		final String unknown = "EXPRESSION_UNKNOWN_NAME " + MAPPING + "attributes.";
 		assertEquals(
@@ -369,7 +372,8 @@ class AwkCheckTest {
 				unknown + "h 'used'",
 				unknown + "i 'documented'",
 				unknown + "j 'spaced'",
-				unknown + "l 'missing'"
+				unknown + "l 'missing'",
+				unknown + "m 'ghost'"
 			),
 			lines(findings)
 		);

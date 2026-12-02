@@ -232,10 +232,8 @@ final class AwkCheck {
 	 * metrics: a text in quotes, the key of the metric when omitted, used once per function in the monitor job (its
 	 * discovery and its collect write the same monitor). A legacy <code>rate(...)</code> or
 	 * <code>fakeCounter(...)</code> value takes its key as id: an expression may not reuse it, legacy values may share
-	 * it as they do today.
-	 * <p>
-	 * ponytail: a text scan, a parenthesis or a comma in a regex literal of the call confuses it. Read the calls from
-	 * Jawk if that ever matters.
+	 * it as they do today. A text scan of {@link MappingExpression#code(String)}: the literals and the comments are
+	 * masked.
 	 */
 	private void checkStateIds(final String prefix, final Map<String, String> metrics, final Map<String, Boolean> used) {
 		if (metrics == null) {
@@ -418,10 +416,7 @@ final class AwkCheck {
 	/**
 	 * Whether the expression assigns the name, or an element of it (one level of nested subscripts):
 	 * <code>=</code>, an operator-assignment, <code>++</code> or <code>--</code>; <code>$name = ...</code> assigns a
-	 * field. A text test, outside the string literals and the comments.
-	 * <p>
-	 * ponytail: a regex literal holding <code>name =</code> counts as an assignment, so a misspelled name used beside
-	 * it is not reported; read the lvalues from Jawk if that ever matters.
+	 * field. A text test, outside the literals and the comments.
 	 */
 	private static boolean assigns(final String body, final String name) {
 		final String quoted = Pattern.quote(name);

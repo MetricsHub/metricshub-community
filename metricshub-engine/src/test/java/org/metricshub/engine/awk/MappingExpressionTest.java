@@ -200,6 +200,26 @@ class MappingExpressionTest {
 		assertEquals("\"_____\" $3", MappingExpression.code("\"a\\\"$1\" $3"));
 		// A quote in a comment opens no literal: the next line is code
 		assertEquals("$1 ?          \n rate($2)", MappingExpression.code("$1 ? # 3.5\" in\n rate($2)"));
+		// A regex literal where an operand is expected; a division after an operand
+		assertEquals("$1 ~ /______/ ? $2 : $3", MappingExpression.code("$1 ~ /a,b\"#$/ ? $2 : $3"));
+		assertEquals("rate(/___/ ? 1 : 0, \"_\")", MappingExpression.code("rate(/a,b/ ? 1 : 0, \"c\")"));
+		// A "/" in a bracket expression or escaped does not end the regex
+		assertEquals("/______/", MappingExpression.code("/[/]\\/x/"));
+		// A "]" right after "[" or "[^", and the "]" of [:alpha:], do not end the bracket expression
+		assertEquals("/_____/ $1", MappingExpression.code("/[]/]+/ $1"));
+		assertEquals("/_____/ $1", MappingExpression.code("/[^]/]/ $1"));
+		assertEquals("/_____________/ $1", MappingExpression.code("/[[:alpha:]/]+/ $1"));
+		// A line continuation before a division
+		assertEquals("rate($3 \\\n  / 1024, \"_\")", MappingExpression.code("rate($3 \\\n  / 1024, \"x\")"));
+		assertEquals("$3 \\\r\n / 2", MappingExpression.code("$3 \\\r\n / 2"));
+		for (final String division : new String[] {
+			"a / 2 / b",
+			"(a) / 2 / (b)",
+			"x[1] / 2 / 3",
+			"i++ / 2 / 3",
+			"\"_\" / 2 / 3" }) {
+			assertEquals(division, MappingExpression.code(division));
+		}
 	}
 
 	@Test

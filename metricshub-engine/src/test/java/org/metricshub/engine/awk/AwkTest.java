@@ -72,6 +72,23 @@ class AwkTest {
 		assertThrows(AwkException.class, () -> AwkExecutor.evalAwk("system(\"echo x\")", ""));
 	}
 
+	@Test
+	void testProgramCacheKeyedByFunctions() throws AwkException {
+		// Compiled first by an engine of the awk sources, then refused by the engine of the computes, which lacks the
+		// function
+		final String script = "BEGIN { executeHttpRequest(a) }";
+		final io.jawk.Awk sourceEngine = AwkExecutor.newAwk(null, MetricsHubExtensionForJawk.builder().build());
+		assertNotNull(AwkExecutor.compile(script, sourceEngine));
+		assertThrows(AwkException.class, () -> AwkExecutor.compile(script, AwkExecutor.getUtilityEngine()));
+		// Another engine with the same functions reuses the program
+		assertTrue(
+			AwkExecutor.compile(script, sourceEngine) == AwkExecutor.compile(
+				script,
+				AwkExecutor.newAwk(null, MetricsHubExtensionForJawk.builder().build())
+			)
+		);
+	}
+
 	/**
 	 * A script that exits with a code other than 0 fails with its code (#1672), whatever its output type: its error is
 	 * what the <code>exitCodes</code> of its source or compute say of that code. <code>exit</code> and

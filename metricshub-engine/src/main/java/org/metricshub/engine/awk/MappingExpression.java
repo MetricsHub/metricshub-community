@@ -263,41 +263,77 @@ public final class MappingExpression {
 	}
 
 	/**
-	 * The code of the expression, for the text checks: the characters of its string literals, quotes excluded, are
-	 * replaced by <code>_</code> and its comments by spaces, in one pass, so a <code>"</code> in a comment or a
-	 * <code>#</code> in a literal is read as AWK reads it. The positions are kept.
-	 * <p>
-	 * ponytail: a regex literal is read as code, a <code>"</code> or a <code>#</code> in it misleads the scan.
+	 * The code of the expression, for the text checks: the characters of its string literals and its regex literals,
+	 * delimiters excluded, are replaced by <code>_</code> and its comments by spaces, in one pass, so a <code>"</code>
+	 * in a comment, a <code>#</code> in a literal or a <code>,</code> in a regex is read as AWK reads it. A
+	 * <code>/</code> starts a regex where an operand is expected, and divides after an operand (a name, a number,
+	 * <code>)</code>, <code>]</code>, a literal, <code>x++</code>). The positions are kept.
 	 *
 	 * @param body The expression
-	 * @return the expression with its string literals and its comments masked
+	 * @return the expression with its literals and its comments masked
 	 */
 	public static String code(final String body) {
 		final StringBuilder code = new StringBuilder(body);
-		boolean literal = false;
-		boolean comment = false;
+		// What the character is in: 'c' code, '"' a string literal, '/' a regex literal, '#' a comment
+		char in = 'c';
+		// In a bracket expression of a regex, where "/" does not end it
+		boolean bracket = false;
+		// Whether the code before ends with an operand
+		boolean operand = false;
 		for (int i = 0; i < code.length(); i++) {
 			final char c = code.charAt(i);
-			if (comment) {
+			if (in == '#') {
 				if (c == '\n') {
-					comment = false;
+					in = 'c';
 				} else {
 					code.setCharAt(i, ' ');
 				}
-			} else if (literal) {
-				if (c == '"') {
-					literal = false;
+			} else if (in != 'c') {
+				if (c == in && !bracket) {
+					in = 'c';
+					operand = true;
 				} else {
 					code.setCharAt(i, '_');
 					if (c == '\\' && i + 1 < code.length()) {
 						code.setCharAt(++i, '_');
+					} else if (in == '/' && !bracket && c == '[') {
+						// As Jawk reads it: a "]" right after "[" or "[^" is a character of the bracket expression
+						bracket = true;
+						if (i + 1 < code.length() && code.charAt(i + 1) == '^') {
+							code.setCharAt(++i, '_');
+						}
+						if (i + 1 < code.length() && code.charAt(i + 1) == ']') {
+							code.setCharAt(++i, '_');
+						}
+					} else if (bracket && c == '[' && i + 1 < code.length() && ":.=".indexOf(code.charAt(i + 1)) >= 0) {
+						// [:alpha:], [.x.] and [=e=] end at their own "]", inside the bracket expression
+						final int end = code.indexOf(code.charAt(i + 1) + "]", i + 2);
+						if (end >= 0) {
+							for (int j = i + 1; j <= end + 1; j++) {
+								code.setCharAt(j, '_');
+							}
+							i = end + 1;
+						}
+					} else if (c == ']') {
+						bracket = false;
 					}
 				}
-			} else if (c == '"') {
-				literal = true;
+			} else if (c == '"' || (c == '/' && !operand)) {
+				in = c;
+				bracket = false;
 			} else if (c == '#') {
-				comment = true;
+				in = '#';
 				code.setCharAt(i, ' ');
+			} else if ((c == '+' || c == '-') && operand && i + 1 < code.length() && code.charAt(i + 1) == c) {
+				// x++ and x-- end an operand
+				i++;
+			} else if (c == '\\' && code.indexOf("\n", i + 1) == i + 1) {
+				// A line continuation is white space
+				i++;
+			} else if (c == '\\' && code.indexOf("\r\n", i + 1) == i + 1) {
+				i += 2;
+			} else if (!Character.isWhitespace(c)) {
+				operand = Character.isLetterOrDigit(c) || c == '_' || c == '.' || c == ')' || c == ']';
 			}
 		}
 		return code.toString();

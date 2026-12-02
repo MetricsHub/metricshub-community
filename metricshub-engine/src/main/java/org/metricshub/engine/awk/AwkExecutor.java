@@ -36,9 +36,12 @@ import io.jawk.util.AwkSettings;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeSet;
+import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
@@ -48,6 +51,13 @@ import lombok.NoArgsConstructor;
  */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public class AwkExecutor {
+
+	/**
+	 * The function names of each engine built by {@link #newAwk(String, JawkExtension...)}: a program is cached under
+	 * the functions of the engine that compiled it, so an engine never runs a program compiled with functions it does
+	 * not have. Declared first: the engines below are built during the class initialization.
+	 */
+	private static final Map<Awk, String> ENGINE_FUNCTIONS = Collections.synchronizedMap(new WeakHashMap<>());
 
 	/**
 	 * Standard Jawk instance, with the MetricsHub utility extension and the gawk functions
@@ -65,7 +75,8 @@ public class AwkExecutor {
 	private static final Awk AWK_FOR_EVAL = newAwk(EVAL_FIELD_SEPARATOR);
 
 	/**
-	 * Map of the scripts that have already been compiled to intermediate code
+	 * Map of the scripts that have already been compiled to intermediate code, keyed by the functions of the engine and
+	 * the script
 	 */
 	private static final ConcurrentHashMap<String, AwkProgram> PROGRAM_CACHE = new ConcurrentHashMap<>();
 
@@ -93,7 +104,11 @@ public class AwkExecutor {
 		final List<JawkExtension> all = new ArrayList<>(Arrays.asList(extensions));
 		all.add(UtilityExtensionForJawk.INSTANCE);
 		all.add(new GawkExtension());
-		return new SandboxedAwk(all, newAwkSettings(fieldSeparator));
+		final Awk awk = new SandboxedAwk(all, newAwkSettings(fieldSeparator));
+		final TreeSet<String> functions = new TreeSet<>();
+		all.forEach(extension -> functions.addAll(extension.getExtensionFunctions().keySet()));
+		ENGINE_FUNCTIONS.put(awk, String.join(",", functions));
+		return awk;
 	}
 
 	/**
@@ -119,7 +134,8 @@ public class AwkExecutor {
 
 	/**
 	 * Compiles the specified script into an {@link AwkProgram}, through the cache of the compiled scripts: the program
-	 * a later run of the same script uses.
+	 * a later run of the same script, on an engine with the same functions, uses. An engine not built by
+	 * {@link #newAwk(String, JawkExtension...)} compiles without the cache.
 	 *
 	 * @param awkScript Script to compile
 	 * @param awkEngine The Awk engine used to compile the script
@@ -130,10 +146,14 @@ public class AwkExecutor {
 		// We're using our ConcurrentHashMap to cache the intermediate
 		// code, so we don't "compile" it every time.
 		// This saves a lot of CPU.
+		final String functions = ENGINE_FUNCTIONS.get(awkEngine);
 		try {
-			return PROGRAM_CACHE.computeIfAbsent(awkScript, code -> {
+			if (functions == null) {
+				return awkEngine.compile(awkScript);
+			}
+			return PROGRAM_CACHE.computeIfAbsent(functions + '\n' + awkScript, key -> {
 				try {
-					return awkEngine.compile(code);
+					return awkEngine.compile(awkScript);
 				} catch (IOException e) {
 					// Throw a RuntimeException so the e.getMessage() can be passed
 					// through the call stack
