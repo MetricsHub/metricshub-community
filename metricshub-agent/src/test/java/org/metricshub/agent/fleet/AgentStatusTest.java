@@ -297,13 +297,20 @@ class AgentStatusTest {
 		assertEquals("enrolled", written.path("state").asText());
 		assertEquals("connecting", written.path("tunnel").asText());
 
-		// Connected again once the tunnel registers with the new issuer's token, then moved again
+		// The former tunnel registers again before its supervisor replaced it: not the new settings' client
 		status.report(Channel.TUNNEL, tunnel, ChannelState.CONNECTED);
+		status.set(Channel.OPAMP, null, ChannelState.NO_ENDPOINT);
+		assertEquals("connecting", awaitStatus(directory, "opamp", "no_endpoint").path("tunnel").asText());
+
+		// Connected again once the replacement registers, then moved again
+		final Object replacement = new Object();
+		status.set(Channel.TUNNEL, replacement, ChannelState.CONNECTING);
+		status.report(Channel.TUNNEL, replacement, ChannelState.CONNECTED);
 		awaitStatus(directory, "state", "connected");
 		status.activate(ISSUER, "1.0.00", true);
 		written = awaitStatus(directory, "issuer_url", ISSUER);
 		assertEquals("enrolled", written.path("state").asText());
-		assertEquals("disabled", written.path("opamp").asText());
+		assertEquals("no_endpoint", written.path("opamp").asText());
 	}
 
 	@Test
@@ -327,16 +334,25 @@ class AgentStatusTest {
 	void aSuspendedWorkspaceShouldNeverBeConnected() {
 		final AgentStatus status = status(new AgentCredentialStore(directory));
 		final Object provider = new Object();
+		final Object tunnel = new Object();
 		status.activate(ISSUER, "1.0.00", false);
 		status.enrolled(AGENT_UID);
 		status.tokenProvider(provider);
 		status.set(Channel.OPAMP, null, ChannelState.CONNECTED);
-		status.set(Channel.TUNNEL, null, ChannelState.CONNECTED);
+		status.set(Channel.TUNNEL, tunnel, ChannelState.CONNECTED);
 		awaitStatus(directory, "state", "connected");
 
 		// The cached token still valid: both channels stay connected
 		status.suspended(provider, true);
 		assertEquals("enrolled", awaitStatus(directory, "reason", "workspace_suspended").path("state").asText());
+
+		// Superseded meanwhile, then registered again: the workspace is still suspended
+		status.superseded(tunnel);
+		awaitStatus(directory, "tunnel", "connecting");
+		status.report(Channel.TUNNEL, tunnel, ChannelState.CONNECTED);
+		final JsonNode written = awaitStatus(directory, "tunnel", "connected");
+		assertEquals("enrolled", written.path("state").asText());
+		assertEquals("workspace_suspended", written.path("reason").asText());
 
 		status.suspended(provider, false);
 		assertEquals("connected", awaitStatus(directory, "reason", "").path("state").asText());

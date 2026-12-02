@@ -246,8 +246,10 @@ public final class AgentStatus {
 			this.issuerUrl = text(issuerUrl);
 			this.agentVersion = text(agentVersion);
 			if (renewed) {
-				// Connected with the former issuer's token: connected again once a client reports it with these settings
+				// Connected with the former issuer's token: connected again once a client built for these settings reports
+				// it, each supervisor replacing its client (the issuer, the certificate or the key moved) with set()
 				channels.replaceAll((channel, value) -> value == ChannelState.CONNECTED ? ChannelState.CONNECTING : value);
+				owners.clear();
 				// Under the coordinator's lock, as the next provider's registration: the former one's late answers are
 				// ignored from now on
 				tokenOwner = null;
@@ -394,7 +396,8 @@ public final class AgentStatus {
 				return;
 			}
 			channels.put(Channel.TUNNEL, ChannelState.CONNECTING);
-			if (ENROLLED.equals(state)) {
+			// A suspended workspace stays the reason: only a token Central answers clears it
+			if (ENROLLED.equals(state) && reason.isEmpty()) {
 				reason = SUPERSEDED;
 				message = "Another agent instance registered with the same agent uid: the tunnel reconnects.";
 			}
