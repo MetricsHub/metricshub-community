@@ -1,0 +1,31 @@
+<assembly xmlns="http://maven.apache.org/ASSEMBLY/2.1.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/ASSEMBLY/2.1.0 http://maven.apache.org/xsd/assembly-2.1.0.xsd">
+	<id>config-example</id>
+	<formats>
+		<format>zip</format>
+	</formats>
+
+	<includeBaseDirectory>false</includeBaseDirectory>
+
+	<fileSets>
+
+		<!-- The configuration examples, also unpacked by MetricsHub Enterprise, which replaces its edition's blocks -->
+		<fileSet>
+			<directory>src/main/resources/linux/config/example</directory>
+			<outputDirectory>/linux</outputDirectory>
+			<fileMode>0644</fileMode>
+			<lineEnding>unix</lineEnding>
+			<filtered>false</filtered>
+		</fileSet>
+
+		<fileSet>
+			<directory>src/main/resources/windows/config/example</directory>
+			<outputDirectory>/windows</outputDirectory>
+			<fileMode>0644</fileMode>
+			<!-- Enterprise replaces lines: one line ending whatever the checkout -->
+			<lineEnding>unix</lineEnding>
+			<filtered>false</filtered>
+		</fileSet>
+
+	</fileSets>
+
+</assembly>
