@@ -31,6 +31,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonSetter;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
+import java.net.URL;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -344,12 +345,13 @@ public class AgentConfig {
 
 	/**
 	 * @param endpoint an endpoint
-	 * @return whether the client would send requests to it, as written: never with user information, which neither
-	 *         client sends
+	 * @return whether the client would send requests to it, as written: never with user information or a fragment,
+	 *         which neither client sends
 	 */
 	private static boolean isValidEndpoint(final String endpoint) {
 		try {
-			return AbstractOtelClient.toUrl(endpoint).getUserInfo() == null;
+			final URL url = AbstractOtelClient.toUrl(endpoint);
+			return url.getUserInfo() == null && url.getRef() == null;
 		} catch (IllegalStateException e) {
 			return false;
 		}

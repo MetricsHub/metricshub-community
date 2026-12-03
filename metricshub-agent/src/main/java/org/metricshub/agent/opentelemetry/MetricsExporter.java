@@ -34,7 +34,9 @@ import java.net.URL;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 import lombok.Builder;
@@ -62,6 +64,9 @@ import org.metricshub.engine.deserialization.TimeDeserializer;
 @Slf4j
 @Builder(setterPrefix = "with")
 public class MetricsExporter {
+
+	/** The headers the gRPC transport drops before sending, in lower case: refused for an {@code otel/<id>} block. */
+	private static final Set<String> GRPC_DROPPED_HEADERS = Set.of("content-type", "te", "user-agent");
 
 	@Getter
 	@Singular
@@ -322,12 +327,18 @@ public class MetricsExporter {
 				if (!OtelConfigConstants.HTTP_PROTOBUF.equals(protocol)) {
 					final URL url = AbstractOtelClient.toUrl(endpoint);
 					// gRPC targets a host and a port: the channel would drop the rest, a credential in it included. User
-					// information is refused for every protocol when the block is read
-					if (
-						url.getQuery() != null || url.getRef() != null || !(url.getPath().isEmpty() || "/".equals(url.getPath()))
-					) {
+					// information and a fragment are refused for every protocol when the block is read
+					if (url.getQuery() != null || !(url.getPath().isEmpty() || "/".equals(url.getPath()))) {
 						throw new IllegalArgumentException("a gRPC endpoint is a host and a port, without a path or a query");
 					}
+					// The gRPC transport drops these headers before sending (grpc-netty Utils.convertClientHeaders)
+					headers.keySet()
+						.stream()
+						.filter(header -> GRPC_DROPPED_HEADERS.contains(header.toLowerCase(Locale.ROOT)))
+						.findFirst()
+						.ifPresent(header -> {
+							throw new IllegalArgumentException("the gRPC transport never sends the header %s".formatted(header));
+						});
 				}
 				client = OtelConfigConstants.HTTP_PROTOBUF.equals(protocol)
 					? HttpProtobufClient.builder()
