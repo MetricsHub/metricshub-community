@@ -216,6 +216,7 @@ jobs:
       deployDockerHub: ${{ inputs.pushToDockerHub }}
       debRepository: apt-releases-public
       rpmRepository: rpm-releases-public
+      msiRepository: msi-releases-public
       version: ${{ needs.release.outputs.version }}
     secrets: inherit
 

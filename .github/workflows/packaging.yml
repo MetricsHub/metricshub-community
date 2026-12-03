@@ -45,6 +45,11 @@ on:
         description: "YUM repository to push the .rpm package to"
         required: false
         default: 'rpm-staging-public'
+      msiRepository:
+        type: string
+        description: "Raw repository to push the signed .msi package to (none: not pushed, there is no staging repository)"
+        required: false
+        default: ''
       version:
         type: string
         description: "Project Packaging Version"
@@ -445,6 +450,21 @@ jobs:
           --storepass ${{ steps.get_access_token.outputs.token }} ^
           --tsaurl http://timestamp.digicert.com ^
           --alias ${{ secrets.AZURE_VAULT_ALIAS }} packages/*.msi
+
+    - name: Upload MSI Package to Raw Repository in Sonatype Nexus
+      if: ${{ inputs.deploy && inputs.msiRepository != '' }}
+      shell: bash
+      run: |
+        for file in packages/metricshub-community-*.msi; do
+          echo "Uploading $file to raw repository ${REPO_NAME}..."
+          curl --fail-with-body -u "${REPO_METRICSHUB_USERNAME}:${REPO_METRICSHUB_TOKEN}" \
+            --upload-file "$file" \
+            "https://repo.metricshub.com/repository/${REPO_NAME}/$(basename "$file")"
+        done
+      env:
+        REPO_METRICSHUB_USERNAME: ${{ secrets.REPO_METRICSHUB_USERNAME }}
+        REPO_METRICSHUB_TOKEN: ${{ secrets.REPO_METRICSHUB_TOKEN }}
+        REPO_NAME: ${{ inputs.msiRepository }}
 
     - name: Create Windows ZIP Archive
       shell: pwsh
