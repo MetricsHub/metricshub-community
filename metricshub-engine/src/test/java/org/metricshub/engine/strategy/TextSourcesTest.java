@@ -169,13 +169,14 @@ class TextSourcesTest {
 			new ArrayList<>()
 		);
 
-		// No final line feed; a table, an unnameable source, a failed source and a failed compute are absent
-		assertEquals(List.of("model", "empty", "seen", "last"), List.copyOf(textSources.keySet()));
+		// No final line feed; a table, a source whose name is not an identifier, a failed source and a failed compute
+		// are absent; an AWK name (log) is the developer's business
+		assertEquals(List.of("model", "log", "empty", "seen", "last"), List.copyOf(textSources.keySet()));
 		assertEquals("X1", textSources.get("model"));
 		assertEquals("", textSources.get("empty"));
 		assertEquals("Z", textSources.get("last"));
 		// The awk source saw the texts that ran before it
-		assertEquals("{model=X1, empty=}", textSources.get("seen"));
+		assertEquals("{model=X1, log=two, empty=}", textSources.get("seen"));
 		assertThrows(UnsupportedOperationException.class, () -> textSources.put("x", "y"));
 	}
 

@@ -538,8 +538,10 @@ public class ContentTypeCheck {
 			add(NONE, location, Rule.TABLE_MAPPING_WITHOUT_SOURCE, "a source", NONE);
 		}
 		walk(toTree(task.getMapping()), "", (field, value) -> {
-			// An expression (= ...) is AWK: no reference, and a "$1" may be in a string literal
+			// An expression (= ...) is AWK: no reference, and a "$1" may be in a string literal. It is compiled now, at
+			// load, not when a job first evaluates it
 			if (isSectionField(field) && MappingExpression.isExpression(value)) {
+				MappingExpression.of(value);
 				return;
 			}
 			// What the mapping reads as a column: $0 too, anywhere

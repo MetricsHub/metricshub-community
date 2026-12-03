@@ -59,7 +59,7 @@ import org.metricshub.engine.telemetry.TelemetryManager;
  * <p>
  * A value that has no value (a function that cannot answer, a failed evaluation, an invalid or empty expression) is
  * left out of the result, except under <code>conditionalCollection</code> where it is the empty text. The logs never
- * hold a cell, a text source, a connector value or an exception message.
+ * hold a cell, a text source or a connector value: only the compile message of an expression, which is connector code.
  */
 @Slf4j
 public class MappingEvaluator {
@@ -91,8 +91,6 @@ public class MappingEvaluator {
 			this.yamlName = yamlName;
 		}
 	}
-
-	private static final String FIELD_SEPARATOR = ";";
 
 	private static final GawkExtension GAWK = new GawkExtension();
 
@@ -132,7 +130,7 @@ public class MappingEvaluator {
 			if (values != null) {
 				values.forEach((key, value) -> {
 					if (MappingExpression.isExpression(value)) {
-						final MappingExpression expression = MappingExpression.of(section == Section.METRICS, value);
+						final MappingExpression expression = MappingExpression.of(value);
 						sectionExpressions.add(Map.entry(key, expression));
 						if (expression.getKind() == Kind.EVAL) {
 							referencedNames.addAll(expression.getReferencedNames());
@@ -154,13 +152,12 @@ public class MappingEvaluator {
 				.legacyTextParameters(withoutExpressions(mapping.getLegacyTextParameters()))
 				.build();
 
-		if (!referencedNames.isEmpty()) {
-			AwkNames.values(connector.getConstants(), connector.getVariableValues(), textSources).forEach((name, value) -> {
-				if (referencedNames.contains(name)) {
-					injected.put(name, value);
-				}
-			});
-		}
+		referencedNames.forEach(name -> {
+			final String value = AwkNames.value(name, connector.getConstants(), connector.getVariableValues(), textSources);
+			if (value != null) {
+				injected.put(name, value);
+			}
+		});
 	}
 
 	/**
@@ -220,18 +217,16 @@ public class MappingEvaluator {
 				text = expression.getConstantText();
 				break;
 			case EVAL:
-				extension.prepare(section == Section.ATTRIBUTES ? null : monitor, key);
+				extension.prepare(section == Section.METRICS ? monitor : null, key);
 				try {
-					text = MappingExpression.toText(
-						avm().eval(expression.getExpression(), TableInputSource.ofRow(row, FIELD_SEPARATOR))
-					);
+					text = MappingExpression.toText(avm().eval(expression.getExpression(), new TableInputSource(List.of(row))));
 				} catch (Exception e) {
 					logFailure(section, key, e);
 					return null;
 				}
 				break;
 			default:
-				warnOnce(section, key, "is an invalid expression (" + expression.getProblem() + "): it has no value");
+				warnOnce(section, key, "does not compile (" + expression.getError() + "): it has no value");
 				return null;
 		}
 		if (text == null) {
@@ -245,7 +240,7 @@ public class MappingEvaluator {
 	 */
 	private AVM avm() {
 		if (avm == null) {
-			final AwkSettings settings = AwkExecutor.newAwkSettings(FIELD_SEPARATOR);
+			final AwkSettings settings = AwkExecutor.newAwkSettings(null);
 			settings.setStrictNumbers(true);
 			injected.forEach(settings::putVariable);
 			avm = new SandboxedAVM(
@@ -264,12 +259,13 @@ public class MappingEvaluator {
 	}
 
 	/**
-	 * Logs a failed evaluation: WARN once for {@link NoValue#SECOND_STATE_CALL}, DEBUG for another {@link NoValue} or a strict number error, WARN once for any
+	 * Logs a failed evaluation: WARN once for {@link NoValue#SECOND_STATE_CALL} and {@link NoValue#NO_MONITOR}, DEBUG for another {@link NoValue} or a strict number error, WARN once for any
 	 * other exception.
 	 */
 	private void logFailure(final Section section, final String key, final Exception failure) {
 		final NoValue noValue = find(failure, NoValue.class);
-		if (noValue == NoValue.SECOND_STATE_CALL) {
+		// Connector errors, not data: rate() outside metrics, the same id twice
+		if (noValue == NoValue.SECOND_STATE_CALL || noValue == NoValue.NO_MONITOR) {
 			warnOnce(section, key, "has no value: " + describe(failure));
 		} else if (noValue != null || find(failure, AwkNumberFormatException.class) != null) {
 			log.debug(

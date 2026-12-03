@@ -77,7 +77,7 @@ public class AwkExecutor {
 	/**
 	 * The <code>OFMT</code> a script whose output is a table starts with
 	 */
-	private static final String TABLE_OFMT = "%.15g";
+	static final String TABLE_OFMT = "%.15g";
 
 	/**
 	 * Build a Jawk engine with the extensions every MetricsHub script can call: the given ones, the MetricsHub utility

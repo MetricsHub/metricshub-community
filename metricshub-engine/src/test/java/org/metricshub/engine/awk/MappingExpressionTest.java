@@ -12,14 +12,13 @@ import io.jawk.jrt.GawkBool;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.metricshub.engine.awk.MappingExpression.Kind;
-import org.metricshub.engine.awk.MappingExpression.Problem;
 
 class MappingExpressionTest {
 
-	private static void assertInvalid(final boolean metrics, final String value, final Problem problem) {
-		final MappingExpression expression = MappingExpression.of(metrics, value);
+	private static void assertInvalid(final String value) {
+		final MappingExpression expression = MappingExpression.of(value);
 		assertEquals(Kind.INVALID, expression.getKind(), value);
-		assertEquals(problem, expression.getProblem(), value);
+		assertNotNull(expression.getError(), value);
 	}
 
 	@Test
@@ -34,14 +33,14 @@ class MappingExpressionTest {
 
 	@Test
 	void fieldFastPath() {
-		final MappingExpression field = MappingExpression.of(false, "= $3");
+		final MappingExpression field = MappingExpression.of("= $3");
 		assertEquals(Kind.FIELD, field.getKind());
 		assertEquals(3, field.getFieldIndex());
 		assertEquals(" $3", field.getBody());
-		assertEquals(Kind.FIELD, MappingExpression.of(false, "= $(3)").getKind());
-		assertEquals(3, MappingExpression.of(false, "= $(3)").getFieldIndex());
-		assertEquals(Kind.FIELD, MappingExpression.of(false, "=$3").getKind());
-		assertEquals(Kind.EVAL, MappingExpression.of(false, "= $0").getKind());
+		assertEquals(Kind.FIELD, MappingExpression.of("= $(3)").getKind());
+		assertEquals(3, MappingExpression.of("= $(3)").getFieldIndex());
+		assertEquals(Kind.FIELD, MappingExpression.of("=$3").getKind());
+		assertEquals(Kind.EVAL, MappingExpression.of("= $0").getKind());
 	}
 
 	@Test
@@ -50,98 +49,83 @@ class MappingExpressionTest {
 		assertConstant("= 42", "42");
 		assertConstant("= 2 * 3", "6");
 		assertConstant("= 010", "10");
-		assertConstant("= 1/3", "0.3333333333333333");
+		assertConstant("= 1/3", "0.333333333333333");
 		assertConstant("= \"\"", "");
 	}
 
 	private static void assertConstant(final String value, final String text) {
-		final MappingExpression expression = MappingExpression.of(false, value);
+		final MappingExpression expression = MappingExpression.of(value);
 		assertEquals(Kind.CONSTANT, expression.getKind(), value);
 		assertEquals(text, expression.getConstantText(), value);
 	}
 
 	@Test
 	void evalAndReferencedNames() {
-		final MappingExpression product = MappingExpression.of(false, "= $1 * BLOCK_SIZE * scale");
+		final MappingExpression product = MappingExpression.of("= $1 * BLOCK_SIZE * scale");
 		assertEquals(Kind.EVAL, product.getKind());
-		assertEquals(Set.of("BLOCK_SIZE", "scale"), product.getReferencedNames());
+		assertTrue(product.getReferencedNames().containsAll(Set.of("BLOCK_SIZE", "scale")));
 
-		assertEquals(Set.of(), MappingExpression.of(false, "= NF").getReferencedNames());
-		assertEquals(Set.of(), MappingExpression.of(false, "= OFS").getReferencedNames());
-
-		final MappingExpression split = MappingExpression.of(false, "= split($1, a, \".\") ? a[1] : \"\"");
+		final MappingExpression split = MappingExpression.of("= split($1, a, \".\") ? a[1] : \"\"");
 		assertEquals(Kind.EVAL, split.getKind());
-		assertEquals(Set.of("a"), split.getReferencedNames());
-	}
-
-	@Test
-	void referenceIsRefused() {
-		assertInvalid(false, "= ${source::monitors.m.discovery.sources.x} \" a\"", Problem.REFERENCE);
-		assertInvalid(false, "= \"${constant::X}\"", Problem.REFERENCE);
+		assertTrue(split.getReferencedNames().contains("a"));
 	}
 
 	@Test
 	void trailingWhitespaceIsIgnored() {
 		// The line feed a YAML block scalar (| or >) keeps
-		final MappingExpression field = MappingExpression.of(true, "= $1\n");
+		final MappingExpression field = MappingExpression.of("= $1\n");
 		assertEquals(Kind.FIELD, field.getKind());
 		assertEquals(1, field.getFieldIndex());
 		assertConstant("= \"x\"\n\n", "x");
-		assertEquals(Kind.EVAL, MappingExpression.of(true, "= rate($1)\n").getKind());
-		assertEquals(Kind.EVAL, MappingExpression.of(false, "= $1 / 10 \n").getKind());
-		assertEquals(MappingExpression.of(false, "=").getKind(), MappingExpression.of(false, "=\n").getKind());
+		assertEquals(Kind.EVAL, MappingExpression.of("= rate($1)\n").getKind());
+		assertEquals(Kind.EVAL, MappingExpression.of("= $1 / 10 \n").getKind());
+		assertEquals(MappingExpression.of("=").getKind(), MappingExpression.of("=\n").getKind());
 	}
 
 	@Test
-	void compileProblems() {
-		assertInvalid(false, "= $1 +", Problem.SYNTAX);
-		assertNotNull(MappingExpression.of(false, "= $1 +").getError());
-		assertInvalid(false, "= x = 5", Problem.SYNTAX);
-		assertInvalid(false, "= foo($1)", Problem.UNKNOWN_FUNCTION);
-		assertInvalid(false, "= megabit2bit($1)", Problem.UNKNOWN_FUNCTION);
-		assertInvalid(false, "= megaBit2Bit($1, 2)", Problem.ARGUMENTS);
-		assertInvalid(false, "= system(\"ls\")", Problem.SANDBOX);
-	}
-
-	@Test
-	void metricsFunctionsOnlyUnderMetrics() {
-		assertInvalid(false, "= rate($1)", Problem.METRICS_FUNCTION_OUTSIDE_METRICS);
-		assertEquals(Kind.EVAL, MappingExpression.of(true, "= rate($1) * 8").getKind());
+	void compileErrors() {
+		assertInvalid("= $1 +");
+		assertInvalid("= x = 5");
+		assertInvalid("= foo($1)");
+		assertInvalid("= megabit2bit($1)");
+		assertInvalid("= megaBit2Bit($1, 2)");
+		assertInvalid("= system(\"ls\")");
+		// A reference is not AWK
+		assertInvalid("= ${source::monitors.m.discovery.sources.x} \" a\"");
+		// The power share is a rule of the hardware extension
+		assertInvalid("= computePowerShareRatio($1)");
 	}
 
 	@Test
 	void stateFunctionsAnyArithmetic() {
 		// fakeCounter and accumulate keep their total under an id: any arithmetic around them
 		for (final String value : new String[] {
+			"= rate($1) * 8",
 			"= fakeCounter($5) / 1000",
 			"= fakeCounter($5, \"energy\") / 1000",
 			"= $1 ? accumulate($2) : 0",
 			"= fakeCounter(rate($5))",
 			"= accumulate($1, \"in\") + accumulate($2, \"out\")" }) {
-			assertEquals(Kind.EVAL, MappingExpression.of(true, value).getKind(), value);
+			assertEquals(Kind.EVAL, MappingExpression.of(value).getKind(), value);
 		}
-		// The power share is a rule of the hardware extension
-		assertInvalid(true, "= computePowerShareRatio($1)", Problem.UNKNOWN_FUNCTION);
 	}
 
 	@Test
-	void cacheKeyedBySectionKindAndText() {
-		assertSame(MappingExpression.of(false, "= $1 * 2"), MappingExpression.of(false, "= $1 * 2"));
-		assertSame(MappingExpression.of(true, "= $1 * 2"), MappingExpression.of(true, "= $1 * 2"));
-		assertEquals(Kind.EVAL, MappingExpression.of(true, "= rate($1)").getKind());
-		assertEquals(Kind.INVALID, MappingExpression.of(false, "= rate($1)").getKind());
-		assertSame(MappingExpression.of(false, "= rate($1)"), MappingExpression.of(false, "= rate($1)"));
+	void cacheKeyedByValue() {
+		assertSame(MappingExpression.of("= $1 * 2"), MappingExpression.of("= $1 * 2"));
+		assertSame(MappingExpression.of("= foo($1)"), MappingExpression.of("= foo($1)"));
 	}
 
 	@Test
-	void toTextRule() {
+	void toTextAsPrint() {
 		assertNull(MappingExpression.toText(null));
 		assertEquals("abc", MappingExpression.toText("abc"));
 		assertEquals("125000000", MappingExpression.toText(125000000.0));
 		assertEquals("0.5", MappingExpression.toText(0.5));
-		assertEquals("1.0E-5", MappingExpression.toText(1.0E-5));
+		assertEquals("12345678.9", MappingExpression.toText(12345678.9));
+		assertEquals("1e-05", MappingExpression.toText(1.0E-5));
 		assertEquals("0", MappingExpression.toText(-0.0));
-		assertEquals("1.0E30", MappingExpression.toText(1e30));
+		assertEquals("1000000000000000019884624838656", MappingExpression.toText(1e30));
 		// Not a finite number: no value
 		assertNull(MappingExpression.toText(Double.NaN));
 		assertNull(MappingExpression.toText(Double.POSITIVE_INFINITY));

@@ -218,7 +218,7 @@ class MappingEvaluatorTest {
 		);
 		final Exception strictError = assertThrows(
 			Exception.class,
-			() -> avm.eval(MappingExpression.of(false, "= token * 2").getExpression(), TableInputSource.ofRow(List.of(), ";"))
+			() -> avm.eval(MappingExpression.of("= token * 2").getExpression(), new TableInputSource(List.of(List.of())))
 		);
 		final RuntimeException other = new RuntimeException(SECRET, new IllegalStateException(SECRET));
 		for (final Throwable failure : List.of(strictError, other)) {
@@ -255,7 +255,7 @@ class MappingEvaluatorTest {
 	@Test
 	void numbersAsIntegers() {
 		final MappingEvaluator evaluator = evaluator(attributes("double", "= $1 * 2", "third", "= $2 / 3"));
-		assertEquals(Map.of("double", "3", "third", "3.3333333333333335"), attributesOf(evaluator, "1.50", "10"));
+		assertEquals(Map.of("double", "3", "third", "3.33333333333333"), attributesOf(evaluator, "1.50", "10"));
 	}
 
 	@Test
@@ -377,7 +377,7 @@ class MappingEvaluatorTest {
 		assertEquals(Map.of(), evaluator(mapping, 120000L, null).evaluate(Section.METRICS, List.of("1000"), monitor));
 		monitor.getMetric("__k.rate_from", NumberMetric.class).save();
 		assertEquals(
-			Map.of("k", "8.333333333333334"),
+			Map.of("k", "8.33333333333333"),
 			evaluator(mapping, 240000L, null).evaluate(Section.METRICS, List.of("2000"), monitor)
 		);
 	}

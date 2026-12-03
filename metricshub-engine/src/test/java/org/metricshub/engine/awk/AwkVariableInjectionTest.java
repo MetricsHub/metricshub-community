@@ -55,7 +55,22 @@ class AwkVariableInjectionTest {
 			Map.of("model", "X1", "other", "o")
 		);
 
-		assertEquals(Map.of("explicit", "e", "scale", "9", "BLOCK_SIZE", "512", "model", "X1"), variables);
+		// A constant that holds a reference is the developer's business: its text as written
+		assertEquals(
+			Map.of(
+				"explicit",
+				"e",
+				"scale",
+				"9",
+				"BLOCK_SIZE",
+				"512",
+				"model",
+				"X1",
+				"REF",
+				"${source::monitors.m.discovery.sources.x}"
+			),
+			variables
+		);
 		assertThrows(UnsupportedOperationException.class, () -> variables.put("x", "y"));
 	}
 

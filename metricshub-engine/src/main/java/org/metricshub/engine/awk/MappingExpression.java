@@ -23,15 +23,15 @@ package org.metricshub.engine.awk;
 
 import io.jawk.Awk;
 import io.jawk.AwkExpression;
-import io.jawk.jrt.JRT;
+import io.jawk.jrt.AwkPrintf;
+import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.stream.Collectors;
 import lombok.Getter;
 
 /**
- * The compiled and classified form of a mapping value that starts with <code>=</code>: one AWK expression. Immutable
- * and shared by every host through a static cache keyed by the section kind and the text.
+ * The compiled and classified form of a mapping value that starts with <code>=</code>: one AWK expression. Immutable,
+ * compiled once and shared by every host through a static cache keyed by the value.
  */
 @Getter
 public final class MappingExpression {
@@ -53,66 +53,21 @@ public final class MappingExpression {
 		 */
 		EVAL,
 		/**
-		 * Refused: see {@link Problem}
+		 * Does not compile: see {@link MappingExpression#getError()}
 		 */
 		INVALID
 	}
 
 	/**
-	 * Why a value is {@link Kind#INVALID}.
+	 * Compiles the expressions: every mapping function
 	 */
-	public enum Problem {
-		/**
-		 * The value holds a reference (<code>${source::</code>, <code>${constant::</code>...)
-		 */
-		REFERENCE,
-		/**
-		 * A syntax error
-		 */
-		SYNTAX,
-		/**
-		 * An unknown function or another semantic error
-		 */
-		UNKNOWN_FUNCTION,
-		/**
-		 * A wrong number of arguments
-		 */
-		ARGUMENTS,
-		/**
-		 * A command or a file
-		 */
-		SANDBOX,
-		/**
-		 * A function of the metrics section in another section
-		 */
-		METRICS_FUNCTION_OUTSIDE_METRICS,
-		/**
-		 * Another compile error
-		 */
-		OTHER
-	}
-
-	private static final double TWO_POWER_63 = 0x1p63;
-
-	/**
-	 * Compiles the expressions of the metrics section: every function
-	 */
-	private static final Awk METRICS_ENGINE = AwkExecutor.newAwk(";", new MappingExtensionForJawk());
-
-	/**
-	 * Compiles the expressions of the other sections: no function of the metrics section
-	 */
-	private static final Awk BASE_ENGINE = AwkExecutor.newAwk(
-		";",
-		MappingExtensionForJawk.without(MappingExtensionForJawk.METRICS_FUNCTIONS)
-	);
+	private static final Awk ENGINE = AwkExecutor.newAwk(null, new MappingExtensionForJawk());
 
 	// ponytail: unbounded, bounded by the values of the connectors and by human edits in the web editor; LRU if it
 	// ever matters
 	private static final ConcurrentHashMap<String, MappingExpression> CACHE = new ConcurrentHashMap<>();
 
 	private final Kind kind;
-	private final Problem problem;
 	private final String body;
 	private final int fieldIndex;
 	private final String constantText;
@@ -125,29 +80,22 @@ public final class MappingExpression {
 	 */
 	private final String error;
 
-	private MappingExpression(
-		final Kind kind,
-		final Problem problem,
-		final String body,
-		final AwkExpression expression,
-		final String error
-	) {
-		this.kind = kind;
-		this.problem = problem;
+	private MappingExpression(final String body, final AwkExpression expression, final String error) {
 		this.body = body;
 		this.expression = expression;
 		this.error = error;
-		this.fieldIndex = kind == Kind.FIELD ? expression.getFieldIndex() : -1;
-		this.constantText = kind == Kind.CONSTANT ? toText(expression.getConstantValue()) : null;
 		if (expression == null) {
-			referencedNames = Set.of();
+			kind = Kind.INVALID;
+		} else if (expression.getFieldIndex() >= 1) {
+			kind = Kind.FIELD;
+		} else if (expression.isConstant()) {
+			kind = Kind.CONSTANT;
 		} else {
-			referencedNames = expression.getGlobalVariableOffsetMap()
-				.keySet()
-				.stream()
-				.filter(name -> !AwkNames.SPECIAL_VARIABLES.contains(name))
-				.collect(Collectors.toUnmodifiableSet());
+			kind = Kind.EVAL;
 		}
+		fieldIndex = kind == Kind.FIELD ? expression.getFieldIndex() : -1;
+		constantText = kind == Kind.CONSTANT ? toText(expression.getConstantValue()) : null;
+		referencedNames = expression == null ? Set.of() : Set.copyOf(expression.getGlobalVariableOffsetMap().keySet());
 	}
 
 	/**
@@ -161,99 +109,36 @@ public final class MappingExpression {
 	}
 
 	/**
-	 * The compiled form of the value, from the cache, compiled on a miss.
+	 * The compiled form of the value, from the cache, compiled on a miss: when the connector is loaded.
 	 *
-	 * @param metrics Whether the value is under <code>metrics</code>
-	 * @param value   The mapping value, an expression; its trailing whitespace (the line feed of a YAML block scalar)
-	 *                is ignored
-	 * @return its compiled form, {@link Kind#INVALID} when it is refused
+	 * @param value The mapping value, an expression; its trailing whitespace (the line feed of a YAML block scalar)
+	 *              is ignored
+	 * @return its compiled form, {@link Kind#INVALID} when it does not compile
 	 */
-	public static MappingExpression of(final boolean metrics, final String value) {
-		return CACHE.computeIfAbsent(
-			(metrics ? "M" : "B") + value,
-			k -> compile(metrics, value.substring(1).stripTrailing())
-		);
+	public static MappingExpression of(final String value) {
+		return CACHE.computeIfAbsent(value, v -> compile(v.substring(1).stripTrailing()));
 	}
 
 	/**
-	 * The text of an evaluation result: a number is printed as an integer when it is one.
+	 * The text of an evaluation result, as <code>print</code> writes it in the output of an AWK script: an integral
+	 * number without decimals, any other number with <code>%.15g</code>.
 	 *
 	 * @param result The result
 	 * @return its text, <code>null</code> for <code>null</code> (an empty expression) and for a number that is not
 	 *         finite (NaN, an overflow): no value
 	 */
 	public static String toText(final Object result) {
-		if (result == null) {
+		if (result == null || result instanceof Number number && !Double.isFinite(number.doubleValue())) {
 			return null;
 		}
-		if (result instanceof String text) {
-			return text;
-		}
-		if (result instanceof Double || result instanceof Float) {
-			final double number = ((Number) result).doubleValue();
-			if (!Double.isFinite(number)) {
-				return null;
-			}
-			if (JRT.isActuallyLong(number)) {
-				final double rounded = Math.rint(number);
-				if (rounded >= -TWO_POWER_63 && rounded < TWO_POWER_63) {
-					return Long.toString((long) rounded);
-				}
-			}
-			return Double.toString(number);
-		}
-		if (result instanceof Number number) {
-			return String.valueOf(number.longValue());
-		}
-		return String.valueOf(result);
+		return AwkPrintf.toAwkString(result, AwkExecutor.TABLE_OFMT, Locale.US);
 	}
 
-	private static MappingExpression compile(final boolean metrics, final String body) {
-		if (AwkNames.holdsReference(body)) {
-			return invalid(Problem.REFERENCE, body, null);
-		}
-
-		final AwkExpression expression;
+	private static MappingExpression compile(final String body) {
 		try {
-			expression = (metrics ? METRICS_ENGINE : BASE_ENGINE).compileExpression(body);
+			return new MappingExpression(body, ENGINE.compileExpression(body), null);
 		} catch (Exception e) {
-			if (!metrics && compiles(METRICS_ENGINE, body)) {
-				return invalid(Problem.METRICS_FUNCTION_OUTSIDE_METRICS, body, null);
-			}
-			return invalid(problemOf(e), body, e.getMessage());
+			return new MappingExpression(body, null, e.getMessage());
 		}
-
-		final Kind kind;
-		if (expression.getFieldIndex() >= 1) {
-			kind = Kind.FIELD;
-		} else if (expression.isConstant()) {
-			kind = Kind.CONSTANT;
-		} else {
-			kind = Kind.EVAL;
-		}
-		return new MappingExpression(kind, null, body, expression, null);
-	}
-
-	private static MappingExpression invalid(final Problem problem, final String body, final String error) {
-		return new MappingExpression(Kind.INVALID, problem, body, null, error);
-	}
-
-	private static boolean compiles(final Awk engine, final String text) {
-		try {
-			engine.compileExpression(text);
-			return true;
-		} catch (Exception e) {
-			return false;
-		}
-	}
-
-	private static Problem problemOf(final Exception e) {
-		return switch (e.getClass().getSimpleName()) {
-			case "ParserException", "LexerException" -> Problem.SYNTAX;
-			case "SemanticException" -> Problem.UNKNOWN_FUNCTION;
-			case "IllegalAwkArgumentException" -> Problem.ARGUMENTS;
-			case "AwkSandboxException" -> Problem.SANDBOX;
-			default -> Problem.OTHER;
-		};
 	}
 }

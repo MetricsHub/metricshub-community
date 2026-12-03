@@ -150,13 +150,10 @@ public class AwkVariableHelper {
 		final ConnectorStore connectorStore = telemetryManager == null ? null : telemetryManager.getConnectorStore();
 		final Map<String, Connector> store = connectorStore == null ? null : connectorStore.getStore();
 		final Connector connector = store == null ? null : store.get(connectorId);
-		final Map<String, String> values = AwkNames.values(
-			connector == null ? null : connector.getConstants(),
-			connector == null ? null : connector.getVariableValues(),
-			textSources
-		);
+		final Map<String, String> constants = connector == null ? null : connector.getConstants();
+		final Map<String, String> variableValues = connector == null ? null : connector.getVariableValues();
 		usedNames.forEach(name -> {
-			final String value = values.get(name);
+			final String value = AwkNames.value(name, constants, variableValues, textSources);
 			if (value != null) {
 				resolved.putIfAbsent(name, value);
 			}

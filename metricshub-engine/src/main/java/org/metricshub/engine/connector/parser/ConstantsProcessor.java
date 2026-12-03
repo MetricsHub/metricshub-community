@@ -33,7 +33,6 @@ import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
-import org.metricshub.engine.awk.AwkNames;
 
 /**
  * Processor for replacing placeholder values in a JsonNode using constant values.
@@ -46,11 +45,6 @@ public class ConstantsProcessor extends AbstractNodeProcessor {
 	 * Constants Pattern
 	 */
 	private static final String CONSTANTS_PATTERN = "${constant::%s}";
-
-	/**
-	 * The kept value of a constant that holds a reference: a reference that no processor resolves
-	 */
-	private static final String REFERENCE_PLACEHOLDER = "${reference::}";
 
 	/**
 	 * Constructs a ConstantsProcessor with a next processor.
@@ -91,9 +85,11 @@ public class ConstantsProcessor extends AbstractNodeProcessor {
 				final JsonNode value = entry.getValue();
 				if (value.isValueNode() && !value.isNull()) {
 					final String text = value.asText();
-					// A constant with a reference stays a text macro: its kept value only keeps it out of the AWK values
-					// (AwkNames.values), and must not make EmbeddedFilesResolver load a ${file::} that nothing uses
-					keptConstants.put(entry.getKey(), AwkNames.holdsReference(text) ? REFERENCE_PLACEHOLDER : text);
+					// A constant that names an embedded file is not kept: EmbeddedFilesResolver would load a ${file::}
+					// that nothing uses
+					if (!text.contains("${file::")) {
+						keptConstants.put(entry.getKey(), text);
+					}
 				}
 			});
 			((ObjectNode) node).set("constants", keptConstants);

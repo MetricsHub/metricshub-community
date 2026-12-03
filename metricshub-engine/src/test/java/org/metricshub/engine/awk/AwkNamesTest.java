@@ -6,8 +6,6 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import io.jawk.backend.AVM;
-import io.jawk.intermediate.BuiltinFunction;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
@@ -22,36 +20,6 @@ class AwkNamesTest {
 		assertFalse(AwkNames.isIdentifier("disk-model"));
 		assertFalse(AwkNames.isIdentifier(""));
 		assertFalse(AwkNames.isIdentifier(null));
-		assertTrue(AwkNames.isNameable("model"));
-		assertFalse(AwkNames.isNameable("log"));
-	}
-
-	@Test
-	void reservedNames() {
-		for (final String name : new String[] { "log", "NR", "FS", "BEGIN", "getline", "ENVIRON", "SYMTAB" }) {
-			assertTrue(AwkNames.isReserved(name), name);
-		}
-		assertFalse(AwkNames.isReserved("nr"));
-		assertFalse(AwkNames.isReserved("rate"));
-	}
-
-	@Test
-	void reservedCoversJawk() {
-		assertTrue(AwkNames.BUILTIN_FUNCTIONS.containsAll(BuiltinFunction.names()));
-		assertTrue(AwkNames.SPECIAL_VARIABLES.containsAll(new AVM().getSpecialVariableNames()));
-	}
-
-	@Test
-	void holdsReference() {
-		assertTrue(AwkNames.holdsReference("${source::x}"));
-		assertTrue(AwkNames.holdsReference("${file::3}"));
-		assertTrue(AwkNames.holdsReference("${attribute::id}"));
-		assertTrue(AwkNames.holdsReference("${resource.attribute::host.name}"));
-		assertTrue(AwkNames.holdsReference("${esc(json)::attribute::id}"));
-		assertTrue(AwkNames.holdsReference("${ESC(JSON)::Attribute::id}"));
-		assertFalse(AwkNames.holdsReference("${a.::x}"));
-		assertFalse(AwkNames.holdsReference("echo ${HOME}"));
-		assertFalse(AwkNames.holdsReference(null));
 	}
 
 	@Test
@@ -63,7 +31,8 @@ class AwkNamesTest {
 		assertEquals("token", AwkNames.textSourceName("${source::beforeAll.token}"));
 		assertEquals("done", AwkNames.textSourceName("${source::afterAll.done}"));
 		assertNull(AwkNames.textSourceName("${source::monitors.disk.discovery.sources.source(1)}"));
-		assertNull(AwkNames.textSourceName("${source::beforeAll.log}"));
+		// The developer avoids AWK names: none is refused
+		assertEquals("log", AwkNames.textSourceName("${source::beforeAll.log}"));
 		assertNull(AwkNames.textSourceName("${constant::X}"));
 		assertNull(AwkNames.textSourceName(null));
 	}
@@ -81,13 +50,15 @@ class AwkNamesTest {
 	}
 
 	@Test
-	void valuesPrecedenceAndExclusions() {
-		final Map<String, String> values = AwkNames.values(
-			Map.of("ALL", "constant", "TWO", "constant", "ONLY_CONSTANT", "c", "REF", "${source::x}", "FS", "f", "a-b", "x"),
-			Map.of("ALL", "variable", "TWO", "variable", "onlyVariable", "v"),
-			Map.of("ALL", "text")
-		);
-		assertEquals(Map.of("ALL", "text", "TWO", "variable", "ONLY_CONSTANT", "c", "onlyVariable", "v"), values);
-		assertEquals(Map.of(), AwkNames.values(null, null, null));
+	void valuePrecedence() {
+		final Map<String, String> constants = Map.of("ALL", "constant", "TWO", "constant", "REF", "${source::x}");
+		final Map<String, String> variables = Map.of("ALL", "variable", "TWO", "variable");
+		final Map<String, String> textSources = Map.of("ALL", "text");
+		assertEquals("text", AwkNames.value("ALL", constants, variables, textSources));
+		assertEquals("variable", AwkNames.value("TWO", constants, variables, textSources));
+		// A reference is the developer's business: the text as written
+		assertEquals("${source::x}", AwkNames.value("REF", constants, variables, textSources));
+		assertNull(AwkNames.value("other", constants, variables, textSources));
+		assertNull(AwkNames.value("ALL", null, null, null));
 	}
 }

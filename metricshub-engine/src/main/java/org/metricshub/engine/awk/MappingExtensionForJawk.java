@@ -22,14 +22,10 @@ package org.metricshub.engine.awk;
  */
 
 import io.jawk.ext.AbstractExtension;
-import io.jawk.ext.ExtensionFunction;
 import io.jawk.ext.annotations.JawkFunction;
 import io.jawk.ext.annotations.JawkOptional;
 import io.jawk.jrt.JRT;
-import java.util.Collections;
 import java.util.HashSet;
-import java.util.LinkedHashMap;
-import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import org.metricshub.engine.common.helpers.state.DuplexMode;
@@ -52,17 +48,6 @@ import org.metricshub.engine.telemetry.TelemetryManager;
  */
 public class MappingExtensionForJawk extends AbstractExtension {
 
-	/**
-	 * The functions only the metrics section declares: they read or write the monitor.
-	 */
-	public static final Set<String> METRICS_FUNCTIONS = Set.of(
-		"legacyLedStatus",
-		"legacyPowerSupplyUtilization",
-		"rate",
-		"fakeCounter",
-		"accumulate"
-	);
-
 	private final TelemetryManager telemetryManager;
 	private final String hostname;
 	private final long collectTime;
@@ -72,7 +57,7 @@ public class MappingExtensionForJawk extends AbstractExtension {
 	private final Set<String> stateIds = new HashSet<>();
 
 	/**
-	 * A prototype that compiles expressions of the metrics section: no context, never called.
+	 * A prototype that compiles expressions: no context, never called.
 	 */
 	public MappingExtensionForJawk() {
 		this(null, null, 0L);
@@ -96,19 +81,10 @@ public class MappingExtensionForJawk extends AbstractExtension {
 	}
 
 	/**
-	 * A prototype that compiles expressions: the given functions are not declared, so a call of one does not compile.
-	 *
-	 * @param functionNames The functions to leave out
-	 * @return a new prototype
-	 */
-	public static MappingExtensionForJawk without(final Set<String> functionNames) {
-		return new Without(functionNames);
-	}
-
-	/**
 	 * Sets the context of the next evaluation, and resets the ids of the state calls.
 	 *
-	 * @param monitor The monitor, <code>null</code> while attributes are evaluated
+	 * @param monitor The monitor of a metric, <code>null</code> in the other sections: the functions that read or
+	 *                write the monitor have no value there
 	 * @param key     The key computed
 	 */
 	public void prepare(final Monitor monitor, final String key) {
@@ -484,27 +460,6 @@ public class MappingExtensionForJawk extends AbstractExtension {
 
 		private NoValue(final String reason) {
 			super(reason, null, false, false);
-		}
-	}
-
-	/**
-	 * A prototype that does not declare some of the functions. The functions stay declared by
-	 * {@link MappingExtensionForJawk}, so the expressions it compiles run on an AVM holding a
-	 * {@link MappingExtensionForJawk}.
-	 */
-	private static final class Without extends MappingExtensionForJawk {
-
-		private final Map<String, ExtensionFunction> functions;
-
-		private Without(final Set<String> functionNames) {
-			final Map<String, ExtensionFunction> all = new LinkedHashMap<>(super.getExtensionFunctions());
-			all.keySet().removeAll(functionNames);
-			functions = Collections.unmodifiableMap(all);
-		}
-
-		@Override
-		public Map<String, ExtensionFunction> getExtensionFunctions() {
-			return functions;
 		}
 	}
 }

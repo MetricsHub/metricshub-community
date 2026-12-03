@@ -34,15 +34,11 @@ class MappingExtensionForJawkTest {
 	/**
 	 * Evaluate the value as the evaluator does: compiled by {@link MappingExpression}, on a strict AVM.
 	 */
-	private static Object eval(
-		final MappingExtensionForJawk extension,
-		final boolean metrics,
-		final String value,
-		final String... row
-	) throws Exception {
-		final MappingExpression expression = MappingExpression.of(metrics, value);
+	private static Object eval(final MappingExtensionForJawk extension, final String value, final String... row)
+		throws Exception {
+		final MappingExpression expression = MappingExpression.of(value);
 		assertNotEquals(Kind.INVALID, expression.getKind(), value);
-		final AwkSettings settings = AwkExecutor.newAwkSettings(";");
+		final AwkSettings settings = AwkExecutor.newAwkSettings(null);
 		settings.setStrictNumbers(true);
 		final AVM avm = new SandboxedAVM(
 			settings,
@@ -55,12 +51,12 @@ class MappingExtensionForJawkTest {
 				GAWK
 			)
 		);
-		return avm.eval(expression.getExpression(), TableInputSource.ofRow(List.of(row), ";"));
+		return avm.eval(expression.getExpression(), new TableInputSource(List.of(List.of(row))));
 	}
 
 	private static String text(final MappingExtensionForJawk extension, final String value, final String... row)
 		throws Exception {
-		return MappingExpression.toText(eval(extension, true, value, row));
+		return MappingExpression.toText(eval(extension, value, row));
 	}
 
 	private static String text(final String value, final String... row) throws Exception {
@@ -70,13 +66,8 @@ class MappingExtensionForJawkTest {
 	/**
 	 * The failure of an evaluation that has no value: what was thrown, or the cause of the class it was wrapped in.
 	 */
-	private static Throwable failure(
-		final MappingExtensionForJawk extension,
-		final boolean metrics,
-		final String value,
-		final String... row
-	) {
-		final Exception thrown = assertThrows(Exception.class, () -> eval(extension, metrics, value, row), value);
+	private static Throwable failure(final MappingExtensionForJawk extension, final String value, final String... row) {
+		final Exception thrown = assertThrows(Exception.class, () -> eval(extension, value, row), value);
 		for (Throwable t = thrown; t != null; t = t.getCause()) {
 			if (t instanceof NoValue || t instanceof AwkNumberFormatException) {
 				return t;
@@ -91,7 +82,7 @@ class MappingExtensionForJawkTest {
 		final String value,
 		final String... row
 	) {
-		assertSame(expected, failure(extension, true, value, row), value);
+		assertSame(expected, failure(extension, value, row), value);
 	}
 
 	private static MappingExtensionForJawk extension(final Monitor monitor, final long collectTime) {
@@ -107,8 +98,8 @@ class MappingExtensionForJawkTest {
 	@Test
 	void unitConversions() throws Exception {
 		assertEquals("125000000", text("= megaBit2Byte(1000)"));
-		assertEquals("0.5700000000000001", text("= percent2Ratio(57)"));
-		assertEquals("3.3000000000000003", text("= milliVolt2Volt(3300)"));
+		assertEquals("0.57", text("= percent2Ratio(57)"));
+		assertEquals("3.3", text("= milliVolt2Volt(3300)"));
 		assertEquals("17179869184", text("= mebiByte2Byte(16384)"));
 		assertEquals("1000000", text("= megaBit2Bit($1)", "1"));
 		assertEquals("3200000000", text("= megaHertz2Hertz($1)", "3200"));
@@ -130,14 +121,14 @@ class MappingExtensionForJawkTest {
 			"10d",
 			"0x1p3",
 			"12 W" }) {
-			// As a literal and as a cell, under metrics and under attributes
-			assertSame(NoValue.NOT_A_NUMBER, failure(extension, true, "= megaBit2Byte(\"" + argument + "\")"), argument);
-			assertSame(NoValue.NOT_A_NUMBER, failure(extension, false, "= megaBit2Byte($1)", argument), argument);
+			// As a literal and as a cell
+			assertSame(NoValue.NOT_A_NUMBER, failure(extension, "= megaBit2Byte(\"" + argument + "\")"), argument);
+			assertSame(NoValue.NOT_A_NUMBER, failure(extension, "= megaBit2Byte($1)", argument), argument);
 		}
-		assertSame(NoValue.NOT_A_NUMBER, failure(extension, false, "= megaBit2Byte(unassigned)"));
-		assertSame(NoValue.NOT_A_NUMBER, failure(extension, false, "= megaBit2Byte($2)", "1"));
+		assertSame(NoValue.NOT_A_NUMBER, failure(extension, "= megaBit2Byte(unassigned)"));
+		assertSame(NoValue.NOT_A_NUMBER, failure(extension, "= megaBit2Byte($2)", "1"));
 		// A division by zero has no value either, whoever refuses it
-		failure(extension, false, "= megaBit2Byte($1 / 0)", "1");
+		failure(extension, "= megaBit2Byte($1 / 0)", "1");
 	}
 
 	@Test
@@ -165,11 +156,11 @@ class MappingExtensionForJawkTest {
 			0L
 		);
 		final String lookup = "= lookup(\"enclosure\", \"id\", \"serial\", $1)";
-		assertEquals("E1", MappingExpression.toText(eval(extension, false, lookup, "S1")));
-		assertSame(NoValue.NO_MATCH, failure(extension, false, lookup, " S1 "));
-		assertSame(NoValue.NO_MATCH, failure(extension, false, lookup, "S2"));
-		assertSame(NoValue.NO_MATCH, failure(extension, false, "= lookup(\"fan\", \"id\", \"serial\", $1)", "S1"));
-		assertSame(NoValue.EMPTY_ARGUMENT, failure(extension, false, lookup, ""));
+		assertEquals("E1", MappingExpression.toText(eval(extension, lookup, "S1")));
+		assertSame(NoValue.NO_MATCH, failure(extension, lookup, " S1 "));
+		assertSame(NoValue.NO_MATCH, failure(extension, lookup, "S2"));
+		assertSame(NoValue.NO_MATCH, failure(extension, "= lookup(\"fan\", \"id\", \"serial\", $1)", "S1"));
+		assertSame(NoValue.EMPTY_ARGUMENT, failure(extension, lookup, ""));
 	}
 
 	@Test
@@ -213,13 +204,13 @@ class MappingExtensionForJawkTest {
 		assertNoValue(NoValue.NO_RESULT_YET, extension(monitor, 120000L), "= rate($1)", "1000");
 		assertEquals(1000.0, CollectHelper.getNumberMetricValue(monitor, "__k.rate_from", false));
 		monitor.getMetric("__k.rate_from", NumberMetric.class).save();
-		assertEquals("8.333333333333334", text(extension(monitor, 240000L), "= rate($1)", "2000"));
+		assertEquals("8.33333333333333", text(extension(monitor, 240000L), "= rate($1)", "2000"));
 
-		assertEquals("66.66666666666667", text(extension(rateMonitor(), 240000L), "= rate($1) * 8", "2000"));
+		assertEquals("66.6666666666667", text(extension(rateMonitor(), 240000L), "= rate($1) * 8", "2000"));
 
 		final Monitor twice = rateMonitor();
 		final MappingExtensionForJawk extension = extension(twice, 240000L);
-		final Throwable second = failure(extension, true, "= rate($1) + rate($2, \"k\")", "3000", "4000");
+		final Throwable second = failure(extension, "= rate($1) + rate($2, \"k\")", "3000", "4000");
 		assertSame(NoValue.SECOND_STATE_CALL, second);
 		assertEquals(3000.0, CollectHelper.getNumberMetricValue(twice, "__k.rate_from", false));
 
@@ -270,13 +261,13 @@ class MappingExtensionForJawkTest {
 		assertEquals("10", text(extension(both, 2000L), "= accumulate($1, \"in\") + accumulate($2, \"out\")", "1", "2"));
 		assertSame(
 			NoValue.SECOND_STATE_CALL,
-			failure(extension(both, 3000L), true, "= accumulate($1, \"in\") + accumulate($2, \"in\")", "1", "2")
+			failure(extension(both, 3000L), "= accumulate($1, \"in\") + accumulate($2, \"in\")", "1", "2")
 		);
 	}
 
 	@Test
 	void strictNumbersRefuseNotANumber() {
-		assertTrue(failure(new MappingExtensionForJawk(), false, "= $1 * 2", "N/A") instanceof AwkNumberFormatException);
+		assertTrue(failure(new MappingExtensionForJawk(), "= $1 * 2", "N/A") instanceof AwkNumberFormatException);
 	}
 
 	@Test
