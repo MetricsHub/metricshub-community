@@ -56,11 +56,11 @@ public class YamlConfigurationProvider implements IConfigurationProvider {
 	static final String UI_CONFIGURATION_FILENAME = "metricshub-ui.yaml";
 
 	/**
-	 * Name under which a deb or rpm upgrade keeps the example that older packages shipped in the configuration
-	 * directory, when <em>metricshub.yaml</em> already existed. It is merged before every other fragment so that
-	 * the user's files keep precedence over it.
+	 * Prefix of the names under which a deb or rpm upgrade keeps the example that older packages shipped in the
+	 * configuration directory (<em>metricshub-example-preserved.yaml</em>, or a dated name when that one is taken).
+	 * These copies are merged before every other fragment so that the user's files keep precedence over them.
 	 */
-	static final String PRESERVED_EXAMPLE_FILENAME = "metricshub-example-preserved.yaml";
+	static final String PRESERVED_EXAMPLE_PREFIX = "metricshub-example-preserved";
 
 	@Override
 	public Collection<JsonNode> load(final Path configDirectory) {
@@ -72,9 +72,9 @@ public class YamlConfigurationProvider implements IConfigurationProvider {
 				return getFileExtensions().stream().anyMatch(fileName::endsWith);
 			}).filter((Path path) -> !isUiConfigurationFile(path)).collect(Collectors.toCollection(ArrayList::new));
 
-			// Stable sort: the preserved example first, the other files in listing order
+			// Stable sort: the preserved examples first, the other files in listing order
 			paths.sort(
-				Comparator.comparing((Path path) -> !PRESERVED_EXAMPLE_FILENAME.equals(path.getFileName().toString()))
+				Comparator.comparing((Path path) -> !path.getFileName().toString().startsWith(PRESERVED_EXAMPLE_PREFIX))
 			);
 
 			paths.forEach((Path path) -> readFragment(path).ifPresent((JsonNode jsonNode) -> {

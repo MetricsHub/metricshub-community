@@ -103,7 +103,7 @@ if [ "$1" -gt 1 ]; then
       cp -p "$config_dir/metricshub-example.yaml" "$config_dir/metricshub.yaml"
     else
       # Never overwrite a file: when the name is taken (by an interrupted upgrade, for instance), keep the example
-      # under a dated name, merged in no particular order as it was before this upgrade
+      # under a dated name, which the agent also merges first
       preserved="$config_dir/metricshub-example-preserved.yaml"
       if [ -e "$preserved" ]; then
         preserved="$config_dir/metricshub-example-preserved-$(date +%%Y%%m%%d%%H%%M%%S).yaml"
