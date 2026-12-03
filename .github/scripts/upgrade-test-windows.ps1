@@ -247,11 +247,10 @@ if ($result -ne 'INSTALL_FAILED exit=10 step=verify') {
 Write-Host '=== Scenario: same-version reinstall'
 $stagedMsi = Join-Path $staging $package.Name
 Copy-Item -Path $package.FullName -Destination $stagedMsi -Force
-# The ACL an older MSI left (Administrators only): the reinstall must replace it
-& icacls $keyStore /remove:g *S-1-5-18 | Out-Host
-$olderAclSet = ($LASTEXITCODE -eq 0) -and -not (Get-Acl -Path $keyStore).Access.Where({
-		$_.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value -eq 'S-1-5-18'
-	})
+# The ACL an older MSI left (Administrators only): the reinstall must replace it. /inheritance:r as the older MSI
+# did: a KeyStore the agent rewrote is protected without being auto-inherited, so a plain change inherits again
+& icacls $keyStore /inheritance:r /remove:g *S-1-5-18 | Out-Host
+$olderAcl = Get-KeyStoreAclProblem
 
 $result = Invoke-Runner $stagedMsi $packageSha256 $serviceName 'MetricsHub' 'reinstall' 600
 $scenario = "$IdPrefix-reinstall"
@@ -259,8 +258,8 @@ $products = @(Get-MetricsHubProducts)
 $aclProblem = Get-KeyStoreAclProblem
 schtasks /Query /TN 'MetricsHub Upgrade' 2>&1 | Out-Null
 $taskStillPresent = ($LASTEXITCODE -eq 0)
-if (-not $olderAclSet) {
-	Write-Result $scenario 'failed' 'the KeyStore ACL of an older MSI could not be set before the reinstall'
+if ($olderAcl -notlike '*: S-1-5-32-544 Allow FullControl inherited=False') {
+	Write-Result $scenario 'failed' "the KeyStore ACL of an older MSI (Administrators only) could not be set before the reinstall: $olderAcl"
 } elseif ($result -ne 'INSTALL_OK') {
 	Write-Result $scenario 'failed' "expected 'INSTALL_OK', got '$result'"
 } elseif ((Get-Service -Name $serviceName).Status -ne 'Running') {
