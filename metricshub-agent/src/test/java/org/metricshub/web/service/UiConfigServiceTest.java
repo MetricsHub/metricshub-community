@@ -441,6 +441,23 @@ class UiConfigServiceTest {
 	// -------------------------------------------------------------------------
 
 	@Test
+	void testAnEditKeepsANamedDestinationThatReadsTheEnvironment() throws Exception {
+		// Valid once substituted, as at startup: the literal ${env::...} is no protocol
+		Files.writeString(tempDir.resolve("metricshub-ui.yaml"), """
+			otel/lab:
+			  otel.exporter.otlp.metrics.protocol: ${env::METRICSHUB_TEST_UNSET_PROTOCOL:-noop}
+			""");
+		final CreateResourceGroupRequestDto create = new CreateResourceGroupRequestDto();
+		create.setName("Paris");
+
+		assertTrue(service.createResourceGroup(create).getResourceGroups().containsKey("Paris"));
+		// Written as it was: substituted for the validation only
+		assertTrue(
+			Files.readString(tempDir.resolve("metricshub-ui.yaml")).contains("${env::METRICSHUB_TEST_UNSET_PROTOCOL:-noop}")
+		);
+	}
+
+	@Test
 	void testDeleteResourceGroupRemovesItFromSnapshot() {
 		final CreateResourceGroupRequestDto create = new CreateResourceGroupRequestDto();
 		create.setName("ToDelete");

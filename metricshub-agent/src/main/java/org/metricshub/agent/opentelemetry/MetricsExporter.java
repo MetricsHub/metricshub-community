@@ -28,9 +28,14 @@ import io.opentelemetry.proto.metrics.v1.NumberDataPoint;
 import io.opentelemetry.proto.metrics.v1.ResourceMetrics;
 import io.opentelemetry.proto.metrics.v1.ScopeMetrics;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.net.URI;
 import java.net.URL;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.cert.CertificateException;
+import java.security.cert.CertificateFactory;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -328,6 +333,9 @@ public class MetricsExporter {
 			final long timeout = parseTimeout(settings.get(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_TIMEOUT));
 			final String poolSize = settings.get(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_POOL_SIZE);
 			final int threads = poolSize == null ? jobPoolSize : Integer.parseInt(poolSize);
+			if (certificate != null && !certificate.isBlank()) {
+				checkCertificate(name, certificate);
+			}
 			final AbstractOtelClient client;
 			try {
 				if (!OtelConfigConstants.HTTP_PROTOBUF.equals(protocol)) {
@@ -381,6 +389,30 @@ public class MetricsExporter {
 				withAppendingClient(client);
 			} else {
 				withClient(client);
+			}
+		}
+
+		/**
+		 * Reads the certificate of an {@code otel/<id>} block before its client does: a client's error quotes the path,
+		 * which may come from an environment variable, and the startup error is shown by the restart status.
+		 *
+		 * @param name        the {@code otel/<id>} key
+		 * @param certificate the path of the certificate file
+		 * @throws IllegalStateException naming the block and the key, never the path, when it holds no X.509 certificate
+		 */
+		private static void checkCertificate(final String name, final String certificate) {
+			try (InputStream input = Files.newInputStream(Path.of(certificate))) {
+				if (CertificateFactory.getInstance("X.509").generateCertificates(input).isEmpty()) {
+					throw new CertificateException("No certificate");
+				}
+			} catch (Exception e) {
+				// Never the cause either: it quotes the path
+				throw new IllegalStateException(
+					"%s: %s cannot be read as PEM certificates.".formatted(
+						name,
+						OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_CERTIFICATE
+					)
+				);
 			}
 		}
 

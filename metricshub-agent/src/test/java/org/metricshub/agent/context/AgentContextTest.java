@@ -397,7 +397,9 @@ class AgentContextTest {
 			"'otel/lab:\n  otel.exporter.otlp.metrics.endpoint: http://127.0.0.1:1\n  otel.exporter.otlp.metrics.headers: \",\"' | 'otel/lab.otel.exporter.otlp.metrics.headers: invalid value'",
 			"'otel/lab:\n  otel.exporter.otlp.metrics.endpoint: http://127.0.0.1:1\n  otel.exporter.otlp.metrics.headers: \",Authorization=secret-token\"' | 'otel/lab.otel.exporter.otlp.metrics.headers: invalid value'",
 			"'otel/lab:\n  otel.exporter.otlp.metrics.endpoint: http://127.0.0.1:1\n  otel.exporter.otlp.metrics.headers: Authorization=secret-token,' | 'otel/lab.otel.exporter.otlp.metrics.headers: invalid value'",
-			"'otel/lab:\n  otel.exporter.otlp.metrics.endpoint: https://x:4317\n  otel.exporter.otlp.metrics.certificate: missing.crt' | 'otel/lab: the metrics destination cannot be built'" }
+			"'otel/lab:\n  otel.exporter.otlp.metrics.endpoint: https://x:4317\n  otel.exporter.otlp.metrics.certificate: secret-token.crt' | 'otel/lab: otel.exporter.otlp.metrics.certificate cannot be read as PEM certificates'",
+			"'otel/lab:\n  otel.exporter.otlp.metrics.endpoint: https://x:4317\n  otel.exporter.otlp.metrics.certificate: ${env::METRICSHUB_TEST_UNSET_CERTIFICATE:-secret-token.crt}' | 'otel/lab: otel.exporter.otlp.metrics.certificate cannot be read as PEM certificates'",
+			"'otel/lab:\n  otel.exporter.otlp.metrics.endpoint: https://x:4317\n  otel.exporter.otlp.metrics.certificate: pom.xml' | 'otel/lab: otel.exporter.otlp.metrics.certificate cannot be read as PEM certificates'" }
 	)
 	void testOtelDestinationsTheAgentCannotRunWithAreRefused(
 		final String yaml,
@@ -410,7 +412,7 @@ class AgentContextTest {
 			() -> new AgentContext(configDirectory.toString(), extensionManager).close()
 		);
 		assertTrue(refused.getMessage().contains(named), refused.getMessage());
-		assertFalse(refused.getMessage().contains("secret-token"), "never a header value");
+		assertFalse(refused.getMessage().contains("secret-token"), "never a header value nor a certificate path");
 	}
 
 	@ParameterizedTest
