@@ -1,6 +1,5 @@
 package org.metricshub.agent.helper;
 
-import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -8,7 +7,6 @@ import static org.metricshub.agent.helper.AgentConstants.DEFAULT_OTEL_CRT_FILENA
 
 import java.io.IOException;
 import java.nio.file.Path;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -21,13 +19,9 @@ import org.apache.logging.log4j.core.appender.AbstractAppender;
 import org.apache.logging.log4j.core.config.LoggerConfig;
 import org.apache.logging.log4j.core.config.Property;
 import org.junit.jupiter.api.Test;
-import org.metricshub.agent.config.AgentConfig;
 import org.metricshub.agent.opentelemetry.OtelConfigConstants;
-import org.metricshub.agent.service.TestHelper;
 
 class OtelConfigHelperTest {
-
-	private static final String OTEL_EXPORTER_OTLP_HEADERS_PROPERTY = "otel.exporter.otlp.headers";
 
 	private static final String TEST_SECURITY_PATH = "src/test/resources/security";
 
@@ -143,30 +137,19 @@ class OtelConfigHelperTest {
 
 	@Test
 	void testBuildOtelConfiguration() {
-		assertDoesNotThrow(() -> OtelConfigHelper.buildOtelConfiguration(new AgentConfig()));
-	}
+		// otel: not written: only the pool size, every other key falls back when the client is built
+		assertEquals(
+			Map.of(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_POOL_SIZE, "7"),
+			OtelConfigHelper.buildOtelConfiguration(Map.of(), 7)
+		);
 
-	@Test
-	void testBuildOtelConfigurationHeaders() {
-		TestHelper.configureGlobalLogger();
-		{
-			final Map<String, String> otelConfig = OtelConfigHelper.buildOtelConfiguration(AgentConfig.empty());
-			assertFalse(otelConfig.containsKey(OTEL_EXPORTER_OTLP_HEADERS_PROPERTY));
-		}
-
-		{
-			final AgentConfig agentConfig = AgentConfig.builder()
-				.otelConfig(OtelConfigConstants.DEFAULT_CONFIGURATION)
-				.build();
-			final Map<String, String> otelConfig = OtelConfigHelper.buildOtelConfiguration(agentConfig);
-			final Map<String, String> expectedConfig = new HashMap<>();
-			expectedConfig.putAll(OtelConfigConstants.DEFAULT_CONFIGURATION);
-			expectedConfig.put(
-				OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_POOL_SIZE,
-				String.valueOf(agentConfig.getJobPoolSize())
-			);
-
-			assertEquals(expectedConfig, otelConfig);
-		}
+		// The keys of otel:, its own pool size first
+		final Map<String, String> otel = Map.of(
+			OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT,
+			HTTP_GRPC_ENDPOINT,
+			OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_POOL_SIZE,
+			"3"
+		);
+		assertEquals(otel, OtelConfigHelper.buildOtelConfiguration(otel, 7));
 	}
 }

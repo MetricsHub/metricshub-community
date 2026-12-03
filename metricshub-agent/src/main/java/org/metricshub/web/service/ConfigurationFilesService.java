@@ -23,7 +23,11 @@ package org.metricshub.web.service;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.core.JsonLocation;
+import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.JsonStreamContext;
+import com.fasterxml.jackson.core.JsonToken;
+import com.fasterxml.jackson.core.util.JsonParserDelegate;
 import com.fasterxml.jackson.databind.InjectableValues;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
@@ -54,6 +58,7 @@ import org.metricshub.agent.deserialization.PostConfigDeserializer;
 import org.metricshub.agent.deserialization.TrackingDeserializationProblemHandler;
 import org.metricshub.agent.helper.ConfigHelper;
 import org.metricshub.agent.helper.PostConfigDeserializeHelper;
+import org.metricshub.engine.connector.parser.EnvironmentProcessor;
 import org.metricshub.engine.extension.ExtensionManager;
 import org.metricshub.web.AgentContextHolder;
 import org.metricshub.web.dto.ConfigurationFile;
@@ -528,7 +533,9 @@ public class ConfigurationFilesService {
 		try {
 			final var mapper = AgentContext.newAgentConfigObjectMapper(agentContext.getExtensionManager());
 			mapper.addHandler(tracking);
-			mapper.readValue(content, AgentConfig.class);
+			try (var parser = new EnvironmentParser(mapper.getFactory().createParser(content))) {
+				mapper.readValue(parser, AgentConfig.class);
+			}
 			return Validation.ok(fileName);
 		} catch (JsonProcessingException e) {
 			enrichErrors(deserializationFailure, e);
@@ -769,5 +776,75 @@ public class ConfigurationFilesService {
 		objectMapper.setInjectableValues(injectableValues);
 
 		return objectMapper;
+	}
+
+	/**
+	 * Substitutes the environment in each string value of an {@code otel/<id>} block as it is read, as the startup does
+	 * on each value of the parsed configuration: a value YAML would read differently once substituted is never re-parsed,
+	 * and the errors keep the file's line numbers. Only there, whose refused values are never quoted: elsewhere an error
+	 * would show the variable's value to whoever validates a file.
+	 */
+	private static class EnvironmentParser extends JsonParserDelegate {
+
+		private static final EnvironmentProcessor ENVIRONMENT = new EnvironmentProcessor();
+
+		EnvironmentParser(final JsonParser parser) {
+			super(parser);
+		}
+
+		/**
+		 * @return whether the current token is a string value of a top-level {@code otel/<id>} block
+		 */
+		private boolean substitutes() {
+			final JsonStreamContext block = getParsingContext().getParent();
+			return (hasToken(JsonToken.VALUE_STRING) &&
+				block != null &&
+				block.getParent() != null &&
+				block.getParent().inRoot() &&
+				block.getCurrentName() != null &&
+				block.getCurrentName().startsWith("otel/"));
+		}
+
+		@Override
+		public String getText() throws IOException {
+			final String text = super.getText();
+			return substitutes() ? ENVIRONMENT.performEnvReplacements(text) : text;
+		}
+
+		@Override
+		public String getValueAsString() throws IOException {
+			return substitutes() ? getText() : super.getValueAsString();
+		}
+
+		@Override
+		public String getValueAsString(final String defaultValue) throws IOException {
+			return substitutes() ? getText() : super.getValueAsString(defaultValue);
+		}
+
+		@Override
+		public String nextTextValue() throws IOException {
+			final String text = super.nextTextValue();
+			return text != null && substitutes() ? ENVIRONMENT.performEnvReplacements(text) : text;
+		}
+
+		@Override
+		public boolean hasTextCharacters() {
+			return !substitutes() && super.hasTextCharacters();
+		}
+
+		@Override
+		public char[] getTextCharacters() throws IOException {
+			return substitutes() ? getText().toCharArray() : super.getTextCharacters();
+		}
+
+		@Override
+		public int getTextLength() throws IOException {
+			return substitutes() ? getText().length() : super.getTextLength();
+		}
+
+		@Override
+		public int getTextOffset() throws IOException {
+			return substitutes() ? 0 : super.getTextOffset();
+		}
 	}
 }

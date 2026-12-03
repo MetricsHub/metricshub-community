@@ -27,8 +27,9 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.security.KeyStore;
+import java.security.cert.Certificate;
+import java.security.cert.CertificateException;
 import java.security.cert.CertificateFactory;
-import java.security.cert.X509Certificate;
 import java.time.Duration;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
@@ -75,7 +76,8 @@ public class HttpProtobufClient extends AbstractOtelClient {
 	/**
 	 * Constructor for an HTTP client using Protobuf.
 	 *
-	 * @param endpoint             The URL of the OpenTelemetry receiver.
+	 * @param name                 The destination's name in the logs.
+	 * @param endpoint            The URL of the OpenTelemetry receiver.
 	 * @param headers              The headers to be sent on OpenTelemetry requests.
 	 * @param certificate          The path to the file containing trusted certificates to use when verifying a server's TLS credentials.
 	 * @param timeout              The timeout for the OpenTelemetry requests.
@@ -87,6 +89,7 @@ public class HttpProtobufClient extends AbstractOtelClient {
 	 */
 	@Builder(setterPrefix = "with")
 	public HttpProtobufClient(
+		final String name,
 		final String endpoint,
 		final Map<String, String> headers,
 		final String certificate,
@@ -95,11 +98,21 @@ public class HttpProtobufClient extends AbstractOtelClient {
 		final Supplier<Map<String, String>> credentialHeaders,
 		final Consumer<String> invalidateCredential
 	) {
-		super(endpoint, headers, certificate, timeout, poolSize);
+		super(name, endpoint, headers, certificate, timeout, poolSize);
 		this.poolSize = poolSize;
 		this.credentialHeaders = credentialHeaders;
 		this.invalidateCredential = invalidateCredential;
 		resolveEndpoint();
+		// A header the HTTP client refuses (Host, Content-Length, ...) would fail each send: refused now instead
+		final HttpRequest.Builder probe = HttpRequest.newBuilder(uri);
+		headers.forEach((key, value) -> {
+			try {
+				probe.header(key, value);
+			} catch (IllegalArgumentException e) {
+				// Never the value, nor the cause that may quote it: it may hold a credential
+				throw new IllegalStateException("The HTTP client cannot send the header %s.".formatted(key));
+			}
+		});
 		this.client = createHttpClient();
 	}
 
@@ -132,7 +145,7 @@ public class HttpProtobufClient extends AbstractOtelClient {
 					post(requestBody, logContextSetter, true);
 				} catch (RuntimeException e) {
 					logContextSetter.setContext();
-					log.error("Failed to send metrics: {}", e.getMessage());
+					log.error("Failed to send metrics to {}: {}", destination(), e.getMessage());
 				} finally {
 					waitingForToken.decrementAndGet();
 				}
@@ -202,7 +215,7 @@ public class HttpProtobufClient extends AbstractOtelClient {
 					// Set the log context
 					logContextSetter.setContext();
 
-					log.error("Failed to send metrics: {}", e.getMessage());
+					log.error("Failed to send metrics to {}: {}", destination(), e.getMessage());
 					log.debug("Failed to send metrics:", e);
 					return null;
 				});
@@ -241,7 +254,10 @@ public class HttpProtobufClient extends AbstractOtelClient {
 			if (mayRenew && !authorization.equals(refusedAfterRenewal)) {
 				// One renewal at a time: another batch's 401 would drop the token being renewed, or the renewed one
 				if (!renewing.compareAndSet(false, true)) {
-					log.error("Failed to send metrics. HTTP Response Code: 401, while the token is being renewed.");
+					log.error(
+						"Failed to send metrics to {}. HTTP Response Code: 401, while the token is being renewed.",
+						destination()
+					);
 					return;
 				}
 				log.debug("Metrics refused with 401: the token is renewed and the batch sent once more.");
@@ -260,16 +276,11 @@ public class HttpProtobufClient extends AbstractOtelClient {
 			// longer dropped at each batch, until the agent renews it on its own
 			refusedAfterRenewal = authorization;
 			// Never the body: a proxy may echo the request's headers, the token included
-			log.error("Failed to send metrics. HTTP Response Code: 401, after a token renewal.");
-		} else if (credentialHeaders != null) {
-			// Never the body: a proxy may echo the request's headers, the token included
-			log.error("Failed to send metrics. HTTP Response Code: {}.", response.statusCode());
+			log.error("Failed to send metrics to {}. HTTP Response Code: 401, after a token renewal.", destination());
 		} else {
-			log.error(
-				"Failed to send metrics. HTTP Response Code: {}. Server response: {}",
-				response.statusCode(),
-				response.body()
-			);
+			// Never the body: a proxy may echo the request's headers, path or query, the token or the customer's credential
+			// included
+			log.error("Failed to send metrics to {}. HTTP Response Code: {}.", destination(), response.statusCode());
 		}
 	}
 
@@ -322,32 +333,43 @@ public class HttpProtobufClient extends AbstractOtelClient {
 	}
 
 	/**
-	 * Loads a custom certificate into an SSLContext.
-	 * The certificate is loaded from the provided path.
-	 * @param certPath the path to the certificate
+	 * Loads the certificates of a PEM file into an SSLContext.
+	 * @param certPath the path to the certificate file
 	 *
 	 * @return the {@link SSLContext} instance.
 	 */
 	private SSLContext createSslContext(final String certPath) throws Exception {
-		final CertificateFactory cf = CertificateFactory.getInstance("X.509");
+		// Create TrustManagerFactory using the KeyStore
+		final TrustManagerFactory tmf = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
+		tmf.init(trustStore(certPath));
 
+		// Initialize SSLContext
+		final SSLContext sslContext = SSLContext.getInstance("TLS");
+		sslContext.init(null, tmf.getTrustManagers(), new java.security.SecureRandom());
+
+		return sslContext;
+	}
+
+	/**
+	 * Loads every certificate of a PEM file into a KeyStore: a bundle may hold several CAs.
+	 *
+	 * @param certPath the path to the certificate file
+	 * @return the {@link KeyStore} holding each certificate of the file
+	 * @throws Exception when the file cannot be read or holds no valid certificate
+	 */
+	static KeyStore trustStore(final String certPath) throws Exception {
 		try (FileInputStream certInputStream = new FileInputStream(certPath)) {
-			final X509Certificate caCert = (X509Certificate) cf.generateCertificate(certInputStream);
-
-			// Create a KeyStore and add the certificate
 			final KeyStore keyStore = KeyStore.getInstance(KeyStore.getDefaultType());
 			keyStore.load(null, null);
-			keyStore.setCertificateEntry("otel_cert", caCert);
-
-			// Create TrustManagerFactory using the KeyStore
-			final TrustManagerFactory tmf = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
-			tmf.init(keyStore);
-
-			// Initialize SSLContext
-			final SSLContext sslContext = SSLContext.getInstance("TLS");
-			sslContext.init(null, tmf.getTrustManagers(), new java.security.SecureRandom());
-
-			return sslContext;
+			int index = 0;
+			for (final Certificate caCert : CertificateFactory.getInstance("X.509").generateCertificates(certInputStream)) {
+				keyStore.setCertificateEntry("otel_cert_" + index++, caCert);
+			}
+			// An empty file would trust no server: every export would fail
+			if (index == 0) {
+				throw new CertificateException("The certificate file holds no certificate.");
+			}
+			return keyStore;
 		}
 	}
 
@@ -356,7 +378,7 @@ public class HttpProtobufClient extends AbstractOtelClient {
 		try {
 			super.shutdownExecutor();
 		} catch (Exception e) {
-			log.error("Failed to shutdown the HTTP client. Error message: {}", e.getMessage());
+			log.error("Failed to shutdown the HTTP client of {}. Error message: {}", destination(), e.getMessage());
 			log.debug("Failed to shutdown the HTTP client:", e);
 		}
 	}

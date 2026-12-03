@@ -17,7 +17,6 @@ import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpServer;
 import io.opentelemetry.proto.collector.metrics.v1.ExportMetricsServiceRequest;
 import io.opentelemetry.proto.common.v1.AnyValue;
@@ -32,10 +31,15 @@ import io.opentelemetry.proto.resource.v1.Resource;
 import java.io.IOException;
 import java.io.StringWriter;
 import java.io.UncheckedIOException;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.HashMap;
+import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Queue;
@@ -43,6 +47,7 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
@@ -58,6 +63,9 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.metricshub.agent.config.AgentConfig;
 import org.metricshub.agent.config.CentralAuthConfig;
 import org.metricshub.agent.config.CentralConfig;
 import org.metricshub.agent.config.CentralMetricsConfig;
@@ -563,23 +571,22 @@ class MetricsExporterTest {
 
 	@Test
 	void isDestination_shouldNeedAProtocolOrAnEndpoint() {
-		final ObjectMapper json = new ObjectMapper();
 		assertFalse(MetricsExporter.isDestination(null));
-		assertFalse(MetricsExporter.isDestination(json.nullNode()));
-		assertFalse(MetricsExporter.isDestination(json.createObjectNode()));
+		assertFalse(MetricsExporter.isDestination(Map.of()));
 		assertFalse(
 			MetricsExporter.isDestination(
-				json.createObjectNode().put(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_APPEND_RESOURCE_ATTRIBUTES, "true")
+				Map.of(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_APPEND_RESOURCE_ATTRIBUTES, "true")
 			)
 		);
+		// An empty value, as an unset environment variable leaves it
+		assertFalse(MetricsExporter.isDestination(Map.of(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT, " ")));
+		final Map<String, String> nullValue = new HashMap<>();
+		nullValue.put(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, null);
+		assertFalse(MetricsExporter.isDestination(nullValue));
+		assertTrue(MetricsExporter.isDestination(Map.of(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, "grpc")));
 		assertTrue(
 			MetricsExporter.isDestination(
-				json.createObjectNode().put(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, "grpc")
-			)
-		);
-		assertTrue(
-			MetricsExporter.isDestination(
-				json.createObjectNode().put(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT, "https://otlp.example.com")
+				Map.of(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT, "https://otlp.example.com")
 			)
 		);
 	}
@@ -652,6 +659,265 @@ class MetricsExporterTest {
 			customerAnswers.countDown();
 			exporter.shutdown();
 			customer.stop(0);
+		}
+	}
+
+	/**
+	 * A receiver on {@code /v1/metrics} that records each batch's body and {@code Authorization} header, then answers
+	 * {@code status}.
+	 */
+	private static HttpServer receiver(final List<String> bodies, final List<String> authorizations, final int status)
+		throws IOException {
+		final HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+		server.createContext("/v1/metrics", exchange -> {
+			bodies.add(HexFormat.of().formatHex(exchange.getRequestBody().readAllBytes()));
+			authorizations.add(String.valueOf(exchange.getRequestHeaders().getFirst("Authorization")));
+			exchange.sendResponseHeaders(status, -1);
+			exchange.close();
+		});
+		server.start();
+		return server;
+	}
+
+	private static String endpointOf(final HttpServer server) {
+		return "http://127.0.0.1:" + server.getAddress().getPort() + "/v1/metrics";
+	}
+
+	private static Map<String, String> http(final String endpoint) {
+		return Map.of(
+			OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_PROTOCOL,
+			OtelConfigConstants.HTTP_PROTOBUF,
+			OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT,
+			endpoint
+		);
+	}
+
+	@Test
+	void withDestinations_shouldSendTheSameBatchToEachWithItsOwnHeadersNeverTheCentralToken() throws Exception {
+		final List<String> bodiesA = new CopyOnWriteArrayList<>();
+		final List<String> authorizationsA = new CopyOnWriteArrayList<>();
+		final List<String> bodiesB = new CopyOnWriteArrayList<>();
+		final List<String> authorizationsB = new CopyOnWriteArrayList<>();
+		final HttpServer a = receiver(bodiesA, authorizationsA, 200);
+		final HttpServer b = receiver(bodiesB, authorizationsB, 200);
+		final Map<String, Map<String, String>> destinations = new LinkedHashMap<>();
+		final Map<String, String> withHeader = new HashMap<>(http(endpointOf(a)));
+		withHeader.put(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_HEADERS, "Authorization=Bearer customer");
+		destinations.put("otel/a", withHeader);
+		destinations.put("otel/b", http(endpointOf(b)));
+		final MetricsExporter exporter = MetricsExporter.builder()
+			.withClient(centralClient())
+			.withDestinations(destinations, 2)
+			.build();
+		try {
+			exporter.export(
+				List.of(ResourceMetrics.newBuilder().setSchemaUrl("https://opentelemetry.io/schemas/1.0").build()),
+				List.of(),
+				() -> {}
+			);
+
+			final long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+			while ((received.isEmpty() || bodiesA.isEmpty() || bodiesB.isEmpty()) && System.nanoTime() < deadline) {
+				Thread.sleep(20);
+			}
+			assertEquals(List.of("Bearer token-1"), received);
+			assertEquals(List.of("Bearer customer"), authorizationsA, "the customer's own header only");
+			assertEquals(List.of("null"), authorizationsB, "never the Central token");
+			assertEquals(bodiesA, bodiesB);
+			assertFalse(bodiesA.get(0).isEmpty());
+		} finally {
+			exporter.shutdown();
+			a.stop(0);
+			b.stop(0);
+		}
+	}
+
+	@Test
+	void withDestinations_shouldKeepTheFallbacksOfOtelOnly() {
+		// The same unknown protocol: otel: falls back to a no-op client as before, an otel/<id> block refuses the startup
+		final Map<String, String> unknownProtocol = Map.of(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, "udp");
+		final MetricsExporter exporter = MetricsExporter.builder()
+			.withDestinations(Map.of(AgentConfig.OTEL, unknownProtocol), 1)
+			.build();
+		assertTrue(exporter.getClients().get(0) instanceof NoopClient);
+		assertThrows(
+			IllegalStateException.class,
+			() -> MetricsExporter.builder().withDestinations(Map.of("otel/lab", unknownProtocol), 1)
+		);
+	}
+
+	@Test
+	void withDestinations_shouldNameTheDestinationInItsSendErrors() throws Exception {
+		final HttpServer failing = receiver(new CopyOnWriteArrayList<>(), new CopyOnWriteArrayList<>(), 503);
+		final MetricsExporter exporter = MetricsExporter.builder()
+			.withDestinations(Map.of("otel/lab", http(endpointOf(failing))), 1)
+			.build();
+		try {
+			final String logs = logsOf(
+				written -> written.contains("503"),
+				() -> exporter.export(List.of(ResourceMetrics.getDefaultInstance()), List.of(), () -> {})
+			);
+			assertTrue(
+				logs.contains(
+					"Failed to send metrics to otel/lab (http://127.0.0.1:" +
+						failing.getAddress().getPort() +
+						"). HTTP Response Code: 503"
+				),
+				logs
+			);
+		} finally {
+			exporter.shutdown();
+			failing.stop(0);
+		}
+	}
+
+	/**
+	 * A credential in the headers, the user information or the query: never in the logs.
+	 */
+	@ParameterizedTest
+	@CsvSource(
+		delimiter = '|',
+		value = {
+			"Authorization=Bearer secret-token | user:secret-password@ | ''",
+			"'' | '' | ?api_key=secret-key",
+			"'' | '' | /secret-key" }
+	)
+	void withDestinations_shouldNeverLogTheCredentialOfADestination(
+		final String headers,
+		final String userInfo,
+		final String pathOrQuery
+	) throws Exception {
+		final HttpServer echoing = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+		// A proxy echoing the request's headers and target in its error page
+		echoing.createContext("/v1/metrics", exchange -> {
+			final byte[] echo = (exchange.getRequestHeaders().getFirst("Authorization") + " " + exchange.getRequestURI())
+				.getBytes();
+			exchange.sendResponseHeaders(400, echo.length);
+			exchange.getResponseBody().write(echo);
+			exchange.close();
+		});
+		echoing.start();
+		final String endpoint = "http://127.0.0.1:" + echoing.getAddress().getPort();
+		final Map<String, String> settings = new HashMap<>(
+			http(endpoint.replace("//", "//" + userInfo) + "/v1/metrics" + pathOrQuery)
+		);
+		if (!headers.isEmpty()) {
+			settings.put(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_HEADERS, headers);
+		}
+		final MetricsExporter exporter = MetricsExporter.builder()
+			.withDestinations(Map.of("otel/lab", settings), 1)
+			.build();
+		try {
+			final String logs = logsOf(
+				written -> written.contains("400"),
+				() -> exporter.export(List.of(ResourceMetrics.getDefaultInstance()), List.of(), () -> {})
+			);
+			assertTrue(
+				logs.contains("Failed to send metrics to otel/lab (" + endpoint + "). HTTP Response Code: 400."),
+				logs
+			);
+			assertFalse(logs.contains("secret"), logs);
+		} finally {
+			exporter.shutdown();
+			echoing.stop(0);
+		}
+	}
+
+	@Test
+	void withDestinations_shouldApplyEachBlockOwnSettings() {
+		final Map<String, Map<String, String>> destinations = new LinkedHashMap<>();
+		destinations.put("otel/off", Map.of(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, "noop"));
+		destinations.put("otel/tls", http("https://127.0.0.1:1/v1/metrics"));
+		final Map<String, String> appending = new HashMap<>(http("http://127.0.0.1:1/v1/metrics"));
+		appending.put(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_APPEND_RESOURCE_ATTRIBUTES, "true");
+		appending.put(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_POOL_SIZE, "5");
+		// Read only for TLS: a cleartext destination is built even when the file is missing
+		appending.put(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_CERTIFICATE, "missing.crt");
+		destinations.put("otel/appending", appending);
+
+		final MetricsExporter exporter = MetricsExporter.builder().withDestinations(destinations, 3).build();
+		try {
+			// noop builds nothing
+			assertEquals(1, exporter.getClients().size());
+			final HttpProtobufClient tls = (HttpProtobufClient) exporter.getClients().get(0);
+			assertEquals("otel/tls", tls.getName());
+			assertEquals(3, ((ThreadPoolExecutor) tls.getExecutorService()).getCorePoolSize(), "jobPoolSize by default");
+			assertNull(tls.getCertificate(), "the system trust store, never security/otel.crt");
+			final HttpProtobufClient appended = (HttpProtobufClient) exporter.getAppendingClients().get(0);
+			assertEquals("otel/appending", appended.getName());
+			assertEquals(5, ((ThreadPoolExecutor) appended.getExecutorService()).getCorePoolSize());
+		} finally {
+			exporter.shutdown();
+		}
+	}
+
+	@Test
+	void withDestinations_shouldRefuseABlockItCannotBuildAndShutTheOthersDown() {
+		final Map<String, Map<String, String>> destinations = new LinkedHashMap<>();
+		destinations.put("otel/a", http("http://127.0.0.1:1/v1/metrics"));
+		destinations.put("otel/b", Map.of(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, "grpc"));
+		final MetricsExporter.MetricsExporterBuilder builder = MetricsExporter.builder().withClient(mockClient);
+
+		final IllegalStateException refused = assertThrows(
+			IllegalStateException.class,
+			() -> builder.withDestinations(destinations, 1)
+		);
+
+		assertEquals(
+			"otel/b: otel.exporter.otlp.metrics.endpoint is required unless the protocol is noop.",
+			refused.getMessage()
+		);
+		verify(mockClient, times(1)).shutdown();
+		// otel/a was built before the refusal: shut down too
+		final HttpProtobufClient a = (HttpProtobufClient) builder.build().getClients().get(1);
+		assertTrue(a.getExecutorService().isShutdown());
+	}
+
+	@Test
+	void withDestinations_shouldPrependHttpsToAHostStartingWithHttp() {
+		final MetricsExporter exporter = MetricsExporter.builder()
+			.withDestinations(
+				Map.of(
+					"otel/lab",
+					Map.of(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT, "httpcollector.example.com:4317")
+				),
+				1
+			)
+			.build();
+		try {
+			assertEquals(
+				"https://httpcollector.example.com:4317",
+				((GrpcClient) exporter.getClients().get(0)).getUri().toString()
+			);
+		} finally {
+			exporter.shutdown();
+		}
+	}
+
+	@Test
+	void withDestinations_shouldEndAGrpcExportNeverAnsweredAtItsTimeout() throws Exception {
+		// Accepts the connection and never answers
+		try (ServerSocket silent = new ServerSocket(0, 50, InetAddress.getLoopbackAddress())) {
+			final Thread accepting = Thread.ofVirtual().start(() -> {
+				try (Socket held = silent.accept()) {
+					Thread.sleep(30_000);
+				} catch (Exception e) {
+					// The test is over
+				}
+			});
+			final Map<String, String> grpc = new HashMap<>();
+			grpc.put(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT, "http://127.0.0.1:" + silent.getLocalPort());
+			grpc.put(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_TIMEOUT, "1");
+			final MetricsExporter exporter = MetricsExporter.builder().withDestinations(Map.of("otel/lab", grpc), 1).build();
+			try {
+				// The client sets the log context when the RPC ends
+				final CountDownLatch ended = new CountDownLatch(1);
+				exporter.export(List.of(ResourceMetrics.getDefaultInstance()), List.of(), ended::countDown);
+				assertTrue(ended.await(10, TimeUnit.SECONDS), "the export ends at its 1 s deadline");
+			} finally {
+				exporter.shutdown();
+				accepting.interrupt();
+			}
 		}
 	}
 

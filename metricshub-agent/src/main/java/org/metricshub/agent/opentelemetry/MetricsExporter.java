@@ -21,7 +21,6 @@ package org.metricshub.agent.opentelemetry;
  * ╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱
  */
 
-import com.fasterxml.jackson.databind.JsonNode;
 import io.opentelemetry.proto.collector.metrics.v1.ExportMetricsServiceRequest;
 import io.opentelemetry.proto.common.v1.KeyValue;
 import io.opentelemetry.proto.metrics.v1.Metric;
@@ -29,23 +28,33 @@ import io.opentelemetry.proto.metrics.v1.NumberDataPoint;
 import io.opentelemetry.proto.metrics.v1.ResourceMetrics;
 import io.opentelemetry.proto.metrics.v1.ScopeMetrics;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.net.URI;
+import java.net.URL;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.cert.CertificateException;
+import java.security.cert.CertificateFactory;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 import lombok.Builder;
 import lombok.Getter;
 import lombok.Singular;
 import lombok.extern.slf4j.Slf4j;
+import org.metricshub.agent.config.AgentConfig;
 import org.metricshub.agent.config.CentralConfig;
 import org.metricshub.agent.config.CentralMetricsConfig;
 import org.metricshub.agent.fleet.CentralTokenProvider;
 import org.metricshub.agent.fleet.EnrollmentCoordinator;
 import org.metricshub.agent.fleet.FleetHeaders;
+import org.metricshub.agent.opentelemetry.client.AbstractOtelClient;
 import org.metricshub.agent.opentelemetry.client.GrpcClient;
 import org.metricshub.agent.opentelemetry.client.HttpProtobufClient;
 import org.metricshub.agent.opentelemetry.client.IOtelClient;
@@ -60,6 +69,24 @@ import org.metricshub.engine.deserialization.TimeDeserializer;
 @Slf4j
 @Builder(setterPrefix = "with")
 public class MetricsExporter {
+
+	/** The header the HTTP client sets itself, in lower case: refused for an {@code otel/<id>} block, sent twice. */
+	private static final Set<String> HTTP_REFUSED_HEADERS = Set.of("content-type");
+
+	/**
+	 * The headers gRPC drops before sending (grpc-core ClientCallImpl.prepareHeaders, grpc-netty
+	 * Utils.convertClientHeaders), in lower case: refused for an {@code otel/<id>} block. Content-Length, a header of
+	 * the transport, is refused for every protocol when the block is read.
+	 */
+	private static final Set<String> GRPC_REFUSED_HEADERS = Set.of(
+		"accept-encoding",
+		"content-encoding",
+		"content-type",
+		"grpc-accept-encoding",
+		"grpc-encoding",
+		"te",
+		"user-agent"
+	);
 
 	@Getter
 	@Singular
@@ -158,14 +185,13 @@ public class MetricsExporter {
 	 * only when it sets a protocol or an endpoint. An absent, empty or comment-only {@code otel:}, or one holding only
 	 * other keys such as {@value OtelConfigConstants#OTEL_EXPORTER_OTLP_METRICS_APPEND_RESOURCE_ATTRIBUTES}, is not.
 	 *
-	 * @param otelNode the {@code otel} node of the merged configuration, or {@code null}
+	 * @param otel the keys of {@code otel:}, or {@code null} when it is not written
 	 * @return whether it sets a protocol or an endpoint
 	 */
-	public static boolean isDestination(final JsonNode otelNode) {
-		return (otelNode != null &&
-			otelNode.isObject() &&
-			(isSet(otelNode.get(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_PROTOCOL)) ||
-				isSet(otelNode.get(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT))));
+	public static boolean isDestination(final Map<String, String> otel) {
+		return (otel != null &&
+			(isSet(otel.get(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_PROTOCOL)) ||
+				isSet(otel.get(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT))));
 	}
 
 	/**
@@ -200,8 +226,8 @@ public class MetricsExporter {
 		point.clearAttributes().addAllAttributes(attributes.values());
 	}
 
-	private static boolean isSet(final JsonNode value) {
-		return value != null && !value.isNull() && !value.asText().isBlank();
+	private static boolean isSet(final String value) {
+		return value != null && !value.isBlank();
 	}
 
 	/**
@@ -257,6 +283,150 @@ public class MetricsExporter {
 		}
 
 		/**
+		 * Adds the customer's destinations, in their order: {@code otel:} under {@value AgentConfig#OTEL}, added by
+		 * {@link #withConfiguration(Map)} as before, and the named destinations, the {@code otel/<id>:} blocks. Each block
+		 * holds only its own settings, checked by {@link AgentConfig}: never the Central configuration nor its token.
+		 * Unlike {@code otel:}, a block never falls back: without an endpoint (unless its protocol is
+		 * {@value OtelConfigConstants#NOOP}), or with a client that cannot be built, it refuses the startup, and the
+		 * destinations already added are shut down first. No {@code security/otel.crt} by default: a certificate replaces
+		 * the system trust store, so only an explicit one is used.
+		 *
+		 * @param destinations {@code otel:}, as {@link #withConfiguration(Map)} takes it, and the {@code otel/<id>}
+		 *                     blocks, by key, each as key-value pairs.
+		 * @param jobPoolSize  The agent's {@code jobPoolSize}, the pool size of a block that does not set one.
+		 * @return The builder itself.
+		 * @throws IllegalStateException naming the block and the key when a destination cannot be built
+		 */
+		public MetricsExporterBuilder withDestinations(
+			final Map<String, Map<String, String>> destinations,
+			final int jobPoolSize
+		) {
+			try {
+				destinations.forEach((name, settings) -> {
+					if (AgentConfig.OTEL.equals(name)) {
+						withConfiguration(settings);
+					} else {
+						withDestination(name, settings, jobPoolSize);
+					}
+				});
+			} catch (RuntimeException e) {
+				// The context is never returned, so never closed: its clients' threads would be left behind
+				build().shutdown();
+				throw e;
+			}
+			return this;
+		}
+
+		private void withDestination(final String name, final Map<String, String> settings, final int jobPoolSize) {
+			final String protocol = settings.getOrDefault(
+				OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_PROTOCOL,
+				OtelConfigConstants.GRPC
+			);
+			if (OtelConfigConstants.NOOP.equals(protocol)) {
+				log.info("The metrics destination {} is turned off: its protocol is noop.", name);
+				return;
+			}
+			final String endpoint = settings.get(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT);
+			if (endpoint == null || endpoint.isBlank()) {
+				throw new IllegalStateException(
+					"%s: %s is required unless the protocol is noop.".formatted(
+						name,
+						OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT
+					)
+				);
+			}
+			final Map<String, String> headers = parseHeaders(
+				settings.get(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_HEADERS)
+			);
+			final String certificate = settings.get(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_CERTIFICATE);
+			final long timeout = parseTimeout(settings.get(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_TIMEOUT));
+			final String poolSize = settings.get(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_POOL_SIZE);
+			final int threads = poolSize == null ? jobPoolSize : Integer.parseInt(poolSize);
+			// The clients read the certificate only for TLS: without a scheme, the endpoint gets https://
+			if (certificate != null && !certificate.isBlank() && !endpoint.toLowerCase(Locale.ROOT).startsWith("http://")) {
+				checkCertificate(name, certificate);
+			}
+			final AbstractOtelClient client;
+			try {
+				if (!OtelConfigConstants.HTTP_PROTOBUF.equals(protocol)) {
+					final URL url = AbstractOtelClient.toUrl(endpoint);
+					// gRPC targets a host and a port: the channel would drop the rest, a credential in it included. User
+					// information, a fragment and a percent-encoded host are refused for every protocol when the block is read
+					if (url.getQuery() != null || !(url.getPath().isEmpty() || "/".equals(url.getPath()))) {
+						throw new IllegalArgumentException("a gRPC endpoint is a host and a port, without a path or a query");
+					}
+				}
+				final Set<String> refused = OtelConfigConstants.HTTP_PROTOBUF.equals(protocol)
+					? HTTP_REFUSED_HEADERS
+					: GRPC_REFUSED_HEADERS;
+				headers.keySet()
+					.stream()
+					.filter(header -> refused.contains(header.toLowerCase(Locale.ROOT)))
+					.findFirst()
+					.ifPresent(header -> {
+						throw new IllegalArgumentException(
+							"the %s client never sends the header %s as configured".formatted(protocol, header)
+						);
+					});
+				client = OtelConfigConstants.HTTP_PROTOBUF.equals(protocol)
+					? HttpProtobufClient.builder()
+						.withName(name)
+						.withEndpoint(endpoint)
+						.withHeaders(headers)
+						.withCertificate(certificate)
+						.withTimeout(timeout)
+						.withPoolSize(threads)
+						.build()
+					: GrpcClient.builder()
+						.withName(name)
+						.withEndpoint(endpoint)
+						.withHeaders(headers)
+						.withCertificate(certificate)
+						.withTimeout(timeout)
+						.withPoolSize(threads)
+						.build();
+			} catch (Exception e) {
+				throw new IllegalStateException(
+					"%s: the metrics destination cannot be built: %s".formatted(name, e.getMessage()),
+					e
+				);
+			}
+			// Never the headers, nor the endpoint's user information and query: they may hold the customer's credential
+			log.info("Metrics destination {}: {}.", client.destination(), protocol);
+			if (
+				Boolean.parseBoolean(settings.get(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_APPEND_RESOURCE_ATTRIBUTES))
+			) {
+				withAppendingClient(client);
+			} else {
+				withClient(client);
+			}
+		}
+
+		/**
+		 * Reads the certificate of an {@code otel/<id>} block before its client does: a client's error quotes the path,
+		 * which may come from an environment variable, and the startup error is shown by the restart status.
+		 *
+		 * @param name        the {@code otel/<id>} key
+		 * @param certificate the path of the certificate file
+		 * @throws IllegalStateException naming the block and the key, never the path, when it holds no X.509 certificate
+		 */
+		private static void checkCertificate(final String name, final String certificate) {
+			try (InputStream input = Files.newInputStream(Path.of(certificate))) {
+				if (CertificateFactory.getInstance("X.509").generateCertificates(input).isEmpty()) {
+					throw new CertificateException("No certificate");
+				}
+			} catch (Exception e) {
+				// Never the cause either: it quotes the path
+				throw new IllegalStateException(
+					"%s: %s cannot be read as PEM certificates.".formatted(
+						name,
+						OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_CERTIFICATE
+					)
+				);
+			}
+		}
+
+		/**
 		 * Adds the agent's MetricsHub Central destination when it is active
 		 * ({@link EnrollmentCoordinator#exportsMetrics(CentralConfig)}): HTTP/Protobuf to the
 		 * {@code central.metrics.endpoint}, else to the metrics URL Central answered at the enrollment, with the agent's
@@ -293,6 +463,7 @@ public class MetricsExporter {
 			// Not built in a try: an endpoint it cannot use refuses the startup instead of a no-op client
 			final Map<String, String> headers = FleetHeaders.decrypt(metrics.getHeaders(), "MetricsHub Central metrics");
 			final HttpProtobufClient centralClient = HttpProtobufClient.builder()
+				.withName("central.metrics")
 				.withEndpoint(endpoint)
 				.withHeaders(headers)
 				.withCertificate(metrics.getCertificateFile())
@@ -420,6 +591,7 @@ public class MetricsExporter {
 			try {
 				withClient(
 					HttpProtobufClient.builder()
+						.withName(AgentConfig.OTEL)
 						.withEndpoint(endpoint)
 						.withHeaders(parseHeaders(headers))
 						.withCertificate(certificate)
@@ -462,6 +634,7 @@ public class MetricsExporter {
 			try {
 				withClient(
 					GrpcClient.builder()
+						.withName(AgentConfig.OTEL)
 						.withEndpoint(endpoint)
 						.withHeaders(parseHeaders(headers))
 						.withCertificate(certificate)

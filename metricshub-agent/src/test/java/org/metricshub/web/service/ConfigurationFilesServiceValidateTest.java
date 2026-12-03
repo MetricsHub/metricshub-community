@@ -24,11 +24,14 @@ package org.metricshub.web.service;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.IOException;
 import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.metricshub.agent.context.AgentContext;
 import org.metricshub.agent.deserialization.DeserializationFailure;
 import org.metricshub.agent.deserialization.TrackingDeserializationProblemHandler;
@@ -95,6 +98,88 @@ class ConfigurationFilesServiceValidateTest {
 			validation.getErrors().stream().anyMatch(error -> error.getMessage() != null && !error.getMessage().isBlank()),
 			"JsonProcessingException should enrich the failure with at least one message"
 		);
+	}
+
+	/**
+	 * A file is checked alone: an {@code otel/<id>} block that cannot be right whatever the other files hold fails it, the
+	 * message naming the block and the key.
+	 */
+	@ParameterizedTest
+	@CsvSource(
+		delimiter = '|',
+		value = {
+			"'otel/bad id:\n  otel.exporter.otlp.metrics.protocol: grpc' | otel/bad id",
+			"'otel/lab: x'                                                  | otel/lab must hold",
+			"'otel/lab:\n  otel.exporter.otlp.metrics.endpont: http://x'   | otel/lab.otel.exporter.otlp.metrics.endpont",
+			"'otel/lab:\n  otel.exporter.otlp.metrics.protocol: http/json' | otel/lab.otel.exporter.otlp.metrics.protocol",
+			"'otel/lab:\n  otel.exporter.otlp.metrics.endpoint: http://bad host:4317' | otel/lab.otel.exporter.otlp.metrics.endpoint",
+			"'otel/lab:\n  otel.exporter.otlp.metrics.protocol: ${env::METRICSHUB_TEST_UNSET_PROTOCOL:-secret-value}' | otel/lab.otel.exporter.otlp.metrics.protocol" }
+	)
+	void validateShouldReportAnOtelDestinationThatCannotBeRight(
+		final String yaml,
+		final String named,
+		@TempDir Path tempDir
+	) throws Exception {
+		final ConfigurationFilesService.Validation validation = newService(new LightweightAgentContext(tempDir)).validate(
+			yaml.replace("\\n", "\n"),
+			"otel.yaml"
+		);
+
+		assertFalse(validation.isValid());
+		assertTrue(
+			validation.getErrors().stream().anyMatch(error -> error.getMessage().contains(named)),
+			validation.getErrors().toString()
+		);
+		// Never the value, which may come from an environment variable the file does not show
+		assertFalse(validation.toString().contains("secret-value"), validation.toString());
+	}
+
+	/**
+	 * The file is validated as written: its {@code ${env::...}} values are substituted as at startup, value by value,
+	 * before they are checked; a value YAML would read as a list once substituted stays the value.
+	 */
+	@Test
+	void validateShouldSubstituteTheEnvironmentInAnOtelDestination(@TempDir Path tempDir) throws Exception {
+		final String yaml = """
+			otel/lab:
+			  otel.exporter.otlp.metrics.protocol: ${env::METRICSHUB_TEST_UNSET_PROTOCOL:-http/protobuf}
+			  otel.exporter.otlp.metrics.endpoint: ${env::METRICSHUB_TEST_UNSET_ENDPOINT:-[::1]:4318}
+			  otel.exporter.otlp.metrics.timeout: ${env::METRICSHUB_TEST_UNSET_TIMEOUT:-5s}
+			""";
+
+		final ConfigurationFilesService.Validation validation = newService(new LightweightAgentContext(tempDir)).validate(
+			yaml,
+			"otel.yaml"
+		);
+
+		assertTrue(validation.isValid(), String.valueOf(validation.getErrors()));
+	}
+
+	/**
+	 * Outside an {@code otel/<id>} block, the file is read as written: an error never shows an environment variable's
+	 * value to whoever validates a file.
+	 */
+	@Test
+	void validateShouldNeverShowAnEnvironmentVariableValue(@TempDir Path tempDir) throws Exception {
+		// Any variable of this environment short enough to be quoted by an error, and long enough not to be a coincidence
+		final var variable = System.getenv()
+			.entrySet()
+			.stream()
+			.filter(
+				entry -> entry.getKey().matches("[A-Za-z0-9_]+") &&
+					entry.getValue().trim().length() >= 6 &&
+					entry.getValue().length() <= 100
+			)
+			.findFirst();
+		assumeTrue(variable.isPresent());
+
+		final ConfigurationFilesService.Validation validation = newService(new LightweightAgentContext(tempDir)).validate(
+			"jobPoolSize: ${env::%s}".formatted(variable.get().getKey()),
+			"pool.yaml"
+		);
+
+		assertFalse(validation.isValid());
+		assertFalse(validation.toString().contains(variable.get().getValue()), validation.toString());
 	}
 
 	/**

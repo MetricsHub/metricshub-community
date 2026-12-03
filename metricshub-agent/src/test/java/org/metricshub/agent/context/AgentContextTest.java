@@ -40,6 +40,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -55,7 +56,6 @@ import org.metricshub.agent.opentelemetry.client.IOtelClient;
 import org.metricshub.agent.security.PasswordEncrypt;
 import org.metricshub.agent.service.TestHelper;
 import org.metricshub.configuration.YamlConfigurationProvider;
-import org.metricshub.engine.common.helpers.MapHelper;
 import org.metricshub.engine.configuration.AdditionalConnector;
 import org.metricshub.engine.configuration.ConnectorVariables;
 import org.metricshub.engine.connector.model.ConnectorStore;
@@ -186,19 +186,10 @@ class AgentContextTest {
 		final Map<String, TelemetryManager> parisTelemetryManagers = telemetryManagers.get(PARIS_RESOURCE_GROUP_KEY);
 		assertEquals(4, parisTelemetryManagers.size(), "TelemetryManagers size should match");
 
-		// Check the OpenTelemetry configuration is correctly created
-		final Map<String, String> expectedOtelConfiguration = new HashMap<>();
-		expectedOtelConfiguration.put(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, "noop");
-		expectedOtelConfiguration.put(
-			OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_POOL_SIZE,
-			String.valueOf(agentConfig.getJobPoolSize())
-		);
-
-		final Map<String, String> otelConfiguration = agentContext.getOtelConfiguration();
-
-		assertTrue(
-			MapHelper.areEqual(expectedOtelConfiguration, otelConfiguration),
-			() -> String.format("expected %s but was: %s", expectedOtelConfiguration, otelConfiguration)
+		// Check otel: is kept with the destinations, as written
+		assertEquals(
+			Map.of(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, "noop"),
+			agentConfig.getOtelDestinations().get(AgentConfig.OTEL)
 		);
 
 		// Make sure the engine is notified with configuredConnectorId
@@ -372,6 +363,130 @@ class AgentContextTest {
 		assertTrue(refused.getMessage().contains(named), refused.getMessage());
 	}
 
+	@ParameterizedTest
+	@CsvSource(
+		delimiter = '|',
+		value = {
+			"'otel/:\n  otel.exporter.otlp.metrics.protocol: noop'                                       | 'otel/: the id'",
+			"'otel/lab:'                                                                                 | otel/lab must hold",
+			"'otel/lab:\n  otel.exporter.otlp.metrics.auth: central'                                     | otel/lab.otel.exporter.otlp.metrics.auth",
+			"'otel/lab:\n  otel.exporter.otlp.metrics.timeout: 0'                                        | otel/lab.otel.exporter.otlp.metrics.timeout",
+			"'otel/lab:\n  otel.exporter.otlp.metrics.headers:\n    Authorization: x'                     | otel/lab.otel.exporter.otlp.metrics.headers must be a value",
+			"'otel/lab:\n  otel.exporter.otlp.metrics.endpoint: http://127.0.0.1:1/v1/metrics\n  otel.exporter.otlp.metrics.headers: Bearer secret-token'                     | 'otel/lab.otel.exporter.otlp.metrics.headers: invalid value'",
+			"'otel/lab:\n  otel.exporter.otlp.metrics.endpoint: http://127.0.0.1:1/v1/metrics\n  otel.exporter.otlp.metrics.headers: Bad Name=secret-token'                   | 'otel/lab.otel.exporter.otlp.metrics.headers: invalid value'",
+			"'otel/lab:\n  otel.exporter.otlp.metrics.endpoint: http://127.0.0.1:1\n  otel.exporter.otlp.metrics.headers: X+Site=secret-token'                                | 'otel/lab.otel.exporter.otlp.metrics.headers: invalid value'",
+			"'otel/lab:\n  otel.exporter.otlp.metrics.endpoint: http://127.0.0.1:1\n  otel.exporter.otlp.metrics.headers: X-Key-Bin=secret-token'                             | 'otel/lab.otel.exporter.otlp.metrics.headers: invalid value'",
+			"'otel/lab:\n  otel.exporter.otlp.metrics.endpoint: http://127.0.0.1:1\n  otel.exporter.otlp.metrics.headers: X-Key=secrét-token'                                 | 'otel/lab.otel.exporter.otlp.metrics.headers: invalid value'",
+			"'otel/lab:\n  otel.exporter.otlp.metrics.endpoint: https://collector:4317/v1/metrics?api_key=secret-token'                         | 'otel/lab: the metrics destination cannot be built: a gRPC endpoint is a host and a port'",
+			"'otel/lab:\n  otel.exporter.otlp.metrics.endpoint: https://user:secret-token@collector:4317'                                   | 'otel/lab.otel.exporter.otlp.metrics.endpoint: invalid value'",
+			"'otel/lab:\n  otel.exporter.otlp.metrics.protocol: http/protobuf\n  otel.exporter.otlp.metrics.endpoint: https://user:secret-token@collector:4318/v1/metrics' | 'otel/lab.otel.exporter.otlp.metrics.endpoint: invalid value'",
+			"'otel/lab:\n  otel.exporter.otlp.metrics.endpoint: grpc://collector:4317'                  | 'otel/lab.otel.exporter.otlp.metrics.endpoint: invalid value'",
+			"'otel/lab:\n  otel.exporter.otlp.metrics.endpoint: file:/tmp'                              | 'otel/lab.otel.exporter.otlp.metrics.endpoint: invalid value'",
+			"'otel/lab:\n  otel.exporter.otlp.metrics.endpoint: mailto:user@example.com'                | 'otel/lab.otel.exporter.otlp.metrics.endpoint: invalid value'",
+			"'otel/lab:\n  otel.exporter.otlp.metrics.endpoint: mailto:123@example.com'                 | 'otel/lab.otel.exporter.otlp.metrics.endpoint: invalid value'",
+			"'otel/lab:\n  otel.exporter.otlp.metrics.endpoint: http://127.0.0.1:99999/v1/metrics'      | 'otel/lab.otel.exporter.otlp.metrics.endpoint: invalid value'",
+			"'otel/lab:\n  otel.exporter.otlp.metrics.endpoint: http://127.0.0.1:0/v1/metrics'          | 'otel/lab.otel.exporter.otlp.metrics.endpoint: invalid value'",
+			"'otel/lab:\n  otel.exporter.otlp.metrics.protocol: http/protobuf\n  otel.exporter.otlp.metrics.endpoint: http:///v1/metrics' | 'otel/lab.otel.exporter.otlp.metrics.endpoint: invalid value'",
+			"'otel/lab:\n  otel.exporter.otlp.metrics.protocol: http/protobuf\n  otel.exporter.otlp.metrics.endpoint: http://127.0.0.1:1/v1/metrics\n  otel.exporter.otlp.metrics.headers: Host=secret-token' | 'otel/lab.otel.exporter.otlp.metrics.headers: invalid value'",
+			"'otel/lab:\n  otel.exporter.otlp.metrics.protocol: grpc'                                    | 'otel/lab: otel.exporter.otlp.metrics.endpoint is required'",
+			"'otel/lab:\n  otel.exporter.otlp.metrics.endpoint: http://bad host:4317'                    | 'otel/lab.otel.exporter.otlp.metrics.endpoint: invalid value'",
+			"'otel/lab:\n  otel.exporter.otlp.metrics.protocol: http/protobuf\n  otel.exporter.otlp.metrics.endpoint: https://collector:4318/v1/metrics#backup' | 'otel/lab.otel.exporter.otlp.metrics.endpoint: invalid value'",
+			"'otel/lab:\n  otel.exporter.otlp.metrics.endpoint: http://127.0.0.1:1\n  otel.exporter.otlp.metrics.headers: User-Agent=site' | 'otel/lab: the metrics destination cannot be built: the grpc client never sends the header User-Agent as configured'",
+			"'otel/lab:\n  otel.exporter.otlp.metrics.endpoint: http://127.0.0.1:1\n  otel.exporter.otlp.metrics.headers: TE=trailers' | 'otel/lab: the metrics destination cannot be built: the grpc client never sends the header TE as configured'",
+			"'otel/lab:\n  otel.exporter.otlp.metrics.endpoint: http://127.0.0.1:1\n  otel.exporter.otlp.metrics.headers: grpc-encoding=gzip' | 'otel/lab: the metrics destination cannot be built: the grpc client never sends the header grpc-encoding as configured'",
+			"'otel/lab:\n  otel.exporter.otlp.metrics.protocol: http/protobuf\n  otel.exporter.otlp.metrics.endpoint: http://127.0.0.1:1/v1/metrics\n  otel.exporter.otlp.metrics.headers: Content-Type=application/json' | 'otel/lab: the metrics destination cannot be built: the http/protobuf client never sends the header Content-Type as configured'",
+			"'otel/lab:\n  otel.exporter.otlp.metrics.endpoint: http://127.0.0.1:1\n  otel.exporter.otlp.metrics.headers: \",\"' | 'otel/lab.otel.exporter.otlp.metrics.headers: invalid value'",
+			"'otel/lab:\n  otel.exporter.otlp.metrics.endpoint: http://127.0.0.1:1\n  otel.exporter.otlp.metrics.headers: \",Authorization=secret-token\"' | 'otel/lab.otel.exporter.otlp.metrics.headers: invalid value'",
+			"'otel/lab:\n  otel.exporter.otlp.metrics.endpoint: http://127.0.0.1:1\n  otel.exporter.otlp.metrics.headers: Authorization=secret-token,' | 'otel/lab.otel.exporter.otlp.metrics.headers: invalid value'",
+			"'otel/lab:\n  otel.exporter.otlp.metrics.endpoint: https://x:4317\n  otel.exporter.otlp.metrics.certificate: secret-token.crt' | 'otel/lab: otel.exporter.otlp.metrics.certificate cannot be read as PEM certificates'",
+			"'otel/lab:\n  otel.exporter.otlp.metrics.endpoint: https://x:4317\n  otel.exporter.otlp.metrics.certificate: ${env::METRICSHUB_TEST_UNSET_CERTIFICATE:-secret-token.crt}' | 'otel/lab: otel.exporter.otlp.metrics.certificate cannot be read as PEM certificates'",
+			"'otel/lab:\n  otel.exporter.otlp.metrics.endpoint: \"[fe80::1%25eth0]:4317\"' | 'otel/lab.otel.exporter.otlp.metrics.endpoint: invalid value'",
+			"'otel/lab:\n  otel.exporter.otlp.metrics.protocol: http/protobuf\n  otel.exporter.otlp.metrics.endpoint: http://[fe80::1%25eth0]:4318/v1/metrics' | 'otel/lab.otel.exporter.otlp.metrics.endpoint: invalid value'",
+			"'otel/lab:\n  otel.exporter.otlp.metrics.protocol: http/protobuf\n  otel.exporter.otlp.metrics.endpoint: http://127.0.0.1:1/v1/metrics\n  otel.exporter.otlp.metrics.headers: Authorization=Bearer secret-token,authorization=Bearer secret-token' | 'otel/lab.otel.exporter.otlp.metrics.headers: invalid value'",
+			"'otel/lab:\n  otel.exporter.otlp.metrics.endpoint: https://x:4317\n  otel.exporter.otlp.metrics.certificate: pom.xml' | 'otel/lab: otel.exporter.otlp.metrics.certificate cannot be read as PEM certificates'" }
+	)
+	void testOtelDestinationsTheAgentCannotRunWithAreRefused(
+		final String yaml,
+		final String named,
+		@TempDir final Path configDirectory
+	) throws IOException {
+		Files.writeString(configDirectory.resolve("metricshub.yaml"), yaml.replace("\\n", "\n"));
+		final Exception refused = assertThrows(
+			Exception.class,
+			() -> new AgentContext(configDirectory.toString(), extensionManager).close()
+		);
+		assertTrue(refused.getMessage().contains(named), refused.getMessage());
+		assertFalse(refused.getMessage().contains("secret-token"), "never a header value nor a certificate path");
+	}
+
+	@ParameterizedTest
+	@CsvSource({ "collector:4317", "[::1]:4317", "HTTPS://collector:4318/v1/metrics", "http://[::1]:4318" })
+	void testOtelDestinationEndpointsTheClientCanSendToAreAccepted(final String endpoint) throws IOException {
+		final AgentConfig config = AgentContext.newAgentConfigObjectMapper(extensionManager)
+			.readValue("otel/lab:\n  otel.exporter.otlp.metrics.endpoint: '%s'\n".formatted(endpoint), AgentConfig.class);
+
+		assertEquals(
+			endpoint,
+			config.getOtelDestinations().get("otel/lab").get(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT)
+		);
+	}
+
+	@Test
+	void testOtelDestinationsAreReadInTheirOrderOtherUnknownKeysIgnored() throws IOException {
+		final AgentConfig config = AgentContext.newAgentConfigObjectMapper(extensionManager).readValue("""
+			otel/zeta:
+			  otel.exporter.otlp.metrics.protocol: noop
+			  otel.exporter.otlp.metrics.endpoint: collector:4317
+			  otel.exporter.otlp.metrics.headers: ''
+			unknownKey: 1
+			otel/alpha:
+			  otel.exporter.otlp.metrics.protocol: http/protobuf
+			  otel.exporter.otlp.metrics.timeout: 5s
+			  otel.exporter.otlp.metrics.endpoint: HTTPS://collector.example.com:4318/v1/metrics
+			  otel.exporter.otlp.metrics.headers: X-Token=${env::METRICSHUB_TEST_UNSET_TOKEN:-x}
+			""", AgentConfig.class);
+		assertEquals(List.of("otel/zeta", "otel/alpha"), List.copyOf(config.getOtelDestinations().keySet()));
+		// Kept as read: the startup substitutes the merged configuration once, before it is read, never twice
+		assertEquals(
+			Map.of(
+				OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_PROTOCOL,
+				"http/protobuf",
+				OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_TIMEOUT,
+				"5s",
+				OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT,
+				"HTTPS://collector.example.com:4318/v1/metrics",
+				OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_HEADERS,
+				"X-Token=${env::METRICSHUB_TEST_UNSET_TOKEN:-x}"
+			),
+			config.getOtelDestinations().get("otel/alpha")
+		);
+	}
+
+	@Test
+	void testAnOtelDestinationSplitOverTwoFilesIsMerged(@TempDir final Path configDirectory) throws IOException {
+		Files.writeString(
+			configDirectory.resolve("metricshub.yaml"),
+			"otel/lab:\n  otel.exporter.otlp.metrics.protocol: http/protobuf\n"
+		);
+		Files.writeString(
+			configDirectory.resolve("lab.yaml"),
+			"otel/lab:\n  otel.exporter.otlp.metrics.endpoint: http://localhost:14318/v1/metrics\n"
+		);
+		try (AgentContext agentContext = new AgentContext(configDirectory.toString(), extensionManager)) {
+			assertEquals(
+				Map.of(
+					OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_PROTOCOL,
+					"http/protobuf",
+					OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT,
+					"http://localhost:14318/v1/metrics"
+				),
+				agentContext.getAgentConfig().getOtelDestinations().get("otel/lab")
+			);
+			final HttpProtobufClient lab = (HttpProtobufClient) agentContext.getMetricsExporter().getClients().get(0);
+			assertEquals("otel/lab", lab.getName());
+		}
+	}
+
 	/**
 	 * An enabled Central with central.auth, not enrolled yet: the agent will send its metrics to Central, without a
 	 * metrics URL before the enrollment.
@@ -398,7 +513,11 @@ class AgentContextTest {
 			"enrolled | none         | ''                                                                     | HttpProtobufClient            | https://central.example.com/v1/metrics",
 			"enrolled | none         | 'otel:\n  otel.exporter.otlp.metrics.endpoint: http://localhost:4317'   | HttpProtobufClient,GrpcClient | https://central.example.com/v1/metrics",
 			"enrolled | metrics-only | ''                                                                     | HttpProtobufClient            | https://metrics.example.com/override",
-			"enrolled | central-off  | ''                                                                     | GrpcClient                    | ''" }
+			"enrolled | central-off  | ''                                                                     | GrpcClient                    | ''",
+			"-        | none         | 'otel/lab:\n  otel.exporter.otlp.metrics.protocol: noop'               | ''                            | ''",
+			"-        | none         | 'otel:\n  otel.exporter.otlp.metrics.append_resource_attributes: true\notel/lab:\n  otel.exporter.otlp.metrics.protocol: noop' | '' | ''",
+			"-        | none         | 'otel:\n  otel.exporter.otlp.metrics.endpoint: http://localhost:4317\notel/lab:\n  otel.exporter.otlp.metrics.protocol: noop' | GrpcClient | ''",
+			"-        | central      | 'otel/lab:\n  otel.exporter.otlp.metrics.protocol: http/protobuf\n  otel.exporter.otlp.metrics.endpoint: http://localhost:14318/v1/metrics' | HttpProtobufClient | ''" }
 	)
 	void testTheDefaultDestinationAppliesOnlyWithoutCentralAndWithoutOtel(
 		final String identity,
@@ -438,9 +557,12 @@ class AgentContextTest {
 			final AgentContext agentContext = new AgentContext(configDirectory.toString(), extensionManager);
 			try {
 				final List<IOtelClient> built = agentContext.getMetricsExporter().getClients();
+				// The appending ones too: an otel: holding only append_resource_attributes is no destination either
 				assertEquals(
 					clients,
-					built.stream().map(client -> client.getClass().getSimpleName()).collect(Collectors.joining(","))
+					Stream.concat(built.stream(), agentContext.getMetricsExporter().getAppendingClients().stream())
+						.map(client -> client.getClass().getSimpleName())
+						.collect(Collectors.joining(","))
 				);
 				if (!centralEndpoint.isEmpty()) {
 					assertEquals(centralEndpoint, ((HttpProtobufClient) built.get(0)).getUri().toString());

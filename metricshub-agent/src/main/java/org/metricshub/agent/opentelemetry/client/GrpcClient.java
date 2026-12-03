@@ -55,6 +55,7 @@ public class GrpcClient extends AbstractOtelClient {
 
 	/**
 	 * Constructor for a gRPC client.
+	 * @param name        The destination's name in the logs.
 	 * @param endpoint    The URL of the OpenTelemetry receiver.
 	 * @param headers     The headers to be sent on OpenTelemetry requests.
 	 * @param certificate The path to the file containing trusted certificates to use when verifying a server's TLS credentials.
@@ -64,13 +65,14 @@ public class GrpcClient extends AbstractOtelClient {
 	 */
 	@Builder(setterPrefix = "with")
 	public GrpcClient(
+		final String name,
 		final String endpoint,
 		final Map<String, String> headers,
 		final String certificate,
 		final long timeout,
 		final int poolSize
 	) throws SSLException {
-		super(endpoint, headers, certificate, timeout, poolSize);
+		super(name, endpoint, headers, certificate, timeout, poolSize);
 		// Resolve the endpoint
 		resolveEndpoint();
 
@@ -121,7 +123,8 @@ public class GrpcClient extends AbstractOtelClient {
 	@Override
 	public void send(final ExportMetricsServiceRequest request, final LogContextSetter logContextSetter) {
 		final long startTime = System.currentTimeMillis();
-		asyncStub.export(request, new StreamObserver<>() {
+		// The timeout bounds each export: an RPC never answered would otherwise stay open, one more at each collect
+		asyncStub.withDeadlineAfter(timeout, TimeUnit.SECONDS).export(request, new StreamObserver<>() {
 			@Override
 			public void onNext(ExportMetricsServiceResponse response) {
 				logContextSetter.setContext();
@@ -133,7 +136,7 @@ public class GrpcClient extends AbstractOtelClient {
 			@Override
 			public void onError(Throwable t) {
 				logContextSetter.setContext();
-				log.error("Failed to send metrics. Error message: {}", t.getMessage());
+				log.error("Failed to send metrics to {}. Error message: {}", destination(), t.getMessage());
 				log.debug("Failed to send metrics:", t);
 			}
 
@@ -165,7 +168,7 @@ public class GrpcClient extends AbstractOtelClient {
 
 			super.shutdownExecutor();
 		} catch (Exception e) {
-			log.error("Failed to shutdown the gRPC client. Error message: {}", e.getMessage());
+			log.error("Failed to shutdown the gRPC client of {}. Error message: {}", destination(), e.getMessage());
 			log.debug("Failed to shutdown the gRPC client:", e);
 		}
 	}

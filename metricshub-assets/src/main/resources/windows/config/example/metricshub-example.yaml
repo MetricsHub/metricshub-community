@@ -16,6 +16,13 @@ collectPeriod: 1m
 #   otel.exporter.otlp.metrics.certificate: C:\Program Files\MetricsHub\security\otel.crt
 #   otel.exporter.otlp.metrics.headers: Authorization=Basic <base64 of user:password>
 
+# More OTLP destinations, each a top-level block named otel/<id> with the keys of otel: (endpoint required, no default
+# certificate). Each receives every batch; with one of them, the otel: default above applies only if set explicitly.
+# otel/prod:
+#   otel.exporter.otlp.metrics.protocol: grpc # grpc, http/protobuf or noop
+#   otel.exporter.otlp.metrics.endpoint: https://otlp.example.com:4317
+#   otel.exporter.otlp.metrics.headers: Authorization=Bearer ${env::PROD_OTLP_TOKEN}
+
 # MetricsHub Central: the server that manages this agent. Two channels reach it -- OpAMP polling
 # for status, health and package offers, and the tunnel Central invokes this agent's
 # tools through -- so the server, the credential and the trusted certificate are written ONCE here.

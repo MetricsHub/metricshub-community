@@ -637,7 +637,16 @@ public class UiConfigService {
 	private void validate(final ObjectNode root) throws IOException {
 		final var context = getAgentContext();
 		final ObjectMapper mapper = AgentContext.newAgentConfigObjectMapper(context.getExtensionManager());
-		mapper.treeToValue(root, AgentConfig.class);
+		// ${env::...} substituted as at startup, on a copy, but only in the otel/<id> blocks, whose refusals never quote
+		// a value: elsewhere an error would show the variable's value (as ConfigurationFilesService validates a file)
+		final ObjectNode substituted = root.deepCopy();
+		final EnvironmentProcessor environment = new EnvironmentProcessor();
+		for (final Map.Entry<String, JsonNode> block : substituted.properties()) {
+			if (block.getKey().startsWith(AgentConfig.OTEL + "/")) {
+				environment.process(block.getValue());
+			}
+		}
+		mapper.treeToValue(substituted, AgentConfig.class);
 	}
 
 	/**
