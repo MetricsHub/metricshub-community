@@ -399,6 +399,8 @@ class AgentContextTest {
 			"'otel/lab:\n  otel.exporter.otlp.metrics.endpoint: http://127.0.0.1:1\n  otel.exporter.otlp.metrics.headers: Authorization=secret-token,' | 'otel/lab.otel.exporter.otlp.metrics.headers: invalid value'",
 			"'otel/lab:\n  otel.exporter.otlp.metrics.endpoint: https://x:4317\n  otel.exporter.otlp.metrics.certificate: secret-token.crt' | 'otel/lab: otel.exporter.otlp.metrics.certificate cannot be read as PEM certificates'",
 			"'otel/lab:\n  otel.exporter.otlp.metrics.endpoint: https://x:4317\n  otel.exporter.otlp.metrics.certificate: ${env::METRICSHUB_TEST_UNSET_CERTIFICATE:-secret-token.crt}' | 'otel/lab: otel.exporter.otlp.metrics.certificate cannot be read as PEM certificates'",
+			"'otel/lab:\n  otel.exporter.otlp.metrics.endpoint: \"[fe80::1%25eth0]:4317\"' | 'otel/lab: the metrics destination cannot be built: a gRPC endpoint is a host and a port'",
+			"'otel/lab:\n  otel.exporter.otlp.metrics.protocol: http/protobuf\n  otel.exporter.otlp.metrics.endpoint: http://127.0.0.1:1/v1/metrics\n  otel.exporter.otlp.metrics.headers: Authorization=Bearer secret-token,authorization=Bearer secret-token' | 'otel/lab.otel.exporter.otlp.metrics.headers: invalid value'",
 			"'otel/lab:\n  otel.exporter.otlp.metrics.endpoint: https://x:4317\n  otel.exporter.otlp.metrics.certificate: pom.xml' | 'otel/lab: otel.exporter.otlp.metrics.certificate cannot be read as PEM certificates'" }
 	)
 	void testOtelDestinationsTheAgentCannotRunWithAreRefused(

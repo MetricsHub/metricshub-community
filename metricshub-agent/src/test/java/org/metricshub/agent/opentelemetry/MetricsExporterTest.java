@@ -822,6 +822,8 @@ class MetricsExporterTest {
 		final Map<String, String> appending = new HashMap<>(http("http://127.0.0.1:1/v1/metrics"));
 		appending.put(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_APPEND_RESOURCE_ATTRIBUTES, "true");
 		appending.put(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_POOL_SIZE, "5");
+		// Read only for TLS: a cleartext destination is built even when the file is missing
+		appending.put(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_CERTIFICATE, "missing.crt");
 		destinations.put("otel/appending", appending);
 
 		final MetricsExporter exporter = MetricsExporter.builder().withDestinations(destinations, 3).build();

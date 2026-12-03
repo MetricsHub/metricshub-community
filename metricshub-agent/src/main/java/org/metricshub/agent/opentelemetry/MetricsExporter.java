@@ -333,7 +333,8 @@ public class MetricsExporter {
 			final long timeout = parseTimeout(settings.get(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_TIMEOUT));
 			final String poolSize = settings.get(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_POOL_SIZE);
 			final int threads = poolSize == null ? jobPoolSize : Integer.parseInt(poolSize);
-			if (certificate != null && !certificate.isBlank()) {
+			// The clients read the certificate only for TLS: without a scheme, the endpoint gets https://
+			if (certificate != null && !certificate.isBlank() && !endpoint.toLowerCase(Locale.ROOT).startsWith("http://")) {
 				checkCertificate(name, certificate);
 			}
 			final AbstractOtelClient client;
@@ -341,9 +342,16 @@ public class MetricsExporter {
 				if (!OtelConfigConstants.HTTP_PROTOBUF.equals(protocol)) {
 					final URL url = AbstractOtelClient.toUrl(endpoint);
 					// gRPC targets a host and a port: the channel would drop the rest, a credential in it included. User
-					// information and a fragment are refused for every protocol when the block is read
-					if (url.getQuery() != null || !(url.getPath().isEmpty() || "/".equals(url.getPath()))) {
-						throw new IllegalArgumentException("a gRPC endpoint is a host and a port, without a path or a query");
+					// information and a fragment are refused for every protocol when the block is read. The channel resolves
+					// the host as written: never percent-encoded, so never an IPv6 zone ([fe80::1%25eth0])
+					if (
+						url.getQuery() != null ||
+							!(url.getPath().isEmpty() || "/".equals(url.getPath())) ||
+							url.getHost().contains("%")
+					) {
+						throw new IllegalArgumentException(
+							"a gRPC endpoint is a host and a port, without a path, a query or a percent-encoded host"
+						);
 					}
 				}
 				final Set<String> refused = OtelConfigConstants.HTTP_PROTOBUF.equals(protocol)

@@ -304,16 +304,23 @@ public class AgentConfig {
 						SCHEME_LESS_ENDPOINT.matcher(text).matches()) && isValidEndpoint(text));
 			}
 			// name=value pairs separated by commas, each name a valid header name: a pair without '=' or an empty one (",",
-			// a trailing comma) is never dropped. Empty: no headers
-			case OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_HEADERS ->
-				text.isEmpty() ||
-					Arrays.stream(text.split(",", -1))
-						.map(String::trim)
-						.allMatch(
-							pair -> pair.indexOf('=') > 0 &&
-								HEADER_NAME.matcher(pair.substring(0, pair.indexOf('=')).trim()).matches() &&
-								HEADER_VALUE.matcher(pair.substring(pair.indexOf('=') + 1).trim()).matches()
-						);
+			// a trailing comma) is never dropped. Each name once, ignoring case: the HTTP client would join two values in
+			// one header. Empty: no headers
+			case OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_HEADERS -> {
+				final List<String> pairs = text.isEmpty()
+					? List.of()
+					: Arrays.stream(text.split(",", -1)).map(String::trim).toList();
+				yield pairs.stream()
+					.allMatch(
+						pair -> pair.indexOf('=') > 0 &&
+							HEADER_NAME.matcher(pair.substring(0, pair.indexOf('=')).trim()).matches() &&
+							HEADER_VALUE.matcher(pair.substring(pair.indexOf('=') + 1).trim()).matches()
+					) &&
+					pairs.stream()
+						.map(pair -> pair.substring(0, pair.indexOf('=')).trim().toLowerCase(Locale.ROOT))
+						.distinct()
+						.count() == pairs.size();
+			}
 			case OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_TIMEOUT ->
 				isAtLeastOne(() -> TimeDeserializer.interpretValueOf(text));
 			case OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_POOL_SIZE -> isAtLeastOne(() -> Integer.parseInt(text));
@@ -325,7 +332,7 @@ public class AgentConfig {
 			// Never the value: it may hold a credential, or an environment variable's value the file does not show
 			throw new IllegalArgumentException(
 				OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_HEADERS.equals(key)
-					? "%s.%s: invalid value, expected name=value pairs separated by commas.".formatted(block, key)
+					? "%s.%s: invalid value, expected name=value pairs separated by commas, each name once.".formatted(block, key)
 					: "%s.%s: invalid value.".formatted(block, key)
 			);
 		}
