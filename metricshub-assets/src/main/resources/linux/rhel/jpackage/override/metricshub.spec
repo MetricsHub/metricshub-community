@@ -101,7 +101,8 @@ if [ "$1" -gt 1 ]; then
   if [ -f "$config_dir/metricshub-example.yaml" ]; then
     if [ -z "$(find -L "$config_dir" -maxdepth 1 -type f \( -iname '*.yaml' -o -iname '*.yml' -o -iname '*.vm' \) ! -name metricshub-example.yaml ! -name metricshub-ui.yaml)" ]; then
       cp -p "$config_dir/metricshub-example.yaml" "$config_dir/metricshub.yaml"
-    elif [ ! -e "$config_dir/metricshub-example-preserved.yaml" ]; then
+    else
+      # Replaces the stale copy an interrupted upgrade may have left
       cp -p "$config_dir/metricshub-example.yaml" "$config_dir/metricshub-example-preserved.yaml"
     fi
   fi
