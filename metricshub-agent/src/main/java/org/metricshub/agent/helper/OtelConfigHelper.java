@@ -112,20 +112,11 @@ public class OtelConfigHelper {
 	/**
 	 * Build OpenTelemetry configuration properties from the keys of {@code otel:}
 	 *
-	 * @param otel        The keys of {@code otel:}, empty when it is not written
-	 * @param jobPoolSize The agent's {@code jobPoolSize}, the pool size when {@code otel:} does not set one
+	 * @param otel The keys of {@code otel:}, empty when it is not written
 	 * @return Map of key-value pair used to configure the OpenTelemetry Java exporter
 	 */
-	public static Map<String, String> buildOtelConfiguration(final Map<String, String> otel, final int jobPoolSize) {
+	public static Map<String, String> buildOtelConfiguration(final Map<String, String> otel) {
 		final Map<String, String> properties = new HashMap<>(otel);
-
-		// Set the exporter pool size to the job pool size to prevent delays caused by
-		// network latency and waiting for responses.
-		// By doing this we ensure that if the user has increased a job pool size, the exporter
-		// will automatically increase its pool size to handle the increased simultaneous jobs.
-		if (properties.get(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_POOL_SIZE) == null) {
-			properties.put(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_POOL_SIZE, String.valueOf(jobPoolSize));
-		}
 
 		// Certificate file path for metrics
 		populateCertificate(

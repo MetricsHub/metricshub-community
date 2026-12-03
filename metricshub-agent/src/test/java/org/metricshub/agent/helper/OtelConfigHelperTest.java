@@ -137,19 +137,16 @@ class OtelConfigHelperTest {
 
 	@Test
 	void testBuildOtelConfiguration() {
-		// otel: not written: only the pool size, every other key falls back when the client is built
-		assertEquals(
-			Map.of(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_POOL_SIZE, "7"),
-			OtelConfigHelper.buildOtelConfiguration(Map.of(), 7)
-		);
+		// otel: not written: nothing, every key falls back when the client is built
+		assertEquals(Map.of(), OtelConfigHelper.buildOtelConfiguration(Map.of()));
 
-		// The keys of otel:, its own pool size first
+		// The keys of otel:, as written
 		final Map<String, String> otel = Map.of(
 			OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT,
 			HTTP_GRPC_ENDPOINT,
 			OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_POOL_SIZE,
 			"3"
 		);
-		assertEquals(otel, OtelConfigHelper.buildOtelConfiguration(otel, 7));
+		assertEquals(otel, OtelConfigHelper.buildOtelConfiguration(otel));
 	}
 }

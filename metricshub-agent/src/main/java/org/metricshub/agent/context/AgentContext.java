@@ -218,14 +218,11 @@ public class AgentContext implements AutoCloseable {
 		if (
 			(!EnrollmentCoordinator.exportsMetrics(central) && destinations.isEmpty()) || MetricsExporter.isDestination(otel)
 		) {
-			destinations.putFirst(
-				AgentConfig.OTEL,
-				OtelConfigHelper.buildOtelConfiguration(otel == null ? Map.of() : otel, agentConfig.getJobPoolSize())
-			);
+			destinations.putFirst(AgentConfig.OTEL, OtelConfigHelper.buildOtelConfiguration(otel == null ? Map.of() : otel));
 		}
 		metricsExporter = MetricsExporter.builder()
-			.withCentral(central, bootstrap == null ? null : bootstrap.metricsUrl(), agentConfig.getJobPoolSize())
-			.withDestinations(destinations, agentConfig.getJobPoolSize())
+			.withCentral(central, bootstrap == null ? null : bootstrap.metricsUrl())
+			.withDestinations(destinations)
 			.build();
 
 		// Build the TaskScheduling Service

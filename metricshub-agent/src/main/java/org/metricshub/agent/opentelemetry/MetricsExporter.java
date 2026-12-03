@@ -293,20 +293,16 @@ public class MetricsExporter {
 		 *
 		 * @param destinations {@code otel:}, as {@link #withConfiguration(Map)} takes it, and the {@code otel/<id>}
 		 *                     blocks, by key, each as key-value pairs.
-		 * @param jobPoolSize  The agent's {@code jobPoolSize}, the pool size of a block that does not set one.
 		 * @return The builder itself.
 		 * @throws IllegalStateException naming the block and the key when a destination cannot be built
 		 */
-		public MetricsExporterBuilder withDestinations(
-			final Map<String, Map<String, String>> destinations,
-			final int jobPoolSize
-		) {
+		public MetricsExporterBuilder withDestinations(final Map<String, Map<String, String>> destinations) {
 			try {
 				destinations.forEach((name, settings) -> {
 					if (AgentConfig.OTEL.equals(name)) {
 						withConfiguration(settings);
 					} else {
-						withDestination(name, settings, jobPoolSize);
+						withDestination(name, settings);
 					}
 				});
 			} catch (RuntimeException e) {
@@ -317,7 +313,7 @@ public class MetricsExporter {
 			return this;
 		}
 
-		private void withDestination(final String name, final Map<String, String> settings, final int jobPoolSize) {
+		private void withDestination(final String name, final Map<String, String> settings) {
 			final String protocol = settings.getOrDefault(
 				OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_PROTOCOL,
 				OtelConfigConstants.GRPC
@@ -341,7 +337,7 @@ public class MetricsExporter {
 			final String certificate = settings.get(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_CERTIFICATE);
 			final long timeout = parseTimeout(settings.get(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_TIMEOUT));
 			final String poolSize = settings.get(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_POOL_SIZE);
-			final int threads = poolSize == null ? jobPoolSize : Integer.parseInt(poolSize);
+			final int threads = Integer.parseInt(poolSize == null ? OtelConfigConstants.DEFAULT_OTLP_POOL_SIZE : poolSize);
 			// The clients read the certificate only for TLS: without a scheme, the endpoint gets https://
 			if (certificate != null && !certificate.isBlank() && !endpoint.toLowerCase(Locale.ROOT).startsWith("http://")) {
 				checkCertificate(name, certificate);
@@ -435,17 +431,12 @@ public class MetricsExporter {
 		 * Without a metrics URL yet (the agent is not enrolled), no destination is added: the context built after the
 		 * enrollment adds it.
 		 *
-		 * @param central     The agent's effective {@code central} configuration, checked by
-		 *                    {@link MetricsExporter#checkConfiguration(CentralConfig)}.
-		 * @param metricsUrl  The metrics URL of {@code security/bootstrap.json}, or {@code null}.
-		 * @param jobPoolSize The agent's {@code jobPoolSize}, the pool size unless {@code central.metrics.poolSize} is set.
+		 * @param central    The agent's effective {@code central} configuration, checked by
+		 *                   {@link MetricsExporter#checkConfiguration(CentralConfig)}.
+		 * @param metricsUrl The metrics URL of {@code security/bootstrap.json}, or {@code null}.
 		 * @return The builder itself.
 		 */
-		public MetricsExporterBuilder withCentral(
-			final CentralConfig central,
-			final String metricsUrl,
-			final int jobPoolSize
-		) {
+		public MetricsExporterBuilder withCentral(final CentralConfig central, final String metricsUrl) {
 			if (!EnrollmentCoordinator.isConfigured(central)) {
 				return this;
 			}
@@ -468,7 +459,7 @@ public class MetricsExporter {
 				.withHeaders(headers)
 				.withCertificate(metrics.getCertificateFile())
 				.withTimeout(metrics.getTimeout())
-				.withPoolSize(metrics.getPoolSize() == null ? jobPoolSize : metrics.getPoolSize())
+				.withPoolSize(metrics.getPoolSize() == null ? CentralMetricsConfig.DEFAULT_POOL_SIZE : metrics.getPoolSize())
 				.withCredentialHeaders(centralCredential(coordinator, central, headers))
 				.withInvalidateCredential(coordinator::invalidateToken)
 				.build();
