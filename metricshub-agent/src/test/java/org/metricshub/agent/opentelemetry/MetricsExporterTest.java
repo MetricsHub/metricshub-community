@@ -707,7 +707,7 @@ class MetricsExporterTest {
 		destinations.put("otel/b", http(endpointOf(b)));
 		final MetricsExporter exporter = MetricsExporter.builder()
 			.withClient(centralClient())
-			.withDestinations(destinations, 2)
+			.withDestinations(destinations)
 			.build();
 		try {
 			exporter.export(
@@ -737,12 +737,12 @@ class MetricsExporterTest {
 		// The same unknown protocol: otel: falls back to a no-op client as before, an otel/<id> block refuses the startup
 		final Map<String, String> unknownProtocol = Map.of(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, "udp");
 		final MetricsExporter exporter = MetricsExporter.builder()
-			.withDestinations(Map.of(AgentConfig.OTEL, unknownProtocol), 1)
+			.withDestinations(Map.of(AgentConfig.OTEL, unknownProtocol))
 			.build();
 		assertTrue(exporter.getClients().get(0) instanceof NoopClient);
 		assertThrows(
 			IllegalStateException.class,
-			() -> MetricsExporter.builder().withDestinations(Map.of("otel/lab", unknownProtocol), 1)
+			() -> MetricsExporter.builder().withDestinations(Map.of("otel/lab", unknownProtocol))
 		);
 	}
 
@@ -750,7 +750,7 @@ class MetricsExporterTest {
 	void withDestinations_shouldNameTheDestinationInItsSendErrors() throws Exception {
 		final HttpServer failing = receiver(new CopyOnWriteArrayList<>(), new CopyOnWriteArrayList<>(), 503);
 		final MetricsExporter exporter = MetricsExporter.builder()
-			.withDestinations(Map.of("otel/lab", http(endpointOf(failing))), 1)
+			.withDestinations(Map.of("otel/lab", http(endpointOf(failing))))
 			.build();
 		try {
 			final String logs = logsOf(
@@ -804,9 +804,7 @@ class MetricsExporterTest {
 		if (!headers.isEmpty()) {
 			settings.put(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_HEADERS, headers);
 		}
-		final MetricsExporter exporter = MetricsExporter.builder()
-			.withDestinations(Map.of("otel/lab", settings), 1)
-			.build();
+		final MetricsExporter exporter = MetricsExporter.builder().withDestinations(Map.of("otel/lab", settings)).build();
 		try {
 			final String logs = logsOf(
 				written -> written.contains("400"),
@@ -835,13 +833,13 @@ class MetricsExporterTest {
 		appending.put(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_CERTIFICATE, "missing.crt");
 		destinations.put("otel/appending", appending);
 
-		final MetricsExporter exporter = MetricsExporter.builder().withDestinations(destinations, 3).build();
+		final MetricsExporter exporter = MetricsExporter.builder().withDestinations(destinations).build();
 		try {
 			// noop builds nothing
 			assertEquals(1, exporter.getClients().size());
 			final HttpProtobufClient tls = (HttpProtobufClient) exporter.getClients().get(0);
 			assertEquals("otel/tls", tls.getName());
-			assertEquals(3, ((ThreadPoolExecutor) tls.getExecutorService()).getCorePoolSize(), "jobPoolSize by default");
+			assertEquals(20, ((ThreadPoolExecutor) tls.getExecutorService()).getCorePoolSize(), "20 by default");
 			assertNull(tls.getCertificate(), "the system trust store, never security/otel.crt");
 			final HttpProtobufClient appended = (HttpProtobufClient) exporter.getAppendingClients().get(0);
 			assertEquals("otel/appending", appended.getName());
@@ -860,7 +858,7 @@ class MetricsExporterTest {
 
 		final IllegalStateException refused = assertThrows(
 			IllegalStateException.class,
-			() -> builder.withDestinations(destinations, 1)
+			() -> builder.withDestinations(destinations)
 		);
 
 		assertEquals(
@@ -880,8 +878,7 @@ class MetricsExporterTest {
 				Map.of(
 					"otel/lab",
 					Map.of(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT, "httpcollector.example.com:4317")
-				),
-				1
+				)
 			)
 			.build();
 		try {
@@ -908,7 +905,7 @@ class MetricsExporterTest {
 			final Map<String, String> grpc = new HashMap<>();
 			grpc.put(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT, "http://127.0.0.1:" + silent.getLocalPort());
 			grpc.put(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_TIMEOUT, "1");
-			final MetricsExporter exporter = MetricsExporter.builder().withDestinations(Map.of("otel/lab", grpc), 1).build();
+			final MetricsExporter exporter = MetricsExporter.builder().withDestinations(Map.of("otel/lab", grpc)).build();
 			try {
 				// The client sets the log context when the RPC ends
 				final CountDownLatch ended = new CountDownLatch(1);

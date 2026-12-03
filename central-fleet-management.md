@@ -754,7 +754,7 @@ otel/lab:
 | `headers` | none | `key=value` pairs separated by commas, `Authorization` included: the customer's own credential for the customer's own backend. Names of letters, digits, `.`, `_` or `-`, never ending with `-bin`, each name once whatever its case, never `Connection`, `Content-Length`, `Expect`, `Host` or `Upgrade` (the transport's own), and printable ASCII values: what both gRPC and HTTP send. Never `Content-Type`, which the HTTP client sets itself; with `grpc`, never `TE`, `User-Agent`, `Content-Encoding`, `Accept-Encoding`, `grpc-encoding` or `grpc-accept-encoding` either, which gRPC drops |
 | `certificate` | the system trust store | Only an explicit file: never `security/otel.crt`, since a certificate replaces the system trust store. Read only for TLS: ignored with an `http://` endpoint |
 | `timeout` | `10` seconds | At least one second |
-| `pool.size` | `jobPoolSize` | At least 1 |
+| `pool.size` | `20` | At least 1 |
 | `append_resource_attributes` | `false` | `true` or `false`: appends the resource attributes to this destination's data points only |
 
 * **Id.** 1 to 64 letters, digits, `_` or `-`, starting with a letter or a digit; case-sensitive.
