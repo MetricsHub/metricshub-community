@@ -303,16 +303,17 @@ public class AgentConfig {
 						lowerCase.startsWith("https://") ||
 						SCHEME_LESS_ENDPOINT.matcher(text).matches()) && isValidEndpoint(text));
 			}
-			// name=value pairs separated by commas, each name a valid header name: a pair without '=' is never dropped
+			// name=value pairs separated by commas, each name a valid header name: a pair without '=' or an empty one (",",
+			// a trailing comma) is never dropped. Empty: no headers
 			case OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_HEADERS ->
-				Arrays.stream(text.split(","))
-					.map(String::trim)
-					.filter(pair -> !pair.isEmpty())
-					.allMatch(
-						pair -> pair.indexOf('=') > 0 &&
-							HEADER_NAME.matcher(pair.substring(0, pair.indexOf('=')).trim()).matches() &&
-							HEADER_VALUE.matcher(pair.substring(pair.indexOf('=') + 1).trim()).matches()
-					);
+				text.isEmpty() ||
+					Arrays.stream(text.split(",", -1))
+						.map(String::trim)
+						.allMatch(
+							pair -> pair.indexOf('=') > 0 &&
+								HEADER_NAME.matcher(pair.substring(0, pair.indexOf('=')).trim()).matches() &&
+								HEADER_VALUE.matcher(pair.substring(pair.indexOf('=') + 1).trim()).matches()
+						);
 			case OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_TIMEOUT ->
 				isAtLeastOne(() -> TimeDeserializer.interpretValueOf(text));
 			case OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_POOL_SIZE -> isAtLeastOne(() -> Integer.parseInt(text));

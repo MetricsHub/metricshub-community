@@ -394,6 +394,9 @@ class AgentContextTest {
 			"'otel/lab:\n  otel.exporter.otlp.metrics.endpoint: http://127.0.0.1:1\n  otel.exporter.otlp.metrics.headers: User-Agent=site' | 'otel/lab: the metrics destination cannot be built: the grpc client never sends the header User-Agent as configured'",
 			"'otel/lab:\n  otel.exporter.otlp.metrics.endpoint: http://127.0.0.1:1\n  otel.exporter.otlp.metrics.headers: TE=trailers' | 'otel/lab: the metrics destination cannot be built: the grpc client never sends the header TE as configured'",
 			"'otel/lab:\n  otel.exporter.otlp.metrics.protocol: http/protobuf\n  otel.exporter.otlp.metrics.endpoint: http://127.0.0.1:1/v1/metrics\n  otel.exporter.otlp.metrics.headers: Content-Type=application/json' | 'otel/lab: the metrics destination cannot be built: the http/protobuf client never sends the header Content-Type as configured'",
+			"'otel/lab:\n  otel.exporter.otlp.metrics.endpoint: http://127.0.0.1:1\n  otel.exporter.otlp.metrics.headers: \",\"' | 'otel/lab.otel.exporter.otlp.metrics.headers: invalid value'",
+			"'otel/lab:\n  otel.exporter.otlp.metrics.endpoint: http://127.0.0.1:1\n  otel.exporter.otlp.metrics.headers: \",Authorization=secret-token\"' | 'otel/lab.otel.exporter.otlp.metrics.headers: invalid value'",
+			"'otel/lab:\n  otel.exporter.otlp.metrics.endpoint: http://127.0.0.1:1\n  otel.exporter.otlp.metrics.headers: Authorization=secret-token,' | 'otel/lab.otel.exporter.otlp.metrics.headers: invalid value'",
 			"'otel/lab:\n  otel.exporter.otlp.metrics.endpoint: https://x:4317\n  otel.exporter.otlp.metrics.certificate: missing.crt' | 'otel/lab: the metrics destination cannot be built'" }
 	)
 	void testOtelDestinationsTheAgentCannotRunWithAreRefused(
@@ -435,6 +438,7 @@ class AgentContextTest {
 			otel/zeta:
 			  otel.exporter.otlp.metrics.protocol: noop
 			  otel.exporter.otlp.metrics.endpoint: collector:4317
+			  otel.exporter.otlp.metrics.headers: ''
 			unknownKey: 1
 			otel/alpha:
 			  otel.exporter.otlp.metrics.protocol: http/protobuf
