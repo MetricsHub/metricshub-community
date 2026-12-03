@@ -6,13 +6,15 @@ loggerLevel: error
 # Internal collect interval
 collectPeriod: 1m
 
-# Internal OTLP Exporter configuration
-otel:
-  # MetricsHub Default configuration
-  # otel.exporter.otlp.metrics.endpoint: http://localhost:4317
-  # otel.exporter.otlp.metrics.protocol: grpc # Options include grpc and http/protobuf
-  # With MetricsHub Central (central.auth, or the install command), the agent sends its metrics there itself once
-  # enrolled, and the default above applies only if a protocol or an endpoint is set here (see central.metrics below).
+# Internal OTLP Exporter configuration. Default: grpc to http://localhost:4317.
+# With MetricsHub Central (central.auth, or the install command), the agent sends its metrics there itself once
+# enrolled, and the default above applies only if a protocol or an endpoint is set here (see central.metrics below).
+# otel:
+#   # MetricsHub OTel Metrics Exporter example
+#   otel.exporter.otlp.metrics.endpoint: https://localhost:4317
+#   otel.exporter.otlp.metrics.protocol: grpc # Options include grpc and http/protobuf
+#   otel.exporter.otlp.metrics.certificate: /opt/metricshub/security/otel.crt
+#   otel.exporter.otlp.metrics.headers: Authorization=Basic <base64 of user:password>
 
 # MetricsHub Central: the server that manages this agent. Two channels reach it -- OpAMP polling
 # for status, health and package offers, and the tunnel Central invokes this agent's
