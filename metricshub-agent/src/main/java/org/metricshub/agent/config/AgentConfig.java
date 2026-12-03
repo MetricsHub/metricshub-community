@@ -85,6 +85,9 @@ public class AgentConfig {
 	 */
 	public static final int DEFAULT_DISCOVERY_CYCLE = 30;
 
+	/** The key of {@code otel:}, in the configuration and in {@link #otelDestinations}. */
+	public static final String OTEL = "otel";
+
 	/** The key of a named metrics destination is {@code otel/<id>}. */
 	private static final String OTEL_DESTINATION_PREFIX = "otel/";
 
@@ -168,14 +171,10 @@ public class AgentConfig {
 	@JsonSetter(nulls = SKIP)
 	private OtelCollectorConfig otelCollector = OtelCollectorConfig.builder().build();
 
-	@Default
-	@JsonSetter(nulls = SKIP)
-	@JsonProperty("otel")
-	private Map<String, String> otelConfig = OtelConfigConstants.DEFAULT_CONFIGURATION;
-
 	/**
-	 * The customer's named metrics destinations: each top-level {@code otel/<id>:} block by key, in their order, with
-	 * the keys of {@code otel:}. Filled by {@link #setOtherKey(String, JsonNode)}.
+	 * The customer's metrics destinations by key, in their order: {@code otel:} under {@value #OTEL} when it is written,
+	 * filled by {@link #setOtel(Map)}, and each top-level {@code otel/<id>:} block, with the keys of {@code otel:},
+	 * filled by {@link #setOtherKey(String, JsonNode)}.
 	 */
 	@Default
 	@JsonIgnore
@@ -225,6 +224,19 @@ public class AgentConfig {
 	 */
 	public static AgentConfig empty() {
 		return AgentConfig.builder().build();
+	}
+
+	/**
+	 * Takes {@code otel:}, kept in {@link #otelDestinations} as written. Never checked, unlike an {@code otel/<id>}
+	 * block: an unknown protocol, a missing endpoint or a client that cannot be built still fall back, as before.
+	 *
+	 * @param otel the keys of {@code otel:}, or {@code null} when it holds none
+	 */
+	@JsonProperty(OTEL)
+	public void setOtel(final Map<String, String> otel) {
+		if (otel != null) {
+			otelDestinations.put(OTEL, otel);
+		}
 	}
 
 	/**

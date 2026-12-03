@@ -56,7 +56,6 @@ import org.metricshub.agent.opentelemetry.client.IOtelClient;
 import org.metricshub.agent.security.PasswordEncrypt;
 import org.metricshub.agent.service.TestHelper;
 import org.metricshub.configuration.YamlConfigurationProvider;
-import org.metricshub.engine.common.helpers.MapHelper;
 import org.metricshub.engine.configuration.AdditionalConnector;
 import org.metricshub.engine.configuration.ConnectorVariables;
 import org.metricshub.engine.connector.model.ConnectorStore;
@@ -187,19 +186,10 @@ class AgentContextTest {
 		final Map<String, TelemetryManager> parisTelemetryManagers = telemetryManagers.get(PARIS_RESOURCE_GROUP_KEY);
 		assertEquals(4, parisTelemetryManagers.size(), "TelemetryManagers size should match");
 
-		// Check the OpenTelemetry configuration is correctly created
-		final Map<String, String> expectedOtelConfiguration = new HashMap<>();
-		expectedOtelConfiguration.put(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, "noop");
-		expectedOtelConfiguration.put(
-			OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_POOL_SIZE,
-			String.valueOf(agentConfig.getJobPoolSize())
-		);
-
-		final Map<String, String> otelConfiguration = agentContext.getOtelConfiguration();
-
-		assertTrue(
-			MapHelper.areEqual(expectedOtelConfiguration, otelConfiguration),
-			() -> String.format("expected %s but was: %s", expectedOtelConfiguration, otelConfiguration)
+		// Check otel: is kept with the destinations, as written
+		assertEquals(
+			Map.of(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, "noop"),
+			agentConfig.getOtelDestinations().get(AgentConfig.OTEL)
 		);
 
 		// Make sure the engine is notified with configuredConnectorId

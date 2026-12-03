@@ -12,6 +12,7 @@ import static org.metricshub.agent.service.scheduling.ResourceScheduling.METRICS
 
 import java.io.IOException;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -462,8 +463,8 @@ class ReloadServiceTest {
 		ResourceGroupConfig newGroup = ResourceGroupConfig.builder().loggerLevel("DEBUG").build();
 
 		ReloadService reloadService = createReloadServiceWithConfigs(
-			AgentConfig.builder().otelConfig(Map.of(OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, "noop")).build(),
-			AgentConfig.builder().otelConfig(Map.of(OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, "noop")).build()
+			AgentConfig.builder().otelDestinations(noopOtel()).build(),
+			AgentConfig.builder().otelDestinations(noopOtel()).build()
 		);
 
 		assertTrue(
@@ -492,79 +493,61 @@ class ReloadServiceTest {
 		return Stream.of(
 			Arguments.of(
 				"jobPoolSize",
-				AgentConfig.builder().otelConfig(Map.of(OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, "noop")).jobPoolSize(10).build(),
-				AgentConfig.builder().otelConfig(Map.of(OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, "noop")).jobPoolSize(11).build()
+				AgentConfig.builder().otelDestinations(noopOtel()).jobPoolSize(10).build(),
+				AgentConfig.builder().otelDestinations(noopOtel()).jobPoolSize(11).build()
 			),
 			Arguments.of(
 				"loggerLevel",
-				AgentConfig.builder()
-					.otelConfig(Map.of(OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, "noop"))
-					.loggerLevel("INFO")
-					.build(),
-				AgentConfig.builder()
-					.otelConfig(Map.of(OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, "noop"))
-					.loggerLevel("DEBUG")
-					.build()
+				AgentConfig.builder().otelDestinations(noopOtel()).loggerLevel("INFO").build(),
+				AgentConfig.builder().otelDestinations(noopOtel()).loggerLevel("DEBUG").build()
 			),
 			Arguments.of(
 				"outputDirectory",
-				AgentConfig.builder()
-					.otelConfig(Map.of(OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, "noop"))
-					.outputDirectory("/tmp/a")
-					.build(),
-				AgentConfig.builder()
-					.otelConfig(Map.of(OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, "noop"))
-					.outputDirectory("/tmp/b")
-					.build()
+				AgentConfig.builder().otelDestinations(noopOtel()).outputDirectory("/tmp/a").build(),
+				AgentConfig.builder().otelDestinations(noopOtel()).outputDirectory("/tmp/b").build()
 			),
 			Arguments.of(
 				"collectPeriod",
-				AgentConfig.builder()
-					.otelConfig(Map.of(OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, "noop"))
-					.collectPeriod(30L)
-					.build(),
-				AgentConfig.builder().otelConfig(Map.of(OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, "noop")).collectPeriod(60L).build()
+				AgentConfig.builder().otelDestinations(noopOtel()).collectPeriod(30L).build(),
+				AgentConfig.builder().otelDestinations(noopOtel()).collectPeriod(60L).build()
 			),
 			Arguments.of(
 				"discoveryCycle",
-				AgentConfig.builder().otelConfig(Map.of(OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, "noop")).discoveryCycle(5).build(),
-				AgentConfig.builder().otelConfig(Map.of(OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, "noop")).discoveryCycle(10).build()
+				AgentConfig.builder().otelDestinations(noopOtel()).discoveryCycle(5).build(),
+				AgentConfig.builder().otelDestinations(noopOtel()).discoveryCycle(10).build()
 			),
 			Arguments.of(
 				"alertingSystemConfig",
 				AgentConfig.builder()
-					.otelConfig(Map.of(OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, "noop"))
+					.otelDestinations(noopOtel())
 					.alertingSystemConfig(AlertingSystemConfig.builder().problemTemplate("A").build())
 					.build(),
 				AgentConfig.builder()
-					.otelConfig(Map.of(OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, "noop"))
+					.otelDestinations(noopOtel())
 					.alertingSystemConfig(AlertingSystemConfig.builder().problemTemplate("B").build())
 					.build()
 			),
 			Arguments.of(
 				"sequential",
-				AgentConfig.builder().otelConfig(Map.of(OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, "noop")).sequential(true).build(),
-				AgentConfig.builder().otelConfig(Map.of(OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, "noop")).sequential(false).build()
+				AgentConfig.builder().otelDestinations(noopOtel()).sequential(true).build(),
+				AgentConfig.builder().otelDestinations(noopOtel()).sequential(false).build()
 			),
 			Arguments.of(
 				"central.metrics",
+				AgentConfig.builder().otelDestinations(noopOtel()).central(CentralConfig.builder().build()).build(),
 				AgentConfig.builder()
-					.otelConfig(Map.of(OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, "noop"))
-					.central(CentralConfig.builder().build())
-					.build(),
-				AgentConfig.builder()
-					.otelConfig(Map.of(OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, "noop"))
+					.otelDestinations(noopOtel())
 					.central(CentralConfig.builder().metrics(CentralMetricsConfig.builder().enabled(false).build()).build())
 					.build()
 			),
 			Arguments.of(
 				"central.opamp",
 				AgentConfig.builder()
-					.otelConfig(Map.of(OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, "noop"))
+					.otelDestinations(noopOtel())
 					.central(CentralConfig.builder().opamp(OpAmpConfig.builder().enabled(false).build()).build())
 					.build(),
 				AgentConfig.builder()
-					.otelConfig(Map.of(OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, "noop"))
+					.otelDestinations(noopOtel())
 					.central(
 						CentralConfig.builder()
 							.opamp(OpAmpConfig.builder().enabled(true).endpoint("https://opamp.example.com/v1/opamp").build())
@@ -575,11 +558,11 @@ class ReloadServiceTest {
 			Arguments.of(
 				"central.tunnel",
 				AgentConfig.builder()
-					.otelConfig(Map.of(OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, "noop"))
+					.otelDestinations(noopOtel())
 					.central(CentralConfig.builder().tunnel(TunnelConfig.builder().enabled(false).build()).build())
 					.build(),
 				AgentConfig.builder()
-					.otelConfig(Map.of(OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, "noop"))
+					.otelDestinations(noopOtel())
 					.central(
 						CentralConfig.builder()
 							.tunnel(TunnelConfig.builder().enabled(true).endpoint("wss://tunnel.example.com/ws/agent").build())
@@ -590,11 +573,11 @@ class ReloadServiceTest {
 			Arguments.of(
 				"central.upgrade",
 				AgentConfig.builder()
-					.otelConfig(Map.of(OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, "noop"))
+					.otelDestinations(noopOtel())
 					.central(CentralConfig.builder().upgrade(UpgradeConfig.builder().build()).build())
 					.build(),
 				AgentConfig.builder()
-					.otelConfig(Map.of(OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, "noop"))
+					.otelDestinations(noopOtel())
 					.central(
 						CentralConfig.builder()
 							.upgrade(
@@ -608,125 +591,81 @@ class ReloadServiceTest {
 			),
 			Arguments.of(
 				"enableSelfMonitoring",
-				AgentConfig.builder()
-					.otelConfig(Map.of(OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, "noop"))
-					.enableSelfMonitoring(true)
-					.build(),
-				AgentConfig.builder()
-					.otelConfig(Map.of(OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, "noop"))
-					.enableSelfMonitoring(false)
-					.build()
+				AgentConfig.builder().otelDestinations(noopOtel()).enableSelfMonitoring(true).build(),
+				AgentConfig.builder().otelDestinations(noopOtel()).enableSelfMonitoring(false).build()
 			),
 			Arguments.of(
 				"logFileSourceDetails",
-				AgentConfig.builder()
-					.otelConfig(Map.of(OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, "noop"))
-					.logFileSourceDetails(false)
-					.build(),
-				AgentConfig.builder()
-					.otelConfig(Map.of(OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, "noop"))
-					.logFileSourceDetails(true)
-					.build()
+				AgentConfig.builder().otelDestinations(noopOtel()).logFileSourceDetails(false).build(),
+				AgentConfig.builder().otelDestinations(noopOtel()).logFileSourceDetails(true).build()
 			),
 			Arguments.of(
 				"resolveHostnameToFqdn",
-				AgentConfig.builder()
-					.otelConfig(Map.of(OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, "noop"))
-					.resolveHostnameToFqdn(true)
-					.build(),
-				AgentConfig.builder()
-					.otelConfig(Map.of(OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, "noop"))
-					.resolveHostnameToFqdn(false)
-					.build()
+				AgentConfig.builder().otelDestinations(noopOtel()).resolveHostnameToFqdn(true).build(),
+				AgentConfig.builder().otelDestinations(noopOtel()).resolveHostnameToFqdn(false).build()
 			),
 			Arguments.of(
 				"monitorFilters",
-				AgentConfig.builder()
-					.otelConfig(Map.of(OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, "noop"))
-					.monitorFilters(Set.of("a"))
-					.build(),
-				AgentConfig.builder()
-					.otelConfig(Map.of(OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, "noop"))
-					.monitorFilters(Set.of("b"))
-					.build()
+				AgentConfig.builder().otelDestinations(noopOtel()).monitorFilters(Set.of("a")).build(),
+				AgentConfig.builder().otelDestinations(noopOtel()).monitorFilters(Set.of("b")).build()
 			),
 			Arguments.of(
 				"jobTimeout",
-				AgentConfig.builder().otelConfig(Map.of(OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, "noop")).jobTimeout(10L).build(),
-				AgentConfig.builder().otelConfig(Map.of(OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, "noop")).jobTimeout(20L).build()
+				AgentConfig.builder().otelDestinations(noopOtel()).jobTimeout(10L).build(),
+				AgentConfig.builder().otelDestinations(noopOtel()).jobTimeout(20L).build()
 			),
 			Arguments.of(
 				"otelCollector",
+				AgentConfig.builder().otelDestinations(noopOtel()).otelCollector(OtelCollectorConfig.builder().build()).build(),
 				AgentConfig.builder()
-					.otelConfig(Map.of(OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, "noop"))
-					.otelCollector(OtelCollectorConfig.builder().build())
-					.build(),
-				AgentConfig.builder()
-					.otelConfig(Map.of(OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, "noop"))
+					.otelDestinations(noopOtel())
 					.otelCollector(OtelCollectorConfig.builder().disabled(true).build())
 					.build()
 			),
 			Arguments.of(
-				"otelConfig",
-				AgentConfig.builder().otelConfig(Map.of("x", "1")).build(),
-				AgentConfig.builder().otelConfig(Map.of("x", "2")).build()
+				"otel",
+				AgentConfig.builder().otelDestinations(Map.of(AgentConfig.OTEL, Map.of("x", "1"))).build(),
+				AgentConfig.builder().otelDestinations(Map.of(AgentConfig.OTEL, Map.of("x", "2"))).build()
 			),
 			Arguments.of(
 				"attributes",
-				AgentConfig.builder()
-					.otelConfig(Map.of(OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, "noop"))
-					.attributes(Map.of("env", "prod"))
-					.build(),
-				AgentConfig.builder()
-					.otelConfig(Map.of(OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, "noop"))
-					.attributes(Map.of("env", "dev"))
-					.build()
+				AgentConfig.builder().otelDestinations(noopOtel()).attributes(Map.of("env", "prod")).build(),
+				AgentConfig.builder().otelDestinations(noopOtel()).attributes(Map.of("env", "dev")).build()
 			),
 			Arguments.of(
 				"metrics",
-				AgentConfig.builder()
-					.otelConfig(Map.of(OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, "noop"))
-					.metrics(Map.of("cpu", 0.1))
-					.build(),
-				AgentConfig.builder()
-					.otelConfig(Map.of(OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, "noop"))
-					.metrics(Map.of("cpu", 0.9))
-					.build()
+				AgentConfig.builder().otelDestinations(noopOtel()).metrics(Map.of("cpu", 0.1)).build(),
+				AgentConfig.builder().otelDestinations(noopOtel()).metrics(Map.of("cpu", 0.9)).build()
 			),
 			Arguments.of(
 				"stateSetCompression",
-				AgentConfig.builder()
-					.otelConfig(Map.of(OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, "noop"))
-					.stateSetCompression("NONE")
-					.build(),
-				AgentConfig.builder()
-					.otelConfig(Map.of(OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, "noop"))
-					.stateSetCompression("ALL")
-					.build()
+				AgentConfig.builder().otelDestinations(noopOtel()).stateSetCompression("NONE").build(),
+				AgentConfig.builder().otelDestinations(noopOtel()).stateSetCompression("ALL").build()
 			),
 			Arguments.of(
 				"patchDirectory",
-				AgentConfig.builder()
-					.otelConfig(Map.of(OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, "noop"))
-					.patchDirectory("/a")
-					.build(),
-				AgentConfig.builder()
-					.otelConfig(Map.of(OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, "noop"))
-					.patchDirectory("/b")
-					.build()
+				AgentConfig.builder().otelDestinations(noopOtel()).patchDirectory("/a").build(),
+				AgentConfig.builder().otelDestinations(noopOtel()).patchDirectory("/b").build()
 			),
 			Arguments.of(
 				"otelDestinations added",
-				AgentConfig.builder().otelConfig(Map.of(OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, "noop")).build(),
+				AgentConfig.builder().otelDestinations(noopOtel()).build(),
 				withOtelLab("noop")
 			),
 			Arguments.of(
 				"otelDestinations removed",
 				withOtelLab("noop"),
-				AgentConfig.builder().otelConfig(Map.of(OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, "noop")).build()
+				AgentConfig.builder().otelDestinations(noopOtel()).build()
 			),
 			Arguments.of("otelDestinations changed", withOtelLab("noop"), withOtelLab("grpc"))
 		);
+	}
+
+	/**
+	 * @return the destinations of a configuration whose {@code otel:} sends nothing, which a test may add to
+	 */
+	private static Map<String, Map<String, String>> noopOtel() {
+		return new LinkedHashMap<>(Map.of(AgentConfig.OTEL, Map.of(OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, "noop")));
 	}
 
 	/**
@@ -734,9 +673,7 @@ class ReloadServiceTest {
 	 * @return a configuration with that block only
 	 */
 	private static AgentConfig withOtelLab(final String protocol) {
-		final AgentConfig config = AgentConfig.builder()
-			.otelConfig(Map.of(OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, "noop"))
-			.build();
+		final AgentConfig config = AgentConfig.builder().otelDestinations(noopOtel()).build();
 		config.getOtelDestinations().put("otel/lab", Map.of(OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, protocol));
 		return config;
 	}
@@ -759,11 +696,11 @@ class ReloadServiceTest {
 	) throws IOException, InterruptedException {
 		// Create two default configs with the injected resource groups
 		AgentConfig oldAgentConfig = AgentConfig.builder()
-			.otelConfig(Map.of(OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, "noop"))
+			.otelDestinations(noopOtel())
 			.resourceGroups(Map.of("paris", oldGroup))
 			.build();
 		AgentConfig newAgentConfig = AgentConfig.builder()
-			.otelConfig(Map.of(OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, "noop"))
+			.otelDestinations(noopOtel())
 			.resourceGroups(Map.of("paris", oldGroup))
 			.build();
 
@@ -784,11 +721,11 @@ class ReloadServiceTest {
 
 		// Create two default configs with the injected resource groups
 		AgentConfig oldAgentConfig = AgentConfig.builder()
-			.otelConfig(Map.of(OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, "noop"))
+			.otelDestinations(noopOtel())
 			.resourceGroups(Map.of("paris", group))
 			.build();
 		AgentConfig newAgentConfig = AgentConfig.builder()
-			.otelConfig(Map.of(OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, "noop"))
+			.otelDestinations(noopOtel())
 			.resourceGroups(Map.of("paris", group))
 			.build();
 

@@ -21,7 +21,6 @@ package org.metricshub.agent.opentelemetry;
  * ╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱
  */
 
-import com.fasterxml.jackson.databind.JsonNode;
 import io.opentelemetry.proto.collector.metrics.v1.ExportMetricsServiceRequest;
 import io.opentelemetry.proto.common.v1.KeyValue;
 import io.opentelemetry.proto.metrics.v1.Metric;
@@ -42,6 +41,7 @@ import lombok.Builder;
 import lombok.Getter;
 import lombok.Singular;
 import lombok.extern.slf4j.Slf4j;
+import org.metricshub.agent.config.AgentConfig;
 import org.metricshub.agent.config.CentralConfig;
 import org.metricshub.agent.config.CentralMetricsConfig;
 import org.metricshub.agent.fleet.CentralTokenProvider;
@@ -62,9 +62,6 @@ import org.metricshub.engine.deserialization.TimeDeserializer;
 @Slf4j
 @Builder(setterPrefix = "with")
 public class MetricsExporter {
-
-	/** The name of the {@code otel:} destination in the logs. */
-	private static final String OTEL = "otel";
 
 	@Getter
 	@Singular
@@ -163,14 +160,13 @@ public class MetricsExporter {
 	 * only when it sets a protocol or an endpoint. An absent, empty or comment-only {@code otel:}, or one holding only
 	 * other keys such as {@value OtelConfigConstants#OTEL_EXPORTER_OTLP_METRICS_APPEND_RESOURCE_ATTRIBUTES}, is not.
 	 *
-	 * @param otelNode the {@code otel} node of the merged configuration, or {@code null}
+	 * @param otel the keys of {@code otel:}, or {@code null} when it is not written
 	 * @return whether it sets a protocol or an endpoint
 	 */
-	public static boolean isDestination(final JsonNode otelNode) {
-		return (otelNode != null &&
-			otelNode.isObject() &&
-			(isSet(otelNode.get(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_PROTOCOL)) ||
-				isSet(otelNode.get(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT))));
+	public static boolean isDestination(final Map<String, String> otel) {
+		return (otel != null &&
+			(isSet(otel.get(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_PROTOCOL)) ||
+				isSet(otel.get(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT))));
 	}
 
 	/**
@@ -205,8 +201,8 @@ public class MetricsExporter {
 		point.clearAttributes().addAllAttributes(attributes.values());
 	}
 
-	private static boolean isSet(final JsonNode value) {
-		return value != null && !value.isNull() && !value.asText().isBlank();
+	private static boolean isSet(final String value) {
+		return value != null && !value.isBlank();
 	}
 
 	/**
@@ -262,14 +258,16 @@ public class MetricsExporter {
 		}
 
 		/**
-		 * Adds the customer's named destinations, the {@code otel/<id>:} blocks, in their order. Each block holds only its
-		 * own settings, checked by {@link org.metricshub.agent.config.AgentConfig}: never the Central configuration nor its
-		 * token. Unlike {@code otel:}, a block never falls back: without an endpoint (unless its protocol is
+		 * Adds the customer's destinations, in their order: {@code otel:} under {@value AgentConfig#OTEL}, added by
+		 * {@link #withConfiguration(Map)} as before, and the named destinations, the {@code otel/<id>:} blocks. Each block
+		 * holds only its own settings, checked by {@link AgentConfig}: never the Central configuration nor its token.
+		 * Unlike {@code otel:}, a block never falls back: without an endpoint (unless its protocol is
 		 * {@value OtelConfigConstants#NOOP}), or with a client that cannot be built, it refuses the startup, and the
 		 * destinations already added are shut down first. No {@code security/otel.crt} by default: a certificate replaces
 		 * the system trust store, so only an explicit one is used.
 		 *
-		 * @param destinations The {@code otel/<id>} blocks by key, each as key-value pairs.
+		 * @param destinations {@code otel:}, as {@link #withConfiguration(Map)} takes it, and the {@code otel/<id>}
+		 *                     blocks, by key, each as key-value pairs.
 		 * @param jobPoolSize  The agent's {@code jobPoolSize}, the pool size of a block that does not set one.
 		 * @return The builder itself.
 		 * @throws IllegalStateException naming the block and the key when a destination cannot be built
@@ -279,7 +277,13 @@ public class MetricsExporter {
 			final int jobPoolSize
 		) {
 			try {
-				destinations.forEach((name, settings) -> withDestination(name, settings, jobPoolSize));
+				destinations.forEach((name, settings) -> {
+					if (AgentConfig.OTEL.equals(name)) {
+						withConfiguration(settings);
+					} else {
+						withDestination(name, settings, jobPoolSize);
+					}
+				});
 			} catch (RuntimeException e) {
 				// The context is never returned, so never closed: its clients' threads would be left behind
 				build().shutdown();
@@ -524,7 +528,7 @@ public class MetricsExporter {
 			try {
 				withClient(
 					HttpProtobufClient.builder()
-						.withName(OTEL)
+						.withName(AgentConfig.OTEL)
 						.withEndpoint(endpoint)
 						.withHeaders(parseHeaders(headers))
 						.withCertificate(certificate)
@@ -567,7 +571,7 @@ public class MetricsExporter {
 			try {
 				withClient(
 					GrpcClient.builder()
-						.withName(OTEL)
+						.withName(AgentConfig.OTEL)
 						.withEndpoint(endpoint)
 						.withHeaders(parseHeaders(headers))
 						.withCertificate(certificate)

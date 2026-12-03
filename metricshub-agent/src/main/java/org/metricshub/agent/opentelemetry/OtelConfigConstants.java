@@ -21,7 +21,6 @@ package org.metricshub.agent.opentelemetry;
  * ╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱
  */
 
-import java.util.Map;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 
@@ -104,15 +103,4 @@ public class OtelConfigConstants {
 	 * Default OTLP Pool Size: 20
 	 */
 	public static final String DEFAULT_OTLP_POOL_SIZE = "20";
-
-	/**
-	 * Default configuration
-	 */
-	// @formatter:off
-	public static final Map<String, String> DEFAULT_CONFIGURATION = Map.of(
-		OTEL_EXPORTER_OTLP_METRICS_ENDPOINT, DEFAULT_OTLP_GRPC_ENDPOINT,
-		OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, GRPC,
-		OTEL_EXPORTER_OTLP_METRICS_TIMEOUT, DEFAULT_OTLP_TIMEOUT
-	);
-	// @formatter:on
 }

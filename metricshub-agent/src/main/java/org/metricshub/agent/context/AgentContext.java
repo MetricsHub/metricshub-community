@@ -32,6 +32,7 @@ import java.lang.management.ManagementFactory;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 import lombok.AccessLevel;
@@ -89,7 +90,6 @@ public class AgentContext implements AutoCloseable {
 	private AgentConfig agentConfig;
 	private ConnectorStore connectorStore;
 	private String pid;
-	private Map<String, String> otelConfiguration;
 	private Map<String, Map<String, TelemetryManager>> telemetryManagers;
 	private OtelCollectorProcessService otelCollectorProcessService;
 	private TaskSchedulingService taskSchedulingService;
@@ -201,28 +201,31 @@ public class AgentContext implements AutoCloseable {
 
 		telemetryManagers = ConfigHelper.buildTelemetryManagers(agentConfig, connectorStore);
 
-		// Build OpenTelemetry configuration
-		otelConfiguration = OtelConfigHelper.buildOtelConfiguration(agentConfig);
-
 		// Build the OpenTelemetry Collector Service
 		otelCollectorProcessService = new OtelCollectorProcessService(agentConfig);
 
 		// Build the Host Metric Definitions
 		hostMetricDefinitions = ConfigHelper.readHostMetricDefinitions();
 
-		// Build the Metrics Exporter: the Central destination once enrolled, the otel: destination and the otel/<id> ones.
-		// With central.auth and central.metrics not disabled (enrolled or not), or with an otel/<id> block, otel: is a
+		// Build the Metrics Exporter: the Central destination once enrolled, then otel: and the otel/<id> ones. With
+		// central.auth and central.metrics not disabled (enrolled or not), or with an otel/<id> block, otel: is a
 		// destination only when it sets a protocol or an endpoint: no default localhost:4317
 		final CentralConfig central = agentConfig.getCentral();
-		final MetricsExporter.MetricsExporterBuilder exporter = MetricsExporter.builder()
-			.withCentral(central, bootstrap == null ? null : bootstrap.metricsUrl(), agentConfig.getJobPoolSize());
+		final LinkedHashMap<String, Map<String, String>> destinations = new LinkedHashMap<>(
+			agentConfig.getOtelDestinations()
+		);
+		final Map<String, String> otel = destinations.remove(AgentConfig.OTEL);
 		if (
-			(!EnrollmentCoordinator.exportsMetrics(central) && agentConfig.getOtelDestinations().isEmpty()) ||
-				MetricsExporter.isDestination(configNode.get("otel"))
+			(!EnrollmentCoordinator.exportsMetrics(central) && destinations.isEmpty()) || MetricsExporter.isDestination(otel)
 		) {
-			exporter.withConfiguration(otelConfiguration);
+			destinations.putFirst(
+				AgentConfig.OTEL,
+				OtelConfigHelper.buildOtelConfiguration(otel == null ? Map.of() : otel, agentConfig.getJobPoolSize())
+			);
 		}
-		metricsExporter = exporter.withDestinations(agentConfig.getOtelDestinations(), agentConfig.getJobPoolSize())
+		metricsExporter = MetricsExporter.builder()
+			.withCentral(central, bootstrap == null ? null : bootstrap.metricsUrl(), agentConfig.getJobPoolSize())
+			.withDestinations(destinations, agentConfig.getJobPoolSize())
 			.build();
 
 		// Build the TaskScheduling Service

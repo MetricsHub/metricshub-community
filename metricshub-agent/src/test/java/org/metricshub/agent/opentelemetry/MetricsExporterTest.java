@@ -17,7 +17,6 @@ import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpServer;
 import io.opentelemetry.proto.collector.metrics.v1.ExportMetricsServiceRequest;
 import io.opentelemetry.proto.common.v1.AnyValue;
@@ -66,6 +65,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.metricshub.agent.config.AgentConfig;
 import org.metricshub.agent.config.CentralAuthConfig;
 import org.metricshub.agent.config.CentralConfig;
 import org.metricshub.agent.config.CentralMetricsConfig;
@@ -571,23 +571,22 @@ class MetricsExporterTest {
 
 	@Test
 	void isDestination_shouldNeedAProtocolOrAnEndpoint() {
-		final ObjectMapper json = new ObjectMapper();
 		assertFalse(MetricsExporter.isDestination(null));
-		assertFalse(MetricsExporter.isDestination(json.nullNode()));
-		assertFalse(MetricsExporter.isDestination(json.createObjectNode()));
+		assertFalse(MetricsExporter.isDestination(Map.of()));
 		assertFalse(
 			MetricsExporter.isDestination(
-				json.createObjectNode().put(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_APPEND_RESOURCE_ATTRIBUTES, "true")
+				Map.of(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_APPEND_RESOURCE_ATTRIBUTES, "true")
 			)
 		);
+		// An empty value, as an unset environment variable leaves it
+		assertFalse(MetricsExporter.isDestination(Map.of(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT, " ")));
+		final Map<String, String> nullValue = new HashMap<>();
+		nullValue.put(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, null);
+		assertFalse(MetricsExporter.isDestination(nullValue));
+		assertTrue(MetricsExporter.isDestination(Map.of(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, "grpc")));
 		assertTrue(
 			MetricsExporter.isDestination(
-				json.createObjectNode().put(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, "grpc")
-			)
-		);
-		assertTrue(
-			MetricsExporter.isDestination(
-				json.createObjectNode().put(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT, "https://otlp.example.com")
+				Map.of(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT, "https://otlp.example.com")
 			)
 		);
 	}
@@ -731,6 +730,20 @@ class MetricsExporterTest {
 			a.stop(0);
 			b.stop(0);
 		}
+	}
+
+	@Test
+	void withDestinations_shouldKeepTheFallbacksOfOtelOnly() {
+		// The same unknown protocol: otel: falls back to a no-op client as before, an otel/<id> block refuses the startup
+		final Map<String, String> unknownProtocol = Map.of(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_PROTOCOL, "udp");
+		final MetricsExporter exporter = MetricsExporter.builder()
+			.withDestinations(Map.of(AgentConfig.OTEL, unknownProtocol), 1)
+			.build();
+		assertTrue(exporter.getClients().get(0) instanceof NoopClient);
+		assertThrows(
+			IllegalStateException.class,
+			() -> MetricsExporter.builder().withDestinations(Map.of("otel/lab", unknownProtocol), 1)
+		);
 	}
 
 	@Test
