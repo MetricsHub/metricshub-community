@@ -27,6 +27,7 @@ import static org.metricshub.agent.helper.AgentConstants.FILE_PATH_FORMAT;
 import static org.metricshub.agent.helper.AgentConstants.OTEL_DIRECTORY_NAME;
 import static org.metricshub.agent.helper.AgentConstants.PRODUCT_WIN_DIR_NAME;
 
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -89,7 +90,24 @@ public class OtelConfigHelper {
 			return Optional.empty();
 		}
 
-		return Optional.of(securityFilePath.toAbsolutePath().toString());
+		final String path = securityFilePath.toAbsolutePath().toString();
+		if (securityFile == null || securityFile.isBlank()) {
+			// Deprecated, removed by MetricsHub/metricshub-community#1726: the path to write, so that nothing breaks then.
+			// The real path, without "..", since the customer copies it
+			String realPath;
+			try {
+				realPath = securityFilePath.toRealPath().toString();
+			} catch (IOException e) {
+				realPath = path;
+			}
+			log.warn(
+				"otel: trusts {} because it sets no certificate. This implicit certificate is deprecated and will be removed: add '{}: {}' under otel: in metricshub.yaml.",
+				realPath,
+				OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_CERTIFICATE,
+				realPath
+			);
+		}
+		return Optional.of(path);
 	}
 
 	/**
