@@ -13,8 +13,8 @@ import static org.metricshub.hardware.common.Constants.VM_ONLINE_BAD_POWER_SHARE
 import static org.metricshub.hardware.common.Constants.VM_ONLINE_NO_POWER_SHARE_4;
 import static org.metricshub.hardware.common.Constants.VM_ONLINE_ZERO_POWER_SHARE_1;
 import static org.metricshub.hardware.constants.CommonConstants.HW_HOST_ESTIMATED_POWER;
-import static org.metricshub.hardware.constants.VmConstants.HW_VM_POWER_SHARE_METRIC;
 import static org.metricshub.hardware.constants.VmConstants.HW_VM_POWER_STATE_METRIC;
+import static org.metricshub.hardware.constants.VmConstants.HW_VM_VCPU_COUNT_METRIC;
 import static org.metricshub.hardware.constants.VmConstants.POWER_SOURCE_ID_ATTRIBUTE;
 
 import java.util.HashMap;
@@ -50,15 +50,15 @@ class VmPowerAndEnergyEstimatorTest {
 
 		final Monitor vmOnline1 = buildMonitor(KnownMonitorType.VM.getKey(), VM_1_ONLINE);
 		vmOnline1.addMetric(HW_VM_POWER_STATE_METRIC, StateSetMetric.builder().value(ON).build());
-		metricFactory.collectNumberMetric(vmOnline1, HW_VM_POWER_SHARE_METRIC, 5.0, telemetryManager.getStrategyTime());
+		metricFactory.collectNumberMetric(vmOnline1, HW_VM_VCPU_COUNT_METRIC, 4.0, telemetryManager.getStrategyTime());
 
 		final Monitor vmOffline2 = buildMonitor(KnownMonitorType.VM.getKey(), VM_OFFLINE_2);
 		vmOffline2.addMetric(HW_VM_POWER_STATE_METRIC, StateSetMetric.builder().value("Off").build());
-		metricFactory.collectNumberMetric(vmOffline2, HW_VM_POWER_SHARE_METRIC, 10.0, telemetryManager.getStrategyTime());
+		metricFactory.collectNumberMetric(vmOffline2, HW_VM_VCPU_COUNT_METRIC, 10.0, telemetryManager.getStrategyTime());
 
 		final Monitor vmOnline3 = buildMonitor(KnownMonitorType.VM.getKey(), VM_ONLINE_3);
 		vmOnline3.addMetric(HW_VM_POWER_STATE_METRIC, StateSetMetric.builder().value(ON).build());
-		metricFactory.collectNumberMetric(vmOnline3, HW_VM_POWER_SHARE_METRIC, 5.0, telemetryManager.getStrategyTime());
+		metricFactory.collectNumberMetric(vmOnline3, HW_VM_VCPU_COUNT_METRIC, 4.0, telemetryManager.getStrategyTime());
 
 		final Monitor vmOnlineNoPowerShare4 = buildMonitor(KnownMonitorType.VM.getKey(), VM_ONLINE_NO_POWER_SHARE_4);
 		vmOnlineNoPowerShare4.addMetric(HW_VM_POWER_STATE_METRIC, StateSetMetric.builder().value(ON).build());
@@ -67,7 +67,7 @@ class VmPowerAndEnergyEstimatorTest {
 		vmOnlineBadPowerShare5.addMetric(HW_VM_POWER_STATE_METRIC, StateSetMetric.builder().value(ON).build());
 		metricFactory.collectNumberMetric(
 			vmOnlineBadPowerShare5,
-			HW_VM_POWER_SHARE_METRIC,
+			HW_VM_VCPU_COUNT_METRIC,
 			-15.0,
 			telemetryManager.getStrategyTime()
 		);
@@ -132,11 +132,11 @@ class VmPowerAndEnergyEstimatorTest {
 
 		// Call doPowerEstimation on VmPowerAndEnergyEstimator instances and check the computed power consumption values
 
-		assertEquals(50D, vmOnline1Estimator.doPowerEstimation()); // 50% of the host Power
+		assertEquals(40D, vmOnline1Estimator.doPowerEstimation()); // 4 of the 10 vCPUs
 		assertEquals(0.0, vmOffline2Estimator.doPowerEstimation()); // Offline
-		assertEquals(50D, vmOnline3Estimator.doPowerEstimation()); // 50% of the host Power
-		assertEquals(0.0, vmOnlineNoPowerShare4Estimator.doPowerEstimation()); // powerShare collected not collected
-		assertEquals(0.0, vmOnlineBadPowerShare5Estimator.doPowerEstimation()); // Wrong power share
+		assertEquals(40D, vmOnline3Estimator.doPowerEstimation()); // 4 of the 10 vCPUs
+		assertEquals(10D, vmOnlineNoPowerShare4Estimator.doPowerEstimation()); // No vCPU count: weighs 1
+		assertEquals(10D, vmOnlineBadPowerShare5Estimator.doPowerEstimation()); // Bad vCPU count: weighs 1
 	}
 
 	@Test
@@ -166,7 +166,7 @@ class VmPowerAndEnergyEstimatorTest {
 		// Set vm power share to 0.0
 		metricFactory.collectNumberMetric(
 			vmOnlineZeroPowerShare1,
-			HW_VM_POWER_SHARE_METRIC,
+			HW_VM_VCPU_COUNT_METRIC,
 			0.0,
 			telemetryManager.getStrategyTime()
 		);
@@ -214,7 +214,7 @@ class VmPowerAndEnergyEstimatorTest {
 			telemetryManager.getHostname(),
 			telemetryManager.getConnectorStore()
 		);
-		metricFactory.collectNumberMetric(vm1Online, HW_VM_POWER_SHARE_METRIC, 10.0, telemetryManager.getStrategyTime());
+		metricFactory.collectNumberMetric(vm1Online, HW_VM_VCPU_COUNT_METRIC, 10.0, telemetryManager.getStrategyTime());
 
 		// Add the monitors to the telemetry manager
 		telemetryManager.addNewMonitor(host, KnownMonitorType.HOST.getKey(), HOST_1);

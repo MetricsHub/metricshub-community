@@ -110,10 +110,13 @@ public final class CentralBootstrap {
 		try {
 			issuer = URI.create(issuerUrl.trim());
 		} catch (IllegalArgumentException e) {
-			throw new IllegalStateException(name + " is not a valid URL.", e);
+			throw new CentralConfigurationException(AgentStatus.INVALID_CONFIGURATION, name + " is not a valid URL.", e);
 		}
 		if (!CentralTokenProvider.isAcceptable(issuer)) {
-			throw new IllegalStateException(name + " must use https:// (http:// is accepted for a loopback address only).");
+			throw new CentralConfigurationException(
+				AgentStatus.INVALID_CONFIGURATION,
+				name + " must use https:// (http:// is accepted for a loopback address only)."
+			);
 		}
 		final String path = issuer.getRawPath();
 		if (
@@ -124,7 +127,8 @@ public final class CentralBootstrap {
 				issuer.getRawFragment() != null ||
 				(path != null && !path.isEmpty() && !"/".equals(path))
 		) {
-			throw new IllegalStateException(
+			throw new CentralConfigurationException(
+				AgentStatus.INVALID_CONFIGURATION,
 				name + " must be an origin, scheme://host[:port], without a path, a query or a fragment."
 			);
 		}
@@ -309,7 +313,8 @@ public final class CentralBootstrap {
 		try {
 			return parse(JSON.readTree(file.toFile()));
 		} catch (IllegalStateException | com.fasterxml.jackson.core.JacksonException e) {
-			throw new IllegalStateException(
+			throw new CentralConfigurationException(
+				AgentStatus.INVALID_CONFIGURATION,
 				file + " is not valid: delete it, then follow the re-attach steps of the documentation."
 			);
 		}
@@ -321,34 +326,49 @@ public final class CentralBootstrap {
 	 *
 	 * @param file the enrollment file
 	 * @return the {@code central.auth} it gives, the issuer normalized
-	 * @throws IOException           when it cannot be read
-	 * @throws IllegalStateException when it is refused
+	 * @throws CentralConfigurationException when it cannot be read or is refused
 	 */
-	private static CentralAuthConfig readEnrollment(final Path file) throws IOException {
-		final byte[] bytes = Files.readAllBytes(file);
+	private static CentralAuthConfig readEnrollment(final Path file) {
+		final byte[] bytes;
+		try {
+			bytes = Files.readAllBytes(file);
+		} catch (IOException e) {
+			throw new CentralConfigurationException(
+				AgentStatus.INVALID_CONFIGURATION,
+				file + " cannot be read (" + e.getClass().getSimpleName() + ").",
+				e
+			);
+		}
 		final JsonNode node;
 		try {
 			// Jackson skips a UTF-8 BOM, which Windows PowerShell 5.1 writes with Set-Content -Encoding utf8
 			node = JSON.readTree(bytes);
 		} catch (IOException e) {
 			// Never the parser's message, which may quote the key
-			throw new IllegalStateException(file + " is not valid JSON.");
+			throw new CentralConfigurationException(AgentStatus.INVALID_CONFIGURATION, file + " is not valid JSON.");
 		} finally {
 			Arrays.fill(bytes, (byte) 0);
 		}
 		if (node == null || !node.isObject()) {
-			throw new IllegalStateException(file + " must hold a JSON object with issuer_url and enrollment_key.");
+			throw new CentralConfigurationException(
+				AgentStatus.INVALID_CONFIGURATION,
+				file + " must hold a JSON object with issuer_url and enrollment_key."
+			);
 		}
 		node.fieldNames().forEachRemaining(name -> {
 			if (!Set.of(ISSUER_URL, ENROLLMENT_KEY).contains(name)) {
-				throw new IllegalStateException(file + ": unknown key " + name + ".");
+				throw new CentralConfigurationException(
+					AgentStatus.INVALID_CONFIGURATION,
+					file + ": unknown key " + name + "."
+				);
 			}
 		});
 		final String issuerUrl = enrollmentText(node, ISSUER_URL, file);
 		final String key = enrollmentText(node, ENROLLMENT_KEY, file).trim();
 		checkIssuer(issuerUrl, file + ": " + ISSUER_URL);
 		if (!key.matches("[!-~]+")) {
-			throw new IllegalStateException(
+			throw new CentralConfigurationException(
+				AgentStatus.INVALID_CONFIGURATION,
 				file + ": " + ENROLLMENT_KEY + " is not a valid key: it may only hold printable characters, without spaces."
 			);
 		}
@@ -358,7 +378,10 @@ public final class CentralBootstrap {
 	private static String enrollmentText(final JsonNode node, final String field, final Path file) {
 		final JsonNode value = node.get(field);
 		if (value == null || !value.isTextual() || value.asText().isBlank()) {
-			throw new IllegalStateException(file + ": " + field + " is required, a non-blank string.");
+			throw new CentralConfigurationException(
+				AgentStatus.INVALID_CONFIGURATION,
+				file + ": " + field + " is required, a non-blank string."
+			);
 		}
 		return value.asText();
 	}

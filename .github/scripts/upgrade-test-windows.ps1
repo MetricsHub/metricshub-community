@@ -4,11 +4,14 @@
 # quoting, SYSTEM permissions and detachment are covered too.
 #
 # Scenarios:
+#   keystore   - after the baseline install, the KeyStore ACL is SYSTEM and Administrators only (by
+#                SID) and metricshub-encrypt still encrypts a password
 #   corrupted  - a corrupted staged MSI with the pristine hash: the runner must fail with exit 10
 #                (hash re-check) and leave the installed service running
 #   reinstall  - the built MSI is force-reinstalled over itself (-Mode reinstall, the same-version
 #                hotfix path: REINSTALL=ALL REINSTALLMODE=vamus); asserts INSTALL_OK, the service
-#                Running, a single registry product and the expected DisplayVersion
+#                Running, a single registry product, the expected DisplayVersion and the KeyStore ACL
+#                restored over the ACL of an MSI that granted Administrators only
 #
 # The baseline is the built MSI itself: released MSIs are not attached to GitHub releases, so a
 # version-changing upgrade cannot be sourced; the reinstall path exercises the same runner steps
@@ -27,6 +30,7 @@ New-Item -ItemType Directory -Path results -Force | Out-Null
 
 $runnerScript = 'metricshub-assets/src/main/resources/windows/upgrade-runner/metricshub-upgrade-runner.ps1'
 $staging = Join-Path $env:ProgramData 'MetricsHub\upgrade'
+$keyStore = Join-Path $env:ProgramData 'MetricsHub\security\metricshub-keystore.p12'
 
 function Write-Result([string]$scenario, [string]$status, [string]$details) {
 	[pscustomobject]@{
@@ -59,6 +63,24 @@ function Get-MsiProperty([string]$Path, [string]$Name) {
 	$record = $view.GetType().InvokeMember('Fetch', 'InvokeMethod', $null, $view, $null)
 	if ($record) {
 		return $record.GetType().InvokeMember('StringData', 'GetProperty', $null, $record, 1)
+	}
+	return $null
+}
+
+# The KeyStore ACL the MSI sets: not inherited, exactly SYSTEM and Administrators with full control,
+# compared by SID so the check holds whatever the system's language. Returns the problem, or $null.
+function Get-KeyStoreAclProblem {
+	& icacls $keyStore | Out-Host
+	$acl = Get-Acl -Path $keyStore
+	$rules = @($acl.Access | ForEach-Object {
+			'{0} {1} {2} inherited={3}' -f $_.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value,
+				$_.AccessControlType, $_.FileSystemRights, $_.IsInherited
+		} | Sort-Object) -join '; '
+	if (-not $acl.AreAccessRulesProtected) {
+		return "the KeyStore ACL still inherits from its directory: $rules"
+	}
+	if ($rules -ne 'S-1-5-18 Allow FullControl inherited=False; S-1-5-32-544 Allow FullControl inherited=False') {
+		return "the KeyStore ACL is not SYSTEM and Administrators full control only: $rules"
 	}
 	return $null
 }
@@ -181,6 +203,22 @@ if ((Get-Service -Name $serviceName).Status -ne 'Running') {
 	exit 1
 }
 
+# --------------------------------------------------------------------------------------------
+# Scenario - the KeyStore restricted by the baseline install, still usable by an administrator
+# --------------------------------------------------------------------------------------------
+Write-Host '=== Scenario: KeyStore ACL after install'
+$scenario = "$IdPrefix-keystore"
+$aclProblem = Get-KeyStoreAclProblem
+$encrypt = Join-Path @(Get-MetricsHubProducts)[0].InstallLocation 'metricshub-encrypt.exe'
+$encrypted = & $encrypt 'ci-password'
+if ($aclProblem) {
+	Write-Result $scenario 'failed' $aclProblem
+} elseif ([string]::IsNullOrWhiteSpace($encrypted)) {
+	Write-Result $scenario 'failed' 'metricshub-encrypt printed no encrypted password with the restricted KeyStore'
+} else {
+	Write-Result $scenario 'passed' 'KeyStore restricted to SYSTEM and Administrators, metricshub-encrypt works'
+}
+
 New-Item -ItemType Directory -Path $staging -Force | Out-Null
 
 # --------------------------------------------------------------------------------------------
@@ -209,13 +247,20 @@ if ($result -ne 'INSTALL_FAILED exit=10 step=verify') {
 Write-Host '=== Scenario: same-version reinstall'
 $stagedMsi = Join-Path $staging $package.Name
 Copy-Item -Path $package.FullName -Destination $stagedMsi -Force
+# The ACL an older MSI left (Administrators only): the reinstall must replace it. /inheritance:r as the older MSI
+# did: a KeyStore the agent rewrote is protected without being auto-inherited, so a plain change inherits again
+& icacls $keyStore /inheritance:r /remove:g *S-1-5-18 | Out-Host
+$olderAcl = Get-KeyStoreAclProblem
 
 $result = Invoke-Runner $stagedMsi $packageSha256 $serviceName 'MetricsHub' 'reinstall' 600
 $scenario = "$IdPrefix-reinstall"
 $products = @(Get-MetricsHubProducts)
+$aclProblem = Get-KeyStoreAclProblem
 schtasks /Query /TN 'MetricsHub Upgrade' 2>&1 | Out-Null
 $taskStillPresent = ($LASTEXITCODE -eq 0)
-if ($result -ne 'INSTALL_OK') {
+if ($olderAcl -notlike '*: S-1-5-32-544 Allow FullControl inherited=False') {
+	Write-Result $scenario 'failed' "the KeyStore ACL of an older MSI (Administrators only) could not be set before the reinstall: $olderAcl"
+} elseif ($result -ne 'INSTALL_OK') {
 	Write-Result $scenario 'failed' "expected 'INSTALL_OK', got '$result'"
 } elseif ((Get-Service -Name $serviceName).Status -ne 'Running') {
 	Write-Result $scenario 'failed' 'the service is not running after the reinstall'
@@ -225,6 +270,8 @@ if ($result -ne 'INSTALL_OK') {
 	Write-Result $scenario 'failed' "registry DisplayVersion is '$($products[0].DisplayVersion)', expected '$expectedVersion'"
 } elseif ($taskStillPresent) {
 	Write-Result $scenario 'failed' 'the runner did not delete its one-shot scheduled task'
+} elseif ($aclProblem) {
+	Write-Result $scenario 'failed' $aclProblem
 } else {
 	Write-Result $scenario 'passed' "runner reinstalled $expectedVersion, single registry product, service running"
 }

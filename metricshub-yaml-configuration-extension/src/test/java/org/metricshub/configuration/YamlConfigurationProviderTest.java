@@ -8,7 +8,9 @@ import com.fasterxml.jackson.databind.JsonNode;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -95,6 +97,25 @@ class YamlConfigurationProviderTest {
 			"value1",
 			getJsonNodeAsText(configurations.iterator().next(), "key1"),
 			"Only config1.yaml should be loaded by load()"
+		);
+	}
+
+	@Test
+	void testLoadReturnsPreservedExampleFirst(@TempDir Path tempDir) throws IOException {
+		// Names that list before and after the preserved example, whatever the filesystem order
+		Files.writeString(tempDir.resolve("a-site.yaml"), "collectPeriod: 3m");
+		Files.writeString(tempDir.resolve("metricshub.yaml"), "collectPeriod: 2m");
+		Files.writeString(tempDir.resolve("metricshub-example-preserved.yaml"), "collectPeriod: 1m");
+		Files.writeString(tempDir.resolve("metricshub-example-preserved-20261203111400.yaml"), "collectPeriod: 1m");
+		Files.writeString(tempDir.resolve("z-site.yaml"), "collectPeriod: 4m");
+
+		final List<JsonNode> configurations = new ArrayList<>(provider.load(tempDir));
+
+		assertEquals(5, configurations.size());
+		assertEquals(
+			List.of("1m", "1m"),
+			configurations.subList(0, 2).stream().map(node -> getJsonNodeAsText(node, "collectPeriod")).toList(),
+			"The preserved examples, dated or not, must be merged first so that every other file overrides them"
 		);
 	}
 

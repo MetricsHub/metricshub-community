@@ -30,7 +30,7 @@ otel:
 #   url: https://central.example.com:4320
 #   headers:
 #     Authorization: Bearer ${env::CENTRAL_TOKEN}
-#   # certificateFile: /opt/metricshub/security/central-ca.pem # Trusted certificate (PEM) for the Central server
+#   # certificateFile: C:\ProgramData\MetricsHub\security\central-ca.pem # Trusted certificate (PEM) for the Central server
 #   # Cleartext to ANY host: ws:// for the tunnel, plain http:// for package downloads. The
 #   # credential then travels unencrypted. Off by default (loopback only); for a lab, never production.
 #   # insecure: false
@@ -66,10 +66,10 @@ otel:
 #   upgrade:
 #     enabled: true
 #     allowDowngrade: false
-#     # serviceName: metricshub-community-service.service # Discovered automatically; pin it if needed
+#     # serviceName: MetricsHub Community # Discovered automatically; pin it if needed
 #     hostAllowlist: [ repo.metricshub.com ]
 #     # installTimeout: 30m # Deadline for the detached installation (default: 30m)
-#     # trustedCertificateFile: /opt/metricshub/security/repo-ca.pem # Trusted certificate (PEM) for the package repository
+#     # trustedCertificateFile: C:\ProgramData\MetricsHub\security\repo-ca.pem # Trusted certificate (PEM) for the package repository
 #     # Headers added to package downloads when the repository requires authentication,
 #     # keyed by repository authority -- host or host:port, a bare host meaning the
 #     # scheme's default port. Each header set is only ever sent to its named origin,
@@ -134,10 +134,10 @@ resourceGroups:
     resources:
       localhost:
         attributes:
-          host.name: ${env::HOSTNAME:-localhost} # Name of this machine (falls back to localhost)
-          host.type: linux
+          host.name: ${env::COMPUTERNAME:-localhost} # Name of this machine (falls back to localhost)
+          host.type: windows
         protocols:
-          osCommand:
+          wmi:
             timeout: 120
 
       #═══════════════════════════════════════════════════
@@ -179,6 +179,13 @@ resourceGroups:
       #       username: server-3\username
       #       password: password
       #       timeout: 120
+      #   additionalConnectors:
+      #     ConnectorId:
+      #       uses: WindowsService
+      #       force: true
+      #       variables:
+      #         var1: value1
+      #         var2: value2
 
       #═══════════════════════════════════════════════════
       # SNMP v1 protocol configuration
@@ -262,13 +269,6 @@ resourceGroups:
       #       username: myusername
       #       password: mypwd
       #       privateKey: /tmp/ssh-key.txt
-      #   additionalConnectors:
-      #     ConnectorId:
-      #       uses: LinuxProcess
-      #       force: true
-      #       variables:
-      #         var1: value1
-      #         var2: value2
 
       #═══════════════════════════════════════════════════
       # OSCommand configuration        
@@ -336,7 +336,7 @@ resourceGroups:
       #       timeout: 10s
 
       #═══════════════════════════════════════════════════
-      # SNMP v3 SHA protocol configuration 
+      # SNMP v3 SHA protocol configuration  
       #═══════════════════════════════════════════════════
 
       # server-13:
@@ -460,7 +460,7 @@ resourceGroups:
       #     jdbc:
       #       username: dbuser
       #       password: dbpassword
-      #       url: jdbc:mysql://server-14:3306/mydatabase
+      #       url: jdbc:mysql://server-19:3306/mydatabase
       #       timeout: 120s
       #       port: 3306
       #       type: mysql

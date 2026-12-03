@@ -259,13 +259,36 @@ class AgentCredentialStoreTest {
 
 		store.writeToken("token");
 		store.writeBootstrap("{}".getBytes(StandardCharsets.UTF_8));
+		store.writeStatus("{}".getBytes(StandardCharsets.UTF_8));
 
-		for (final Path written : List.of(store.tokenFile(), store.bootstrapFile())) {
+		for (final Path written : List.of(store.tokenFile(), store.bootstrapFile(), store.statusFile())) {
 			final AclFileAttributeView file = Files.getFileAttributeView(written, AclFileAttributeView.class);
 			assertTrue(file.getAcl().stream().noneMatch(entry -> entry.principal().equals(users)), file.getAcl().toString());
 		}
 		assertEquals("token", Files.readString(store.tokenFile()));
 		assertEquals("{}", Files.readString(store.bootstrapFile()));
+		assertEquals("{}", Files.readString(store.statusFile()));
+	}
+
+	@Test
+	void theStatusFileShouldBeTheOwnersOnlyInADirectoryCreatedForIt() throws Exception {
+		final Path security = directory.resolve("security");
+		final List<String> written = new ArrayList<>();
+		final AgentCredentialStore store = new AgentCredentialStore(security, written::add);
+
+		store.writeStatus("{\"state\":\"enrolling\"}".getBytes(StandardCharsets.UTF_8));
+		store.writeStatus("{\"state\":\"enrolled\"}".getBytes(StandardCharsets.UTF_8));
+
+		assertEquals("{\"state\":\"enrolled\"}", Files.readString(store.statusFile()));
+		assertEquals(List.of(AgentCredentialStore.STATUS_FILENAME, AgentCredentialStore.STATUS_FILENAME), written);
+		// Replaced through a temporary file, which never stays
+		try (var files = Files.list(security)) {
+			assertEquals(List.of(store.statusFile()), files.toList());
+		}
+		if (FileSystems.getDefault().supportedFileAttributeViews().contains("posix")) {
+			assertEquals("rwx------", PosixFilePermissions.toString(Files.getPosixFilePermissions(security)));
+			assertEquals("rw-------", PosixFilePermissions.toString(Files.getPosixFilePermissions(store.statusFile())));
+		}
 	}
 
 	@Test

@@ -22,6 +22,7 @@ package org.metricshub.agent.helper;
  */
 
 import static org.metricshub.agent.helper.AgentConstants.CONFIG_DIRECTORY_NAME;
+import static org.metricshub.agent.helper.AgentConstants.CONFIG_EXAMPLE_DIRECTORY_NAME;
 import static org.metricshub.agent.helper.AgentConstants.CONFIG_EXAMPLE_FILENAME;
 import static org.metricshub.agent.helper.AgentConstants.DEFAULT_CONFIG_FILENAME;
 import static org.metricshub.agent.helper.AgentConstants.FILE_PATH_FORMAT;
@@ -46,6 +47,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Objects;
@@ -104,6 +106,12 @@ import org.springframework.core.io.ClassPathResource;
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 @Slf4j
 public class ConfigHelper {
+
+	/**
+	 * Extensions of the files loaded by the configuration providers shipped with the agent: YAML and programmable
+	 * (Velocity) configuration
+	 */
+	private static final Set<String> CONFIGURATION_FILE_EXTENSIONS = Set.of(".yaml", ".yml", ".vm");
 
 	public static final String TOP_LEVEL_VIRTUAL_RESOURCE_GROUP_KEY = "metricshub-top-level-rg";
 
@@ -254,15 +262,15 @@ public class ConfigHelper {
 	 *   <li>If the user has configured the configDirectory via <em>--config=$Dir</em> then it is the chosen directory</li>
 	 *   <li>Else if <em>config/</em> path exists, the resulting directory is the one representing this path</li>
 	 *   <li>
-	 *        In any case we copy <em>config/metricshub-example.yaml</em> to the host file <em>config/metricshub.yaml</em>
-	 *        only if the configuration directory is empty
+	 *        In any case we copy <em>config/example/metricshub-example.yaml</em> to the host file <em>config/metricshub.yaml</em>
+	 *        only if the configuration directory holds no regular file
 	 *    </li>
 	 * </ol>
 	 *
 	 * The program fails if
 	 * <ul>
 	 *   <li>The configured directory path doesn't exist</li>
-	 *   <li>config/metricshub-example.yaml is not present</li>
+	 *   <li>The configuration directory holds no regular file and config/example/metricshub-example.yaml is not present</li>
 	 *   <li>If an I/O error occurs</li>
 	 * </ul>
 	 *
@@ -323,34 +331,43 @@ public class ConfigHelper {
 	}
 
 	/**
-	 * Generate the default configuration file if the configuration directory is empty.
-	 * This method copies the example configuration file to the configuration directory
-	 * if the directory is empty.
+	 * Generate the default configuration file if the configuration directory holds no configuration file
+	 * (<em>.yaml</em>, <em>.yml</em> or <em>.vm</em>).
+	 * This method copies the example configuration file <em>config/example/metricshub-example.yaml</em>
+	 * to <em>metricshub.yaml</em> in the configuration directory. Packages that still ship the example
+	 * directly under <em>config</em> (MetricsHub Enterprise) are read from there.
 	 *
 	 * @param configDirectory Directory of the configuration files.
 	 *                        (e.g. /opt/metricshub/lib/config or %PROGRAMDATA%/metricshub/config)
 	 * @throws IOException if the copy fails
 	 */
 	public static void generateDefaultConfigurationFileIfEmptyDir(final Path configDirectory) throws IOException {
-		// Check if the configuration directory is not empty, means there are already configuration files
-		try (Stream<Path> stream = Files.list(configDirectory).filter(Files::isRegularFile)) {
-			// Check if the configuration directory is empty
-			if (stream.count() > 0) {
-				// The configuration directory is not empty! do nothing
+		// Only the files of the configuration providers count: a directory holding other files (README, .gitkeep)
+		// still gets the default
+		try (Stream<Path> stream = Files.list(configDirectory).filter(Files::isRegularFile).filter((Path path) -> {
+			final String fileName = path.getFileName().toString().toLowerCase(Locale.ROOT);
+			return CONFIGURATION_FILE_EXTENSIONS.stream().anyMatch(fileName::endsWith);
+		})) {
+			if (stream.findAny().isPresent()) {
 				return;
 			}
 		}
 
-		// Now we will proceed with a copy of the example file (e.g. metricshub-example.yaml to config/metricshub.yaml)
+		// Now we will proceed with a copy of the example file (config/example/metricshub-example.yaml to config/metricshub.yaml)
 		final var exampleConfigPath = ConfigHelper.getSubPath(
-			String.format(FILE_PATH_FORMAT, CONFIG_DIRECTORY_NAME, CONFIG_EXAMPLE_FILENAME)
+			String.format("%s/%s/%s", CONFIG_DIRECTORY_NAME, CONFIG_EXAMPLE_DIRECTORY_NAME, CONFIG_EXAMPLE_FILENAME)
 		);
+
+		// MetricsHub Enterprise packages still ship the example directly under config
+		final var sourceConfigPath = Files.exists(exampleConfigPath)
+			? exampleConfigPath
+			: ConfigHelper.getSubPath(String.format(FILE_PATH_FORMAT, CONFIG_DIRECTORY_NAME, CONFIG_EXAMPLE_FILENAME));
 
 		// The actual configuration file
 		final var targetConfigPath = configDirectory.resolve(DEFAULT_CONFIG_FILENAME);
 
 		// User has messed up the installation directory and deleted the example file
-		if (!Files.exists(exampleConfigPath)) {
+		if (!Files.exists(sourceConfigPath)) {
 			throw new IllegalStateException(
 				String.format(
 					"Cannot find '%s'. Please create the configuration file '%s' before starting the MetricsHub Agent.",
@@ -361,7 +378,7 @@ public class ConfigHelper {
 		}
 
 		// Copy the example configuration file to the configuration directory
-		Files.copy(exampleConfigPath, targetConfigPath, StandardCopyOption.REPLACE_EXISTING).toFile();
+		Files.copy(sourceConfigPath, targetConfigPath, StandardCopyOption.REPLACE_EXISTING).toFile();
 	}
 
 	/**

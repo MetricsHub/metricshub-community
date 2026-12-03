@@ -40,6 +40,9 @@ import org.metricshub.agent.config.UpgradeConfig;
 import org.metricshub.agent.context.AgentContext;
 import org.metricshub.agent.fleet.AgentCredentialStore;
 import org.metricshub.agent.fleet.AgentInstanceUid;
+import org.metricshub.agent.fleet.AgentStatus;
+import org.metricshub.agent.fleet.AgentStatus.Channel;
+import org.metricshub.agent.fleet.AgentStatus.ChannelState;
 import org.metricshub.agent.fleet.EnrollmentCoordinator;
 import org.metricshub.agent.fleet.FleetHeaders;
 import org.metricshub.agent.upgrade.opamp.OpampUpgradeAdapter;
@@ -114,6 +117,11 @@ public class OpAmpService {
 	 */
 	private EnrollmentCoordinator enrollment = EnrollmentCoordinator.global();
 
+	/**
+	 * The agent status file, told what the channel does. Tests may replace it.
+	 */
+	private AgentStatus status = AgentStatus.global();
+
 	private OpampClient client;
 	private OpAmpConfig activeConfig;
 	/**
@@ -143,7 +151,10 @@ public class OpAmpService {
 		this(
 			agentContextHolder,
 			packagesHandler,
-			settings -> HttpPollingOpampClient.builder().withSettings(settings).withCallbacks(new LoggingCallbacks()).build()
+			settings -> HttpPollingOpampClient.builder()
+				.withSettings(settings)
+				.withCallbacks(new LoggingCallbacks(AgentStatus.global(), settings))
+				.build()
 		);
 	}
 
@@ -298,6 +309,15 @@ public class OpAmpService {
 	}
 
 	/**
+	 * Replaces the agent status file (used by tests).
+	 *
+	 * @param status the status to tell
+	 */
+	void setStatus(final AgentStatus status) {
+		this.status = status;
+	}
+
+	/**
 	 * Replaces the check of a persisted enrolled identity (used by tests).
 	 *
 	 * @param enrolledIdentity whether one exists
@@ -324,16 +344,19 @@ public class OpAmpService {
 		// Asked first, whatever the channel: it also stops an enrollment a reload no longer configures
 		final boolean enrolled = enrollment.ready(agentContext);
 		if (newConfig == null || !newConfig.isEnabled()) {
+			status.set(Channel.OPAMP, null, ChannelState.DISABLED);
 			log.info("OpAMP is disabled.");
 			return;
 		}
 		final String endpoint = newConfig.getEndpoint();
 		if (endpoint == null || endpoint.isBlank()) {
+			status.set(Channel.OPAMP, null, ChannelState.NO_ENDPOINT);
 			log.warn("OpAMP is enabled but no endpoint is configured; the OpAMP client is not started.");
 			return;
 		}
 		if (!enrolled) {
 			// Retried on the next tick: with central.auth, nothing connects before the agent is enrolled
+			status.set(Channel.OPAMP, null, ChannelState.WAITING);
 			activeConfig = null;
 			log.debug("OpAMP waits for the enrollment of the agent into MetricsHub Central.");
 			return;
@@ -341,7 +364,8 @@ public class OpAmpService {
 
 		OpampClient newClient = null;
 		try {
-			newClient = clientFactory.apply(buildSettings(newConfig, EnrollmentCoordinator.usesToken(agentContext)));
+			final OpampClientSettings settings = buildSettings(newConfig, EnrollmentCoordinator.usesToken(agentContext));
+			newClient = clientFactory.apply(settings);
 			if (packagesHandler != null && upgradeEnabled) {
 				// Advertises the AcceptsPackages/ReportsPackageStatuses capabilities
 				newClient.setPackagesHandler(packagesHandler);
@@ -354,6 +378,8 @@ public class OpAmpService {
 			// Report a complete first message
 			newClient.setAgentDescription(buildAgentDescription(agentContext));
 			newClient.setHealth(OpAmpHealthMapper.map(applicationStatusService.reportApplicationStatus()));
+			// Before the start: the callbacks of the client built with these settings report from then on
+			status.set(Channel.OPAMP, settings, ChannelState.CONNECTING);
 			newClient.start();
 			if (packagesHandler instanceof OpampUpgradeAdapter adapter && upgradeEnabled) {
 				// The client seeded its package statuses from a pre-start snapshot: re-report the
@@ -362,6 +388,8 @@ public class OpAmpService {
 			}
 			client = newClient;
 		} catch (Exception e) {
+			// Retried at the next tick; the failed client's callbacks no longer report
+			status.set(Channel.OPAMP, null, ChannelState.CONNECTING);
 			// Release the resources of a client whose startup failed: the retry below builds a
 			// fresh one, and leaking an executor and HTTP client on every attempt must not happen.
 			closeQuietly(newClient);
@@ -478,14 +506,33 @@ public class OpAmpService {
 	}
 
 	/**
-	 * Callbacks logging that the OpAMP server answered. A failure is not logged here: the client logs
-	 * every one itself, with its cause and the next attempt.
+	 * Callbacks logging that the OpAMP server answered, and telling the agent status file whether the
+	 * client is connected. A failure is not logged here: the client logs every one itself, with its
+	 * cause and the next attempt.
 	 */
 	static class LoggingCallbacks implements OpampClientCallbacks {
+
+		private final AgentStatus status;
+		private final Object owner;
+
+		/**
+		 * @param status the agent status file
+		 * @param owner  the settings the client was built with, which the supervisor gave the status file
+		 */
+		LoggingCallbacks(final AgentStatus status, final Object owner) {
+			this.status = status;
+			this.owner = owner;
+		}
 
 		@Override
 		public void onConnect() {
 			log.info("Connected to the OpAMP server.");
+			status.report(Channel.OPAMP, owner, ChannelState.CONNECTED);
+		}
+
+		@Override
+		public void onConnectFailed(final Throwable error, final Duration nextAttemptDelay) {
+			status.report(Channel.OPAMP, owner, ChannelState.CONNECTING);
 		}
 	}
 }
