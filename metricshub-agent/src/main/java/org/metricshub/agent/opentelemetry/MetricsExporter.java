@@ -431,17 +431,12 @@ public class MetricsExporter {
 		 * Without a metrics URL yet (the agent is not enrolled), no destination is added: the context built after the
 		 * enrollment adds it.
 		 *
-		 * @param central     The agent's effective {@code central} configuration, checked by
-		 *                    {@link MetricsExporter#checkConfiguration(CentralConfig)}.
-		 * @param metricsUrl  The metrics URL of {@code security/bootstrap.json}, or {@code null}.
-		 * @param jobPoolSize The agent's {@code jobPoolSize}, the pool size unless {@code central.metrics.poolSize} is set.
+		 * @param central    The agent's effective {@code central} configuration, checked by
+		 *                   {@link MetricsExporter#checkConfiguration(CentralConfig)}.
+		 * @param metricsUrl The metrics URL of {@code security/bootstrap.json}, or {@code null}.
 		 * @return The builder itself.
 		 */
-		public MetricsExporterBuilder withCentral(
-			final CentralConfig central,
-			final String metricsUrl,
-			final int jobPoolSize
-		) {
+		public MetricsExporterBuilder withCentral(final CentralConfig central, final String metricsUrl) {
 			if (!EnrollmentCoordinator.isConfigured(central)) {
 				return this;
 			}
@@ -464,7 +459,7 @@ public class MetricsExporter {
 				.withHeaders(headers)
 				.withCertificate(metrics.getCertificateFile())
 				.withTimeout(metrics.getTimeout())
-				.withPoolSize(metrics.getPoolSize() == null ? jobPoolSize : metrics.getPoolSize())
+				.withPoolSize(metrics.getPoolSize() == null ? CentralMetricsConfig.DEFAULT_POOL_SIZE : metrics.getPoolSize())
 				.withCredentialHeaders(centralCredential(coordinator, central, headers))
 				.withInvalidateCredential(coordinator::invalidateToken)
 				.build();
