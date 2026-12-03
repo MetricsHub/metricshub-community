@@ -151,9 +151,9 @@ public class ComputeProcessor implements IComputeProcessor {
 	private Map<String, String> attributes;
 
 	/**
-	 * The text sources that ran before this source in this run of the job, by name: the AWK variables of an awk compute.
+	 * The sources that ran before this source in this run of the job, by name: the AWK variables of an awk compute.
 	 */
-	private Map<String, String> textSources;
+	private Map<String, Object> namedSources;
 
 	private static final Map<Class<? extends Compute>, BiFunction<String, String, String>> MATH_FUNCTIONS_MAP;
 
@@ -419,7 +419,7 @@ public class ComputeProcessor implements IComputeProcessor {
 		try {
 			// Resolve the variables declared on the compute, in one pass: every textual reference is substituted and a
 			// variable referencing a source is exposed to the script as an array holding that source's table. The
-			// constants, connector variables and earlier text sources the script uses are added
+			// constants, connector variables and earlier sources the script uses are added
 			final Map<String, Object> variables = AwkVariableHelper.resolveVariables(
 				awk.getVariables(),
 				telemetryManager,
@@ -427,7 +427,7 @@ public class ComputeProcessor implements IComputeProcessor {
 				attributes,
 				computeKey,
 				AwkExecutor.compile(awkScript, AwkExecutor.getUtilityEngine()).getGlobalVariableOffsetMap().keySet(),
-				textSources
+				namedSources
 			);
 
 			if (awk.getOutputContentType() == ContentType.TABLE) {

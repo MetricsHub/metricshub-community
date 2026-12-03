@@ -82,7 +82,7 @@ class MappingEvaluatorTest {
 	private static MappingEvaluator evaluator(
 		final Mapping mapping,
 		final long collectTime,
-		final Map<String, String> textSources
+		final Map<String, Object> namedSources
 	) {
 		return new MappingEvaluator(
 			TelemetryManager.builder().build(),
@@ -90,7 +90,7 @@ class MappingEvaluatorTest {
 			mapping,
 			JOB_INFO,
 			collectTime,
-			textSources
+			namedSources
 		);
 	}
 
@@ -198,7 +198,7 @@ class MappingEvaluatorTest {
 
 	@Test
 	void strictNumberErrorDoesNotLogTheValue() throws Exception {
-		final Map<String, String> texts = Map.of("token", SECRET);
+		final Map<String, Object> texts = Map.of("token", SECRET);
 		assertEquals(Map.of(), attributesOf(evaluator(attributes("a", "= token * 2"), 0L, texts), "1"));
 
 		// The strict number error, as the evaluator gets it
@@ -300,6 +300,16 @@ class MappingEvaluatorTest {
 			Map.of("limit", "10", "code", "007")
 		);
 		assertEquals(Map.of("above", "1", "code", "007"), attributesOf(evaluator));
+	}
+
+	@Test
+	void tableSourceIsAnArray() {
+		final MappingEvaluator evaluator = evaluator(
+			attributes("speed", "= speeds[$1][1]", "count", "= length(speeds)"),
+			0L,
+			Map.of("speeds", List.of(List.of("eth0", "1000"), List.of("eth1", "10000")))
+		);
+		assertEquals(Map.of("speed", "10000", "count", "2"), attributesOf(evaluator, "1"));
 	}
 
 	@Test

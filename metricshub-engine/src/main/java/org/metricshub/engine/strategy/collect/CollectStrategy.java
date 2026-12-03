@@ -297,14 +297,14 @@ public class CollectStrategy extends AbstractStrategy {
 				if (singleton != null) {
 					final List<Runnable> cursorRollbacks = new ArrayList<>();
 					try {
-						final Map<String, String> textSources = processSourcesAndComputes(
+						final Map<String, Object> namedSources = processSourcesAndComputes(
 							orderedSources.getSources(),
 							singleton.getAttributes(),
 							jobInfo,
 							cursorRollbacks
 						);
 						if (!skipMappingIfInterrupted(cursorRollbacks, currentConnector.getCompiledFilename(), hostname)) {
-							processMonitors(monitorType, collect.getMapping(), currentConnector, hostname, singleton, textSources);
+							processMonitors(monitorType, collect.getMapping(), currentConnector, hostname, singleton, namedSources);
 						}
 					} catch (SourceFailedException e) {
 						// The metrics are left unset for this cycle
@@ -319,7 +319,7 @@ public class CollectStrategy extends AbstractStrategy {
 				// Create the sources and the computes for a connector
 				final List<Runnable> cursorRollbacks = new ArrayList<>();
 				try {
-					final Map<String, String> textSources = processSourcesAndComputes(
+					final Map<String, Object> namedSources = processSourcesAndComputes(
 						orderedSources.getSources(),
 						null,
 						jobInfo,
@@ -334,7 +334,7 @@ public class CollectStrategy extends AbstractStrategy {
 							currentConnector,
 							hostname,
 							monitorJobKeys,
-							textSources
+							namedSources
 						);
 					}
 				} catch (SourceFailedException e) {
@@ -355,14 +355,14 @@ public class CollectStrategy extends AbstractStrategy {
 							// One list per monitor: each monitor polls the sources again
 							final List<Runnable> cursorRollbacks = new ArrayList<>();
 							try {
-								final Map<String, String> textSources = processSourcesAndComputes(
+								final Map<String, Object> namedSources = processSourcesAndComputes(
 									orderedSources.getSources(),
 									monitor.getAttributes(),
 									jobInfo,
 									cursorRollbacks
 								);
 								if (!skipMappingIfInterrupted(cursorRollbacks, currentConnector.getCompiledFilename(), hostname)) {
-									processMonitors(monitorType, collect.getMapping(), currentConnector, hostname, monitor, textSources);
+									processMonitors(monitorType, collect.getMapping(), currentConnector, hostname, monitor, namedSources);
 								}
 							} catch (SourceFailedException e) {
 								// The metrics of this monitor are left unset for this cycle
@@ -384,7 +384,7 @@ public class CollectStrategy extends AbstractStrategy {
 	 * @param connector   The current connector instance
 	 * @param hostname    The host name we currently monitor
 	 * @param keys        {@link Set} of attribute keys used to find the monitor to collect
-	 * @param textSources The text sources of this run of the job, by name
+	 * @param namedSources The sources of this run of the job, by name
 	 */
 	private void processMonitors(
 		final String monitorType,
@@ -392,9 +392,9 @@ public class CollectStrategy extends AbstractStrategy {
 		final Connector connector,
 		final String hostname,
 		final Set<String> keys,
-		final Map<String, String> textSources
+		final Map<String, Object> namedSources
 	) {
-		processMonitors(monitorType, mapping, connector, hostname, Optional.empty(), keys, textSources);
+		processMonitors(monitorType, mapping, connector, hostname, Optional.empty(), keys, namedSources);
 	}
 
 	/**
@@ -405,7 +405,7 @@ public class CollectStrategy extends AbstractStrategy {
 	 * @param connector   The current connector instance
 	 * @param hostname    The host name we currently monitor
 	 * @param monitor     {@link Monitor} instance collect (mono instance)
-	 * @param textSources The text sources of this run of the job, by name
+	 * @param namedSources The sources of this run of the job, by name
 	 */
 	private void processMonitors(
 		final String monitorType,
@@ -413,9 +413,9 @@ public class CollectStrategy extends AbstractStrategy {
 		final Connector connector,
 		final String hostname,
 		final Monitor monitor,
-		final Map<String, String> textSources
+		final Map<String, Object> namedSources
 	) {
-		processMonitors(monitorType, mapping, connector, hostname, Optional.of(monitor), null, textSources);
+		processMonitors(monitorType, mapping, connector, hostname, Optional.of(monitor), null, namedSources);
 	}
 
 	/**
@@ -429,7 +429,7 @@ public class CollectStrategy extends AbstractStrategy {
 	 *                        {@link Monitor} instance used to process the mono instance collect
 	 * @param attributeKeys  null in case of mono-instance processing  otherwise a {@link Set} of attribute keys
 	 *                       used to find the monitor to collect in multi-instance mode
-	 * @param textSources    The text sources of this run of the job, by name
+	 * @param namedSources    The sources of this run of the job, by name
 	 */
 	private void processMonitors(
 		final String monitorType,
@@ -438,7 +438,7 @@ public class CollectStrategy extends AbstractStrategy {
 		final String hostname,
 		final Optional<Monitor> maybeMonitor,
 		final Set<String> attributeKeys,
-		final Map<String, String> textSources
+		final Map<String, Object> namedSources
 	) {
 		if (mapping == null) {
 			return;
@@ -505,7 +505,7 @@ public class CollectStrategy extends AbstractStrategy {
 			mapping,
 			jobInfo,
 			strategyTime,
-			textSources
+			namedSources
 		);
 
 		// Loop over the source table rows

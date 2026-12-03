@@ -48,10 +48,10 @@ import org.metricshub.engine.telemetry.MonitorFactory;
 import org.metricshub.engine.telemetry.TelemetryManager;
 
 /**
- * The text sources of a run: what {@link AbstractStrategy#processSourcesAndComputes} returns, and what the awk sources
+ * The sources of a run, by name: what {@link AbstractStrategy#processSourcesAndComputes} returns, and what the awk sources
  * and awk computes of the run see.
  */
-class TextSourcesTest {
+class NamedSourcesTest {
 
 	private static final JobInfo JOB = JobInfo.builder()
 		.hostname(HOST_NAME)
@@ -113,7 +113,7 @@ class TextSourcesTest {
 		// The awk source prints the text sources it sees
 		final ICompositeSourceScriptExtension awkSource = mock(ICompositeSourceScriptExtension.class);
 		doReturn(true).when(awkSource).isValidSource(any(JawkSource.class));
-		doAnswer(invocation -> SourceResult.ofText(invocation.<SourceProcessor>getArgument(3).getTextSources().toString()))
+		doAnswer(invocation -> SourceResult.ofText(invocation.<SourceProcessor>getArgument(3).getNamedSources().toString()))
 			.when(awkSource)
 			.processSource(any(), anyString(), any(), any());
 
@@ -152,7 +152,7 @@ class TextSourcesTest {
 		failedCompute.setContinueOnFailure(true);
 		failedCompute.setComputes(List.of(awk("BEGIN { exit 2 }")));
 
-		final Map<String, String> textSources = newStrategy(telemetryManager).processSourcesAndComputes(
+		final Map<String, Object> namedSources = newStrategy(telemetryManager).processSourcesAndComputes(
 			List.of(
 				http("model", "/X1"),
 				SnmpTableSource.builder().oid("1.3").selectColumns("1,2").key(key("disks")).build(),
@@ -169,15 +169,16 @@ class TextSourcesTest {
 			new ArrayList<>()
 		);
 
-		// No final line feed; a table, a source whose name is not an identifier, a failed source and a failed compute
-		// are absent; an AWK name (log) is the developer's business
-		assertEquals(List.of("model", "log", "empty", "seen", "last"), List.copyOf(textSources.keySet()));
-		assertEquals("X1", textSources.get("model"));
-		assertEquals("", textSources.get("empty"));
-		assertEquals("Z", textSources.get("last"));
-		// The awk source saw the texts that ran before it
-		assertEquals("{model=X1, log=two, empty=}", textSources.get("seen"));
-		assertThrows(UnsupportedOperationException.class, () -> textSources.put("x", "y"));
+		// A text without its final line feed, a table as it is; a source whose name is not an identifier, a failed
+		// source and a failed compute are absent; an AWK name (log) is the developer's business
+		assertEquals(List.of("model", "disks", "log", "empty", "seen", "last"), List.copyOf(namedSources.keySet()));
+		assertEquals("X1", namedSources.get("model"));
+		assertEquals(List.of(List.of("t", "1")), namedSources.get("disks"));
+		assertEquals("", namedSources.get("empty"));
+		assertEquals("Z", namedSources.get("last"));
+		// The awk source saw the sources that ran before it
+		assertEquals("{model=X1, disks=[[t, 1]], log=two, empty=}", namedSources.get("seen"));
+		assertThrows(UnsupportedOperationException.class, () -> namedSources.put("x", "y"));
 	}
 
 	@Test
@@ -188,7 +189,7 @@ class TextSourcesTest {
 		final HttpSource c = http("c", "/C");
 		c.setComputes(List.of(awk("BEGIN { print b }")));
 
-		final Map<String, String> textSources = newStrategy(telemetryManager).processSourcesAndComputes(
+		final Map<String, Object> namedSources = newStrategy(telemetryManager).processSourcesAndComputes(
 			List.of(http("model", "/X1"), b, c),
 			null,
 			JOB,
@@ -198,7 +199,23 @@ class TextSourcesTest {
 		// The compute of b reads the earlier text model and sees b unassigned; b is recorded after its compute
 		assertEquals("X1||0\n", stored(telemetryManager, "b"));
 		assertEquals("X1||0\n", stored(telemetryManager, "c"));
-		assertEquals(Map.of("model", "X1", "b", "X1||0", "c", "X1||0"), textSources);
+		assertEquals(Map.of("model", "X1", "b", "X1||0", "c", "X1||0"), namedSources);
+	}
+
+	@Test
+	void testComputeReadsAnEarlierTableAsAnArray() throws Exception {
+		final TelemetryManager telemetryManager = newTelemetryManager();
+		final HttpSource reader = http("reader", "/R");
+		reader.setComputes(List.of(awk("BEGIN { print disks[0][0] \"|\" disks[0][1] \"|\" length(disks) }")));
+
+		newStrategy(telemetryManager).processSourcesAndComputes(
+			List.of(SnmpTableSource.builder().oid("1.3").selectColumns("1,2").key(key("disks")).build(), reader),
+			null,
+			JOB,
+			new ArrayList<>()
+		);
+
+		assertEquals("t|1|1\n", stored(telemetryManager, "reader"));
 	}
 
 	@Test
@@ -286,16 +303,16 @@ class TextSourcesTest {
 				.arguments(Map.of())
 				.build()
 		);
-		final AtomicReference<Object> textSources = new AtomicReference<>();
+		final AtomicReference<Object> namedSources = new AtomicReference<>();
 		doAnswer(invocation -> {
 			final Object answered = invocation.callRealMethod();
-			textSources.set(answered);
+			namedSources.set(answered);
 			return answered;
 		}).when(strategy).processSourcesAndComputes(any(), any(), any(), any());
 
 		strategy.run();
 
 		assertEquals("tool X1\n", strategy.getResult().getText());
-		assertEquals(Map.of("model", "X1", "out", "tool X1"), textSources.get());
+		assertEquals(Map.of("model", "X1", "out", "tool X1"), namedSources.get());
 	}
 }

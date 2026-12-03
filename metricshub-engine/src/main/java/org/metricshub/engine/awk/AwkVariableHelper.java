@@ -120,7 +120,7 @@ public class AwkVariableHelper {
 
 	/**
 	 * Resolve the given Awk variables, then add the connector values the script uses: each constant, connector variable
-	 * and text source of the job whose name is in usedNames, unless the variables declare that name.
+	 * and source of the job whose name is in usedNames, unless the variables declare that name.
 	 *
 	 * @param variables        The variables declared in the connector, see
 	 *                         {@link #resolveVariables(Map, TelemetryManager, String, Map, Object)}
@@ -130,7 +130,7 @@ public class AwkVariableHelper {
 	 * @param attributes       The attributes of the monitor, in the mono instance processing
 	 * @param operationKey     The unique key of the operation, used for logging.
 	 * @param usedNames        The global names the script uses
-	 * @param textSources      The text sources that ran before the script in this run of the job, by name, or
+	 * @param namedSources      The sources that ran before the script in this run of the job, by name, or
 	 *                         <code>null</code>
 	 * @return An unmodifiable map of variable name to value, never <code>null</code>.
 	 */
@@ -141,7 +141,7 @@ public class AwkVariableHelper {
 		final Map<String, String> attributes,
 		final Object operationKey,
 		final Set<String> usedNames,
-		final Map<String, String> textSources
+		final Map<String, Object> namedSources
 	) {
 		final Map<String, Object> resolved = new LinkedHashMap<>(
 			resolveVariables(variables, telemetryManager, connectorId, attributes, operationKey)
@@ -153,7 +153,7 @@ public class AwkVariableHelper {
 		final Map<String, String> constants = connector == null ? null : connector.getConstants();
 		final Map<String, String> variableValues = connector == null ? null : connector.getVariableValues();
 		usedNames.forEach(name -> {
-			final String value = AwkNames.value(name, constants, variableValues, textSources);
+			final Object value = AwkNames.value(name, constants, variableValues, namedSources);
 			if (value != null) {
 				resolved.putIfAbsent(name, value);
 			}

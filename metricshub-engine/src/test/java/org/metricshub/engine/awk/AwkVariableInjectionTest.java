@@ -76,7 +76,7 @@ class AwkVariableInjectionTest {
 
 	@Test
 	void testNullStoreConnectorOrTextsAreEmpty() {
-		final Map<String, String> texts = Map.of("model", "X1");
+		final Map<String, Object> texts = Map.of("model", "X1");
 		final Map<String, Object> explicit = Map.of("explicit", "e");
 
 		assertEquals(

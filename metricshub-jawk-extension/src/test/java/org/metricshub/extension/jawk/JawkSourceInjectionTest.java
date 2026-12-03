@@ -41,7 +41,7 @@ class JawkSourceInjectionTest {
 			.hostProperties(HostProperties.builder().build())
 			.connectorStore(connectorStore)
 			.build();
-		doReturn(Map.of("model", "X1")).when(sourceProcessorMock).getTextSources();
+		doReturn(Map.of("model", "X1")).when(sourceProcessorMock).getNamedSources();
 
 		final JawkSource source = JawkSource.builder()
 			.type("awk")

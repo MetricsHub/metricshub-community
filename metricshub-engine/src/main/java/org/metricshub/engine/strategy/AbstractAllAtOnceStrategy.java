@@ -349,7 +349,7 @@ public abstract class AbstractAllAtOnceStrategy extends AbstractStrategy {
 		boolean answered = false;
 		boolean mapped = false;
 		try {
-			final Map<String, String> textSources = processSourcesAndComputes(
+			final Map<String, Object> namedSources = processSourcesAndComputes(
 				orderedSources.getSources(),
 				null,
 				jobInfo,
@@ -364,7 +364,7 @@ public abstract class AbstractAllAtOnceStrategy extends AbstractStrategy {
 					hostname,
 					monitorJob,
 					isDiscovery,
-					textSources
+					namedSources
 				);
 		} catch (SourceFailedException e) {
 			// A job stopped by a failed source maps nothing: its monitors are kept as they are, see untrustedRuns
@@ -478,7 +478,7 @@ public abstract class AbstractAllAtOnceStrategy extends AbstractStrategy {
 	 * @param hostname    The host name of the monitored resource
 	 * @param monitorJob  The monitor job defining the discovery or simple task
 	 * @param isDiscovery Whether the task is a discovery, in which case the collected metrics are flagged for a collect time reset
-	 * @param textSources The text sources of this run of the job, by name
+	 * @param namedSources The sources of this run of the job, by name
 	 * @return {@code true} if at least one monitor was created or updated
 	 */
 	private boolean processSameTypeMonitors(
@@ -488,7 +488,7 @@ public abstract class AbstractAllAtOnceStrategy extends AbstractStrategy {
 		final String hostname,
 		final MonitorJob monitorJob,
 		final boolean isDiscovery,
-		final Map<String, String> textSources
+		final Map<String, Object> namedSources
 	) {
 		final String connectorId = connector.getCompiledFilename();
 
@@ -557,7 +557,7 @@ public abstract class AbstractAllAtOnceStrategy extends AbstractStrategy {
 			mapping,
 			jobInfo,
 			strategyTime,
-			textSources
+			namedSources
 		);
 
 		int mappedMonitors = 0;

@@ -19,7 +19,7 @@ class AwkComputeInjectionTest {
 
 	private static final String CONNECTOR_ID = "connector";
 
-	private static String compute(final Connector connector, final Map<String, String> textSources) {
+	private static String compute(final Connector connector, final Map<String, Object> namedSources) {
 		final ConnectorStore connectorStore = new ConnectorStore();
 		connectorStore.getStore().put(CONNECTOR_ID, connector);
 		final TelemetryManager telemetryManager = TelemetryManager.builder()
@@ -34,7 +34,7 @@ class AwkComputeInjectionTest {
 			.sourceKey("${source::monitors.disk.discovery.sources.disks}")
 			.index(0)
 			.sourceResult(sourceResult)
-			.textSources(textSources)
+			.namedSources(namedSources)
 			.build();
 		computeProcessor.process(Awk.builder().script("{ print $1 * BLOCK_SIZE * scale, model }").build());
 		return computeProcessor.getSourceResult().getText();

@@ -91,9 +91,9 @@ public class SourceProcessor implements ISourceProcessor {
 	private Map<String, String> attributes;
 
 	/**
-	 * The text sources that ran before this source in this run of the job, by name: the AWK variables of an awk source.
+	 * The sources that ran before this source in this run of the job, by name: the AWK variables of an awk source.
 	 */
-	private Map<String, String> textSources;
+	private Map<String, Object> namedSources;
 
 	@WithSpan("Source Copy Exec")
 	@Override

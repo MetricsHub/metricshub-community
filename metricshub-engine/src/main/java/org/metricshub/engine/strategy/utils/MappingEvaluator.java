@@ -59,7 +59,7 @@ import org.metricshub.engine.telemetry.TelemetryManager;
  * <p>
  * A value that has no value (a function that cannot answer, a failed evaluation, an invalid or empty expression) is
  * left out of the result, except under <code>conditionalCollection</code> where it is the empty text. The logs never
- * hold a cell, a text source or a connector value: only the compile message of an expression, which is connector code.
+ * hold a cell, a source or a connector value: only the compile message of an expression, which is connector code.
  */
 @Slf4j
 public class MappingEvaluator {
@@ -97,7 +97,7 @@ public class MappingEvaluator {
 	private final JobInfo jobInfo;
 	private final Mapping legacyMapping;
 	private final Map<Section, List<Map.Entry<String, MappingExpression>>> expressions = new EnumMap<>(Section.class);
-	private final Map<String, String> injected = new HashMap<>();
+	private final Map<String, Object> injected = new HashMap<>();
 	private final MappingExtensionForJawk extension;
 	private final Set<String> warned = new HashSet<>();
 	private AVM avm;
@@ -110,7 +110,7 @@ public class MappingEvaluator {
 	 * @param mapping          The mapping of the job
 	 * @param jobInfo          Hostname, connector id, monitor type and job name, for the logs
 	 * @param collectTime      The strategy time
-	 * @param textSources      The text sources of this run of the job, by name, <code>null</code> for none
+	 * @param namedSources      The sources of this run of the job, by name, <code>null</code> for none
 	 */
 	public MappingEvaluator(
 		final TelemetryManager telemetryManager,
@@ -118,7 +118,7 @@ public class MappingEvaluator {
 		final Mapping mapping,
 		final JobInfo jobInfo,
 		final long collectTime,
-		final Map<String, String> textSources
+		final Map<String, Object> namedSources
 	) {
 		this.jobInfo = jobInfo;
 		this.extension = new MappingExtensionForJawk(telemetryManager, jobInfo.getHostname(), collectTime);
@@ -153,7 +153,7 @@ public class MappingEvaluator {
 				.build();
 
 		referencedNames.forEach(name -> {
-			final String value = AwkNames.value(name, connector.getConstants(), connector.getVariableValues(), textSources);
+			final Object value = AwkNames.value(name, connector.getConstants(), connector.getVariableValues(), namedSources);
 			if (value != null) {
 				injected.put(name, value);
 			}
@@ -286,7 +286,7 @@ public class MappingEvaluator {
 	/**
 	 * Logs a WARN about a value, once per evaluator, section and key.
 	 *
-	 * @param what What happened to the value: never a cell, a text source, a connector value or a message
+	 * @param what What happened to the value: never a cell, a source, a connector value or a message
 	 */
 	private void warnOnce(final Section section, final String key, final String what) {
 		if (warned.add(section.yamlName + ":" + key)) {

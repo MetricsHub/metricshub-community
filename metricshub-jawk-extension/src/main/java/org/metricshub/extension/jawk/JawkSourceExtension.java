@@ -137,7 +137,7 @@ public class JawkSourceExtension implements ICompositeSourceScriptExtension {
 
 			// Resolve the variables declared on the source, in one pass: every textual reference is substituted and a
 			// variable referencing a source is exposed to the script as an array holding that source's table. The
-			// constants, connector variables and earlier text sources the script uses are added
+			// constants, connector variables and earlier sources the script uses are added
 			final Map<String, Object> variables = AwkVariableHelper.resolveVariables(
 				jawkSource.getVariables(),
 				telemetryManager,
@@ -145,7 +145,7 @@ public class JawkSourceExtension implements ICompositeSourceScriptExtension {
 				sourceProcessor.getAttributes(),
 				source.getKey(),
 				AwkExecutor.compile(awkScript, awkEngine).getGlobalVariableOffsetMap().keySet(),
-				sourceProcessor.getTextSources()
+				sourceProcessor.getNamedSources()
 			);
 
 			if (jawkSource.getOutput() == ContentType.TABLE) {

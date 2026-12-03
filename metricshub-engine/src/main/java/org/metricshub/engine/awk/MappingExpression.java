@@ -53,7 +53,7 @@ public final class MappingExpression {
 		 */
 		EVAL,
 		/**
-		 * Does not compile: see {@link MappingExpression#getError()}
+		 * Does not compile: see the error of the expression
 		 */
 		INVALID
 	}

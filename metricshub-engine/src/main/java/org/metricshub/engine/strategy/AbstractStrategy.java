@@ -217,13 +217,13 @@ public abstract class AbstractStrategy implements IStrategy {
 	 * @param cursorRollbacks The caller's list, to which the rollback of the cursors of each incremental source polled
 	 *                        is added: the caller runs them when it skips the mapping, see
 	 *                        {@link #skipMappingIfInterrupted(List, String, String)}
-	 * @return the text sources of this call that did not fail, by AWK name (see {@link AwkNames#textSourceName(String)}),
-	 *         in run order, each one's text without its final line feeds: an unmodifiable map
+	 * @return the sources of this call that did not fail, by AWK name (see {@link AwkNames#sourceName(String)}), in
+	 *         run order, a text without its final line feeds, a table as it is: an unmodifiable map
 	 * @throws SourceFailedException when a failed source stopped the job (see {@link Source#isContinueOnFailure()}).
 	 *                               Otherwise the job goes on to its mapping, unless it is interrupted (see
 	 *                               {@link #skipMappingIfInterrupted(List, String, String)})
 	 */
-	protected Map<String, String> processSourcesAndComputes(
+	protected Map<String, Object> processSourcesAndComputes(
 		final List<Source> sources,
 		final Map<String, String> attributes,
 		final JobInfo jobInfo,
@@ -233,9 +233,9 @@ public abstract class AbstractStrategy implements IStrategy {
 		final String monitorType = jobInfo.getMonitorType();
 		final String hostname = jobInfo.getHostname();
 
-		// Each source and compute sees the texts recorded before it: a source is recorded after its last compute
-		final Map<String, String> recordedTexts = new LinkedHashMap<>();
-		final Map<String, String> textSources = Collections.unmodifiableMap(recordedTexts);
+		// Each source and compute sees the sources recorded before it: a source is recorded after its last compute
+		final Map<String, Object> recordedSources = new LinkedHashMap<>();
+		final Map<String, Object> namedSources = Collections.unmodifiableMap(recordedSources);
 
 		if (sources == null || sources.isEmpty()) {
 			log.debug(
@@ -244,7 +244,7 @@ public abstract class AbstractStrategy implements IStrategy {
 				connectorId,
 				monitorType
 			);
-			return textSources;
+			return namedSources;
 		}
 
 		// Loop over all the sources and accept the SourceProcessor which is going to
@@ -254,7 +254,7 @@ public abstract class AbstractStrategy implements IStrategy {
 			// a session. Then a beforeAll whose caller is interrupted starts no other source
 			final boolean stop = sourceIndex > 0 ? ThreadHelper.isStopping() : isInterrupted();
 			if (stop && skipSources(sources.subList(sourceIndex, sources.size()), cursorRollbacks, connectorId, hostname)) {
-				return textSources;
+				return namedSources;
 			}
 
 			final Source source = sources.get(sourceIndex);
@@ -273,9 +273,9 @@ public abstract class AbstractStrategy implements IStrategy {
 			// fails or gives nothing while it gave data before: the last attempt is the result
 			SourceResult sourceResult = failureOfReferences(source, connectorNamespace);
 			if (sourceResult == null) {
-				sourceResult = runSource(connectorId, attributes, source, textSources);
+				sourceResult = runSource(connectorId, attributes, source, namedSources);
 				if (sourceResult.isEmpty() && !isNullOrEmptySourceResult(previousSourceResult) && waitBeforeRetry(sourceKey)) {
-					sourceResult = runSource(connectorId, attributes, source, textSources);
+					sourceResult = runSource(connectorId, attributes, source, namedSources);
 				}
 			}
 
@@ -291,7 +291,7 @@ public abstract class AbstractStrategy implements IStrategy {
 			if (
 				skipSourcesIfInterrupted(sources.subList(sourceIndex, sources.size()), cursorRollbacks, connectorId, hostname)
 			) {
-				return textSources;
+				return namedSources;
 			}
 
 			// Remembered for the jobs that read this source through a reference, which then remove no monitor: the source
@@ -342,7 +342,7 @@ public abstract class AbstractStrategy implements IStrategy {
 				telemetryManager.getHostProperties()
 					.getConnectorNamespace(connectorId)
 					.addSourceResult(sourceKey, sourceResult);
-				recordTextSource(recordedTexts, source, sourceResult, failed);
+				recordNamedSource(recordedSources, source, sourceResult, failed);
 				continue;
 			}
 
@@ -354,7 +354,7 @@ public abstract class AbstractStrategy implements IStrategy {
 				.clientsExecutor(clientsExecutor)
 				.telemetryManager(telemetryManager)
 				.attributes(attributes)
-				.textSources(textSources)
+				.namedSources(namedSources)
 				.build();
 
 			final ComputeUpdaterProcessor computeUpdaterProcessor = ComputeUpdaterProcessor.builder()
@@ -381,7 +381,7 @@ public abstract class AbstractStrategy implements IStrategy {
 				if (
 					skipSourcesIfInterrupted(sources.subList(sourceIndex, sources.size()), cursorRollbacks, connectorId, hostname)
 				) {
-					return textSources;
+					return namedSources;
 				}
 
 				// A compute that leaves a failed result fails its source, as a source that fails does: the job stops, or
@@ -421,29 +421,32 @@ public abstract class AbstractStrategy implements IStrategy {
 			telemetryManager.getHostProperties()
 				.getConnectorNamespace(connectorId)
 				.addSourceResult(sourceKey, computeProcessor.getSourceResult());
-			recordTextSource(recordedTexts, source, computeProcessor.getSourceResult(), failed || computeFailed);
+			recordNamedSource(recordedSources, source, computeProcessor.getSourceResult(), failed || computeFailed);
 		}
-		return textSources;
+		return namedSources;
 	}
 
 	/**
-	 * Records the stored result of a source among the text sources of the run, unless it failed, it is not a text or
-	 * the source has no AWK name.
+	 * Records the stored result of a source among the sources of the run, unless it failed or the source has no AWK
+	 * name: a text without its final line feeds, a table as it is.
 	 *
-	 * @param textSources The text sources of the run, by name
-	 * @param source      The source
-	 * @param stored      The result stored for the source
-	 * @param failed      Whether the source or one of its computes failed
+	 * @param namedSources The sources of the run, by name
+	 * @param source       The source
+	 * @param stored       The result stored for the source
+	 * @param failed       Whether the source or one of its computes failed
 	 */
-	private static void recordTextSource(
-		final Map<String, String> textSources,
+	private static void recordNamedSource(
+		final Map<String, Object> namedSources,
 		final Source source,
 		final SourceResult stored,
 		final boolean failed
 	) {
-		final String name = AwkNames.textSourceName(source.getKey());
-		if (!failed && name != null && stored.getContentType() == ContentType.TEXT) {
-			textSources.put(name, AwkNames.textValue(stored.getText()));
+		final String name = AwkNames.sourceName(source.getKey());
+		if (!failed && name != null) {
+			namedSources.put(
+				name,
+				stored.getContentType() == ContentType.TABLE ? stored.getTable() : AwkNames.textValue(stored.getText())
+			);
 		}
 	}
 
@@ -851,14 +854,14 @@ public abstract class AbstractStrategy implements IStrategy {
 	 * @param attributes          Key-value pairs of the monitor's attributes used
 	 *                            in the mono instance processing
 	 * @param source              The source we want to run
-	 * @param textSources         The text sources that ran before this source in this run of the job, by name
+	 * @param namedSources         The sources that ran before this source in this run of the job, by name
 	 * @return new {@link SourceResult} instance, a failed one when the source processor gave nothing
 	 */
 	private SourceResult runSource(
 		final String connectorId,
 		final Map<String, String> attributes,
 		final Source source,
-		final Map<String, String> textSources
+		final Map<String, Object> namedSources
 	) {
 		final ISourceProcessor sourceProcessor = SourceProcessor.builder()
 			.connectorId(connectorId)
@@ -866,7 +869,7 @@ public abstract class AbstractStrategy implements IStrategy {
 			.telemetryManager(telemetryManager)
 			.extensionManager(extensionManager)
 			.attributes(attributes)
-			.textSources(textSources)
+			.namedSources(namedSources)
 			.build();
 
 		final Supplier<SourceResult> executable = () -> source.accept(

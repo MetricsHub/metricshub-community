@@ -23,18 +23,18 @@ class AwkNamesTest {
 	}
 
 	@Test
-	void textSourceName() {
-		assertEquals("model", AwkNames.textSourceName("${source::monitors.disk.discovery.sources.model}"));
-		assertEquals("info", AwkNames.textSourceName("${source::tools.t.sources.info}"));
-		assertEquals("model", AwkNames.textSourceName("${source::monitors.sources.discovery.sources.model}"));
-		assertEquals("info", AwkNames.textSourceName("${source::tools.sources.sources.info}"));
-		assertEquals("token", AwkNames.textSourceName("${source::beforeAll.token}"));
-		assertEquals("done", AwkNames.textSourceName("${source::afterAll.done}"));
-		assertNull(AwkNames.textSourceName("${source::monitors.disk.discovery.sources.source(1)}"));
+	void sourceName() {
+		assertEquals("model", AwkNames.sourceName("${source::monitors.disk.discovery.sources.model}"));
+		assertEquals("info", AwkNames.sourceName("${source::tools.t.sources.info}"));
+		assertEquals("model", AwkNames.sourceName("${source::monitors.sources.discovery.sources.model}"));
+		assertEquals("info", AwkNames.sourceName("${source::tools.sources.sources.info}"));
+		assertEquals("token", AwkNames.sourceName("${source::beforeAll.token}"));
+		assertEquals("done", AwkNames.sourceName("${source::afterAll.done}"));
+		assertNull(AwkNames.sourceName("${source::monitors.disk.discovery.sources.source(1)}"));
 		// The developer avoids AWK names: none is refused
-		assertEquals("log", AwkNames.textSourceName("${source::beforeAll.log}"));
-		assertNull(AwkNames.textSourceName("${constant::X}"));
-		assertNull(AwkNames.textSourceName(null));
+		assertEquals("log", AwkNames.sourceName("${source::beforeAll.log}"));
+		assertNull(AwkNames.sourceName("${constant::X}"));
+		assertNull(AwkNames.sourceName(null));
 	}
 
 	@Test
@@ -53,12 +53,12 @@ class AwkNamesTest {
 	void valuePrecedence() {
 		final Map<String, String> constants = Map.of("ALL", "constant", "TWO", "constant", "REF", "${source::x}");
 		final Map<String, String> variables = Map.of("ALL", "variable", "TWO", "variable");
-		final Map<String, String> textSources = Map.of("ALL", "text");
-		assertEquals("text", AwkNames.value("ALL", constants, variables, textSources));
-		assertEquals("variable", AwkNames.value("TWO", constants, variables, textSources));
+		final Map<String, Object> namedSources = Map.of("ALL", "text");
+		assertEquals("text", AwkNames.value("ALL", constants, variables, namedSources));
+		assertEquals("variable", AwkNames.value("TWO", constants, variables, namedSources));
 		// A reference is the developer's business: the text as written
-		assertEquals("${source::x}", AwkNames.value("REF", constants, variables, textSources));
-		assertNull(AwkNames.value("other", constants, variables, textSources));
+		assertEquals("${source::x}", AwkNames.value("REF", constants, variables, namedSources));
+		assertNull(AwkNames.value("other", constants, variables, namedSources));
 		assertNull(AwkNames.value("ALL", null, null, null));
 	}
 }

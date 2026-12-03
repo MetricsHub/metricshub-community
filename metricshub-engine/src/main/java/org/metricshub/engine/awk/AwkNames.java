@@ -27,7 +27,7 @@ import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 
 /**
- * The names that connector values (constants, connector variables, text sources) take in AWK: in mapping
+ * The names that connector values (constants, connector variables, sources) take in AWK: in mapping
  * expressions, in awk sources and computes.
  */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
@@ -61,7 +61,7 @@ public final class AwkNames {
 	 * @param sourceKey The key of the source
 	 * @return the name, or <code>null</code>
 	 */
-	public static String textSourceName(final String sourceKey) {
+	public static String sourceName(final String sourceKey) {
 		if (sourceKey == null || !sourceKey.startsWith(SOURCE_PREFIX) || !sourceKey.endsWith("}")) {
 			return null;
 		}
@@ -101,22 +101,22 @@ public final class AwkNames {
 	}
 
 	/**
-	 * The connector value of a name that an AWK program uses: a text source wins over a connector variable, which
-	 * wins over a constant.
+	 * The connector value of a name that an AWK program uses: a source wins over a connector variable, which wins
+	 * over a constant.
 	 *
 	 * @param name           A global name of the program
 	 * @param constants      The constants of the connector, or <code>null</code>
 	 * @param variableValues The values of the connector variables, or <code>null</code>
-	 * @param textSources    The text sources, by name, or <code>null</code>
-	 * @return the value, <code>null</code> when no connector value has this name
+	 * @param namedSources   The sources, by name, or <code>null</code>
+	 * @return the value: a text, or the table of a source; <code>null</code> when no connector value has this name
 	 */
-	public static String value(
+	public static Object value(
 		final String name,
 		final Map<String, String> constants,
 		final Map<String, String> variableValues,
-		final Map<String, String> textSources
+		final Map<String, Object> namedSources
 	) {
-		String value = textSources == null ? null : textSources.get(name);
+		Object value = namedSources == null ? null : namedSources.get(name);
 		if (value == null && variableValues != null) {
 			value = variableValues.get(name);
 		}
