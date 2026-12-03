@@ -52,6 +52,11 @@ public class CentralMetricsConfig {
 	public static final long DEFAULT_TIMEOUT = 10;
 
 	/**
+	 * Default number of exports that run in parallel.
+	 */
+	public static final int DEFAULT_POOL_SIZE = 20;
+
+	/**
 	 * Whether the agent sends its metrics to Central itself, which {@code central.enabled} and {@code central.auth}
 	 * still have to allow. {@code false} lets the embedded OpenTelemetry Collector export them instead, with the token
 	 * file; OpAMP and the tunnel are not affected.
@@ -89,7 +94,7 @@ public class CentralMetricsConfig {
 	private long timeout = DEFAULT_TIMEOUT;
 
 	/**
-	 * How many exports run in parallel; {@code null} for the agent's {@code jobPoolSize}.
+	 * How many exports run in parallel; {@code null} for {@value #DEFAULT_POOL_SIZE}.
 	 */
 	@JsonSetter(nulls = SKIP)
 	private Integer poolSize;

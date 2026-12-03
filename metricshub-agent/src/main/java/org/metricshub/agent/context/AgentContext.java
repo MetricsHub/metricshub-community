@@ -221,7 +221,7 @@ public class AgentContext implements AutoCloseable {
 			destinations.putFirst(AgentConfig.OTEL, OtelConfigHelper.buildOtelConfiguration(otel == null ? Map.of() : otel));
 		}
 		metricsExporter = MetricsExporter.builder()
-			.withCentral(central, bootstrap == null ? null : bootstrap.metricsUrl(), agentConfig.getJobPoolSize())
+			.withCentral(central, bootstrap == null ? null : bootstrap.metricsUrl())
 			.withDestinations(destinations)
 			.build();
 

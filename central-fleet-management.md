@@ -712,7 +712,7 @@ central:
     # enabled: true      # false: the embedded collector exports to Central instead, with the token file
     # endpoint: https://metrics.example.com/opentelemetry/v1/metrics   # default: metrics_url of security/bootstrap.json
     # timeout: 10s
-    # poolSize: 20       # default: jobPoolSize
+    # poolSize: 20
     # headers:
     #   X-Site: lab
     # certificateFile: /opt/metricshub/security/central-ca.pem   # default: central.certificateFile
@@ -723,7 +723,7 @@ central:
 | `enabled` | `true` | `false` turns the Central metrics destination off and logs it; OpAMP and the tunnel stay connected, and the token file is written for the embedded collector |
 | `endpoint` | `metrics_url` of `security/bootstrap.json` | `https://`, or `http://` on a loopback address: the token never travels in cleartext |
 | `timeout` | `10s` | At least one second |
-| `poolSize` | `jobPoolSize` | How many exports run in parallel |
+| `poolSize` | `20` | How many exports run in parallel |
 | `headers` | `{}` | Sent with each export, never `Authorization` (the agent sends its own token). Values may be keystore-encrypted |
 | `certificateFile` | `central.certificateFile`, else the system trust store | Never `security/otel.crt` |
 

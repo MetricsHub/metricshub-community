@@ -45,7 +45,7 @@ collectPeriod: 1m
 #   metrics:
 #     # enabled: false # Let the embedded collector export to Central instead
 #     # timeout: 10s
-#     # poolSize: 20 # Default: jobPoolSize
+#     # poolSize: 20
 #
 #   # The polling channel
 #   opamp:

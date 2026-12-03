@@ -372,13 +372,17 @@ class MetricsExporterTest {
 	@Test
 	void withCentral_shouldBuildAnHttpProtobufClientToTheMetricsUrl() {
 		final MetricsExporter exporter = MetricsExporter.builder()
-			.withCentral(CENTRAL, "http://127.0.0.1:8427/opentelemetry/v1/metrics", 2)
+			.withCentral(CENTRAL, "http://127.0.0.1:8427/opentelemetry/v1/metrics")
 			.build();
 		assertEquals(1, exporter.getClients().size());
 		final HttpProtobufClient client = (HttpProtobufClient) exporter.getClients().get(0);
 		assertEquals("http://127.0.0.1:8427/opentelemetry/v1/metrics", client.getUri().toString());
 		assertNull(client.getCertificate(), "the system trust store, never security/otel.crt");
 		assertEquals(CentralMetricsConfig.DEFAULT_TIMEOUT, client.getTimeout());
+		assertEquals(
+			CentralMetricsConfig.DEFAULT_POOL_SIZE,
+			((ThreadPoolExecutor) client.getExecutorService()).getCorePoolSize()
+		);
 		exporter.shutdown();
 
 		// central.metrics overrides the endpoint and tunes the client; the certificate is inherited from central
@@ -392,7 +396,7 @@ class MetricsExporterTest {
 		);
 		tuned.setCertificateFile("/opt/metricshub/security/central-ca.pem");
 		final MetricsExporter overridden = MetricsExporter.builder()
-			.withCentral(tuned, "http://127.0.0.1:8427/opentelemetry/v1/metrics", 2)
+			.withCentral(tuned, "http://127.0.0.1:8427/opentelemetry/v1/metrics")
 			.build();
 		final HttpProtobufClient tunedClient = (HttpProtobufClient) overridden.getClients().get(0);
 		assertEquals("http://localhost:9427/v1", tunedClient.getUri().toString());
@@ -406,27 +410,27 @@ class MetricsExporterTest {
 	void withCentral_shouldAddNothingWithoutCentralWhenDisabledOrBeforeTheMetricsUrl() {
 		final String url = "http://127.0.0.1:8427/opentelemetry/v1/metrics";
 		assertTrue(
-			MetricsExporter.builder().withCentral(CentralConfig.builder().build(), url, 2).build().getClients().isEmpty()
+			MetricsExporter.builder().withCentral(CentralConfig.builder().build(), url).build().getClients().isEmpty()
 		);
 		assertTrue(
 			MetricsExporter.builder()
-				.withCentral(central(CentralMetricsConfig.builder().enabled(false).build()), url, 2)
+				.withCentral(central(CentralMetricsConfig.builder().enabled(false).build()), url)
 				.build()
 				.getClients()
 				.isEmpty()
 		);
-		assertTrue(MetricsExporter.builder().withCentral(CENTRAL, null, 2).build().getClients().isEmpty());
+		assertTrue(MetricsExporter.builder().withCentral(CENTRAL, null).build().getClients().isEmpty());
 	}
 
 	@Test
 	void withCentral_shouldRefuseACleartextEndpoint() {
 		final IllegalStateException refused = assertThrows(
 			IllegalStateException.class,
-			() -> MetricsExporter.builder().withCentral(CENTRAL, "http://metrics.example.com/opentelemetry/v1/metrics", 2)
+			() -> MetricsExporter.builder().withCentral(CENTRAL, "http://metrics.example.com/opentelemetry/v1/metrics")
 		);
 		assertTrue(refused.getMessage().contains("https://"), refused.getMessage());
 		MetricsExporter.builder()
-			.withCentral(CENTRAL, "https://metrics.example.com/opentelemetry/v1/metrics", 2)
+			.withCentral(CENTRAL, "https://metrics.example.com/opentelemetry/v1/metrics")
 			.build()
 			.shutdown();
 	}
