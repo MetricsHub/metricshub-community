@@ -453,7 +453,7 @@ resourceGroups:
       #     jdbc:
       #       username: dbuser
       #       password: dbpassword
-      #       url: jdbc:mysql://server-14:3306/mydatabase
+      #       url: jdbc:mysql://server-19:3306/mydatabase
       #       timeout: 120s
       #       port: 3306
       #       type: mysql

@@ -23,6 +23,8 @@ Autoprov: 0
 Autoreq: 0
 
 Requires: /bin/sh, systemd, coreutils, glibc, grep
+# %pre runs find to keep the configuration example on upgrade
+Requires(pre): findutils
 
 #comment line below to enable effective jar compression
 #it could easily get your package size from 40 to 15Mb but
