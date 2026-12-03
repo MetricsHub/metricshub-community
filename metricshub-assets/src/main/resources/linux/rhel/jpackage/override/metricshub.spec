@@ -102,8 +102,13 @@ if [ "$1" -gt 1 ]; then
     if [ -z "$(find -L "$config_dir" -maxdepth 1 -type f \( -iname '*.yaml' -o -iname '*.yml' -o -iname '*.vm' \) ! -name metricshub-example.yaml ! -name metricshub-ui.yaml)" ]; then
       cp -p "$config_dir/metricshub-example.yaml" "$config_dir/metricshub.yaml"
     else
-      # Replaces the stale copy an interrupted upgrade may have left
-      cp -p "$config_dir/metricshub-example.yaml" "$config_dir/metricshub-example-preserved.yaml"
+      # Never overwrite a file: when the name is taken (by an interrupted upgrade, for instance), keep the example
+      # under a dated name, merged in no particular order as it was before this upgrade
+      preserved="$config_dir/metricshub-example-preserved.yaml"
+      if [ -e "$preserved" ]; then
+        preserved="$config_dir/metricshub-example-preserved-$(date +%%Y%%m%%d%%H%%M%%S).yaml"
+      fi
+      cp -p "$config_dir/metricshub-example.yaml" "$preserved"
     fi
   fi
 fi
