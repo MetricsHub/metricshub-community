@@ -157,16 +157,16 @@ public abstract class AbstractOtelClient implements IOtelClient {
 	protected abstract int defaultPort();
 
 	/**
-	 * @return the destination as the logs name it: its name and its endpoint, e.g. {@code otel/prod (https://otlp:4317)},
-	 *         without the endpoint's user information and query, which may hold a credential
+	 * @return the destination as the logs name it: its name and its endpoint's scheme, host and port, e.g.
+	 *         {@code otel/prod (https://otlp:4317)}, never the endpoint's user information, path or query, which may hold
+	 *         a credential
 	 */
 	public String destination() {
-		return "%s (%s://%s%s%s)".formatted(
+		return "%s (%s://%s%s)".formatted(
 			name,
 			url.getProtocol(),
 			url.getHost(),
-			url.getPort() == -1 ? "" : ":" + url.getPort(),
-			url.getPath()
+			url.getPort() == -1 ? "" : ":" + url.getPort()
 		);
 	}
 

@@ -758,7 +758,11 @@ class MetricsExporterTest {
 				() -> exporter.export(List.of(ResourceMetrics.getDefaultInstance()), List.of(), () -> {})
 			);
 			assertTrue(
-				logs.contains("Failed to send metrics to otel/lab (" + endpointOf(failing) + "). HTTP Response Code: 503"),
+				logs.contains(
+					"Failed to send metrics to otel/lab (http://127.0.0.1:" +
+						failing.getAddress().getPort() +
+						"). HTTP Response Code: 503"
+				),
 				logs
 			);
 		} finally {
@@ -773,12 +777,15 @@ class MetricsExporterTest {
 	@ParameterizedTest
 	@CsvSource(
 		delimiter = '|',
-		value = { "Authorization=Bearer secret-token | user:secret-password@ | ''", "'' | '' | ?api_key=secret-key" }
+		value = {
+			"Authorization=Bearer secret-token | user:secret-password@ | ''",
+			"'' | '' | ?api_key=secret-key",
+			"'' | '' | /secret-key" }
 	)
 	void withDestinations_shouldNeverLogTheCredentialOfADestination(
 		final String headers,
 		final String userInfo,
-		final String query
+		final String pathOrQuery
 	) throws Exception {
 		final HttpServer echoing = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
 		// A proxy echoing the request's headers and target in its error page
@@ -790,8 +797,10 @@ class MetricsExporterTest {
 			exchange.close();
 		});
 		echoing.start();
-		final String endpoint = "http://127.0.0.1:" + echoing.getAddress().getPort() + "/v1/metrics";
-		final Map<String, String> settings = new HashMap<>(http(endpoint.replace("//", "//" + userInfo) + query));
+		final String endpoint = "http://127.0.0.1:" + echoing.getAddress().getPort();
+		final Map<String, String> settings = new HashMap<>(
+			http(endpoint.replace("//", "//" + userInfo) + "/v1/metrics" + pathOrQuery)
+		);
 		if (!headers.isEmpty()) {
 			settings.put(OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_HEADERS, headers);
 		}
