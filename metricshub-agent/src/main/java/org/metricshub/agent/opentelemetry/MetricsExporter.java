@@ -74,10 +74,19 @@ public class MetricsExporter {
 	private static final Set<String> HTTP_REFUSED_HEADERS = Set.of("content-type");
 
 	/**
-	 * The headers the gRPC transport drops before sending (grpc-netty Utils.convertClientHeaders), in lower case: refused
-	 * for an {@code otel/<id>} block.
+	 * The headers gRPC drops before sending (grpc-core ClientCallImpl.prepareHeaders, grpc-netty
+	 * Utils.convertClientHeaders), in lower case: refused for an {@code otel/<id>} block.
 	 */
-	private static final Set<String> GRPC_REFUSED_HEADERS = Set.of("content-type", "te", "user-agent");
+	private static final Set<String> GRPC_REFUSED_HEADERS = Set.of(
+		"accept-encoding",
+		"content-encoding",
+		"content-length",
+		"content-type",
+		"grpc-accept-encoding",
+		"grpc-encoding",
+		"te",
+		"user-agent"
+	);
 
 	@Getter
 	@Singular
