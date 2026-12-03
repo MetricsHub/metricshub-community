@@ -27,8 +27,8 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.security.KeyStore;
+import java.security.cert.Certificate;
 import java.security.cert.CertificateFactory;
-import java.security.cert.X509Certificate;
 import java.time.Duration;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
@@ -339,32 +339,39 @@ public class HttpProtobufClient extends AbstractOtelClient {
 	}
 
 	/**
-	 * Loads a custom certificate into an SSLContext.
-	 * The certificate is loaded from the provided path.
-	 * @param certPath the path to the certificate
+	 * Loads the certificates of a PEM file into an SSLContext.
+	 * @param certPath the path to the certificate file
 	 *
 	 * @return the {@link SSLContext} instance.
 	 */
 	private SSLContext createSslContext(final String certPath) throws Exception {
-		final CertificateFactory cf = CertificateFactory.getInstance("X.509");
+		// Create TrustManagerFactory using the KeyStore
+		final TrustManagerFactory tmf = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
+		tmf.init(trustStore(certPath));
 
+		// Initialize SSLContext
+		final SSLContext sslContext = SSLContext.getInstance("TLS");
+		sslContext.init(null, tmf.getTrustManagers(), new java.security.SecureRandom());
+
+		return sslContext;
+	}
+
+	/**
+	 * Loads every certificate of a PEM file into a KeyStore: a bundle may hold several CAs.
+	 *
+	 * @param certPath the path to the certificate file
+	 * @return the {@link KeyStore} holding each certificate of the file
+	 * @throws Exception when the file cannot be read or holds no valid certificate
+	 */
+	static KeyStore trustStore(final String certPath) throws Exception {
 		try (FileInputStream certInputStream = new FileInputStream(certPath)) {
-			final X509Certificate caCert = (X509Certificate) cf.generateCertificate(certInputStream);
-
-			// Create a KeyStore and add the certificate
 			final KeyStore keyStore = KeyStore.getInstance(KeyStore.getDefaultType());
 			keyStore.load(null, null);
-			keyStore.setCertificateEntry("otel_cert", caCert);
-
-			// Create TrustManagerFactory using the KeyStore
-			final TrustManagerFactory tmf = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
-			tmf.init(keyStore);
-
-			// Initialize SSLContext
-			final SSLContext sslContext = SSLContext.getInstance("TLS");
-			sslContext.init(null, tmf.getTrustManagers(), new java.security.SecureRandom());
-
-			return sslContext;
+			int index = 0;
+			for (final Certificate caCert : CertificateFactory.getInstance("X.509").generateCertificates(certInputStream)) {
+				keyStore.setCertificateEntry("otel_cert_" + index++, caCert);
+			}
+			return keyStore;
 		}
 	}
 
