@@ -151,6 +151,59 @@ class ConfigHelperTest {
 	}
 
 	@Test
+	void testGenerateDefaultConfigurationFileFromExampleDirectory(@TempDir final Path installDirectory)
+		throws IOException {
+		// The packaged layout: the configuration directory holds the example directory and no YAML file
+		final Path configDir = Files.createDirectories(installDirectory.resolve("config"));
+		final Path examplePath = Files.createDirectories(configDir.resolve("example")).resolve(CONFIG_EXAMPLE_FILENAME);
+		Files.copy(Path.of("src", "test", "resources", "config", "metricshub", DEFAULT_CONFIG_FILENAME), examplePath);
+		Files.writeString(configDir.resolve("README"), "Not a configuration file");
+
+		try (final MockedStatic<ConfigHelper> mockedConfigHelper = mockStatic(ConfigHelper.class)) {
+			mockedConfigHelper.when(() -> ConfigHelper.generateDefaultConfigurationFileIfEmptyDir(configDir))
+				.thenCallRealMethod();
+			mockedConfigHelper.when(() -> ConfigHelper.getSubPath("config/example/" + CONFIG_EXAMPLE_FILENAME))
+				.thenReturn(examplePath);
+
+			ConfigHelper.generateDefaultConfigurationFileIfEmptyDir(configDir);
+		}
+
+		assertEquals(-1, Files.mismatch(examplePath, configDir.resolve(DEFAULT_CONFIG_FILENAME)));
+	}
+
+	@Test
+	void testGenerateDefaultConfigurationFileSkipsProgrammableConfiguration(@TempDir final Path configDir)
+		throws IOException {
+		Files.writeString(configDir.resolve("resources.vm"), "resources: {}");
+
+		ConfigHelper.generateDefaultConfigurationFileIfEmptyDir(configDir);
+
+		assertFalse(Files.exists(configDir.resolve(DEFAULT_CONFIG_FILENAME)));
+	}
+
+	@Test
+	void testGenerateDefaultConfigurationFileFromLegacyExample(@TempDir final Path installDirectory) throws IOException {
+		// MetricsHub Enterprise packages still ship the example directly under the installation config directory
+		final Path configDir = Files.createDirectories(installDirectory.resolve("programdata-config"));
+		final Path examplePath = Files.createDirectories(installDirectory.resolve("config"))
+			.resolve(CONFIG_EXAMPLE_FILENAME);
+		Files.copy(Path.of("src", "test", "resources", "config", "metricshub", DEFAULT_CONFIG_FILENAME), examplePath);
+
+		try (final MockedStatic<ConfigHelper> mockedConfigHelper = mockStatic(ConfigHelper.class)) {
+			mockedConfigHelper.when(() -> ConfigHelper.generateDefaultConfigurationFileIfEmptyDir(configDir))
+				.thenCallRealMethod();
+			mockedConfigHelper.when(() -> ConfigHelper.getSubPath("config/example/" + CONFIG_EXAMPLE_FILENAME))
+				.thenReturn(installDirectory.resolve("config").resolve("example").resolve(CONFIG_EXAMPLE_FILENAME));
+			mockedConfigHelper.when(() -> ConfigHelper.getSubPath("config/" + CONFIG_EXAMPLE_FILENAME))
+				.thenReturn(examplePath);
+
+			ConfigHelper.generateDefaultConfigurationFileIfEmptyDir(configDir);
+		}
+
+		assertEquals(-1, Files.mismatch(examplePath, configDir.resolve(DEFAULT_CONFIG_FILENAME)));
+	}
+
+	@Test
 	void testBuildTelemetryManagers() throws IOException {
 		final Path configDirectory = ConfigHelper.findConfigDirectory("src/test/resources/config/metricshub-server1");
 

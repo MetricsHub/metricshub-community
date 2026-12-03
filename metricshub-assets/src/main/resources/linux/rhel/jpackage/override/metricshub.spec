@@ -23,6 +23,8 @@ Autoprov: 0
 Autoreq: 0
 
 Requires: /bin/sh, systemd, coreutils, glibc, grep
+# %pre runs find to keep the configuration example on upgrade
+Requires(pre): findutils
 
 #comment line below to enable effective jar compression
 #it could easily get your package size from 40 to 15Mb but
@@ -90,6 +92,25 @@ if [ "$1" -gt 1 ]; then
   # stop its service now so the two agents never run side by side (its own %preun disables it).
   # Never fail here: systemd refuses to disable the linked unit that JDK 21 builds created
   systemctl stop 'metricshub-*-service.service' || :
+  # Older packages shipped the example as lib/config/metricshub-example.yaml, which the agent loaded as
+  # configuration, merged with the other files. This package ships it under lib/config/example and rpm removes
+  # the old file: keep the file in use (edited or not) so that the agent monitors the same resources. When it is
+  # the only configuration file, it becomes metricshub.yaml; otherwise it becomes metricshub-example-preserved.yaml,
+  # which the agent merges before the other files so that they keep precedence (delete it to stop merging it)
+  config_dir=APPLICATION_DIRECTORY/lib/config
+  if [ -f "$config_dir/metricshub-example.yaml" ]; then
+    if [ -z "$(find -L "$config_dir" -maxdepth 1 -type f \( -iname '*.yaml' -o -iname '*.yml' -o -iname '*.vm' \) ! -name metricshub-example.yaml ! -name metricshub-ui.yaml)" ]; then
+      cp -p "$config_dir/metricshub-example.yaml" "$config_dir/metricshub.yaml"
+    else
+      # Never overwrite a file: when the name is taken (by an interrupted upgrade, for instance), keep the example
+      # under a dated name, which the agent also merges first
+      preserved="$config_dir/metricshub-example-preserved.yaml"
+      if [ -e "$preserved" ]; then
+        preserved="$config_dir/metricshub-example-preserved-$(date +%%Y%%m%%d%%H%%M%%S).yaml"
+      fi
+      cp -p "$config_dir/metricshub-example.yaml" "$preserved"
+    fi
+  fi
 fi
 
 %preun
