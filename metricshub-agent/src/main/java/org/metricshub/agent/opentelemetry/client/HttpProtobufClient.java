@@ -28,6 +28,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.security.KeyStore;
 import java.security.cert.Certificate;
+import java.security.cert.CertificateException;
 import java.security.cert.CertificateFactory;
 import java.time.Duration;
 import java.util.Map;
@@ -370,6 +371,10 @@ public class HttpProtobufClient extends AbstractOtelClient {
 			int index = 0;
 			for (final Certificate caCert : CertificateFactory.getInstance("X.509").generateCertificates(certInputStream)) {
 				keyStore.setCertificateEntry("otel_cert_" + index++, caCert);
+			}
+			// An empty file would trust no server: every export would fail
+			if (index == 0) {
+				throw new CertificateException("The certificate file holds no certificate.");
 			}
 			return keyStore;
 		}
