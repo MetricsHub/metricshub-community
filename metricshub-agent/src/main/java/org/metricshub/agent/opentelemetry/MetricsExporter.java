@@ -65,8 +65,14 @@ import org.metricshub.engine.deserialization.TimeDeserializer;
 @Builder(setterPrefix = "with")
 public class MetricsExporter {
 
-	/** The headers the gRPC transport drops before sending, in lower case: refused for an {@code otel/<id>} block. */
-	private static final Set<String> GRPC_DROPPED_HEADERS = Set.of("content-type", "te", "user-agent");
+	/** The header the HTTP client sets itself, in lower case: refused for an {@code otel/<id>} block, sent twice. */
+	private static final Set<String> HTTP_REFUSED_HEADERS = Set.of("content-type");
+
+	/**
+	 * The headers the gRPC transport drops before sending (grpc-netty Utils.convertClientHeaders), in lower case: refused
+	 * for an {@code otel/<id>} block.
+	 */
+	private static final Set<String> GRPC_REFUSED_HEADERS = Set.of("content-type", "te", "user-agent");
 
 	@Getter
 	@Singular
@@ -331,15 +337,19 @@ public class MetricsExporter {
 					if (url.getQuery() != null || !(url.getPath().isEmpty() || "/".equals(url.getPath()))) {
 						throw new IllegalArgumentException("a gRPC endpoint is a host and a port, without a path or a query");
 					}
-					// The gRPC transport drops these headers before sending (grpc-netty Utils.convertClientHeaders)
-					headers.keySet()
-						.stream()
-						.filter(header -> GRPC_DROPPED_HEADERS.contains(header.toLowerCase(Locale.ROOT)))
-						.findFirst()
-						.ifPresent(header -> {
-							throw new IllegalArgumentException("the gRPC transport never sends the header %s".formatted(header));
-						});
 				}
+				final Set<String> refused = OtelConfigConstants.HTTP_PROTOBUF.equals(protocol)
+					? HTTP_REFUSED_HEADERS
+					: GRPC_REFUSED_HEADERS;
+				headers.keySet()
+					.stream()
+					.filter(header -> refused.contains(header.toLowerCase(Locale.ROOT)))
+					.findFirst()
+					.ifPresent(header -> {
+						throw new IllegalArgumentException(
+							"the %s client never sends the header %s as configured".formatted(protocol, header)
+						);
+					});
 				client = OtelConfigConstants.HTTP_PROTOBUF.equals(protocol)
 					? HttpProtobufClient.builder()
 						.withName(name)

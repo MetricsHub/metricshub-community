@@ -750,7 +750,7 @@ otel/lab:
 |---|---|---|
 | `protocol` | `grpc` | `grpc`, `http/protobuf`, or `noop`: the destination is off, and a line says so at startup |
 | `endpoint` | — | Required unless `noop`: never a `localhost` fallback. `http://`, `https://` or no scheme (`https://` is prepended). Never user information nor a fragment, which neither client sends. With `grpc`, a host and a port only: no path or query, which the gRPC channel would drop |
-| `headers` | none | `key=value` pairs separated by commas, `Authorization` included: the customer's own credential for the customer's own backend. Names of letters, digits, `.`, `_` or `-`, never ending with `-bin`, and printable ASCII values: what both gRPC and HTTP send. With `grpc`, never `Content-Type`, `TE` or `User-Agent`, which the gRPC transport drops |
+| `headers` | none | `key=value` pairs separated by commas, `Authorization` included: the customer's own credential for the customer's own backend. Names of letters, digits, `.`, `_` or `-`, never ending with `-bin`, and printable ASCII values: what both gRPC and HTTP send. Never `Content-Type`, which the HTTP client sets itself; with `grpc`, never `TE` or `User-Agent` either, which the gRPC transport drops |
 | `certificate` | the system trust store | Only an explicit file: never `security/otel.crt`, since a certificate replaces the system trust store |
 | `timeout` | `10` seconds | At least one second |
 | `pool.size` | `jobPoolSize` | At least 1 |
