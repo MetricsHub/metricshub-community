@@ -100,6 +100,18 @@ public class AgentConfig {
 	 */
 	private static final Pattern HEADER_NAME = Pattern.compile("(?i)(?![0-9A-Za-z._-]*-bin$)[0-9A-Za-z._-]+");
 
+	/**
+	 * The headers of the transport itself, in lower case: the HTTP client refuses them (the JDK's restricted header
+	 * names), gRPC sends no such metadata.
+	 */
+	private static final Set<String> TRANSPORT_HEADERS = Set.of(
+		"connection",
+		"content-length",
+		"expect",
+		"host",
+		"upgrade"
+	);
+
 	/** A header value both protocols send: printable ASCII, from the space to the tilde. */
 	private static final Pattern HEADER_VALUE = Pattern.compile("[ -~]*");
 
@@ -304,7 +316,7 @@ public class AgentConfig {
 			}
 			// name=value pairs separated by commas, each name a valid header name: a pair without '=' or an empty one (",",
 			// a trailing comma) is never dropped. Each name once, ignoring case: the HTTP client would join two values in
-			// one header. Empty: no headers
+			// one header. Never a header of the transport itself. Empty: no headers
 			case OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_HEADERS -> {
 				final List<String> pairs = text.isEmpty()
 					? List.of()
@@ -313,6 +325,7 @@ public class AgentConfig {
 					.allMatch(
 						pair -> pair.indexOf('=') > 0 &&
 							HEADER_NAME.matcher(pair.substring(0, pair.indexOf('=')).trim()).matches() &&
+							!TRANSPORT_HEADERS.contains(pair.substring(0, pair.indexOf('=')).trim().toLowerCase(Locale.ROOT)) &&
 							HEADER_VALUE.matcher(pair.substring(pair.indexOf('=') + 1).trim()).matches()
 					) &&
 					pairs.stream()
@@ -331,7 +344,8 @@ public class AgentConfig {
 			// Never the value: it may hold a credential, or an environment variable's value the file does not show
 			throw new IllegalArgumentException(
 				OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_HEADERS.equals(key)
-					? "%s.%s: invalid value, expected name=value pairs separated by commas, each name once.".formatted(block, key)
+					? "%s.%s: invalid value, expected name=value pairs separated by commas, each name once and none of Connection, Content-Length, Expect, Host or Upgrade."
+						.formatted(block, key)
 					: "%s.%s: invalid value.".formatted(block, key)
 			);
 		}

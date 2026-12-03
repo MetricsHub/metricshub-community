@@ -75,12 +75,12 @@ public class MetricsExporter {
 
 	/**
 	 * The headers gRPC drops before sending (grpc-core ClientCallImpl.prepareHeaders, grpc-netty
-	 * Utils.convertClientHeaders), in lower case: refused for an {@code otel/<id>} block.
+	 * Utils.convertClientHeaders), in lower case: refused for an {@code otel/<id>} block. Content-Length, a header of
+	 * the transport, is refused for every protocol when the block is read.
 	 */
 	private static final Set<String> GRPC_REFUSED_HEADERS = Set.of(
 		"accept-encoding",
 		"content-encoding",
-		"content-length",
 		"content-type",
 		"grpc-accept-encoding",
 		"grpc-encoding",
