@@ -67,11 +67,10 @@ import org.metricshub.web.config.ChatOpenAiConfigurationProperties;
 import org.metricshub.web.dto.chat.ChatErrorResponse;
 import org.metricshub.web.dto.chat.ChatMessage;
 import org.metricshub.web.dto.chat.ChatRequest;
+import org.metricshub.web.mcp.HostDetailsService;
 import org.metricshub.web.service.openai.ContextBudgetHolder;
 import org.metricshub.web.service.openai.ContextBudgetManager;
-import org.metricshub.web.service.openai.SpringToolsToOpenAiTools;
 import org.metricshub.web.service.openai.ToolResponseManagerService;
-import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.ToolCallbackProvider;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -246,9 +245,9 @@ public class ChatController {
 		final String model = chatConfig.getModel();
 
 		// The tools as the agent exposes them now, advertised and run from this one snapshot for the whole
-		// turn: a reload in the middle must not pair a call for the old schema with a new implementation
-		final ToolCallback[] callbacks = toolCallbackProvider.getToolCallbacks();
-		final List<Tool> tools = SpringToolsToOpenAiTools.buildOpenAiTools(callbacks);
+		// turn: a reload in the middle must not pair a call for the old schema with a new implementation. The
+		// agent's own tools are offered from the start, a host's tools once the model asked for the host
+		final ChatTurnTools turnTools = new ChatTurnTools(toolCallbackProvider.getToolCallbacks(), objectMapper);
 
 		// Build initial response parameters using
 		// - OpenAI model from config
@@ -260,7 +259,7 @@ public class ChatController {
 			.store(true)
 			.model(model)
 			.input(ResponseCreateParams.Input.ofResponse(initialInputs))
-			.tools(tools)
+			.tools(turnTools.tools())
 			.addTool(WebSearchTool.builder().type(Type.WEB_SEARCH).build())
 			.addCodeInterpreterTool(
 				Tool.CodeInterpreter.Container.CodeInterpreterToolAuto.builder()
@@ -281,7 +280,7 @@ public class ChatController {
 
 		try {
 			// Run the tool execution loop
-			streamResponses(emitter, terminated, streamRef, initialParams, tools, callbacks);
+			streamResponses(emitter, terminated, streamRef, initialParams, turnTools);
 
 			// If not already terminated, send done event and terminate stream safely
 			if (!terminated.get()) {
@@ -312,16 +311,14 @@ public class ChatController {
 	 * @param terminated    AtomicBoolean indicating if the stream has been terminated.
 	 * @param streamRef     AtomicReference to hold the current StreamResponse for cleanup.
 	 * @param initialParams The initial response creation parameters.
-	 * @param tools         The tools exposed to the model for the follow-up calls.
-	 * @param callbacks     The callbacks those tools were built from, run for the model's calls.
+	 * @param turnTools     The tools offered to the model, run for its calls.
 	 */
 	private void streamResponses(
 		final SseEmitter emitter,
 		final AtomicBoolean terminated,
 		final AtomicReference<StreamResponse<ResponseStreamEvent>> streamRef,
 		final ResponseCreateParams initialParams,
-		final List<Tool> tools,
-		final ToolCallback[] callbacks
+		final ChatTurnTools turnTools
 	) {
 		// Current response creation parameters
 		ResponseCreateParams currentParams = initialParams;
@@ -383,7 +380,7 @@ public class ChatController {
 
 			final FunctionCallResponse functionCallResponse;
 			try {
-				functionCallResponse = callFunctions(emitter, terminated, toolCalls, callbacks);
+				functionCallResponse = callFunctions(emitter, terminated, toolCalls, turnTools);
 			} catch (Exception ex) {
 				log.error("Error during tool function calls", ex);
 				return;
@@ -397,7 +394,7 @@ public class ChatController {
 				.model(chatConfig.getModel())
 				.previousResponseId(prevId)
 				.input(ResponseCreateParams.Input.ofResponse(functionCallResponse.getInputs()))
-				.tools(tools);
+				.tools(turnTools.tools());
 
 			// Enable reasoning for follow-up calls if configured
 			if (chatConfig.getReasoning().isEnabled()) {
@@ -431,30 +428,32 @@ public class ChatController {
 	 * @param emitter    SseEmitter to send events to the client
 	 * @param terminated AtomicBoolean indicating if the stream has been terminated
 	 * @param toolCalls  List of ToolCallData representing the tool calls to execute
-	 * @param callbacks  The callbacks advertised for this turn
+	 * @param turnTools  The tools offered for this turn, to which a host's tools are added once the model asked for it
 	 * @return List of ResponseInputItem representing the function call outputs and the uploaded file IDs
 	 */
 	private FunctionCallResponse callFunctions(
 		final SseEmitter emitter,
 		final AtomicBoolean terminated,
 		final List<ToolCallData> toolCalls,
-		final ToolCallback[] callbacks
+		final ChatTurnTools turnTools
 	) {
 		final List<ResponseInputItem> followUpInputs = new ArrayList<>();
 		final List<String> fileIds = new ArrayList<>();
 
 		for (ToolCallData tc : toolCalls) {
 			final var toolName = tc.getToolName();
-			final var callback = findToolCallback(toolName, callbacks);
+			final var callback = turnTools.find(toolName);
 			if (callback == null) {
-				sendEventSafely(
-					emitter,
-					terminated,
-					ERROR_EVENT_CODE,
-					new ChatErrorResponse("No ToolCallback found for tool name: " + toolName)
+				// A host's tool not offered yet, which the model may know from an earlier message, or a name it made
+				// up: it is told so, and the turn goes on
+				final String unavailable = "Tool %s is not available. Call %s for its host first.".formatted(
+					toolName,
+					HostDetailsService.TOOL_NAME
 				);
-				completeSafely(emitter, terminated);
-				throw new IllegalStateException("No ToolCallback found for tool name: " + toolName);
+				followUpInputs.add(
+					functionCallOutput(tc.getCallId(), objectMapper.writeValueAsString(Map.of("error", unavailable)))
+				);
+				continue;
 			}
 
 			final String toolResultJson;
@@ -472,23 +471,33 @@ public class ChatController {
 				throw new IllegalStateException("Tool " + toolName + " execution failed: " + ex.getMessage(), ex);
 			}
 
+			// From the whole result: the model is offered the tools it was told of, even when the output is cut
+			turnTools.offerToolsOf(toolName, toolResultJson);
+
 			final String adaptedToolResultJson = toolResponseManagerService.adaptToolOutput(toolName, toolResultJson);
 
 			// Collect uploaded file IDs from the adapted tool result JSON
 			collectUploadedFile(adaptedToolResultJson).ifPresent(fileIds::add);
 
-			followUpInputs.add(
-				ResponseInputItem.ofFunctionCallOutput(
-					ResponseInputItem.FunctionCallOutput.builder()
-						.status(ResponseInputItem.FunctionCallOutput.Status.COMPLETED)
-						.callId(tc.getCallId())
-						.outputAsJson(JsonField.of(adaptedToolResultJson))
-						.build()
-				)
-			);
+			followUpInputs.add(functionCallOutput(tc.getCallId(), adaptedToolResultJson));
 		}
 
 		return new FunctionCallResponse(followUpInputs, fileIds);
+	}
+
+	/**
+	 * @param callId the call the model emitted
+	 * @param output what the call answers, as JSON
+	 * @return the input that gives the model the answer
+	 */
+	private static ResponseInputItem functionCallOutput(final String callId, final String output) {
+		return ResponseInputItem.ofFunctionCallOutput(
+			ResponseInputItem.FunctionCallOutput.builder()
+				.status(ResponseInputItem.FunctionCallOutput.Status.COMPLETED)
+				.callId(callId)
+				.outputAsJson(JsonField.of(output))
+				.build()
+		);
 	}
 
 	/**
@@ -765,22 +774,6 @@ public class ChatController {
 			budgetManager.getTotalBudgetTokens(),
 			toolCallCount
 		);
-	}
-
-	/**
-	 * Find the ToolCallback by tool name.
-	 * @param toolName  the name of the tool
-	 * @param callbacks the callbacks advertised for the current turn
-	 * @return the ToolCallback if found, null otherwise
-	 */
-	private static ToolCallback findToolCallback(final String toolName, final ToolCallback[] callbacks) {
-		for (ToolCallback cb : callbacks) {
-			var def = cb.getToolDefinition();
-			if (toolName.equalsIgnoreCase(def.name())) {
-				return cb;
-			}
-		}
-		return null;
 	}
 
 	/**

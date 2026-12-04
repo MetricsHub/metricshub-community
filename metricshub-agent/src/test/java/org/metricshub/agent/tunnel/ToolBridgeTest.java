@@ -112,6 +112,21 @@ class ToolBridgeTest {
 	}
 
 	@Test
+	void aToolRunsWithTheToolsCentralIsOffered() throws Exception {
+		// GetHostDetails names a host's tools among those: read here, unbound it would throw
+		when(listHosts.call(anyString())).thenAnswer(
+			call -> TunnelJson.MAPPER.writeValueAsString(
+				HostToolsLookup.CALLER_TOOLS.get().stream().map(tool -> tool.getToolDefinition().name()).sorted().toList()
+			)
+		);
+
+		bridge.invoke(invoke("ListHosts", 10_000), GENERATION);
+
+		final ToolResult result = assertInstanceOf(ToolResult.class, answer());
+		assertEquals("[\"ListHostTools\",\"ListHosts\",\"Slow\"]", result.result().toString());
+	}
+
+	@Test
 	void theQuiescentMarkShouldWaitUntilTheAnswerIsHandedOver() throws Exception {
 		final CountDownLatch handing = new CountDownLatch(1);
 		final CountDownLatch handed = new CountDownLatch(1);

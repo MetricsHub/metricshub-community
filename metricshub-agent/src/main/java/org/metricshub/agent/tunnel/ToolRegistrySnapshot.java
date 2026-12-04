@@ -96,7 +96,9 @@ public record ToolRegistrySnapshot(
 			hostScoped.keySet().forEach(callbacks::remove);
 			hostScoped.clear();
 		} else {
-			callbacks.put(HostToolsLookup.NAME, HostToolsLookup.callback(hostScoped, context));
+			// This snapshot's tools and the context they were built from, until the next snapshot replaces both
+			final List<ToolCallback> carried = List.copyOf(hostScoped.values());
+			callbacks.put(HostToolsLookup.NAME, HostToolsLookup.callback(() -> carried, () -> context));
 		}
 
 		final List<ToolDescriptor> tools = new ArrayList<>();

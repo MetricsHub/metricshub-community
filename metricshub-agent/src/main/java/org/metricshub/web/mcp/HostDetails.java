@@ -21,15 +21,15 @@ package org.metricshub.web.mcp;
  * ╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱
  */
 
+import java.util.List;
 import java.util.Set;
 import lombok.Builder;
 import lombok.Data;
 
 /**
  * Encapsulates all the host details that need to be returned to the MCP server for a given host.
- * This regroups the list of configured protocols, the working connectors, the collectors that can
- * be applied for the given host protocols. And finally, an optional error message to display if any
- * error occurs.
+ * This regroups the list of configured protocols, the working connectors, the protocol and connector
+ * tools that apply to the host. And finally, an optional error message to display if any error occurs.
  */
 @Builder
 @Data
@@ -46,9 +46,9 @@ public class HostDetails {
 	private Set<String> workingConnectors;
 
 	/**
-	 * List of the collectors that can be applied to the current host.
+	 * The names of the protocol and connector tools that apply to the current host, sorted.
 	 */
-	private Set<String> collectors;
+	private List<String> tools;
 
 	/**
 	 * The error message to return if any.
