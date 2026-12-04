@@ -58,7 +58,6 @@ import org.metricshub.engine.connector.model.monitor.task.Mapping;
 import org.metricshub.engine.strategy.source.SourceUpdaterProcessor;
 import org.metricshub.engine.telemetry.Monitor;
 import org.metricshub.engine.telemetry.TelemetryManager;
-import org.metricshub.engine.telemetry.metric.NumberMetric;
 
 /**
  * The {@code MappingProcessor} class provides functionality to interpret non-context mapping attributes, metrics,
@@ -122,10 +121,6 @@ public class MappingProcessor {
 	);
 	private static final Pattern LEGACY_INTRUSION_STATUS_PATTERN = Pattern.compile(
 		"legacyintrusionstatus\\((.+)\\)",
-		Pattern.CASE_INSENSITIVE
-	);
-	private static final Pattern LEGACY_POWER_SUPPLY_UTILIZATION_PATTERN = Pattern.compile(
-		"legacypowersupplyutilization\\((.+)\\)",
 		Pattern.CASE_INSENSITIVE
 	);
 	private static final Pattern LEGACY_LED_STATUS_PATTERN = Pattern.compile(
@@ -265,8 +260,6 @@ public class MappingProcessor {
 			result.put(key, legacyFullDuplex(value, key));
 		} else if (isLookupFunction(value)) {
 			result.put(key, lookup(value, key));
-		} else if (isLegacyPowerSupplyUtilization(value)) {
-			computationFunctions.put(key, this::legacyPowerSupplyUtilization);
 		} else if (isFakeCounterFunction(value)) {
 			computationFunctions.put(key, this::fakeCounter);
 		} else if (isAccumulateFunction(value)) {
@@ -370,40 +363,6 @@ public class MappingProcessor {
 		}
 
 		return monitor.getAttributes().get(attributeValueToExtract);
-	}
-
-	/**
-	 * Performs a legacyPowerSupplyUtilization operation where we calculate the ratio of the power supply used.
-	 *
-	 * @param keyValuePair	Key-value defining the field key and its value we wish to interpret.
-	 * @param monitor		The monitor from which we want to extract the metric.
-	 * @return 				String representing the ratio of PowerSupplyUtilization.
-	 */
-	private String legacyPowerSupplyUtilization(final KeyValuePair keyValuePair, final Monitor monitor) {
-		final String key = keyValuePair.getKey();
-		final String value = keyValuePair.getValue();
-		final String hostname = jobInfo.getHostname();
-		// Without the limit, the argument is not read, as before
-		try {
-			if (monitor.getMetric("hw.power_supply.limit", NumberMetric.class) == null) {
-				return EMPTY;
-			}
-		} catch (Exception e) {
-			return EMPTY;
-		}
-
-		final List<String> functionArguments = FunctionArgumentsExtractor.extractArguments(value);
-		final String extracted = functionArguments.get(0);
-		final Optional<Double> maybePower = extractDoubleValue(extracted, key);
-
-		if (maybePower.isPresent()) {
-			final Double result = MappingFunctions.powerSupplyUtilization(monitor, key, maybePower.get(), hostname);
-			if (result != null) {
-				return result.toString();
-			}
-		}
-
-		return EMPTY;
 	}
 
 	/**
@@ -568,16 +527,6 @@ public class MappingProcessor {
 		}
 
 		return Double.toString(MappingFunctions.accumulate(monitor, metricName, maybeDeltaValue.get(), collectTime));
-	}
-
-	/**
-	 * Checks to see if the value contains a legacyPowerSupplyUtilization function "legacyPowerSupplyUtilization()"
-	 *
-	 * @param value		Value to be parsed
-	 * @return 			Returns true if the function is found
-	 */
-	private boolean isLegacyPowerSupplyUtilization(String value) {
-		return LEGACY_POWER_SUPPLY_UTILIZATION_PATTERN.matcher(value).find();
 	}
 
 	/**

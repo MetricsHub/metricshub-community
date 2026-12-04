@@ -276,22 +276,6 @@ public class MappingExtensionForJawk extends AbstractExtension {
 	}
 
 	/**
-	 * The power divided by the power limit of the monitor.
-	 *
-	 * @param value The power
-	 * @return the ratio
-	 */
-	@JawkFunction("legacyPowerSupplyUtilization")
-	public Double legacyPowerSupplyUtilization(final Object value) {
-		final Monitor current = requireMonitor();
-		final Double result = MappingFunctions.powerSupplyUtilization(current, key, num(value), hostname);
-		if (result == null) {
-			throw NoValue.NO_LIMIT;
-		}
-		return result;
-	}
-
-	/**
 	 * The rate of a counter, kept in <code>__&lt;id&gt;.rate_from</code>.
 	 *
 	 * @param value The counter
@@ -433,11 +417,6 @@ public class MappingExtensionForJawk extends AbstractExtension {
 		 * An argument is empty
 		 */
 		public static final NoValue EMPTY_ARGUMENT = new NoValue("an argument is empty");
-
-		/**
-		 * The monitor has no power limit
-		 */
-		public static final NoValue NO_LIMIT = new NoValue("the monitor has no hw.power_supply.limit");
 
 		/**
 		 * No result yet

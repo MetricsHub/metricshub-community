@@ -179,15 +179,6 @@ class MappingExtensionForJawkTest {
 		assertNoValue(NoValue.UNKNOWN_STATE, emptyStatus, "= legacyLedStatus($1)", "on");
 	}
 
-	@Test
-	void legacyPowerSupplyUtilization() throws Exception {
-		final Monitor monitor = Monitor.builder().build();
-		assertNoValue(NoValue.NO_LIMIT, extension(monitor, 0L), "= legacyPowerSupplyUtilization($1)", "50");
-		new MetricFactory(HOSTNAME, null).collectNumberMetric(monitor, "hw.power_supply.limit", 200.0, 0L);
-		assertEquals("0.25", text(extension(monitor, 0L), "= legacyPowerSupplyUtilization($1)", "50"));
-		assertNoValue(NoValue.NOT_A_NUMBER, extension(monitor, 0L), "= legacyPowerSupplyUtilization($1)", "N/A");
-	}
-
 	/**
 	 * A monitor whose counter was 1000 at 120000 ms, saved as the previous value
 	 */

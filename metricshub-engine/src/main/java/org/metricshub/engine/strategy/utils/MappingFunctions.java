@@ -68,11 +68,6 @@ public final class MappingFunctions {
 	public static final double PERCENT_2_RATIO_FACTOR = 0.01;
 
 	/**
-	 * The metric holding the power limit of a power supply
-	 */
-	private static final String POWER_SUPPLY_LIMIT = "hw.power_supply.limit";
-
-	/**
 	 * The <code>boolean()</code> function: whether the text is <code>1</code> or <code>true</code> in any case, not
 	 * trimmed.
 	 *
@@ -124,34 +119,6 @@ public final class MappingFunctions {
 			.filter(monitor -> value.equals(monitor.getAttributes().get(matchedAttribute)))
 			.findFirst()
 			.orElse(null);
-	}
-
-	/**
-	 * The <code>legacyPowerSupplyUtilization()</code> function: the power divided by the current value of the
-	 * monitor's <code>hw.power_supply.limit</code> metric.
-	 *
-	 * @param monitor  The power supply
-	 * @param key      The metric computed, for the logs
-	 * @param power    The power
-	 * @param hostname The host, for the logs
-	 * @return the ratio, or <code>null</code> without the limit metric or when the division gives none
-	 */
-	public static Double powerSupplyUtilization(
-		final Monitor monitor,
-		final String key,
-		final double power,
-		final String hostname
-	) {
-		final NumberMetric metric;
-		try {
-			metric = monitor.getMetric(POWER_SUPPLY_LIMIT, NumberMetric.class);
-		} catch (Exception e) {
-			return null;
-		}
-		if (metric == null) {
-			return null;
-		}
-		return MathOperationsHelper.divide(key, power, metric.getValue(), hostname);
 	}
 
 	/**
