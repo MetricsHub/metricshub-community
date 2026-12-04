@@ -36,6 +36,7 @@ import io.jawk.util.AwkSettings;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -380,7 +381,8 @@ public class AwkExecutor {
 			throw new AwkException("Failed to compile Awk expression: " + awkExpression);
 		}
 		try {
-			return String.valueOf(AWK_FOR_EVAL.eval(expression, TableInputSource.ofRow(row, EVAL_FIELD_SEPARATOR)));
+			// FS is ";": Jawk joins the cells with it when the expression reads $0
+			return String.valueOf(AWK_FOR_EVAL.eval(expression, new TableInputSource(Collections.singletonList(row))));
 		} catch (Exception e) {
 			throw new RuntimeException(e.getMessage());
 		}

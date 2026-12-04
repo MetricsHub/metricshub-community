@@ -62,10 +62,10 @@ public class EnvironmentProcessor extends AbstractNodeProcessor {
 		final UnaryOperator<String> updater = this::performEnvReplacements;
 		final Predicate<String> replacementPredicate = Objects::nonNull;
 
-		JsonNodeContextUpdater.jsonNodeContextUpdaterBuilder()
+		JsonNodeUpdater.jsonNodeUpdaterBuilder()
 			.withJsonNode(node)
 			.withPredicate(replacementPredicate)
-			.withUpdater(MappingValueReplacement.updater(updater))
+			.withUpdater(updater)
 			.build()
 			.update();
 

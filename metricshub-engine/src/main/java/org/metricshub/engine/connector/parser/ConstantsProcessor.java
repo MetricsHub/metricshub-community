@@ -71,10 +71,10 @@ public class ConstantsProcessor extends AbstractNodeProcessor {
 
 			final Predicate<String> replacementPredicate = Objects::nonNull;
 
-			JsonNodeContextUpdater.jsonNodeContextUpdaterBuilder()
+			JsonNodeUpdater.jsonNodeUpdaterBuilder()
 				.withJsonNode(node)
 				.withPredicate(replacementPredicate)
-				.withUpdater(MappingValueReplacement.updater(updater))
+				.withUpdater(updater)
 				.build()
 				.update();
 

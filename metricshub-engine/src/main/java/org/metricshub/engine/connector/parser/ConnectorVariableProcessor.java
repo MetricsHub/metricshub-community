@@ -78,11 +78,11 @@ public class ConnectorVariableProcessor extends AbstractNodeProcessor {
 		// Create a predicate to check the matching with the connector variable pattern
 		final Predicate<String> isMatchingConnectorVariableRegex = str -> str != null && str.contains("${var::");
 
-		// Replace the placeholder by the variable value, following the first-character rule of mapping values
-		JsonNodeContextUpdater.jsonNodeContextUpdaterBuilder()
+		// Call JsonNodeUpdater to replace the placeholder by the variable value
+		JsonNodeUpdater.jsonNodeUpdaterBuilder()
 			.withJsonNode(node)
 			.withPredicate(isMatchingConnectorVariableRegex)
-			.withUpdater(MappingValueReplacement.updater(variableValueUpdater))
+			.withUpdater(variableValueUpdater)
 			.build()
 			.update();
 

@@ -204,7 +204,6 @@ class MappingExpressionsTest {
 		final Monitor d1 = monitor("disk", "d1");
 		assertEquals("d1 (X1)", d1.getAttribute("name"));
 		assertEquals("d1", d1.getAttribute("legacyId"));
-		assertEquals("=x", d1.getAttribute("eq"));
 		// blocks x BLOCK_SIZE x scale, computed by the awk compute with the configured scale
 		assertEquals(10.0 * 512 * 3, metric(d1, "disk.size"));
 

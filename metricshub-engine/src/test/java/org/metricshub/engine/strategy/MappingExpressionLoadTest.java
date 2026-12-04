@@ -61,6 +61,6 @@ class MappingExpressionLoadTest {
 		final Connector connector = variants.get(GOOD_CONNECTOR_ID);
 		assertNotNull(connector);
 		assertEquals(Map.of("scale", "2"), connector.getVariableValues());
-		assertEquals(Map.of("BLOCK_SIZE", "512", "EQ", "=x"), connector.getConstants());
+		assertEquals(Map.of("BLOCK_SIZE", "512"), connector.getConstants());
 	}
 }

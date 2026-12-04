@@ -14,7 +14,6 @@ connector:
       defaultValue: 2
 constants:
   BLOCK_SIZE: 512
-  EQ: "=x"
 monitors:
   disk:
     discovery:
@@ -36,7 +35,6 @@ monitors:
           id: = $1
           name: = sprintf("%s (%s)", $1, model)
           legacyId: $1               # a legacy value beside expressions
-          eq: ${constant::EQ}        # a text whose constant starts with =
         metrics:
           disk.size: = $2
         conditionalCollection:
