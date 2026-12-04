@@ -29,7 +29,6 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.IntSupplier;
 import java.util.stream.Stream;
 import org.metricshub.agent.context.AgentContext;
-import org.metricshub.agent.tunnel.HostToolsLookup;
 import org.metricshub.engine.tool.ToolDefinition;
 import org.metricshub.engine.tool.ToolTable;
 import org.metricshub.web.AgentContextHolder;
@@ -158,10 +157,11 @@ final class McpTransportTestSupport {
 			);
 
 			// Spring AI registered every tool at startup: the registry synchronization withdrew the protocol tool and
-			// added the two through which a host's tools are listed and run
+			// added the one through which a host's tools are run, GetHostDetails naming them
 			final List<String> listed = client.listTools().tools().stream().map(McpSchema.Tool::name).toList();
 			assertFalse(listed.contains(RENDERED_TOOL), "A host's tool is not advertised: " + listed);
-			assertTrue(listed.containsAll(List.of(HostToolsLookup.NAME, InvokeHostTool.NAME)), "Advertised: " + listed);
+			assertTrue(listed.contains(InvokeHostTool.NAME), "Advertised: " + listed);
+			assertFalse(listed.contains("ListHostTools"), "Central's lookup is not advertised: " + listed);
 
 			// Run on the host it applies to, its result rendered per host
 			final CallToolResult rendered = client.callTool(

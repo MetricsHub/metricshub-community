@@ -38,8 +38,8 @@ import org.springframework.ai.tool.definition.ToolDefinition;
 
 /**
  * The tool through which an MCP client runs a protocol or connector tool, when the agent's own MCP server
- * advertises only the agent's own tools: {@link HostToolsLookup#NAME} tells a host's tools and their parameters,
- * this one runs one of them on hosts it applies to. It never runs a destructive tool: the MCP server advertises each
+ * advertises only the agent's own tools: {@code GetHostDetails}, with {@code toolSchemas}, tells a host's tools and
+ * their parameters, this one runs one of them on hosts it applies to. It never runs a destructive tool: the MCP server advertises each
  * of those on its own, so that the client asks for its approval.
  */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
@@ -62,11 +62,11 @@ public final class InvokeHostTool {
 
 	private static final String SCHEMA = """
 		{"type":"object","properties":{\
-		"name":{"type":"string","description":"The protocol or connector tool to run, as ListHostTools names it."},\
+		"name":{"type":"string","description":"The protocol or connector tool to run, as GetHostDetails names it in tools."},\
 		"hostname":{"type":"array","items":{"type":"string"},\
 		"description":"The hosts to run it on, as configured in MetricsHub. The tool must apply to each of them."},\
 		"arguments":{"type":"object",\
-		"description":"The tool's own arguments, as its input schema in ListHostTools declares them, without hostname."}},\
+		"description":"The tool's own arguments, as its inputSchema in the toolSchemas of GetHostDetails declares them."}},\
 		"required":["name","hostname"]}""";
 
 	/**
@@ -79,8 +79,8 @@ public final class InvokeHostTool {
 		final ToolDefinition definition = ToolDefinition.builder()
 			.name(NAME)
 			.description(
-				"Runs a protocol or connector tool on hosts it applies to. Call ListHostTools first: it lists, for a " +
-					"host, the tools that apply to it and the arguments each takes."
+				"Runs a protocol or connector tool on hosts it applies to. Call GetHostDetails with toolSchemas first: " +
+					"it names, for each host, the tools that apply to it, and describes the arguments each takes."
 			)
 			.inputSchema(SCHEMA)
 			.build();

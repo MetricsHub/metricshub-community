@@ -25,6 +25,8 @@ import org.metricshub.extension.snmp.SnmpConfiguration;
 import org.metricshub.web.AgentContextHolder;
 import org.metricshub.web.mcp.tool.HostToolsFixture;
 import org.springframework.ai.tool.ToolCallback;
+import org.springframework.ai.util.json.JsonParser;
+import tools.jackson.databind.JsonNode;
 
 class HostDetailsServiceTest {
 
@@ -47,7 +49,10 @@ class HostDetailsServiceTest {
 		// An empty telemetry managers list
 		when(agentContext.getTelemetryManagers()).thenReturn(Map.of("Paris", Map.of()));
 
-		HostDetails result = hostDetailsService.getHostDetails(List.of(HOSTNAME), null).getHosts().get(0).getResponse();
+		HostDetails result = hostDetailsService.getHostDetails(List.of(HOSTNAME), null, null)
+			.getHosts()
+			.get(0)
+			.getResponse();
 
 		assertEquals("Hostname not found in the current configuration.", result.getErrorMessage());
 		assertNull(result.getTools());
@@ -71,7 +76,7 @@ class HostDetailsServiceTest {
 
 		when(agentContext.getTelemetryManagers()).thenReturn(Map.of("Paris", Map.of(HOSTNAME, telemetryManager)));
 
-		HostDetails result = hostDetailsService.getHostDetails(List.of(HOSTNAME), 3).getHosts().get(0).getResponse();
+		HostDetails result = hostDetailsService.getHostDetails(List.of(HOSTNAME), 3, null).getHosts().get(0).getResponse();
 
 		// No error message is displayed as the hostname exists.
 		assertTrue(result.getWorkingConnectors().isEmpty());
@@ -129,7 +134,8 @@ class HostDetailsServiceTest {
 		);
 
 		// call the getHostDetails() method to test
-		List<HostToolResponse<HostDetails>> results = hostDetailsService.getHostDetails(List.of(HOSTNAME), null).getHosts();
+		List<HostToolResponse<HostDetails>> results = hostDetailsService.getHostDetails(List.of(HOSTNAME), null, null)
+			.getHosts();
 
 		assertEquals(2, results.size());
 
@@ -189,7 +195,7 @@ class HostDetailsServiceTest {
 	}
 
 	private static List<String> toolsOf(final HostDetailsService service, final String hostname) {
-		return service.getHostDetails(List.of(hostname), null).getHosts().get(0).getResponse().getTools();
+		return service.getHostDetails(List.of(hostname), null, null).getHosts().get(0).getResponse().getTools();
 	}
 
 	@Test
@@ -219,6 +225,80 @@ class HostDetailsServiceTest {
 				"TestConnectorWithTool_reboot"
 			),
 			ScopedValue.where(HostToolsLookup.CALLER_TOOLS, all).call(() -> toolsOf(service, "host-01"))
+		);
+	}
+
+	/**
+	 * @param service     the service
+	 * @param toolSchemas the argument
+	 * @return the answer for host-01 and host-02, as the tool's callers receive it
+	 */
+	private static JsonNode answer(final HostDetailsService service, final Boolean toolSchemas) {
+		return JsonParser.getJsonMapper()
+			.readTree(JsonParser.toJson(service.getHostDetails(List.of("host-01", "host-02"), null, toolSchemas)));
+	}
+
+	@Test
+	void describesTheToolsOfTheHostsOnlyWhenAskedFor() {
+		final AgentContext context = HostToolsFixture.agentContext();
+		when(agentContextHolder.getAgentContext()).thenReturn(context);
+		final List<ToolCallback> safe = HostToolsFixture.safeHostTools(context);
+		final HostDetailsService service = new HostDetailsService(
+			agentContextHolder,
+			() -> safe.toArray(ToolCallback[]::new)
+		);
+
+		// Not asked for: the answer the chat and Central have always had, nothing more
+		for (final Boolean notAsked : new Boolean[] { null, false }) {
+			final HostDetailsResponse response = service.getHostDetails(List.of("host-01", "host-02"), null, notAsked);
+			assertNull(response.getToolSchemas());
+			assertEquals(
+				JsonParser.toJson(
+					MultiHostToolResponse.<HostDetails>builder()
+						.hosts(response.getHosts())
+						.errorMessage(response.getErrorMessage())
+						.build()
+				),
+				JsonParser.toJson(response)
+			);
+		}
+
+		// Asked for: each tool the hosts name, once, with its arguments as InvokeHostTool takes them
+		final JsonNode schemas = answer(service, true).get("toolSchemas");
+		assertEquals(
+			List.of("ipmi_sel", "TestConnectorWithTool_listThings", "TestConnectorWithTool_readNotes"),
+			schemas.propertyNames().stream().toList()
+		);
+		final JsonNode listThings = schemas.get("TestConnectorWithTool_listThings");
+		assertEquals("Lists the things whose name matches a pattern.", listThings.get("description").asString());
+		assertEquals("read", listThings.get("access").asString());
+		assertEquals(
+			List.of("owner", "pattern", "poolSize"),
+			listThings.get("inputSchema").get("properties").propertyNames().stream().sorted().toList()
+		);
+		assertEquals("[\"owner\"]", listThings.get("inputSchema").get("required").toString());
+		assertEquals("[]", schemas.get("ipmi_sel").get("inputSchema").get("required").toString());
+	}
+
+	@Test
+	void aDestructiveToolIsDescribedByItsAccessOnly() {
+		final AgentContext context = HostToolsFixture.agentContext();
+		when(agentContextHolder.getAgentContext()).thenReturn(context);
+		final List<ToolCallback> all = HostToolsFixture.hostTools(context);
+		final HostDetailsService service = new HostDetailsService(
+			agentContextHolder,
+			() -> all.toArray(ToolCallback[]::new)
+		);
+
+		// Under the destructive flag, or through the tunnel: the MCP server advertises it on its own, with its schema
+		final JsonNode schemas = answer(service, true).get("toolSchemas");
+		assertEquals("{\"access\":\"write\"}", schemas.get("ipmi_chassis").toString());
+		assertEquals("{\"access\":\"write\"}", schemas.get("TestConnectorWithTool_reboot").toString());
+		assertEquals("read", schemas.get("ipmi_sel").get("access").asString());
+		assertEquals(
+			schemas,
+			ScopedValue.where(HostToolsLookup.CALLER_TOOLS, all).call(() -> answer(service, true).get("toolSchemas")),
+			"through the tunnel, among what Central is offered"
 		);
 	}
 }

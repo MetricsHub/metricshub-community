@@ -28,6 +28,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import org.metricshub.agent.tunnel.HostToolsLookup;
@@ -35,14 +37,22 @@ import org.metricshub.engine.telemetry.Monitor;
 import org.metricshub.engine.telemetry.TelemetryManager;
 import org.metricshub.engine.telemetry.metric.NumberMetric;
 import org.metricshub.web.AgentContextHolder;
+import org.metricshub.web.mcp.HostDetailsResponse.ToolSchema;
 import org.metricshub.web.mcp.ToolAccess.Access;
+import org.metricshub.web.mcp.tool.DynamicToolCallback;
+import org.metricshub.web.mcp.tool.HostTools;
 import org.metricshub.web.mcp.tool.MetricsHubToolCallbackProvider;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.annotation.Tool;
 import org.springframework.ai.tool.annotation.ToolParam;
+import org.springframework.ai.tool.definition.ToolDefinition;
+import org.springframework.ai.util.json.JsonParser;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
 
 /**
  * Service that exposes host-level details for use in the MCP layer.
@@ -109,8 +119,10 @@ public class HostDetailsService implements IMCPToolService {
 	 *
 	 * @param hostname the hostname(s) to look up
 	 * @param poolSize optional pool size for concurrent lookup; defaults to {@value #DEFAULT_HOST_DETAILS_POOL_SIZE} when {@code null} or ≤ 0
-	 * @return a {@link MultiHostToolResponse} where each input hostname maps to one or more {@link HostDetails},
-	 *         or to an error message if the host cannot be found
+	 * @param toolSchemas whether to describe the tools the hosts name, for a client that runs them through
+	 *                    {@code InvokeHostTool}; not when {@code null}
+	 * @return a {@link HostDetailsResponse} where each input hostname maps to one or more {@link HostDetails},
+	 *         or to an error message if the host cannot be found, with the tools described when asked for
 	 */
 	@ToolAccess(Access.READ)
 	@Tool(
@@ -123,6 +135,8 @@ public class HostDetailsService implements IMCPToolService {
 			- Working connectors that have been successfully detected and are usable to collect metrics.
 			- Tools, the names of the protocol and connector tools that apply to the host (e.g., snmp_walk, ssh_runCommand, <connector>_<tool>), each taking the host in its hostname argument.
 
+			With toolSchemas, the result also describes each of these tools once, in toolSchemas: its description, its access (read, or write for a tool that changes the state of the host, which is called directly) and the JSON schema of its arguments without hostname, as InvokeHostTool takes them.
+
 			This information helps you:
 			- Decide which connector or protocol to use when troubleshooting or collecting metrics.
 			- Explain why certain data is or isn’t available for a host.
@@ -133,18 +147,25 @@ public class HostDetailsService implements IMCPToolService {
 			In addition to verification, tools may also be used (where explicitly permitted) to perform safe remote actions for corrective purposes.
 			"""
 	)
-	public MultiHostToolResponse<HostDetails> getHostDetails(
+	public HostDetailsResponse getHostDetails(
 		@ToolParam(description = "The hostname(s) to look up in the agent configuration") final List<String> hostname,
 		@ToolParam(
 			description = "Optional pool size for concurrent host details lookup. Defaults to 60.",
 			required = false
-		) final Integer poolSize
+		) final Integer poolSize,
+		@ToolParam(
+			description = "Whether to describe the hosts' tools in toolSchemas, needed only to run one through " +
+				"InvokeHostTool. Defaults to false.",
+			required = false
+		) final Boolean toolSchemas
 	) {
 		final int resolvedPoolSize = resolvePoolSize(poolSize, DEFAULT_HOST_DETAILS_POOL_SIZE);
 		// Read here, in the caller's thread: the hosts are looked up in other threads
 		final Collection<ToolCallback> tools = HostToolsLookup.CALLER_TOOLS.isBound()
 			? HostToolsLookup.CALLER_TOOLS.get()
 			: List.of(localTools.get());
+		// The tools of every host, each once, filled from the threads the hosts are looked up in
+		final Map<String, ToolCallback> named = new ConcurrentHashMap<>();
 		final MultiHostToolResponse<List<HostDetails>> hostsExecutionResults = executeForHosts(
 			hostname,
 			this::buildNullHostnameResponse,
@@ -160,7 +181,11 @@ public class HostDetailsService implements IMCPToolService {
 					);
 					return HostToolResponse.<List<HostDetails>>builder().hostname(host).response(hostDetails).build();
 				}
-				final List<String> hostTools = toolNamesOf(host, tools);
+				final List<String> hostTools = new ArrayList<>();
+				toolsOf(host, tools).forEach(tool -> {
+					hostTools.add(tool.getToolDefinition().name());
+					named.putIfAbsent(tool.getToolDefinition().name(), tool);
+				});
 				telemetryManagers.forEach(
 					telemetryManager -> hostResponses.add(getHostDetailsIfPresent(telemetryManager, hostTools))
 				);
@@ -169,24 +194,55 @@ public class HostDetailsService implements IMCPToolService {
 			resolvedPoolSize
 		);
 
-		return MCPConfigHelper.flattenHostsResult(hostsExecutionResults);
+		return new HostDetailsResponse(
+			MCPConfigHelper.flattenHostsResult(hostsExecutionResults),
+			Boolean.TRUE.equals(toolSchemas) ? schemasOf(named.values()) : null
+		);
 	}
 
 	/**
 	 * @param hostname a configured host
 	 * @param tools    the tools the caller may run
-	 * @return the names of those that apply to the host
+	 * @return those that apply to the host, sorted by name
 	 */
-	private List<String> toolNamesOf(final String hostname, final Collection<ToolCallback> tools) {
+	private List<ToolCallback> toolsOf(final String hostname, final Collection<ToolCallback> tools) {
 		try {
-			return HostToolsLookup.forHost(hostname, agentContextHolder.getAgentContext(), tools)
-				.stream()
-				.map(tool -> tool.getToolDefinition().name())
-				.toList();
+			return HostToolsLookup.forHost(hostname, agentContextHolder.getAgentContext(), tools);
 		} catch (IllegalStateException e) {
 			// A reload removed the host since it was found
 			return List.of();
 		}
+	}
+
+	/**
+	 * @param tools protocol and connector tools
+	 * @return their descriptions, by name
+	 */
+	static Map<String, ToolSchema> schemasOf(final Collection<ToolCallback> tools) {
+		final Map<String, ToolSchema> schemas = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+		tools.forEach(tool -> schemas.put(tool.getToolDefinition().name(), schemaOf(tool)));
+		return schemas;
+	}
+
+	/**
+	 * @param tool a protocol or connector tool
+	 * @return its description, its access and the schema of its arguments without {@code hostname}, which
+	 *         {@code InvokeHostTool} takes apart; only its access for a destructive tool, which the MCP server
+	 *         advertises on its own with its schema
+	 */
+	private static ToolSchema schemaOf(final ToolCallback tool) {
+		if (tool instanceof final DynamicToolCallback dynamic && dynamic.isDestructive()) {
+			return new ToolSchema(null, Access.WRITE.wire(), null);
+		}
+		final ToolDefinition definition = tool.getToolDefinition();
+		final JsonNode schema = JsonParser.getJsonMapper().readTree(definition.inputSchema());
+		if (schema.get("properties") instanceof final ObjectNode properties) {
+			properties.remove(HostTools.HOSTNAME);
+		}
+		if (schema.get("required") instanceof final ArrayNode required) {
+			required.removeIf(name -> HostTools.HOSTNAME.equals(name.asString()));
+		}
+		return new ToolSchema(definition.description(), Access.READ.wire(), schema);
 	}
 
 	/**

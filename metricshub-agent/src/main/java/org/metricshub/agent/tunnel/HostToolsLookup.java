@@ -48,16 +48,16 @@ import org.springframework.ai.tool.definition.ToolDefinition;
  * of the connectors detected on it.
  * <p>
  * Central asks it over the tunnel, as those tools are not in the registration: it offers them per host, for one
- * conversation turn, and never stores them. The agent's own MCP server advertises it too, unless it advertises every
- * tool, and {@code GetHostDetails} names the tools it finds.
+ * conversation turn, and never stores them. {@code GetHostDetails} names the tools it finds, and describes them
+ * when asked to, which is how the clients of the agent's own MCP server learn them.
  * </p>
  */
 public final class HostToolsLookup {
 
 	/**
-	 * The name Central and the MCP clients call it by.
+	 * The name Central calls it by.
 	 */
-	public static final String NAME = "ListHostTools";
+	static final String NAME = "ListHostTools";
 
 	/**
 	 * The tools the caller of a tool may run, bound by the tunnel bridge to what Central is offered: a tool that
@@ -90,7 +90,7 @@ public final class HostToolsLookup {
 	 *                so that a tool it lists is one whose callback can run
 	 * @return the lookup, a read tool
 	 */
-	public static ToolCallback callback(
+	static ToolCallback callback(
 		final Supplier<? extends Collection<ToolCallback>> tools,
 		final Supplier<AgentContext> context
 	) {

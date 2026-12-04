@@ -11,7 +11,6 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.modelcontextprotocol.server.McpServerFeatures.SyncToolSpecification;
 import io.modelcontextprotocol.server.McpSyncServer;
 import io.modelcontextprotocol.server.McpSyncServerExchange;
@@ -23,7 +22,6 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.metricshub.agent.context.AgentContext;
-import org.metricshub.agent.tunnel.HostToolsLookup;
 import org.metricshub.engine.tool.ToolTable;
 import org.mockito.ArgumentCaptor;
 import org.springframework.ai.mcp.McpToolUtils;
@@ -165,7 +163,7 @@ class McpToolRegistrySyncTest {
 	}
 
 	@Test
-	void testByDefaultAHostsToolsAreListedAndRunThroughTwoTools() throws Exception {
+	void testByDefaultAHostsToolsAreRunThroughInvokeHostTool() {
 		final AgentContext agentContext = HostToolsFixture.agentContext();
 		final List<ToolCallback> exposed = new ArrayList<>(HostToolsFixture.safeHostTools(agentContext));
 		exposed.add(staticCallback("ListHosts", "Lists the hosts."));
@@ -179,42 +177,32 @@ class McpToolRegistrySyncTest {
 
 		new McpToolRegistrySync(provider, List.of(server), false, () -> agentContext).refresh();
 
+		// GetHostDetails, one of the agent's own tools, names and describes a host's tools: no ListHostTools
 		final ArgumentCaptor<SyncToolSpecification> added = ArgumentCaptor.forClass(SyncToolSpecification.class);
-		verify(server, times(2)).addTool(added.capture());
-		assertEquals(
-			List.of(HostToolsLookup.NAME, InvokeHostTool.NAME),
-			added.getAllValues().stream().map(specification -> specification.tool().name()).toList()
-		);
+		verify(server).addTool(added.capture());
+		assertEquals(InvokeHostTool.NAME, added.getValue().tool().name());
 		verify(server).removeTool("ipmi_sel");
 		verify(server).removeTool("TestConnectorWithTool_listThings");
 		verify(server, never()).removeTool("ListHosts");
+		final SyncToolSpecification invoke = added.getValue();
+		assertFalse(invokeSel(invoke).isError(), "ipmi_sel runs on host-01");
 
-		// The lookup answers from what the server exposes: no destructive tool
-		final SyncToolSpecification lookup = added.getAllValues().get(0);
-		assertEquals(
-			List.of("ipmi_sel", "TestConnectorWithTool_listThings", "TestConnectorWithTool_readNotes"),
-			listedFor(lookup, "host-01")
-		);
-
-		// A reload that drops a tool: both stay registered as they are, and the lookup answers from the new tools
+		// A reload that drops a tool: it stays registered as it is, and runs from the new tools
 		exposed.removeIf(tool -> "ipmi_sel".equals(tool.getToolDefinition().name()));
 		when(provider.getToolCallbacks()).thenReturn(exposed.toArray(ToolCallback[]::new));
 		when(server.listTools()).thenReturn(
 			List.of(
 				McpToolUtils.toSyncToolSpecification(staticCallback("ListHosts", "Lists the hosts.")).tool(),
-				lookup.tool(),
-				added.getAllValues().get(1).tool()
+				invoke.tool()
 			)
 		);
 		new McpToolRegistrySync(provider, List.of(server), false, () -> agentContext).refresh();
 
-		verify(server, never()).removeTool(HostToolsLookup.NAME);
 		verify(server, never()).removeTool(InvokeHostTool.NAME);
-		verify(server, times(2)).addTool(any());
-		assertEquals(
-			List.of("TestConnectorWithTool_listThings", "TestConnectorWithTool_readNotes"),
-			listedFor(lookup, "host-01")
-		);
+		verify(server, times(1)).addTool(any());
+		final CallToolResult gone = invokeSel(invoke);
+		assertEquals(List.of("Tool ipmi_sel is not available."), texts(gone));
+		assertTrue(gone.isError());
 	}
 
 	@Test
@@ -231,23 +219,18 @@ class McpToolRegistrySyncTest {
 		new McpToolRegistrySync(provider, List.of(server), false, () -> agentContext).refresh();
 
 		final ArgumentCaptor<SyncToolSpecification> added = ArgumentCaptor.forClass(SyncToolSpecification.class);
-		verify(server, times(4)).addTool(added.capture());
+		verify(server, times(3)).addTool(added.capture());
 		assertEquals(
-			List.of("ipmi_chassis", "TestConnectorWithTool_reboot", HostToolsLookup.NAME, InvokeHostTool.NAME),
+			List.of("ipmi_chassis", "TestConnectorWithTool_reboot", InvokeHostTool.NAME),
 			added.getAllValues().stream().map(specification -> specification.tool().name()).toList()
 		);
 	}
 
-	private static List<String> listedFor(final SyncToolSpecification lookup, final String hostname) throws Exception {
-		final CallToolResult listed = lookup.callHandler()
+	private static CallToolResult invokeSel(final SyncToolSpecification invoke) {
+		return invoke.callHandler()
 			.apply(
 				mock(McpSyncServerExchange.class),
-				new CallToolRequest(HostToolsLookup.NAME, Map.of("hostname", hostname))
+				new CallToolRequest(InvokeHostTool.NAME, Map.of("name", "ipmi_sel", "hostname", List.of("host-01")))
 			);
-		final List<String> names = new ArrayList<>();
-		new ObjectMapper().readTree(texts(listed).get(0))
-			.get("tools")
-			.forEach(tool -> names.add(tool.get("name").asText()));
-		return names;
 	}
 }

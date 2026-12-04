@@ -31,7 +31,6 @@ import java.util.function.Supplier;
 import java.util.stream.Stream;
 import lombok.extern.slf4j.Slf4j;
 import org.metricshub.agent.context.AgentContext;
-import org.metricshub.agent.tunnel.HostToolsLookup;
 import org.metricshub.web.AgentContextHolder;
 import org.metricshub.web.mcp.MultiHostToolResponse;
 import org.metricshub.web.mcp.transport.LegacySseMcpServer;
@@ -58,8 +57,9 @@ import org.springframework.stereotype.Service;
  * </p>
  * <p>
  * A connector or protocol tool applies to some hosts only, and there may be hundreds: unless
- * {@value #HOST_TOOLS_ADVERTISED} is set, the servers advertise the agent's own tools only, with
- * {@link HostToolsLookup#NAME}, which lists a host's tools, and {@link InvokeHostTool#NAME}, which runs one of them.
+ * {@value #HOST_TOOLS_ADVERTISED} is set, the servers advertise the agent's own tools only, among which
+ * {@code GetHostDetails} names a host's tools and, with {@code toolSchemas}, describes them, and
+ * {@link InvokeHostTool#NAME}, which runs one of them.
  * A destructive tool, exposed only under the destructive flag, is still advertised on its own.
  * </p>
  */
@@ -129,11 +129,7 @@ public class McpToolRegistrySync {
 			}
 		}
 		if (!hostToolsAdvertised) {
-			// Both read the provider and the context at each call, so they never need re-registering
-			current.put(
-				HostToolsLookup.NAME,
-				HostToolsLookup.callback(() -> List.of(toolCallbackProvider.getToolCallbacks()), agentContext)
-			);
+			// It reads the provider and the context at each call, so it never needs re-registering
 			current.put(InvokeHostTool.NAME, InvokeHostTool.callback(toolCallbackProvider::getToolCallbacks, agentContext));
 		}
 		for (final McpSyncServer server : servers) {
