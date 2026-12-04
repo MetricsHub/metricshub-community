@@ -22,10 +22,12 @@ package org.metricshub.agent.tunnel;
  */
 
 import com.fasterxml.jackson.databind.JsonNode;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.function.Supplier;
 import org.metricshub.agent.context.AgentContext;
 import org.metricshub.agent.tunnel.protocol.ToolDescriptor;
 import org.metricshub.engine.configuration.IConfiguration;
@@ -42,19 +44,26 @@ import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.definition.ToolDefinition;
 
 /**
- * The tool Central asks, over the tunnel, which protocol-extension and connector tools apply to one host: the
- * tools of the protocols configured on it and of the connectors detected on it. Those tools are not in the
- * registration; Central offers them per host, for one conversation turn, and never stores them.
+ * Which protocol-extension and connector tools apply to one host: the tools of the protocols configured on it and
+ * of the connectors detected on it.
  * <p>
- * Advertised to Central only, never on the agent's own MCP server, whose clients see every tool already.
+ * Central asks it over the tunnel, as those tools are not in the registration: it offers them per host, for one
+ * conversation turn, and never stores them. The agent's own MCP server advertises it too, unless it advertises every
+ * tool, and {@code GetHostDetails} names the tools it finds.
  * </p>
  */
-final class HostToolsLookup {
+public final class HostToolsLookup {
 
 	/**
-	 * The name Central calls it by.
+	 * The name Central and the MCP clients call it by.
 	 */
-	static final String NAME = "ListHostTools";
+	public static final String NAME = "ListHostTools";
+
+	/**
+	 * The tools the caller of a tool may run, bound by the tunnel bridge to what Central is offered: a tool that
+	 * names a host's tools answers from them rather than from what the agent's own MCP server and chat expose.
+	 */
+	public static final ScopedValue<Collection<ToolCallback>> CALLER_TOOLS = ScopedValue.newInstance();
 
 	/**
 	 * The argument naming the host.
@@ -76,16 +85,15 @@ final class HostToolsLookup {
 	private HostToolsLookup() {}
 
 	/**
-	 * @param hostScoped the protocol-extension and connector tools of this snapshot, by name
-	 * @param context    the agent context those tools were built from: the lookup answers from it, so that a tool
-	 *                   it lists is one the snapshot's callback can run, until the next snapshot replaces both
+	 * @param tools   the protocol-extension and connector tools the lookup may list, read at each call
+	 * @param context the agent context those tools were built from, read at each call: the lookup answers from it,
+	 *                so that a tool it lists is one whose callback can run
 	 * @return the lookup, a read tool
 	 */
-	static ToolCallback callback(final Map<String, ToolCallback> hostScoped, final AgentContext context) {
-		// Matched ignoring case, as the tool provider deduplicates names: a connector identifier may be spelled
-		// differently in the host's store and in the store the tool was built from
-		final Map<String, ToolCallback> byName = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
-		byName.putAll(hostScoped);
+	public static ToolCallback callback(
+		final Supplier<? extends Collection<ToolCallback>> tools,
+		final Supplier<AgentContext> context
+	) {
 		final ToolDefinition definition = ToolDefinition.builder()
 			.name(NAME)
 			.description(
@@ -95,7 +103,7 @@ final class HostToolsLookup {
 			.inputSchema(SCHEMA)
 			.build();
 		return new ProductToolCallback(
-			new DynamicToolCallback(definition, arguments -> lookUp(hostnameOf(arguments), context, byName)),
+			new DynamicToolCallback(definition, arguments -> lookUp(hostnameOf(arguments), context.get(), tools.get())),
 			Access.READ
 		);
 	}
@@ -103,23 +111,42 @@ final class HostToolsLookup {
 	/**
 	 * @param hostname the host
 	 * @param context  the running agent context
-	 * @param byName   the host-scoped tools, by name ignoring case
-	 * @return the tools that apply to the host
+	 * @param tools    the tools the lookup may list
+	 * @return the tools that apply to the host, each with its access class
 	 * @throws IllegalStateException when the host is not configured: answered EXECUTION_ERROR
 	 */
-	static HostToolList lookUp(
+	static HostToolList lookUp(final String hostname, final AgentContext context, final Collection<ToolCallback> tools) {
+		return new HostToolList(
+			hostname,
+			forHost(hostname, context, tools).stream().map(ToolRegistrySnapshot::describe).toList()
+		);
+	}
+
+	/**
+	 * @param hostname the host
+	 * @param context  the running agent context
+	 * @param tools    the tools that may apply, of any kind: only the protocol-extension and connector tools among
+	 *                 them are considered
+	 * @return the protocol-extension and connector tools among {@code tools} that apply to the host, sorted by name
+	 * @throws IllegalStateException when the host is not configured
+	 */
+	public static List<ToolCallback> forHost(
 		final String hostname,
 		final AgentContext context,
-		final Map<String, ToolCallback> byName
+		final Collection<ToolCallback> tools
 	) {
+		// Matched ignoring case, as the tool provider deduplicates names: a connector identifier may be spelled
+		// differently in the host's store and in the store the tool was built from
+		final Map<String, ToolCallback> byName = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+		tools.forEach(tool -> byName.put(tool.getToolDefinition().name(), tool));
 		final List<TelemetryManager> managers = context == null
 			? List.of()
 			: MCPConfigHelper.findTelemetryManagerByHostname(hostname, context);
 		if (managers.isEmpty()) {
 			throw new IllegalStateException("Host %s is not configured.".formatted(hostname));
 		}
-		// Only what this snapshot carries: a tool excluded from the tunnel, or one whose declaration was refused,
-		// is not offered through the host either
+		// Only what the caller is given: a tool excluded from the tunnel, a destructive one the agent's own MCP server
+		// and chat do not expose, or one whose declaration was refused, is not offered through the host either
 		final Map<String, ToolCallback> listed = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
 		// The protocols configured on the host: an extension's tools need one of its configurations there
 		final Set<IConfiguration> configurations = MCPConfigHelper.resolveAllHostConfigurationCopies(hostname, context);
@@ -162,7 +189,7 @@ final class HostToolsLookup {
 				}
 			});
 		}
-		return new HostToolList(hostname, listed.values().stream().map(ToolRegistrySnapshot::describe).toList());
+		return List.copyOf(listed.values());
 	}
 
 	private static void listIfCarried(

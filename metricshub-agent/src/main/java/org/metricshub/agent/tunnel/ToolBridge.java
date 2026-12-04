@@ -24,6 +24,8 @@ package org.metricshub.agent.tunnel;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.nio.charset.StandardCharsets;
+import java.util.Collection;
+import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Future;
@@ -244,7 +246,8 @@ public class ToolBridge {
 			);
 			return;
 		}
-		final ToolCallback callback = snapshot.callbacks().get(invoke.tool());
+		final Map<String, ToolCallback> offered = snapshot.callbacks();
+		final ToolCallback callback = offered.get(invoke.tool());
 		if (callback == null) {
 			answer(
 				new ToolError(
@@ -287,7 +290,7 @@ public class ToolBridge {
 				try {
 					final TunnelMessage answer;
 					try {
-						answer = execute(invoke, callback, currentLimits, startedAt);
+						answer = execute(invoke, callback, offered.values(), currentLimits, startedAt);
 					} finally {
 						// Before the slot is freed: no moment shows neither a call nor an answer in flight
 						answering.incrementAndGet();
@@ -402,6 +405,7 @@ public class ToolBridge {
 	private TunnelMessage execute(
 		final ToolInvoke invoke,
 		final ToolCallback callback,
+		final Collection<ToolCallback> offered,
 		final AgentRegistered currentLimits,
 		final long startedAt
 	) {
@@ -410,7 +414,8 @@ public class ToolBridge {
 			: invoke.arguments().toString();
 		final String output;
 		try {
-			output = callback.call(arguments);
+			// A tool naming a host's tools names those Central is offered, from the snapshot the call was accepted on
+			output = ScopedValue.where(HostToolsLookup.CALLER_TOOLS, offered).call(() -> callback.call(arguments));
 		} catch (IllegalArgumentException e) {
 			return new ToolError(invoke.requestId(), ToolErrorCode.INVALID_ARGUMENTS, messageOf(e));
 		} catch (Exception e) {

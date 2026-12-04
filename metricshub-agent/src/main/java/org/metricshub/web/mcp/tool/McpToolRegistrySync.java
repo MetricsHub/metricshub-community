@@ -27,8 +27,12 @@ import io.modelcontextprotocol.spec.McpSchema;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 import java.util.stream.Stream;
 import lombok.extern.slf4j.Slf4j;
+import org.metricshub.agent.context.AgentContext;
+import org.metricshub.agent.tunnel.HostToolsLookup;
+import org.metricshub.web.AgentContextHolder;
 import org.metricshub.web.mcp.MultiHostToolResponse;
 import org.metricshub.web.mcp.transport.LegacySseMcpServer;
 import org.metricshub.web.service.AgentLifecycleService;
@@ -38,6 +42,7 @@ import org.springframework.ai.tool.ToolCallbackProvider;
 import org.springframework.ai.util.json.JsonParser;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
@@ -51,37 +56,63 @@ import org.springframework.stereotype.Service;
  * with the JSON of the result, and a connector or protocol tool answers with its result rendered (see
  * {@link #toSpecification(ToolCallback)}).
  * </p>
+ * <p>
+ * A connector or protocol tool applies to some hosts only, and there may be hundreds: unless
+ * {@value #HOST_TOOLS_ADVERTISED} is set, the servers advertise the agent's own tools only, with
+ * {@link HostToolsLookup#NAME}, which lists a host's tools, and {@link InvokeHostTool#NAME}, which runs one of them.
+ * A destructive tool, exposed only under the destructive flag, is still advertised on its own.
+ * </p>
  */
 @Slf4j
 @Service
 public class McpToolRegistrySync {
 
+	/**
+	 * The property that makes the servers advertise every connector and protocol tool.
+	 */
+	static final String HOST_TOOLS_ADVERTISED = "mcp.host-tools.advertised";
+
 	private final ToolCallbackProvider toolCallbackProvider;
 	private final List<McpSyncServer> servers;
+	private final boolean hostToolsAdvertised;
+	private final Supplier<AgentContext> agentContext;
 
 	/**
 	 * @param toolCallbackProvider  the tools the agent exposes
 	 * @param servers               the Streamable HTTP MCP server, when enabled
 	 * @param legacySseServer       the legacy SSE MCP server, when enabled
 	 * @param agentLifecycleService where to register for the restarts
+	 * @param agentContextHolder    the running agent context, which a host's tools are looked up in
+	 * @param hostToolsAdvertised   whether every connector and protocol tool is advertised
 	 */
 	@Autowired
 	public McpToolRegistrySync(
 		final ToolCallbackProvider toolCallbackProvider,
 		final ObjectProvider<McpSyncServer> servers,
 		final ObjectProvider<LegacySseMcpServer> legacySseServer,
-		final AgentLifecycleService agentLifecycleService
+		final AgentLifecycleService agentLifecycleService,
+		final AgentContextHolder agentContextHolder,
+		@Value("${" + HOST_TOOLS_ADVERTISED + ":false}") final boolean hostToolsAdvertised
 	) {
 		this(
 			toolCallbackProvider,
-			Stream.concat(servers.stream(), legacySseServer.stream().map(LegacySseMcpServer::getServer)).toList()
+			Stream.concat(servers.stream(), legacySseServer.stream().map(LegacySseMcpServer::getServer)).toList(),
+			hostToolsAdvertised,
+			agentContextHolder::getAgentContext
 		);
 		agentLifecycleService.addPostRestartHook(context -> refresh());
 	}
 
-	McpToolRegistrySync(final ToolCallbackProvider toolCallbackProvider, final List<McpSyncServer> servers) {
+	McpToolRegistrySync(
+		final ToolCallbackProvider toolCallbackProvider,
+		final List<McpSyncServer> servers,
+		final boolean hostToolsAdvertised,
+		final Supplier<AgentContext> agentContext
+	) {
 		this.toolCallbackProvider = toolCallbackProvider;
 		this.servers = servers;
+		this.hostToolsAdvertised = hostToolsAdvertised;
+		this.agentContext = agentContext;
 	}
 
 	/**
@@ -91,7 +122,19 @@ public class McpToolRegistrySync {
 	public synchronized void refresh() {
 		final Map<String, ToolCallback> current = new LinkedHashMap<>();
 		for (final ToolCallback callback : toolCallbackProvider.getToolCallbacks()) {
-			current.put(callback.getToolDefinition().name(), callback);
+			// A destructive tool, offered only under the destructive flag, is always advertised on its own: an MCP client
+			// asks for the approval of each tool, and InvokeHostTool must not carry a write under a read's approval
+			if (hostToolsAdvertised || !(callback instanceof final DynamicToolCallback dynamic) || dynamic.isDestructive()) {
+				current.put(callback.getToolDefinition().name(), callback);
+			}
+		}
+		if (!hostToolsAdvertised) {
+			// Both read the provider and the context at each call, so they never need re-registering
+			current.put(
+				HostToolsLookup.NAME,
+				HostToolsLookup.callback(() -> List.of(toolCallbackProvider.getToolCallbacks()), agentContext)
+			);
+			current.put(InvokeHostTool.NAME, InvokeHostTool.callback(toolCallbackProvider::getToolCallbacks, agentContext));
 		}
 		for (final McpSyncServer server : servers) {
 			try {
@@ -159,9 +202,10 @@ public class McpToolRegistrySync {
 	}
 
 	/**
-	 * A dynamic tool is always re-registered: its body captures the connector or extension of the context it was
-	 * built from, which a reload replaces even when the advertised schema stays the same. A static tool is
-	 * re-registered only when its schema changed.
+	 * A connector or protocol tool is always re-registered: its body captures the connector or extension of the
+	 * context it was built from, which a reload replaces even when the advertised schema stays the same. Any other
+	 * tool, {@link InvokeHostTool#NAME} included, which reads the tools at each call, is re-registered only when its schema
+	 * changed.
 	 *
 	 * @param callback      the tool as the provider exposes it now
 	 * @param specification its MCP specification
@@ -173,6 +217,7 @@ public class McpToolRegistrySync {
 		final SyncToolSpecification specification,
 		final McpSchema.Tool advertised
 	) {
-		return callback instanceof DynamicToolCallback || !specification.tool().equals(advertised);
+		final boolean capturesContext = callback instanceof final DynamicToolCallback dynamic && dynamic.getOwner() != null;
+		return capturesContext || !specification.tool().equals(advertised);
 	}
 }

@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import io.modelcontextprotocol.client.McpClient;
 import io.modelcontextprotocol.client.McpSyncClient;
@@ -27,10 +28,15 @@ import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.function.IntSupplier;
 import java.util.stream.Stream;
+import org.metricshub.agent.context.AgentContext;
+import org.metricshub.agent.tunnel.HostToolsLookup;
 import org.metricshub.engine.tool.ToolDefinition;
 import org.metricshub.engine.tool.ToolTable;
+import org.metricshub.web.AgentContextHolder;
 import org.metricshub.web.mcp.tool.HostTools;
+import org.metricshub.web.mcp.tool.HostToolsFixture;
 import org.metricshub.web.mcp.tool.McpToolRegistrySync;
+import org.metricshub.web.mcp.tool.InvokeHostTool;
 import org.metricshub.web.service.AgentLifecycleService;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.ToolCallbackProvider;
@@ -55,7 +61,7 @@ final class McpTransportTestSupport {
 
 	static final String ECHO_TOOL = "echo";
 
-	static final String RENDERED_TOOL = "Test_listThings";
+	static final String RENDERED_TOOL = "ipmi_sel";
 
 	private McpTransportTestSupport() {}
 
@@ -76,11 +82,12 @@ final class McpTransportTestSupport {
 
 		@Bean
 		ToolCallbackProvider testTools() {
-			// Built as a connector tool is: its result is rendered rather than sent as JSON
+			// Built as a protocol tool is, for the IPMI extension host-01 has configured: its result is rendered
+			// rather than sent as JSON
 			final ToolCallback renderedTool = HostTools.perHost(
-				"Test",
+				"ipmi",
 				RENDERED_TOOL,
-				new ToolDefinition("listThings", "Lists the things.", Map.of(), false),
+				new ToolDefinition("sel", "Reads the System Event Log.", Map.of(), false),
 				(hostname, arguments) -> new ToolTable(List.of("name"), List.of(List.of("thing of " + hostname)))
 			);
 			return ToolCallbackProvider.from(
@@ -95,6 +102,14 @@ final class McpTransportTestSupport {
 		AgentLifecycleService agentLifecycleService() {
 			return mock(AgentLifecycleService.class);
 		}
+
+		@Bean
+		AgentContextHolder agentContextHolder() {
+			final AgentContext agentContext = HostToolsFixture.agentContext();
+			final AgentContextHolder agentContextHolder = mock(AgentContextHolder.class);
+			when(agentContextHolder.getAgentContext()).thenReturn(agentContext);
+			return agentContextHolder;
+		}
 	}
 
 	static class EchoTool {
@@ -106,7 +121,8 @@ final class McpTransportTestSupport {
 	}
 
 	/**
-	 * Initializes an MCP client over the given transport, lists the tools, calls the echo tool and the rendered tool.
+	 * Initializes an MCP client over the given transport, lists the tools, calls the echo tool, and runs the protocol
+	 * tool, which is not advertised, through {@link InvokeHostTool#NAME}.
 	 *
 	 * @param transport the client transport under test
 	 */
@@ -141,15 +157,18 @@ final class McpTransportTestSupport {
 				"Unexpected tool result: " + result
 			);
 
-			// Spring AI registered the tool at startup to answer with JSON: the registry synchronization replaced it
+			// Spring AI registered every tool at startup: the registry synchronization withdrew the protocol tool and
+			// added the two through which a host's tools are listed and run
+			final List<String> listed = client.listTools().tools().stream().map(McpSchema.Tool::name).toList();
+			assertFalse(listed.contains(RENDERED_TOOL), "A host's tool is not advertised: " + listed);
+			assertTrue(listed.containsAll(List.of(HostToolsLookup.NAME, InvokeHostTool.NAME)), "Advertised: " + listed);
+
+			// Run on the host it applies to, its result rendered per host
 			final CallToolResult rendered = client.callTool(
-				new CallToolRequest(RENDERED_TOOL, Map.of("hostname", List.of("host-01", "host-02")))
+				new CallToolRequest(InvokeHostTool.NAME, Map.of("name", RENDERED_TOOL, "hostname", List.of("host-01")))
 			);
 			assertEquals(
-				List.of(
-					"## host-01\n\n| name |\n| --- |\n| thing of host-01 |",
-					"## host-02\n\n| name |\n| --- |\n| thing of host-02 |"
-				),
+				List.of("## host-01\n\n| name |\n| --- |\n| thing of host-01 |"),
 				rendered.content().stream().map(content -> ((TextContent) content).text()).toList()
 			);
 		}

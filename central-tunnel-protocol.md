@@ -156,7 +156,7 @@ Full replacement of the inventory, same element shape as `agent.register.hosts`.
 
 ### 3.5.1 `ListHostTools`
 
-An advertised `read` tool Central invokes like any other, to learn which protocol-extension and connector tools apply to one host: those of the protocols configured on it (an extension's tools need one of its configurations there) and of the connectors detected on it. Central asks when it needs a host's tools, keeps the answer for as long as it needs it, and never stores it; it is not offered on the agent's own MCP server.
+An advertised `read` tool Central invokes like any other, to learn which protocol-extension and connector tools apply to one host: those of the protocols configured on it (an extension's tools need one of its configurations there) and of the connectors detected on it. Central asks when it needs a host's tools, keeps the answer for as long as it needs it, and never stores it. The agent's own MCP server offers the same tool to its clients, with `InvokeHostTool` to run what it lists (a destructive tool excepted, which that server advertises on its own), unless it is set to advertise every protocol-extension and connector tool (`mcp.host-tools.advertised`); there, it lists only what that server exposes.
 
 ```json
 { "type": "tool.invoke", "requestId": "c7d2…", "tool": "ListHostTools", "arguments": { "hostname": "server-01" }, "timeoutMs": 60000 }
@@ -169,6 +169,8 @@ An advertised `read` tool Central invokes like any other, to learn which protoco
 ```
 
 A host the agent does not monitor is answered `EXECUTION_ERROR`, a missing `hostname` `INVALID_ARGUMENTS`. Listing `ListHostTools` in `excludedTools` withdraws every protocol-extension and connector tool from Central.
+
+`GetHostDetails`, invoked over the tunnel, names in each host's `tools` what `ListHostTools` would list for that host, the destructive tools included and the excluded ones left out.
 
 ### 3.6 `tool.result` (agent → Central)
 

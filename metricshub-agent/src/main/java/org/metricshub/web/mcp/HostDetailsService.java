@@ -22,19 +22,25 @@ package org.metricshub.web.mcp;
  */
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
+import org.metricshub.agent.tunnel.HostToolsLookup;
 import org.metricshub.engine.telemetry.Monitor;
 import org.metricshub.engine.telemetry.TelemetryManager;
 import org.metricshub.engine.telemetry.metric.NumberMetric;
 import org.metricshub.web.AgentContextHolder;
 import org.metricshub.web.mcp.ToolAccess.Access;
+import org.metricshub.web.mcp.tool.MetricsHubToolCallbackProvider;
+import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.annotation.Tool;
 import org.springframework.ai.tool.annotation.ToolParam;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
@@ -45,7 +51,7 @@ import org.springframework.stereotype.Service;
  * <ul>
  *   <li>The set of working connectors defined for a given host,</li>
  *   <li>The configured protocols associated with "host up" metrics,</li>
- *   <li>The collectors available for each protocol.</li>
+ *   <li>The protocol and connector tools that apply to the host.</li>
  * </ul>
  * It relies on the {@link AgentContextHolder} to look up the current agent’s {@link TelemetryManager}
  * and builds a {@link HostDetails} object that can be consumed by MCP tools.
@@ -54,9 +60,19 @@ import org.springframework.stereotype.Service;
 public class HostDetailsService implements IMCPToolService {
 
 	/**
+	 * The name the tool is advertised under.
+	 */
+	public static final String TOOL_NAME = "GetHostDetails";
+
+	/**
 	 * Holds contextual information about the current agent instance.
 	 */
 	private final AgentContextHolder agentContextHolder;
+
+	/**
+	 * The tools the agent's own MCP server and chat expose, among which a host's tools are named.
+	 */
+	private final Supplier<ToolCallback[]> localTools;
 
 	/**
 	 * Default pool size for host details lookup.
@@ -64,30 +80,26 @@ public class HostDetailsService implements IMCPToolService {
 	private static final int DEFAULT_HOST_DETAILS_POOL_SIZE = 60;
 
 	/**
-	 * Contains all the collectors by their protocol.
-	 */
-	private static final Map<String, Set<String>> COLLECTOR_MAP = Map.ofEntries(
-		Map.entry("http", Set.of("HTTP Request")),
-		Map.entry("ipmi", Set.of("IPMI Query")),
-		Map.entry("snmp", Set.of("SNMP Get", "SNMP GetNext", "SNMP Walk", "SNMP Table")),
-		Map.entry("wbem", Set.of("WBEM Query")),
-		Map.entry("wmi", Set.of("WMI Query")),
-		Map.entry("winrm", Set.of("WINRM Query")),
-		Map.entry("jdbc", Set.of("SQL Query")),
-		Map.entry("jmx", Set.of("JMX Request")),
-		Map.entry("ping", Set.of("ICMP Ping")),
-		Map.entry("snmpv3", Set.of("SNMPv3 Get", "SNMPv3 GetNext", "SNMPv3 Walk", "SNMPv3 Table")),
-		Map.entry("ssh", Set.of("CommandLine via SSH"))
-	);
-
-	/**
 	 * Constructor for HostDetailsService.
 	 *
-	 * @param agentContextHolder the {@link AgentContextHolder} instance to access the agent context
+	 * @param agentContextHolder   the {@link AgentContextHolder} instance to access the agent context
+	 * @param toolCallbackProvider the tools the agent exposes, which are built from this service among others
 	 */
 	@Autowired
-	public HostDetailsService(AgentContextHolder agentContextHolder) {
+	public HostDetailsService(
+		final AgentContextHolder agentContextHolder,
+		final ObjectProvider<MetricsHubToolCallbackProvider> toolCallbackProvider
+	) {
+		this(agentContextHolder, () -> toolCallbackProvider.getObject().getToolCallbacks());
+	}
+
+	/**
+	 * @param agentContextHolder the running agent context
+	 * @param localTools         the tools the agent's own MCP server and chat expose
+	 */
+	HostDetailsService(final AgentContextHolder agentContextHolder, final Supplier<ToolCallback[]> localTools) {
 		this.agentContextHolder = agentContextHolder;
+		this.localTools = localTools;
 	}
 
 	/**
@@ -102,23 +114,23 @@ public class HostDetailsService implements IMCPToolService {
 	 */
 	@ToolAccess(Access.READ)
 	@Tool(
-		name = "GetHostDetails",
+		name = TOOL_NAME,
 		description = """
 			Use this tool when you need to fetch details about how MetricsHub is monitoring specific host(s).
 			The result is a structured list for each requested host, where each host object contains:
 
 			- Protocols (e.g., SNMP, SSH, WMI) configured to check host reachability and provide raw data for connectors.
 			- Working connectors that have been successfully detected and are usable to collect metrics.
-			- Collectors, which are direct references to executable tools (e.g., SNMP Walk, SQL Query) used for connectivity, authentication, or data availability checks.
+			- Tools, the names of the protocol and connector tools that apply to the host (e.g., snmp_walk, ssh_runCommand, <connector>_<tool>), each taking the host in its hostname argument.
 
 			This information helps you:
 			- Decide which connector or protocol to use when troubleshooting or collecting metrics.
 			- Explain why certain data is or isn’t available for a host.
-			- Invoke the appropriate collectors for targeted tests (e.g., run an SNMP Walk or send an HTTP Request).
+			- Run the appropriate tools for targeted tests (e.g., an SNMP walk or an HTTP request).
 
 			If the hostname does not exist in the current agent configuration, the result will contain an error message instead.
 
-			In addition to verification, collectors may also be used (where explicitly permitted) to perform safe remote actions for corrective purposes.
+			In addition to verification, tools may also be used (where explicitly permitted) to perform safe remote actions for corrective purposes.
 			"""
 	)
 	public MultiHostToolResponse<HostDetails> getHostDetails(
@@ -129,6 +141,10 @@ public class HostDetailsService implements IMCPToolService {
 		) final Integer poolSize
 	) {
 		final int resolvedPoolSize = resolvePoolSize(poolSize, DEFAULT_HOST_DETAILS_POOL_SIZE);
+		// Read here, in the caller's thread: the hosts are looked up in other threads
+		final Collection<ToolCallback> tools = HostToolsLookup.CALLER_TOOLS.isBound()
+			? HostToolsLookup.CALLER_TOOLS.get()
+			: List.of(localTools.get());
 		final MultiHostToolResponse<List<HostDetails>> hostsExecutionResults = executeForHosts(
 			hostname,
 			this::buildNullHostnameResponse,
@@ -144,7 +160,10 @@ public class HostDetailsService implements IMCPToolService {
 					);
 					return HostToolResponse.<List<HostDetails>>builder().hostname(host).response(hostDetails).build();
 				}
-				telemetryManagers.forEach(telemetryManager -> hostResponses.add(getHostDetailsIfPresent(telemetryManager)));
+				final List<String> hostTools = toolNamesOf(host, tools);
+				telemetryManagers.forEach(
+					telemetryManager -> hostResponses.add(getHostDetailsIfPresent(telemetryManager, hostTools))
+				);
 				return HostToolResponse.<List<HostDetails>>builder().hostname(host).response(hostResponses).build();
 			},
 			resolvedPoolSize
@@ -154,14 +173,31 @@ public class HostDetailsService implements IMCPToolService {
 	}
 
 	/**
+	 * @param hostname a configured host
+	 * @param tools    the tools the caller may run
+	 * @return the names of those that apply to the host
+	 */
+	private List<String> toolNamesOf(final String hostname, final Collection<ToolCallback> tools) {
+		try {
+			return HostToolsLookup.forHost(hostname, agentContextHolder.getAgentContext(), tools)
+				.stream()
+				.map(tool -> tool.getToolDefinition().name())
+				.toList();
+		} catch (IllegalStateException e) {
+			// A reload removed the host since it was found
+			return List.of();
+		}
+	}
+
+	/**
 	 * Builds a {@link HostDetails} object from a {@link TelemetryManager}.
-	 * Extracts the working connectors, the configured "host up" protocols, and the
-	 * collectors associated with those protocols.
+	 * Extracts the working connectors and the configured "host up" protocols.
 	 *
 	 * @param telemetryManager the telemetry manager associated with a host
+	 * @param tools            the names of the tools that apply to the host
 	 * @return a populated {@link HostDetails} instance
 	 */
-	private HostDetails getHostDetailsIfPresent(final TelemetryManager telemetryManager) {
+	private HostDetails getHostDetailsIfPresent(final TelemetryManager telemetryManager, final List<String> tools) {
 		// Collect connector IDs from the "connector" monitor group (empty if none present).
 		final Set<String> connectors = Optional.ofNullable(telemetryManager.getMonitors())
 			.map(m -> m.get("connector"))
@@ -188,28 +224,8 @@ public class HostDetailsService implements IMCPToolService {
 			.map(metric -> metric.getAttributes().get("protocol"))
 			.collect(Collectors.toSet());
 
-		// Resolve the collectors associated with each protocol.
-		final Set<String> collectors = protocols.stream()
-			.map(this::getCollectors)
-			.flatMap(Set::stream)
-			.collect(Collectors.toSet());
-
 		// Build and return the final HostDetails object.
-		return HostDetails.builder()
-			.configuredProtocols(protocols)
-			.workingConnectors(connectors)
-			.collectors(collectors)
-			.build();
-	}
-
-	/**
-	 * Gets the collectors associated with a protocol.
-	 *
-	 * @param protocol the protocol name
-	 * @return the collectors for the protocol, or an empty set if none exist
-	 */
-	public Set<String> getCollectors(final String protocol) {
-		return COLLECTOR_MAP.getOrDefault(protocol, Set.of());
+		return HostDetails.builder().configuredProtocols(protocols).workingConnectors(connectors).tools(tools).build();
 	}
 
 	/**

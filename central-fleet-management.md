@@ -911,10 +911,10 @@ flowchart TB
 | `agent.tunnel.client.TunnelClient` | The WebSocket: handshake headers, registration, heartbeat and idle detection, reconnection with `RetrySchedule`, connection generations |
 | `agent.tunnel.client.TunnelSettings` | Resolved connection settings; refuses `ws://` outside loopback unless `central.insecure` is set |
 | `agent.tunnel.ToolRegistrySnapshot` | The advertised tools (`name`, `description`, `inputSchema`, `access`): the agent's own and `ListHostTools`; and the callbacks of every tool Central may invoke, the protocol-extension and connector ones included, from the runtime `ToolCallbackProvider`, minus `excludedTools`; `sha256:` revision over the canonical JSON of the advertised tools |
-| `agent.tunnel.HostToolsLookup` | `ListHostTools`: the protocol-extension and connector tools of one host, those of the protocols configured on it and of the connectors detected on it, each with its `access` |
+| `agent.tunnel.HostToolsLookup` | `ListHostTools`: the protocol-extension and connector tools of one host, those of the protocols configured on it and of the connectors detected on it, each with its `access`. Shared with the agent's own MCP server, which offers it with `InvokeHostTool`, and with `GetHostDetails`, which names those tools: through the tunnel, among the ones Central is offered |
 | `agent.tunnel.HostInventory` | Hosts with an active `TelemetryManager`, identified by (resource group, resource key) |
 | `agent.tunnel.AgentDescriptorMapper` | Reuses `OpAmpAgentDescriptionMapper.resolveAttributes`, adds the edition |
-| `agent.tunnel.ToolBridge` | Executes `tool.invoke`: exact-name lookup, in-flight cap, deadline, payload cap; exactly one answer per request |
+| `agent.tunnel.ToolBridge` | Executes `tool.invoke`: exact-name lookup, in-flight cap, deadline, payload cap; exactly one answer per request. Runs each tool with the snapshot's tools bound as the caller's, which `GetHostDetails` names a host's tools from |
 | `agent.tunnel.protocol.*` | `TunnelMessage` (sealed envelope), `ToolErrorCode`, `TunnelJson` (lenient mapper, canonical fingerprint) |
 | `agent.fleet.AgentInstanceUid`, `agent.fleet.FleetHeaders` | Identity file and header decryption shared by both channels |
 

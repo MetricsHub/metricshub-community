@@ -14,6 +14,7 @@ import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.metricshub.agent.context.AgentContext;
+import org.metricshub.agent.tunnel.HostToolsLookup;
 import org.metricshub.engine.configuration.HostConfiguration;
 import org.metricshub.engine.telemetry.Monitor;
 import org.metricshub.engine.telemetry.TelemetryManager;
@@ -22,6 +23,8 @@ import org.metricshub.engine.telemetry.metric.NumberMetric;
 import org.metricshub.extension.oscommand.SshConfiguration;
 import org.metricshub.extension.snmp.SnmpConfiguration;
 import org.metricshub.web.AgentContextHolder;
+import org.metricshub.web.mcp.tool.HostToolsFixture;
+import org.springframework.ai.tool.ToolCallback;
 
 class HostDetailsServiceTest {
 
@@ -36,7 +39,7 @@ class HostDetailsServiceTest {
 		agentContext = mock(AgentContext.class);
 		when(agentContextHolder.getAgentContext()).thenReturn(agentContext);
 
-		hostDetailsService = new HostDetailsService(agentContextHolder);
+		hostDetailsService = new HostDetailsService(agentContextHolder, () -> new ToolCallback[0]);
 	}
 
 	@Test
@@ -47,7 +50,7 @@ class HostDetailsServiceTest {
 		HostDetails result = hostDetailsService.getHostDetails(List.of(HOSTNAME), null).getHosts().get(0).getResponse();
 
 		assertEquals("Hostname not found in the current configuration.", result.getErrorMessage());
-		assertNull(result.getCollectors());
+		assertNull(result.getTools());
 		assertNull(result.getConfiguredProtocols());
 		assertNull(result.getWorkingConnectors());
 	}
@@ -73,12 +76,12 @@ class HostDetailsServiceTest {
 		// No error message is displayed as the hostname exists.
 		assertTrue(result.getWorkingConnectors().isEmpty());
 		assertTrue(result.getConfiguredProtocols().isEmpty());
-		assertTrue(result.getCollectors().isEmpty());
+		assertTrue(result.getTools().isEmpty());
 		assertNull(result.getErrorMessage());
 	}
 
 	@Test
-	void returnsProtocolsConnectorsAndCollectorsWhenPresent() {
+	void returnsProtocolsAndConnectorsWhenPresent() {
 		when(agentContextHolder.getAgentContext()).thenReturn(agentContext);
 
 		// Populating the telemetry managers
@@ -159,21 +162,6 @@ class HostDetailsServiceTest {
 				snmp.getConfiguredProtocols(),
 				() -> "SNMP host: expected configuredProtocols=[snmp] but was " + snmp.getConfiguredProtocols()
 			),
-			() -> assertTrue(
-				snmp.getCollectors().contains("SNMP Get"),
-				() -> "SNMP host: expected collectors to contain 'SNMP Get' but had " + snmp.getCollectors()
-			),
-			() -> assertTrue(
-				snmp.getCollectors().contains("SNMP Walk"),
-				() -> "SNMP host: expected collectors to contain 'SNMP Walk' but had " + snmp.getCollectors()
-			),
-			() -> assertTrue(
-				snmp.getCollectors().size() >= 4,
-				() -> "SNMP host: expected at least 4 collectors but had " +
-					snmp.getCollectors().size() +
-					" -> " +
-					snmp.getCollectors()
-			),
 			() -> assertNull(
 				snmp.getErrorMessage(),
 				() -> "SNMP host: expected no errorMessage but was '" + snmp.getErrorMessage() + "'"
@@ -193,21 +181,44 @@ class HostDetailsServiceTest {
 				ssh.getConfiguredProtocols(),
 				() -> "SSH host: expected configuredProtocols=[ssh] but was " + ssh.getConfiguredProtocols()
 			),
-			() -> assertTrue(
-				ssh.getCollectors().contains("CommandLine via SSH"),
-				() -> "SSH host: expected collectors to contain 'CommandLine via SSH' but had " + ssh.getCollectors()
-			),
-			() -> assertTrue(
-				ssh.getCollectors().size() >= 1,
-				() -> "SSH host: expected at least 1 collector but had " +
-					ssh.getCollectors().size() +
-					" -> " +
-					ssh.getCollectors()
-			),
 			() -> assertNull(
 				ssh.getErrorMessage(),
 				() -> "SSH host: expected no errorMessage but was '" + ssh.getErrorMessage() + "'"
 			)
+		);
+	}
+
+	private static List<String> toolsOf(final HostDetailsService service, final String hostname) {
+		return service.getHostDetails(List.of(hostname), null).getHosts().get(0).getResponse().getTools();
+	}
+
+	@Test
+	void namesTheToolsOfTheHostAmongThoseTheCallerMayRun() {
+		final AgentContext context = HostToolsFixture.agentContext();
+		when(agentContextHolder.getAgentContext()).thenReturn(context);
+		final List<ToolCallback> all = HostToolsFixture.hostTools(context);
+		final HostDetailsService service = new HostDetailsService(
+			agentContextHolder,
+			() -> HostToolsFixture.safeHostTools(context).toArray(ToolCallback[]::new)
+		);
+
+		// What the agent's own MCP server and chat expose: no destructive tool
+		assertEquals(
+			List.of("ipmi_sel", "TestConnectorWithTool_listThings", "TestConnectorWithTool_readNotes"),
+			toolsOf(service, "host-01")
+		);
+		assertEquals(List.of(), toolsOf(service, "host-02"), "no protocol of its, no connector detected");
+
+		// Through the tunnel: what Central is offered, the destructive tools included
+		assertEquals(
+			List.of(
+				"ipmi_chassis",
+				"ipmi_sel",
+				"TestConnectorWithTool_listThings",
+				"TestConnectorWithTool_readNotes",
+				"TestConnectorWithTool_reboot"
+			),
+			ScopedValue.where(HostToolsLookup.CALLER_TOOLS, all).call(() -> toolsOf(service, "host-01"))
 		);
 	}
 }

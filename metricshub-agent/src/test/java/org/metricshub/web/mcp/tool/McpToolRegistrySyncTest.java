@@ -7,18 +7,25 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import io.modelcontextprotocol.server.McpServerFeatures.SyncToolSpecification;
 import io.modelcontextprotocol.server.McpSyncServer;
 import io.modelcontextprotocol.server.McpSyncServerExchange;
 import io.modelcontextprotocol.spec.McpSchema.CallToolRequest;
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
 import io.modelcontextprotocol.spec.McpSchema.TextContent;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.metricshub.agent.context.AgentContext;
+import org.metricshub.agent.tunnel.HostToolsLookup;
 import org.metricshub.engine.tool.ToolTable;
+import org.mockito.ArgumentCaptor;
 import org.springframework.ai.mcp.McpToolUtils;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.ToolCallbackProvider;
@@ -26,10 +33,17 @@ import org.springframework.ai.tool.definition.ToolDefinition;
 
 class McpToolRegistrySyncTest {
 
+	/**
+	 * A tool on hosts, as a connector or a protocol extension declares it: rebuilt on reload.
+	 */
 	private static ToolCallback callback(final String name, final String description) {
 		return new DynamicToolCallback(
 			ToolDefinition.builder().name(name).description(description).inputSchema("{\"type\":\"object\"}").build(),
-			arguments -> Map.of()
+			arguments -> Map.of(),
+			false,
+			"Test",
+			null,
+			false
 		);
 	}
 
@@ -76,7 +90,7 @@ class McpToolRegistrySyncTest {
 			)
 		);
 
-		new McpToolRegistrySync(provider, List.of(server)).refresh();
+		new McpToolRegistrySync(provider, List.of(server), true, () -> null).refresh();
 
 		verify(server).removeTool("Gone_tool");
 		verify(server).removeTool("Windows_listProcesses");
@@ -145,8 +159,95 @@ class McpToolRegistrySyncTest {
 		final McpSyncServer healthy = mock(McpSyncServer.class);
 		when(healthy.listTools()).thenReturn(List.of());
 
-		new McpToolRegistrySync(provider, List.of(failing, healthy)).refresh();
+		new McpToolRegistrySync(provider, List.of(failing, healthy), true, () -> null).refresh();
 
 		verify(healthy).addTool(any());
+	}
+
+	@Test
+	void testByDefaultAHostsToolsAreListedAndRunThroughTwoTools() throws Exception {
+		final AgentContext agentContext = HostToolsFixture.agentContext();
+		final List<ToolCallback> exposed = new ArrayList<>(HostToolsFixture.safeHostTools(agentContext));
+		exposed.add(staticCallback("ListHosts", "Lists the hosts."));
+		final ToolCallbackProvider provider = mock(ToolCallbackProvider.class);
+		when(provider.getToolCallbacks()).thenReturn(exposed.toArray(ToolCallback[]::new));
+		final McpSyncServer server = mock(McpSyncServer.class);
+		// As Spring AI registered every tool at startup
+		when(server.listTools()).thenReturn(
+			exposed.stream().map(tool -> McpToolUtils.toSyncToolSpecification(tool).tool()).toList()
+		);
+
+		new McpToolRegistrySync(provider, List.of(server), false, () -> agentContext).refresh();
+
+		final ArgumentCaptor<SyncToolSpecification> added = ArgumentCaptor.forClass(SyncToolSpecification.class);
+		verify(server, times(2)).addTool(added.capture());
+		assertEquals(
+			List.of(HostToolsLookup.NAME, InvokeHostTool.NAME),
+			added.getAllValues().stream().map(specification -> specification.tool().name()).toList()
+		);
+		verify(server).removeTool("ipmi_sel");
+		verify(server).removeTool("TestConnectorWithTool_listThings");
+		verify(server, never()).removeTool("ListHosts");
+
+		// The lookup answers from what the server exposes: no destructive tool
+		final SyncToolSpecification lookup = added.getAllValues().get(0);
+		assertEquals(
+			List.of("ipmi_sel", "TestConnectorWithTool_listThings", "TestConnectorWithTool_readNotes"),
+			listedFor(lookup, "host-01")
+		);
+
+		// A reload that drops a tool: both stay registered as they are, and the lookup answers from the new tools
+		exposed.removeIf(tool -> "ipmi_sel".equals(tool.getToolDefinition().name()));
+		when(provider.getToolCallbacks()).thenReturn(exposed.toArray(ToolCallback[]::new));
+		when(server.listTools()).thenReturn(
+			List.of(
+				McpToolUtils.toSyncToolSpecification(staticCallback("ListHosts", "Lists the hosts.")).tool(),
+				lookup.tool(),
+				added.getAllValues().get(1).tool()
+			)
+		);
+		new McpToolRegistrySync(provider, List.of(server), false, () -> agentContext).refresh();
+
+		verify(server, never()).removeTool(HostToolsLookup.NAME);
+		verify(server, never()).removeTool(InvokeHostTool.NAME);
+		verify(server, times(2)).addTool(any());
+		assertEquals(
+			List.of("TestConnectorWithTool_listThings", "TestConnectorWithTool_readNotes"),
+			listedFor(lookup, "host-01")
+		);
+	}
+
+	@Test
+	void testByDefaultADestructiveToolIsStillAdvertisedOnItsOwn() {
+		// Under the destructive flag: the provider exposes the destructive tools too
+		final AgentContext agentContext = HostToolsFixture.agentContext();
+		// Built before the stubbing: building them reads the context's mocks
+		final ToolCallback[] exposed = HostToolsFixture.hostTools(agentContext).toArray(ToolCallback[]::new);
+		final ToolCallbackProvider provider = mock(ToolCallbackProvider.class);
+		when(provider.getToolCallbacks()).thenReturn(exposed);
+		final McpSyncServer server = mock(McpSyncServer.class);
+		when(server.listTools()).thenReturn(List.of());
+
+		new McpToolRegistrySync(provider, List.of(server), false, () -> agentContext).refresh();
+
+		final ArgumentCaptor<SyncToolSpecification> added = ArgumentCaptor.forClass(SyncToolSpecification.class);
+		verify(server, times(4)).addTool(added.capture());
+		assertEquals(
+			List.of("ipmi_chassis", "TestConnectorWithTool_reboot", HostToolsLookup.NAME, InvokeHostTool.NAME),
+			added.getAllValues().stream().map(specification -> specification.tool().name()).toList()
+		);
+	}
+
+	private static List<String> listedFor(final SyncToolSpecification lookup, final String hostname) throws Exception {
+		final CallToolResult listed = lookup.callHandler()
+			.apply(
+				mock(McpSyncServerExchange.class),
+				new CallToolRequest(HostToolsLookup.NAME, Map.of("hostname", hostname))
+			);
+		final List<String> names = new ArrayList<>();
+		new ObjectMapper().readTree(texts(listed).get(0))
+			.get("tools")
+			.forEach(tool -> names.add(tool.get("name").asText()));
+		return names;
 	}
 }
