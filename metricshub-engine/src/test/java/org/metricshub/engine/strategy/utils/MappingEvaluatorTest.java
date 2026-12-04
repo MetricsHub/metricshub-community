@@ -128,6 +128,8 @@ class MappingEvaluatorTest {
 	void legacyMappingKeepsTheTexts() {
 		final Mapping mapping = attributes("id", "$1", "name", "= $2");
 		final Mapping legacy = evaluator(mapping).getLegacyMapping();
+		// compiled once for the mapping, not for each evaluator
+		assertSame(legacy, evaluator(mapping).getLegacyMapping());
 		assertEquals(Map.of("id", "$1"), legacy.getAttributes());
 		assertEquals("$1", legacy.getAttributes().get("ID"));
 
@@ -158,8 +160,7 @@ class MappingEvaluatorTest {
 		assertEquals(Map.of("t", "x"), evaluator.evaluate(Section.LEGACY_TEXT_PARAMETERS, row, monitor));
 		assertFalse(evaluator.hasAvm());
 
-		mapping.getMetrics().put("n", "= $2 * 2");
-		final MappingEvaluator withEval = evaluator(mapping);
+		final MappingEvaluator withEval = evaluator(metrics("m", "= $2", "n", "= $2 * 2"));
 		assertEquals(Map.of("m", "2", "n", "4"), withEval.evaluate(Section.METRICS, row, monitor));
 		assertTrue(withEval.hasAvm());
 	}

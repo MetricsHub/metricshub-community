@@ -55,7 +55,8 @@ import org.metricshub.engine.telemetry.TelemetryManager;
  * other values are left to the legacy {@link MappingProcessor}, through {@link #getLegacyMapping()}. Not thread-safe.
  * <p>
  * Every value of the table runs on one AVM, which keeps the AWK global variables: what a value assigns, a later value
- * of the same row or of a later row reads. A connector value starts as the initial value of its variable.
+ * of the same row or of a later row reads. A connector value starts as the initial value of its variable. Each value
+ * reads its row afresh: a field that a value changes, the next value does not see.
  * <p>
  * A value that has no value (a function that cannot answer, a failed evaluation, an invalid or empty expression) is
  * left out of the result, except under <code>conditionalCollection</code> where it is the empty text. The logs never
@@ -92,15 +93,78 @@ public class MappingEvaluator {
 		}
 	}
 
+	/**
+	 * What the evaluator needs of a mapping, built once when the connector loads (see {@link Mapping#getCompiled()}).
+	 *
+	 * @param expressions     The <code>=</code> values of each section, compiled
+	 * @param referencedNames The names that the {@link Kind#EVAL} values read: constants, connector variables and
+	 *                        sources
+	 * @param legacyMapping   The mapping as the legacy {@link MappingProcessor} must see it: the mapping itself when it
+	 *                        has no <code>=</code> value, else a copy without them
+	 */
+	public record Compiled(
+		Map<Section, List<Map.Entry<String, MappingExpression>>> expressions,
+		Set<String> referencedNames,
+		Mapping legacyMapping
+	) {
+		/**
+		 * Compiles the <code>=</code> values of the mapping.
+		 *
+		 * @param mapping The mapping
+		 * @return its compiled form
+		 */
+		public static Compiled of(final Mapping mapping) {
+			final Map<Section, List<Map.Entry<String, MappingExpression>>> expressions = new EnumMap<>(Section.class);
+			final Set<String> referencedNames = new HashSet<>();
+			for (final Section section : Section.values()) {
+				final List<Map.Entry<String, MappingExpression>> sectionExpressions = new ArrayList<>();
+				final Map<String, String> values = valuesOf(mapping, section);
+				if (values != null) {
+					values.forEach((key, value) -> {
+						if (MappingExpression.isExpression(value)) {
+							final MappingExpression expression = MappingExpression.of(value);
+							sectionExpressions.add(Map.entry(key, expression));
+							if (expression.getKind() == Kind.EVAL) {
+								referencedNames.addAll(expression.getReferencedNames());
+							}
+						}
+					});
+				}
+				expressions.put(section, List.copyOf(sectionExpressions));
+			}
+			final Mapping legacyMapping = expressions.values().stream().allMatch(List::isEmpty)
+				? mapping
+				: Mapping.builder()
+					.type(mapping.getType())
+					.source(mapping.getSource())
+					.attributes(withoutExpressions(mapping.getAttributes()))
+					.metrics(withoutExpressions(mapping.getMetrics()))
+					.conditionalCollection(withoutExpressions(mapping.getConditionalCollection()))
+					.legacyTextParameters(withoutExpressions(mapping.getLegacyTextParameters()))
+					.build();
+			return new Compiled(Collections.unmodifiableMap(expressions), Set.copyOf(referencedNames), legacyMapping);
+		}
+	}
+
 	private static final GawkExtension GAWK = new GawkExtension();
 
 	private final JobInfo jobInfo;
 	private final Mapping legacyMapping;
-	private final Map<Section, List<Map.Entry<String, MappingExpression>>> expressions = new EnumMap<>(Section.class);
+	private final Map<Section, List<Map.Entry<String, MappingExpression>>> expressions;
 	private final Map<String, Object> injected = new HashMap<>();
 	private final MappingExtensionForJawk extension;
 	private final Set<String> warned = new HashSet<>();
 	private AVM avm;
+
+	/**
+	 * The row of {@link #input}, <code>null</code> before the first {@link Kind#EVAL} value
+	 */
+	private List<String> inputRow;
+
+	/**
+	 * The input of the {@link Kind#EVAL} values of {@link #inputRow}: one per row, read again by each value
+	 */
+	private TableInputSource input;
 
 	/**
 	 * Builds the evaluator of one table.
@@ -123,36 +187,10 @@ public class MappingEvaluator {
 		this.jobInfo = jobInfo;
 		this.extension = new MappingExtensionForJawk(telemetryManager, jobInfo.getHostname(), collectTime);
 
-		final Set<String> referencedNames = new HashSet<>();
-		for (final Section section : Section.values()) {
-			final List<Map.Entry<String, MappingExpression>> sectionExpressions = new ArrayList<>();
-			final Map<String, String> values = valuesOf(mapping, section);
-			if (values != null) {
-				values.forEach((key, value) -> {
-					if (MappingExpression.isExpression(value)) {
-						final MappingExpression expression = MappingExpression.of(value);
-						sectionExpressions.add(Map.entry(key, expression));
-						if (expression.getKind() == Kind.EVAL) {
-							referencedNames.addAll(expression.getReferencedNames());
-						}
-					}
-				});
-			}
-			expressions.put(section, sectionExpressions);
-		}
-
-		legacyMapping = expressions.values().stream().allMatch(List::isEmpty)
-			? mapping
-			: Mapping.builder()
-				.type(mapping.getType())
-				.source(mapping.getSource())
-				.attributes(withoutExpressions(mapping.getAttributes()))
-				.metrics(withoutExpressions(mapping.getMetrics()))
-				.conditionalCollection(withoutExpressions(mapping.getConditionalCollection()))
-				.legacyTextParameters(withoutExpressions(mapping.getLegacyTextParameters()))
-				.build();
-
-		referencedNames.forEach(name -> {
+		final Compiled compiled = mapping.getCompiled();
+		expressions = compiled.expressions();
+		legacyMapping = compiled.legacyMapping();
+		compiled.referencedNames().forEach(name -> {
 			final Object value = AwkNames.value(name, connector.getConstants(), connector.getVariableValues(), namedSources);
 			if (value != null) {
 				injected.put(name, value);
@@ -218,8 +256,14 @@ public class MappingEvaluator {
 				break;
 			case EVAL:
 				extension.prepare(section == Section.METRICS ? monitor : null, key);
+				if (row == inputRow) {
+					input.rewind();
+				} else {
+					input = new TableInputSource(List.of(row));
+					inputRow = row;
+				}
 				try {
-					text = MappingExpression.toText(avm().eval(expression.getExpression(), new TableInputSource(List.of(row))));
+					text = MappingExpression.toText(avm().eval(expression.getExpression(), input));
 				} catch (Exception e) {
 					logFailure(section, key, e);
 					return null;
@@ -240,6 +284,8 @@ public class MappingEvaluator {
 	 */
 	private AVM avm() {
 		if (avm == null) {
+			// Settings of its own: assignVariable() would keep an AWK copy of each table source for the life of the AVM,
+			// where putVariable() keeps the table as given
 			final AwkSettings settings = AwkExecutor.newAwkSettings(null);
 			settings.setStrictNumbers(true);
 			injected.forEach(settings::putVariable);

@@ -49,6 +49,14 @@ public class TableInputSource implements InputSource {
 		this.rows = rows == null ? List.of() : rows;
 	}
 
+	/**
+	 * Reads the table again from its first row.
+	 */
+	public void rewind() {
+		index = -1;
+		fields = null;
+	}
+
 	@Override
 	public boolean nextRecord() {
 		if (index + 1 >= rows.size()) {

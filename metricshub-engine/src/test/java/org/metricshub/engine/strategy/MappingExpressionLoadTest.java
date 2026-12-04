@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 import java.io.IOException;
+import java.lang.reflect.Field;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.List;
@@ -17,6 +18,8 @@ import org.metricshub.engine.connector.model.ConnectorStore;
 import org.metricshub.engine.connector.model.IntermediateConnector;
 import org.metricshub.engine.connector.model.RawConnector;
 import org.metricshub.engine.connector.model.RawConnectorStore;
+import org.metricshub.engine.connector.model.monitor.StandardMonitorJob;
+import org.metricshub.engine.connector.model.monitor.task.Mapping;
 import org.metricshub.engine.connector.parser.ConnectorParser;
 import org.metricshub.engine.connector.parser.ConnectorStoreComposer;
 import org.metricshub.engine.connector.update.ContentTypeCheck;
@@ -45,7 +48,7 @@ class MappingExpressionLoadTest {
 	}
 
 	@Test
-	void validExpressionsLoad() throws IOException {
+	void validExpressionsLoad() throws Exception {
 		final Path directory = STRATEGY_FILES.resolve("mappingExpressions");
 		assertEquals(List.of(), ContentTypeCheck.check(parse(directory, GOOD_CONNECTOR_ID), GOOD_CONNECTOR_ID));
 
@@ -62,5 +65,11 @@ class MappingExpressionLoadTest {
 		assertNotNull(connector);
 		assertEquals(Map.of("scale", "2"), connector.getVariableValues());
 		assertEquals(Map.of("BLOCK_SIZE", "512"), connector.getConstants());
+
+		// The = values were compiled when the connector loaded, not when a job first runs
+		final Field compiled = Mapping.class.getDeclaredField("compiled");
+		compiled.setAccessible(true);
+		final StandardMonitorJob disk = (StandardMonitorJob) connector.getMonitors().get("disk");
+		assertNotNull(compiled.get(disk.getDiscovery().getMapping()));
 	}
 }

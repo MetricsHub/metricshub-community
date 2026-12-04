@@ -23,17 +23,22 @@ package org.metricshub.engine.connector.model.monitor.task;
 
 import static com.fasterxml.jackson.annotation.Nulls.SKIP;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonSetter;
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import java.io.Serializable;
 import java.util.Map;
 import java.util.TreeMap;
+import lombok.AccessLevel;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Builder.Default;
 import lombok.Data;
 import lombok.NoArgsConstructor;
+import lombok.Setter;
+import lombok.ToString;
 import org.metricshub.engine.connector.deserializer.custom.CaseInsensitiveTreeMapDeserializer;
+import org.metricshub.engine.strategy.utils.MappingEvaluator;
 
 /**
  * A class representing the mapping configuration for a monitor task. It includes mappings for source attributes,
@@ -105,4 +110,26 @@ public class Mapping implements Serializable {
 	@JsonDeserialize(using = CaseInsensitiveTreeMapDeserializer.class)
 	@JsonSetter(nulls = SKIP)
 	private Map<String, String> legacyTextParameters = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+
+	/**
+	 * The <code>=</code> values of the mapping, compiled when the connector loads. Never a YAML field.
+	 */
+	@ToString.Exclude
+	@Setter(AccessLevel.NONE)
+	private transient volatile MappingEvaluator.Compiled compiled;
+
+	/**
+	 * The <code>=</code> values of the mapping, compiled when the connector loads
+	 * ({@link org.metricshub.engine.connector.update.ContentTypeCheck}), or at the first call for a mapping built
+	 * otherwise.
+	 *
+	 * @return the compiled mapping
+	 */
+	@JsonIgnore
+	public MappingEvaluator.Compiled getCompiled() {
+		if (compiled == null) {
+			compiled = MappingEvaluator.Compiled.of(this);
+		}
+		return compiled;
+	}
 }
