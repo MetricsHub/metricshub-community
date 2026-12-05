@@ -16,6 +16,8 @@ import io.jawk.util.AwkSettings;
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
 import java.lang.reflect.Field;
+import java.util.Arrays;
+
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -95,7 +97,20 @@ class MappingEvaluatorTest {
 	}
 
 	private static Map<String, String> attributesOf(final MappingEvaluator evaluator, final String... row) {
-		return evaluator.evaluate(Section.ATTRIBUTES, List.of(row), null);
+		return evaluate(evaluator, Section.ATTRIBUTES, List.of(row), null);
+	}
+
+	/**
+	 * Starts the row and evaluates one section of it.
+	 */
+	private static Map<String, String> evaluate(
+		final MappingEvaluator evaluator,
+		final Section section,
+		final List<String> row,
+		final Monitor monitor
+	) {
+		evaluator.nextRow(row);
+		return evaluator.evaluate(section, monitor);
 	}
 
 	/**
@@ -154,14 +169,15 @@ class MappingEvaluatorTest {
 		final MappingEvaluator evaluator = evaluator(mapping);
 		final List<String> row = List.of("1", "2");
 		final Monitor monitor = Monitor.builder().build();
-		assertEquals(Map.of("a", "1", "b", "6"), evaluator.evaluate(Section.ATTRIBUTES, row, null));
-		assertEquals(Map.of("m", "2"), evaluator.evaluate(Section.METRICS, row, monitor));
-		assertEquals(Map.of("m", ""), evaluator.evaluate(Section.CONDITIONAL_COLLECTION, row, monitor));
-		assertEquals(Map.of("t", "x"), evaluator.evaluate(Section.LEGACY_TEXT_PARAMETERS, row, monitor));
+		evaluator.nextRow(row);
+		assertEquals(Map.of("a", "1", "b", "6"), evaluator.evaluate(Section.ATTRIBUTES, null));
+		assertEquals(Map.of("m", "2"), evaluator.evaluate(Section.METRICS, monitor));
+		assertEquals(Map.of("m", ""), evaluator.evaluate(Section.CONDITIONAL_COLLECTION, monitor));
+		assertEquals(Map.of("t", "x"), evaluator.evaluate(Section.LEGACY_TEXT_PARAMETERS, monitor));
 		assertFalse(evaluator.hasAvm());
 
 		final MappingEvaluator withEval = evaluator(metrics("m", "= $2", "n", "= $2 * 2"));
-		assertEquals(Map.of("m", "2", "n", "4"), withEval.evaluate(Section.METRICS, row, monitor));
+		assertEquals(Map.of("m", "2", "n", "4"), evaluate(withEval, Section.METRICS, row, monitor));
 		assertTrue(withEval.hasAvm());
 	}
 
@@ -191,10 +207,11 @@ class MappingEvaluatorTest {
 		final MappingEvaluator evaluator = evaluator(mapping);
 		final List<String> row = List.of("N/A");
 		final Monitor monitor = Monitor.builder().build();
-		assertEquals(Map.of(), evaluator.evaluate(Section.ATTRIBUTES, row, null));
-		assertEquals(Map.of(), evaluator.evaluate(Section.METRICS, row, monitor));
-		assertEquals(Map.of("k", ""), evaluator.evaluate(Section.CONDITIONAL_COLLECTION, row, monitor));
-		assertEquals(Map.of(), evaluator.evaluate(Section.LEGACY_TEXT_PARAMETERS, row, monitor));
+		evaluator.nextRow(row);
+		assertEquals(Map.of(), evaluator.evaluate(Section.ATTRIBUTES, null));
+		assertEquals(Map.of(), evaluator.evaluate(Section.METRICS, monitor));
+		assertEquals(Map.of("k", ""), evaluator.evaluate(Section.CONDITIONAL_COLLECTION, monitor));
+		assertEquals(Map.of(), evaluator.evaluate(Section.LEGACY_TEXT_PARAMETERS, monitor));
 	}
 
 	@Test
@@ -246,8 +263,9 @@ class MappingEvaluatorTest {
 		);
 		final List<String> row = List.of("3000", "4000", SECRET);
 		final String logs = logsOf(() -> {
-			assertEquals(Map.of(), evaluator.evaluate(Section.ATTRIBUTES, row, null));
-			assertEquals(Map.of(), evaluator.evaluate(Section.METRICS, row, rateMonitor()));
+			evaluator.nextRow(row);
+			assertEquals(Map.of(), evaluator.evaluate(Section.ATTRIBUTES, null));
+			assertEquals(Map.of(), evaluator.evaluate(Section.METRICS, rateMonitor()));
 		});
 		assertEquals(2, warnings(logs), logs);
 		assertFalse(logs.contains(SECRET), logs);
@@ -262,9 +280,9 @@ class MappingEvaluatorTest {
 	@Test
 	void strictNumbers() {
 		final MappingEvaluator evaluator = evaluator(metrics("m", "= $1 / $2 * 100"));
-		assertEquals(Map.of(), evaluator.evaluate(Section.METRICS, List.of(""), Monitor.builder().build()));
-		assertEquals(Map.of(), evaluator.evaluate(Section.METRICS, List.of("N/A", "2"), Monitor.builder().build()));
-		assertEquals(Map.of("m", "50"), evaluator.evaluate(Section.METRICS, List.of("1", "2"), Monitor.builder().build()));
+		assertEquals(Map.of(), evaluate(evaluator, Section.METRICS, List.of(""), Monitor.builder().build()));
+		assertEquals(Map.of(), evaluate(evaluator, Section.METRICS, List.of("N/A", "2"), Monitor.builder().build()));
+		assertEquals(Map.of("m", "50"), evaluate(evaluator, Section.METRICS, List.of("1", "2"), Monitor.builder().build()));
 	}
 
 	@Test
@@ -314,11 +332,40 @@ class MappingEvaluatorTest {
 	}
 
 	@Test
-	void rowBoundForEachValue() {
-		final MappingEvaluator evaluator = evaluator(
-			attributes("a", "= (sub(/a/, \"b\", $1)) \":\" $1", "b", "= $1", "c", "= $1 \"\"")
+	void rowIsOneRecord() {
+		// evaluated in key order: a changes $1, b and c read the change, in attributes and in metrics
+		final Mapping mapping = Mapping.builder()
+			.attributes(section("a", "= (sub(/a/, \"b\", $1)) \":\" $1", "b", "= $1", "c", "= $1 \"\""))
+			.metrics(section("m", "= $1", "n", "= NF + 0"))
+			.build();
+		final MappingEvaluator evaluator = evaluator(mapping);
+		final Monitor monitor = Monitor.builder().build();
+		assertEquals(Map.of("a", "1:bbc", "b", "bbc", "c", "bbc"), attributesOf(evaluator, "abc"));
+		assertEquals(Map.of("m", "bbc", "n", "1"), evaluator.evaluate(Section.METRICS, monitor));
+
+		// the next row is a new record
+		assertEquals(Map.of("a", "0:xyz", "b", "xyz", "c", "xyz"), attributesOf(evaluator, "xyz"));
+		assertEquals(Map.of("m", "xyz", "n", "1"), evaluator.evaluate(Section.METRICS, monitor));
+
+		// a field set to a number reads as print writes it, with = $n as with any expression
+		final MappingEvaluator numbers = evaluator(
+			attributes(
+				"a",
+				"= ($2 = $2 * 1.5) \"\"",
+				"b",
+				"= $2",
+				"c",
+				"= $2 \"\"",
+				"d",
+				"= ($3 = 1e15 * 12.345) \"\"",
+				"e",
+				"= $3"
+			)
 		);
-		assertEquals(Map.of("a", "1:bbc", "b", "abc", "c", "abc"), attributesOf(evaluator, "abc"));
+		assertEquals(
+			Map.of("a", "3", "b", "3", "c", "3", "d", "12345000000000000", "e", "12345000000000000"),
+			attributesOf(numbers, "x", "2")
+		);
 	}
 
 	@Test
@@ -338,7 +385,7 @@ class MappingEvaluatorTest {
 
 	@Test
 	void recordCountersSameForEveryValue() {
-		// Each value reads its row as the one record of its own input: NR is 1, whatever the value or the row
+		// Each row is the one record of its own input: NR is 1, whatever the value or the row
 		final MappingEvaluator evaluator = evaluator(attributes("a", "= NR + 0", "b", "= NR + 0", "c", "= NR + 0"));
 		assertEquals(Map.of("a", "1", "b", "1", "c", "1"), attributesOf(evaluator, "x"));
 		assertEquals(Map.of("a", "1", "b", "1", "c", "1"), attributesOf(evaluator, "y"));
@@ -385,11 +432,11 @@ class MappingEvaluatorTest {
 	void stateFunctionsSeeTheMonitor() {
 		final Mapping mapping = metrics("k", "= rate($1)");
 		final Monitor monitor = Monitor.builder().build();
-		assertEquals(Map.of(), evaluator(mapping, 120000L, null).evaluate(Section.METRICS, List.of("1000"), monitor));
+		assertEquals(Map.of(), evaluate(evaluator(mapping, 120000L, null), Section.METRICS, List.of("1000"), monitor));
 		monitor.getMetric("__k.rate_from", NumberMetric.class).save();
 		assertEquals(
 			Map.of("k", "8.33333333333333"),
-			evaluator(mapping, 240000L, null).evaluate(Section.METRICS, List.of("2000"), monitor)
+			evaluate(evaluator(mapping, 240000L, null), Section.METRICS, List.of("2000"), monitor)
 		);
 	}
 
@@ -409,7 +456,7 @@ class MappingEvaluatorTest {
 		final Monitor monitor = rateMonitor();
 		final String logs = logsOf(() -> {
 			for (int i = 0; i < 3; i++) {
-				assertEquals(Map.of(), evaluator.evaluate(Section.METRICS, List.of("3000", "4000"), monitor));
+				assertEquals(Map.of(), evaluate(evaluator, Section.METRICS, List.of("3000", "4000"), monitor));
 			}
 		});
 		assertEquals(1, warnings(logs), logs);
@@ -427,5 +474,15 @@ class MappingEvaluatorTest {
 		});
 		assertEquals(1, warnings(logs), logs);
 		assertFalse(logs.contains(SECRET), logs);
+
+		// also when the mapping has an AWK value, for a column past the end and for a null cell
+		final MappingEvaluator withAwk = evaluator(attributes("c", "= $5", "n", "= $1", "x", "= $2 * 2"));
+		final String awkLogs = logsOf(
+			() -> assertEquals(
+				Map.of("c", "", "n", "", "x", "4"),
+				evaluate(withAwk, Section.ATTRIBUTES, Arrays.asList(null, "2"), null)
+			)
+		);
+		assertEquals(2, warnings(awkLogs), awkLogs);
 	}
 }

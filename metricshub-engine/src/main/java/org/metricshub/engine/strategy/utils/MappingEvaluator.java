@@ -26,6 +26,8 @@ import io.jawk.backend.SandboxedAVM;
 import io.jawk.ext.GawkExtension;
 import io.jawk.jrt.AwkNumberFormatException;
 import io.jawk.util.AwkSettings;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumMap;
@@ -55,8 +57,10 @@ import org.metricshub.engine.telemetry.TelemetryManager;
  * other values are left to the legacy {@link MappingProcessor}, through {@link #getLegacyMapping()}. Not thread-safe.
  * <p>
  * Every value of the table runs on one AVM, which keeps the AWK global variables: what a value assigns, a later value
- * of the same row or of a later row reads. A connector value starts as the initial value of its variable. Each value
- * reads its row afresh: a field that a value changes, the next value does not see.
+ * of the same row or of a later row reads. A connector value starts as the initial value of its variable.
+ * <p>
+ * The row is one record for all its values, as one line is for the statements of an AWK script: a field that a value
+ * changes (with <code>sub()</code>, for instance), the later values of the row read, <code>= $n</code> included.
  * <p>
  * A value that has no value (a function that cannot answer, a failed evaluation, an invalid or empty expression) is
  * left out of the result, except under <code>conditionalCollection</code> where it is the empty text. The logs never
@@ -101,11 +105,14 @@ public class MappingEvaluator {
 	 *                        sources
 	 * @param legacyMapping   The mapping as the legacy {@link MappingProcessor} must see it: the mapping itself when it
 	 *                        has no <code>=</code> value, else a copy without them
+	 * @param awk             Whether a value is {@link Kind#EVAL}: only then does the evaluator build an AVM and make
+	 *                        each row its record
 	 */
 	public record Compiled(
 		Map<Section, List<Map.Entry<String, MappingExpression>>> expressions,
 		Set<String> referencedNames,
-		Mapping legacyMapping
+		Mapping legacyMapping,
+		boolean awk
 	) {
 		/**
 		 * Compiles the <code>=</code> values of the mapping.
@@ -116,6 +123,7 @@ public class MappingEvaluator {
 		public static Compiled of(final Mapping mapping) {
 			final Map<Section, List<Map.Entry<String, MappingExpression>>> expressions = new EnumMap<>(Section.class);
 			final Set<String> referencedNames = new HashSet<>();
+			final boolean[] awk = { false };
 			for (final Section section : Section.values()) {
 				final List<Map.Entry<String, MappingExpression>> sectionExpressions = new ArrayList<>();
 				final Map<String, String> values = valuesOf(mapping, section);
@@ -125,6 +133,7 @@ public class MappingEvaluator {
 							final MappingExpression expression = MappingExpression.of(value);
 							sectionExpressions.add(Map.entry(key, expression));
 							if (expression.getKind() == Kind.EVAL) {
+								awk[0] = true;
 								referencedNames.addAll(expression.getReferencedNames());
 							}
 						}
@@ -142,7 +151,7 @@ public class MappingEvaluator {
 					.conditionalCollection(withoutExpressions(mapping.getConditionalCollection()))
 					.legacyTextParameters(withoutExpressions(mapping.getLegacyTextParameters()))
 					.build();
-			return new Compiled(Collections.unmodifiableMap(expressions), Set.copyOf(referencedNames), legacyMapping);
+			return new Compiled(Collections.unmodifiableMap(expressions), Set.copyOf(referencedNames), legacyMapping, awk[0]);
 		}
 	}
 
@@ -151,20 +160,16 @@ public class MappingEvaluator {
 	private final JobInfo jobInfo;
 	private final Mapping legacyMapping;
 	private final Map<Section, List<Map.Entry<String, MappingExpression>>> expressions;
+	private final boolean awk;
 	private final Map<String, Object> injected = new HashMap<>();
 	private final MappingExtensionForJawk extension;
 	private final Set<String> warned = new HashSet<>();
 	private AVM avm;
 
 	/**
-	 * The row of {@link #input}, <code>null</code> before the first {@link Kind#EVAL} value
+	 * The row being mapped, see {@link #nextRow(List)}
 	 */
-	private List<String> inputRow;
-
-	/**
-	 * The input of the {@link Kind#EVAL} values of {@link #inputRow}: one per row, read again by each value
-	 */
-	private TableInputSource input;
+	private List<String> row = List.of();
 
 	/**
 	 * Builds the evaluator of one table.
@@ -190,6 +195,7 @@ public class MappingEvaluator {
 		final Compiled compiled = mapping.getCompiled();
 		expressions = compiled.expressions();
 		legacyMapping = compiled.legacyMapping();
+		awk = compiled.awk();
 		compiled.referencedNames().forEach(name -> {
 			final Object value = AwkNames.value(name, connector.getConstants(), connector.getVariableValues(), namedSources);
 			if (value != null) {
@@ -208,19 +214,35 @@ public class MappingEvaluator {
 	}
 
 	/**
-	 * Evaluates the <code>=</code> values of the section on the row.
+	 * Starts the mapping of the next row: the record of the AVM, when the mapping has an AWK value to evaluate.
+	 *
+	 * @param row The row of the table
+	 */
+	public void nextRow(final List<String> row) {
+		this.row = row;
+		if (awk) {
+			try {
+				avm().prepareForEval(new TableInputSource(List.of(row)));
+			} catch (IOException e) {
+				// A table is not read from a stream
+				throw new UncheckedIOException(e);
+			}
+		}
+	}
+
+	/**
+	 * Evaluates the <code>=</code> values of the section on the row of {@link #nextRow(List)}.
 	 *
 	 * @param section The section
-	 * @param row     The row of the table
 	 * @param monitor The monitor, <code>null</code> while attributes are evaluated
 	 * @return a new map holding the values that have one, the empty text for a <code>conditionalCollection</code>
 	 *         value that has none
 	 */
-	public Map<String, String> evaluate(final Section section, final List<String> row, final Monitor monitor) {
+	public Map<String, String> evaluate(final Section section, final Monitor monitor) {
 		final Map<String, String> result = new HashMap<>();
 		for (final Map.Entry<String, MappingExpression> entry : expressions.get(section)) {
 			final String key = entry.getKey();
-			final String text = evaluate(section, key, entry.getValue(), row, monitor);
+			final String text = evaluate(section, key, entry.getValue(), monitor);
 			if (text != null) {
 				result.put(key, text);
 			} else if (section == Section.CONDITIONAL_COLLECTION) {
@@ -239,31 +261,27 @@ public class MappingEvaluator {
 		final Section section,
 		final String key,
 		final MappingExpression expression,
-		final List<String> row,
 		final Monitor monitor
 	) {
 		final String text;
 		switch (expression.getKind()) {
-			case FIELD:
-				final int index = expression.getFieldIndex();
-				if (index > row.size() || row.get(index - 1) == null) {
-					warnOnce(section, key, "reads column " + index + " of a row of " + row.size() + " cells: the value is empty");
-					return "";
-				}
-				return row.get(index - 1);
 			case CONSTANT:
 				text = expression.getConstantText();
 				break;
+			case FIELD:
+				final int index = expression.getFieldIndex();
+				final boolean missing = index > row.size() || row.get(index - 1) == null;
+				if (missing) {
+					warnOnce(section, key, "reads column " + index + " of a row of " + row.size() + " cells: the value is empty");
+				}
+				if (!awk) {
+					return missing ? "" : row.get(index - 1);
+				}
+				// falls through: the field of the record, which an earlier value of the row may have changed
 			case EVAL:
 				extension.prepare(section == Section.METRICS ? monitor : null, key);
-				if (row == inputRow) {
-					input.rewind();
-				} else {
-					input = new TableInputSource(List.of(row));
-					inputRow = row;
-				}
 				try {
-					text = MappingExpression.toText(avm().eval(expression.getExpression(), input));
+					text = MappingExpression.toText(avm.eval(expression.getExpression()));
 				} catch (Exception e) {
 					logFailure(section, key, e);
 					return null;
@@ -280,7 +298,7 @@ public class MappingEvaluator {
 	}
 
 	/**
-	 * The AVM of the evaluator, built at the first value evaluated on it.
+	 * The AVM of the evaluator, built at the first row of a mapping that has an AWK value.
 	 */
 	private AVM avm() {
 		if (avm == null) {

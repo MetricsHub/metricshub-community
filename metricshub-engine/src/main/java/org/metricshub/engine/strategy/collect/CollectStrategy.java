@@ -511,6 +511,7 @@ public class CollectStrategy extends AbstractStrategy {
 		// Loop over the source table rows
 		for (int i = 0; i < rowCountLimit; i++) {
 			final List<String> row = table.get(i);
+			evaluator.nextRow(row);
 
 			// Init mapping processor
 			final MappingProcessor mappingProcessor = MappingProcessor.builder()
@@ -523,7 +524,7 @@ public class CollectStrategy extends AbstractStrategy {
 				.build();
 
 			// Evaluated also when the monitor is known: the metrics read the AWK variables the attributes assign
-			final Map<String, String> expressionAttributes = evaluator.evaluate(Section.ATTRIBUTES, row, null);
+			final Map<String, String> expressionAttributes = evaluator.evaluate(Section.ATTRIBUTES, null);
 
 			// In case of multi-instance, maybeMonitor is empty. So, we try to find it by type, connector id and attribute keys
 			maybeMonitor.or(() -> {
@@ -536,8 +537,8 @@ public class CollectStrategy extends AbstractStrategy {
 
 				metrics.putAll(mappingProcessor.interpretContextMappingMetrics(monitor));
 				// Evaluated for the AWK variables it assigns, which the metrics read; collect does not apply it, as before
-				evaluator.evaluate(Section.CONDITIONAL_COLLECTION, row, monitor);
-				metrics.putAll(evaluator.evaluate(Section.METRICS, row, monitor));
+				evaluator.evaluate(Section.CONDITIONAL_COLLECTION, monitor);
+				metrics.putAll(evaluator.evaluate(Section.METRICS, monitor));
 
 				final MetricFactory metricFactory = new MetricFactory(hostname, telemetryManager.getConnectorStore());
 
@@ -546,7 +547,7 @@ public class CollectStrategy extends AbstractStrategy {
 				// Collect legacy parameters
 				monitor.addLegacyParameters(mappingProcessor.interpretNonContextMappingLegacyTextParameters());
 				monitor.addLegacyParameters(mappingProcessor.interpretContextMappingLegacyTextParameters(monitor));
-				monitor.addLegacyParameters(evaluator.evaluate(Section.LEGACY_TEXT_PARAMETERS, row, monitor));
+				monitor.addLegacyParameters(evaluator.evaluate(Section.LEGACY_TEXT_PARAMETERS, monitor));
 			});
 		}
 	}

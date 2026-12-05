@@ -563,6 +563,7 @@ public abstract class AbstractAllAtOnceStrategy extends AbstractStrategy {
 		int mappedMonitors = 0;
 		for (int i = 0; i < table.size(); i++) {
 			final List<String> row = table.get(i);
+			evaluator.nextRow(row);
 			// Init mapping processor
 			final MappingProcessor mappingProcessor = MappingProcessor.builder()
 				.telemetryManager(telemetryManager)
@@ -577,7 +578,7 @@ public abstract class AbstractAllAtOnceStrategy extends AbstractStrategy {
 			final Map<String, String> noContextAttributeInterpretedValues = new HashMap<>(
 				mappingProcessor.interpretNonContextMappingAttributes()
 			);
-			noContextAttributeInterpretedValues.putAll(evaluator.evaluate(Section.ATTRIBUTES, row, null));
+			noContextAttributeInterpretedValues.putAll(evaluator.evaluate(Section.ATTRIBUTES, null));
 
 			// Initialize a monitor factory with the previously created attributes and resources
 
@@ -621,13 +622,13 @@ public abstract class AbstractAllAtOnceStrategy extends AbstractStrategy {
 			// Collect conditional collection
 			monitor.addConditionalCollection(mappingProcessor.interpretNonContextMappingConditionalCollection());
 			monitor.addConditionalCollection(mappingProcessor.interpretContextMappingConditionalCollection(monitor));
-			monitor.addConditionalCollection(evaluator.evaluate(Section.CONDITIONAL_COLLECTION, row, monitor));
+			monitor.addConditionalCollection(evaluator.evaluate(Section.CONDITIONAL_COLLECTION, monitor));
 
 			// Collect metrics
 			final Map<String, String> metrics = new HashMap<>(mappingProcessor.interpretNonContextMappingMetrics());
 
 			metrics.putAll(mappingProcessor.interpretContextMappingMetrics(monitor));
-			metrics.putAll(evaluator.evaluate(Section.METRICS, row, monitor));
+			metrics.putAll(evaluator.evaluate(Section.METRICS, monitor));
 
 			final MetricFactory metricFactory = new MetricFactory(hostname, telemetryManager.getConnectorStore());
 
@@ -644,7 +645,7 @@ public abstract class AbstractAllAtOnceStrategy extends AbstractStrategy {
 			// Collect legacy parameters
 			monitor.addLegacyParameters(mappingProcessor.interpretNonContextMappingLegacyTextParameters());
 			monitor.addLegacyParameters(mappingProcessor.interpretContextMappingLegacyTextParameters(monitor));
-			monitor.addLegacyParameters(evaluator.evaluate(Section.LEGACY_TEXT_PARAMETERS, row, monitor));
+			monitor.addLegacyParameters(evaluator.evaluate(Section.LEGACY_TEXT_PARAMETERS, monitor));
 		}
 
 		return mappedMonitors > 0;
