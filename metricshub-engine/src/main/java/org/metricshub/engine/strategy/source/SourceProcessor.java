@@ -99,6 +99,12 @@ public class SourceProcessor implements ISourceProcessor {
 	private Map<String, String> attributes;
 
 	/**
+	 * The time of the strategy that runs the sources, when the telemetry manager has none (a strategy run outside
+	 * {@link TelemetryManager#run}, such as a connector tool).
+	 */
+	private Long strategyTime;
+
+	/**
 	 * The file transport of a remote host, opened by the first <code>listFiles</code> or <code>readFile</code> this
 	 * processor runs: the <code>executeForEachEntryOf</code> entries of its source share it. Closed by
 	 * {@link #closeFileTransport()}.
@@ -748,7 +754,9 @@ public class SourceProcessor implements ISourceProcessor {
 	 * @return the time of the running strategy, now when there is none
 	 */
 	private long strategyTime() {
-		final Long strategyTime = telemetryManager.getStrategyTime();
+		if (telemetryManager.getStrategyTime() != null) {
+			return telemetryManager.getStrategyTime();
+		}
 		return strategyTime != null ? strategyTime : System.currentTimeMillis();
 	}
 }

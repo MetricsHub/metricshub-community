@@ -87,6 +87,7 @@ import org.metricshub.engine.telemetry.MetricFactory;
 import org.metricshub.engine.telemetry.Monitor;
 import org.metricshub.engine.telemetry.RequestOutcome;
 import org.metricshub.engine.telemetry.TelemetryManager;
+import org.slf4j.event.Level;
 
 /**
  * Abstract class representing a strategy for handling connectors and their sources and computes.
@@ -259,8 +260,11 @@ public abstract class AbstractStrategy implements IStrategy {
 			final long poll = isIncremental(source) ? connectorNamespace.beginPoll(sourceKey) : 0L;
 			final SourceCursors cursorsBefore = isIncremental(source) ? connectorNamespace.getSourceCursors(sourceKey) : null;
 			// A readFile poll counts even without any file (an executeForEachEntryOf without entry): a file found later
-			// was created after it, and is read from its start. The source processor reads the same time
-			final Long filePollTime = telemetryManager.getStrategyTime();
+			// was created after it, and is read from its start. The source processor reads the same time: the one of this
+			// strategy when it runs outside TelemetryManager.run (a connector tool)
+			final Long filePollTime = telemetryManager.getStrategyTime() != null
+				? telemetryManager.getStrategyTime()
+				: strategyTime;
 			if (source instanceof ReadFileSource readFileSource && readFileSource.isLog() && filePollTime != null) {
 				connectorNamespace.beginFilePoll(sourceKey, filePollTime);
 			}
@@ -313,16 +317,18 @@ public abstract class AbstractStrategy implements IStrategy {
 				throw stopJob(sources.subList(sourceIndex, sources.size()), sourceResult, jobInfo, cursorRollbacks);
 			}
 
-			// A failure is empty: with continueOnFailure, the source goes on with the empty result of its type
+			// A failure is empty: with continueOnFailure, the source goes on with the empty result of its type. Nothing new
+			// from an incremental source is a quiet poll, not worth a warning
 			if (sourceResult.isEmpty()) {
-				log.warn(
-					"Hostname {} - Source {} {} - Connector {} - Monitor {}. Continuing with an empty result.",
-					hostname,
-					sourceKey,
-					failed ? "failed: " + sourceResult.getError() : "is empty",
-					connectorId,
-					monitorType
-				);
+				log.atLevel(failed || !isIncremental(source) ? Level.WARN : Level.DEBUG)
+					.log(
+						"Hostname {} - Source {} {} - Connector {} - Monitor {}. Continuing with an empty result.",
+						hostname,
+						sourceKey,
+						failed ? "failed: " + sourceResult.getError() : "is empty",
+						connectorId,
+						monitorType
+					);
 				sourceResult = emptyResult(source);
 			}
 
@@ -836,6 +842,7 @@ public abstract class AbstractStrategy implements IStrategy {
 			.telemetryManager(telemetryManager)
 			.extensionManager(extensionManager)
 			.attributes(attributes)
+			.strategyTime(strategyTime)
 			.build();
 
 		final Supplier<SourceResult> executable = () -> source.accept(

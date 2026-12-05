@@ -83,7 +83,8 @@ public class ReadFileSource extends Source {
 	private String encoding = AUTO_ENCODING;
 
 	/**
-	 * The maximum number of bytes read from the file by one poll; negative for no limit.
+	 * The maximum number of bytes read from the file by one poll; negative for no limit. In a connector, a plain number
+	 * is in megabytes: <code>100b</code> is 100 bytes (see {@link SizeDeserializer}).
 	 */
 	@JsonDeserialize(using = SizeDeserializer.class)
 	private long maxSize = DEFAULT_MAX_SIZE;

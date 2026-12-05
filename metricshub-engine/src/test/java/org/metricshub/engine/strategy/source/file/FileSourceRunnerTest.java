@@ -228,6 +228,24 @@ class FileSourceRunnerTest {
 	}
 
 	@Test
+	void newFileOnAHostWhoseClockIsBehindIsReadFromItsStart() {
+		transport.write(APP, "a\n");
+		poll(APP, 1_000_000);
+		poll(APP, 1_060_000);
+
+		// Created after the poll at 1060 s on a host 70 s behind: its creation time is 1010 s, within one interval
+		transport.write(ROTATED, "first\nsecond\n");
+		transport.creationTimes.put(ROTATED, 1010L);
+		assertEquals("first\n", poll(log(ROTATED, null, 8), 1_120_000));
+
+		// Created more than one interval before the previous poll: an old file, read from its tail
+		final String old = "/logs/old.log";
+		transport.write(old, "first\nsecond\n");
+		transport.creationTimes.put(old, 1059L);
+		assertEquals("second\n", poll(log(old, null, 8), 1_180_000));
+	}
+
+	@Test
 	void newFileOfUnknownOrOldCreationIsReadFromItsLastMaxSizeBytesAfterALineFeed() {
 		transport.write(APP, "a\n");
 		final ReadFileSource first = log(APP, null, 10);
@@ -240,6 +258,11 @@ class FileSourceRunnerTest {
 		transport.write(old, "9876543210\nxyz\nuv\n");
 		transport.creationTimes.put(old, 0L);
 		assertEquals("xyz\nuv\n", poll(log(old, null, 10), 6000));
+
+		// The last 7 bytes start right after a line feed: their first line is whole
+		final String boundary = "/logs/boundary.log";
+		transport.write(boundary, "0123456789\nfgh\nij\n");
+		assertEquals("fgh\nij\n", poll(log(boundary, null, 7), 7000));
 	}
 
 	@Test
@@ -446,6 +469,9 @@ class FileSourceRunnerTest {
 		transport.write(APP, "0123456789\nabc\nde\n");
 		assertEquals("abc\nde\n", read(source));
 
+		// Cut right after a line feed: the first line is whole
+		assertEquals("abc\nde\n", read(ReadFileSource.builder().key(KEY).path(APP).maxSize(7L).build()));
+
 		// A window without line feed is returned whole; reads: the byte order mark, the end of the data, the window
 		transport.write(APP, "0123456789\nabcdefghijkl");
 		transport.reads = 0;
@@ -456,6 +482,9 @@ class FileSourceRunnerTest {
 		transport.write(APP, new byte[] { (byte) 0xFE, (byte) 0xFF });
 		transport.append(APP, "hé".getBytes(StandardCharsets.UTF_16BE));
 		assertEquals("hé", read(source));
+		transport.write(APP, new byte[] { (byte) 0xFE, (byte) 0xFF });
+		transport.append(APP, "ab\ncd\n".getBytes(StandardCharsets.UTF_16BE));
+		assertEquals("cd\n", read(ReadFileSource.builder().key(KEY).path(APP).maxSize(6L).build()));
 
 		// An explicit charset
 		transport.write(APP, "caf\u00e9".getBytes(StandardCharsets.ISO_8859_1));

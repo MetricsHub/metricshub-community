@@ -269,8 +269,8 @@ public class SftpFileTransport implements FileTransport {
 	 * match within a single segment; on a Unix host, names are case-sensitive and a wildcard directory segment does not
 	 * match dot-prefixed directories, like a shell glob. A directory that cannot be listed has no file. With
 	 * {@link FileQuery#recursive()}, the last segment matches files down to {@link FileQuery#maxDepth()} levels below its
-	 * directory, never through a link to a directory (a wildcard directory segment still matches links to directories).
-	 * SFTP has no creation time.
+	 * directory. A wildcard directory segment and a recursion never go through a link to a directory. SFTP has no
+	 * creation time.
 	 */
 	@Override
 	public List<FileEntry> list(final FileQuery query) throws IOException {

@@ -29,6 +29,7 @@ import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
+import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -36,6 +37,7 @@ import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -62,9 +64,11 @@ import org.metricshub.engine.connector.model.identity.criterion.SnmpGetCriterion
 import org.metricshub.engine.connector.model.monitor.MonitorJob;
 import org.metricshub.engine.connector.model.monitor.SimpleMonitorJob;
 import org.metricshub.engine.connector.model.monitor.task.Simple;
+import org.metricshub.engine.connector.model.common.ExecuteForEachEntryOf;
 import org.metricshub.engine.connector.model.monitor.task.source.CopySource;
 import org.metricshub.engine.connector.model.monitor.task.source.HttpSource;
 import org.metricshub.engine.connector.model.monitor.task.source.IpmiSelSource;
+import org.metricshub.engine.connector.model.monitor.task.source.ListFilesSource;
 import org.metricshub.engine.connector.model.monitor.task.source.ReadFileSource;
 import org.metricshub.engine.connector.model.monitor.task.source.SnmpTableSource;
 import org.metricshub.engine.connector.model.monitor.task.source.Source;
@@ -1428,5 +1432,36 @@ class AbstractStrategyTest {
 		telemetryManager.setStrategyTime(3000L);
 		strategy.processSourcesAndComputes(List.of(lines), SIMPLE_JOB);
 		assertEquals("b\n", namespace.getSourceResult("${source::lines}").getText());
+	}
+
+	@Test
+	void testReadFileLogEntriesOfAStrategyRunOutsideTheTelemetryManagerAreOnePoll(@TempDir final Path directory)
+		throws Exception {
+		Files.writeString(directory.resolve("a.log"), "old\n");
+		Files.writeString(directory.resolve("b.log"), "old\n");
+		// No strategy time in the telemetry manager: the strategy runs on its own, like a connector tool
+		final TelemetryManager telemetryManager = newInterruptibleTelemetryManager();
+		telemetryManager.getHostProperties().setLocalhost(true);
+		final SimpleStrategy strategy = newFailingHttpStrategy(
+			telemetryManager,
+			mock(IProtocolExtension.class),
+			new ClientsExecutor(telemetryManager)
+		);
+		final ListFilesSource files = ListFilesSource.builder()
+			.path(new LinkedHashSet<>(List.of(directory + File.separator + "*.log")))
+			.key("${source::files}")
+			.build();
+		final ReadFileSource lines = ReadFileSource.builder()
+			.path("$1")
+			.log(true)
+			.key("${source::lines}")
+			.executeForEachEntryOf(ExecuteForEachEntryOf.builder().source("${source::files}").build())
+			.build();
+
+		// Both files start at their end: their entries are the first poll, at the time of the strategy
+		strategy.processSourcesAndComputes(List.of(files, lines), SIMPLE_JOB);
+		final ConnectorNamespace namespace = telemetryManager.getHostProperties().getConnectorNamespace(TEST_CONNECTOR_ID);
+		assertEquals("", namespace.getSourceResult("${source::lines}").getText());
+		assertEquals(new FilePolls(STRATEGY_TIME, null, STRATEGY_TIME), namespace.getFilePolls().get("${source::lines}"));
 	}
 }

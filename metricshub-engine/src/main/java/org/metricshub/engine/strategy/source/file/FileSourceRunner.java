@@ -57,8 +57,8 @@ import org.metricshub.engine.telemetry.ConnectorNamespace;
  * <code>readFile</code> with <code>log: true</code> returns the complete lines appended since the previous poll:
  * <ul>
  * <li>On the first poll of the source, a file starts at its end, after its last line feed. A file first found by a
- * later poll is read from its start when it was created after the previous poll, from its last
- * <code>maxSize</code> bytes otherwise.</li>
+ * later poll is read from its start when it was created after the previous poll (less one poll interval, for the
+ * clock skew of the host), from its last <code>maxSize</code> bytes otherwise.</li>
  * <li>A file is replaced when it is smaller than its cursor, or when the {@link #TAIL_LENGTH} bytes before its cursor
  * changed. A replaced or new file first takes over the cursor of a file replaced or not found lately whose bytes
  * before its offset match it (a renamed file, after a rotation), then reads from its start.</li>
@@ -211,7 +211,7 @@ public class FileSourceRunner {
 	}
 
 	/**
-	 * Reads a whole file, at most the last <code>window</code> bytes of its data, from the first line feed when cut (a
+	 * Reads a whole file, at most the last <code>window</code> bytes of its data, from its first whole line when cut (a
 	 * window without line feed is returned whole).
 	 */
 	private static String readWhole(
@@ -229,7 +229,9 @@ public class FileSourceRunner {
 		final long size = head.get().size();
 		final long end = size <= window ? size : dataEnd(transport, path, size, lineFeed.length);
 		final long start = align(Math.max(0, end - window), lineFeed.length);
-		final Optional<ReadResult> read = transport.read(path, start, (int) (end - start));
+		// Cut, the read starts one code unit early: a line feed there means the window starts with a whole line
+		final long from = start == 0 ? 0 : start - lineFeed.length;
+		final Optional<ReadResult> read = transport.read(path, from, (int) (end - from));
 		if (read.isEmpty()) {
 			return "";
 		}
@@ -238,7 +240,12 @@ public class FileSourceRunner {
 			return text(bytes, bomLength(bytes, charset), bytes.length, charset);
 		}
 		final int afterLineFeed = firstLineFeed(bytes, 0, alignedEnd(bytes, 0, bytes.length, lineFeed.length), lineFeed);
-		return text(bytes, Math.max(0, afterLineFeed), bytes.length, charset);
+		return text(
+			bytes,
+			afterLineFeed < 0 ? Math.min(lineFeed.length, bytes.length) : afterLineFeed,
+			bytes.length,
+			charset
+		);
 	}
 
 	/**
@@ -577,8 +584,10 @@ public class FileSourceRunner {
 				return adopted;
 			}
 			if (cursor.size() > cursor.offset()) {
-				log.warn(
-					"Hostname {} - Source {}: {} was replaced. The last {} bytes of its previous content were not read.",
+				// Not a warning: after a logrotate, the renamed file read later in this poll takes the orphan over
+				log.info(
+					"Hostname {} - Source {}: {} was replaced. Reading it from its start. The last {} bytes of its previous " +
+						"content are read only through the file it was renamed to, if any.",
 					hostname,
 					sourceKey,
 					path,
@@ -702,14 +711,17 @@ public class FileSourceRunner {
 		}
 
 		/**
-		 * Whether the file was created after the previous poll, false when the transport cannot tell.
+		 * Whether the file was created after the previous poll, false when the transport cannot tell. The creation time
+		 * is on the clock of the host and the polls on the one of the collector: a skew up to the poll interval is
+		 * tolerated, a file created less than one interval before the previous poll counting as created after it.
 		 */
 		private boolean isCreatedSincePreviousPoll() throws IOException {
+			// ponytail: a skew larger than the poll interval reads a new file from its tail; ask the host its time then
+			final long since = polls.previous() - (polls.current() - polls.previous());
 			final PathPattern pattern = FileHelper.parsePathPattern(path, hostType);
 			for (final FileEntry entry : transport.list(new FileQuery(pattern, false, 1, null))) {
 				if (cursorKey.equals(DeviceKind.WINDOWS == hostType ? entry.path().toLowerCase(Locale.ROOT) : entry.path())) {
-					return (entry.creationTime() != null &&
-						entry.creationTime() >= TimeUnit.MILLISECONDS.toSeconds(polls.previous()));
+					return entry.creationTime() != null && entry.creationTime() >= TimeUnit.MILLISECONDS.toSeconds(since);
 				}
 			}
 			return false;
@@ -732,7 +744,7 @@ public class FileSourceRunner {
 		 * @param bytes            The bytes
 		 * @param start            The offset to read from
 		 * @param charset          The charset of the file
-		 * @param skipPartialLine  Whether the bytes up to the first line feed are skipped (the start is in a line)
+		 * @param skipPartialLine  Whether the start may be in a line, whose bytes up to its line feed are then skipped
 		 * @param orphan           The orphan the new cursor keeps, null if none
 		 * @return the lines
 		 */
@@ -750,7 +762,8 @@ public class FileSourceRunner {
 			final int end = trimNul(data, first, alignedEnd(data, first, data.length, unit), unit);
 			int from = first + (start == 0 ? bomLength(data, charset) : 0);
 			if (skipPartialLine) {
-				final int afterLineFeed = firstLineFeed(data, from, end, lineFeed);
+				// From the code unit before the start, which the window holds: a line feed there skips nothing
+				final int afterLineFeed = firstLineFeed(data, Math.max(0, from - unit), end, lineFeed);
 				from = afterLineFeed < 0 ? end : afterLineFeed;
 			}
 
