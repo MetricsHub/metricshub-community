@@ -45,6 +45,7 @@ import org.metricshub.engine.strategy.source.file.FileTransport;
 import org.metricshub.engine.strategy.source.file.ReadResult;
 import org.metricshub.engine.telemetry.RequestOutcome;
 import org.metricshub.engine.telemetry.RequestStats;
+import org.metricshub.engine.telemetry.TelemetryManager;
 import org.metricshub.extension.oscommand.OsCommandExtension;
 import org.metricshub.extension.oscommand.OsCommandRequestExecutor;
 import org.metricshub.extension.oscommand.OsCommandService;
@@ -78,6 +79,42 @@ public class SftpFileTransport implements FileTransport {
 	 * nothing.
 	 */
 	private final RequestStats requestStats;
+
+	/**
+	 * Opens the files of an SSH host: connects and authenticates.
+	 *
+	 * @param sshClient        The SSH client of the host, not connected yet: the transport owns it, closed on failure
+	 * @param telemetryManager The telemetry manager of the host, which gives its SSH configuration and its type
+	 * @return the transport, to close
+	 * @throws IOException When the host has no SSH configuration, cannot be reached or refuses the credentials
+	 */
+	public static SftpFileTransport open(final SshClient sshClient, final TelemetryManager telemetryManager)
+		throws IOException {
+		final String hostname = telemetryManager.getHostname(List.of(SshConfiguration.class));
+		final SshConfiguration sshConfiguration = (SshConfiguration) telemetryManager.getHostConfiguration()
+			.getConfigurations()
+			.get(SshConfiguration.class);
+		if (sshConfiguration == null) {
+			sshClient.close();
+			throw new IOException("No SSH configuration for %s.".formatted(hostname));
+		}
+		final SftpFileTransport transport = new SftpFileTransport(
+			sshClient,
+			sshConfiguration,
+			telemetryManager.getHostConfiguration().getHostType(),
+			telemetryManager.getRequestStats()
+		);
+		if (!transport.connectSshClient() || !transport.authenticateSshClient()) {
+			transport.close();
+			throw new IOException("No SSH connection to %s.".formatted(hostname));
+		}
+		return transport;
+	}
+
+	@Override
+	public DeviceKind hostType() {
+		return deviceKind;
+	}
 
 	/**
 	 * A request sent through the SFTP subsystem.

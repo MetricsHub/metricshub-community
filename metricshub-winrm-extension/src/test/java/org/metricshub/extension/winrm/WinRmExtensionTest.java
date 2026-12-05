@@ -3,6 +3,7 @@ package org.metricshub.extension.winrm;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.metricshub.engine.common.helpers.KnownMonitorType.HOST;
@@ -15,11 +16,9 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doCallRealMethod;
 import static org.mockito.Mockito.doReturn;
-import static org.mockito.Mockito.RETURNS_SELF;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
-import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -29,9 +28,7 @@ import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.databind.node.TextNode;
 import java.util.Arrays;
-import java.nio.file.NoSuchFileException;
 import java.util.HashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -70,10 +67,6 @@ import org.metricshub.engine.telemetry.TelemetryManager;
 import org.metricshub.engine.tool.ToolTable;
 import org.metricshub.extension.win.WinCommandService;
 import org.metricshub.extension.win.detection.WmiDetectionService;
-import org.metricshub.winrm.RemoteDirectoryListing;
-import org.metricshub.winrm.RemoteFile;
-import org.metricshub.winrm.RemoteFileInfo;
-import org.metricshub.winrm.RemoteFileList;
 import org.metricshub.winrm.WinRMClient;
 import org.metricshub.winrm.exceptions.WqlQuerySyntaxException;
 import org.metricshub.winrm.service.client.auth.AuthenticationEnum;
@@ -469,47 +462,14 @@ class WinRmExtensionTest {
 	}
 
 	@Test
-	void testProcessFileSourcesOverOneTransportEach() throws Exception {
+	void testOpenFileTransport() throws Exception {
 		initWinRm();
-		final WinRMClient client = mock(WinRMClient.class);
-		final RemoteFile directory = mock(RemoteFile.class);
-		final RemoteDirectoryListing listing = mock(RemoteDirectoryListing.class, RETURNS_SELF);
-		final RemoteFileList list = mock(RemoteFileList.class);
-		final RemoteFileInfo info = mock(RemoteFileInfo.class);
-		when(client.file("C:\\logs")).thenReturn(directory);
-		when(directory.list()).thenReturn(listing);
-		doReturn(list).when(listing).execute();
-		when(list.entries()).thenReturn(List.of(info));
-		when(info.path()).thenReturn("C:\\logs\\app.log");
-		when(info.name()).thenReturn("app.log");
-		when(info.size()).thenReturn(3L);
-		doReturn(new WinRmFileTransport(client, HOST_NAME, null), new WinRmFileTransport(client, HOST_NAME, null)).when(
-			winRmRequestExecutorMock
-		).openFileTransport(eq(HOST_NAME), any(WinRmConfiguration.class), any());
+		final WinRmFileTransport transport = new WinRmFileTransport(mock(WinRMClient.class), HOST_NAME, null);
+		doReturn(transport).when(winRmRequestExecutorMock)
+			.openFileTransport(eq(HOST_NAME), any(WinRmConfiguration.class), any());
 
-		assertEquals(
-			SourceResult.ofTable(List.of(Arrays.asList("C:\\logs\\app.log", "app.log", "3", "", "", "", "false"))),
-			winRmExtension.processSource(
-				ListFilesSource.builder().path(new LinkedHashSet<>(List.of("C:\\logs\\*.log"))).build(),
-				CONNECTOR_ID,
-				telemetryManager
-			)
-		);
-		verify(client).close();
-
-		// A missing file is an empty text
-		final RemoteFile file = mock(RemoteFile.class, RETURNS_SELF);
-		when(client.file("C:\\logs\\gone.log")).thenReturn(file);
-		doThrow(new NoSuchFileException("C:\\logs\\gone.log")).when(file).readRange();
-		assertEquals(
-			SourceResult.ofText(""),
-			winRmExtension.processSource(
-				ReadFileSource.builder().path("C:\\logs\\gone.log").build(),
-				CONNECTOR_ID,
-				telemetryManager
-			)
-		);
-		verify(client, times(2)).close();
+		assertSame(transport, winRmExtension.openFileTransport(telemetryManager));
+		assertEquals(DeviceKind.WINDOWS, transport.hostType());
 	}
 
 	@Test

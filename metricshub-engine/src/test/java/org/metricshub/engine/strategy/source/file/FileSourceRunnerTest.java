@@ -44,6 +44,11 @@ class FileSourceRunnerTest {
 		private final Map<String, Long> creationTimes = new HashMap<>();
 		private int reads;
 
+		@Override
+		public DeviceKind hostType() {
+			return DeviceKind.LINUX;
+		}
+
 		void write(final String path, final byte[] bytes) {
 			files.put(path, bytes);
 		}

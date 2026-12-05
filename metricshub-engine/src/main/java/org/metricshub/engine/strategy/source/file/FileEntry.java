@@ -32,7 +32,8 @@ package org.metricshub.engine.strategy.source.file;
 		 * @param lastModified The time of the last modification, in seconds since the epoch
 		 * @param lastAccessed The time of the last access, in seconds since the epoch (advisory)
 		 * @param creationTime The creation time, in seconds since the epoch
-		 * @param readOnly     Whether the file is read-only
+		 * @param readOnly     Whether the file is read-only: its DOS attribute on Windows, no write permission bit for
+		 *                     anyone (owner, group, others) on Unix
 		 */
 public record FileEntry(
 	String path,

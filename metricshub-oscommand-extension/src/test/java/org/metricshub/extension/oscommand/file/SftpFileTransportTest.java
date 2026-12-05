@@ -25,7 +25,6 @@ import java.io.InterruptedIOException;
 import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.NoSuchFileException;
-import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -40,9 +39,6 @@ import org.metricshub.engine.common.helpers.FileHelper;
 import org.metricshub.engine.common.helpers.FileHelper.PathPattern;
 import org.metricshub.engine.configuration.HostConfiguration;
 import org.metricshub.engine.connector.model.common.DeviceKind;
-import org.metricshub.engine.connector.model.monitor.task.source.ListFilesSource;
-import org.metricshub.engine.connector.model.monitor.task.source.ReadFileSource;
-import org.metricshub.engine.strategy.source.SourceResult;
 import org.metricshub.engine.strategy.source.file.FileEntry;
 import org.metricshub.engine.strategy.source.file.FileQuery;
 import org.metricshub.engine.strategy.source.file.ReadResult;
@@ -191,7 +187,7 @@ class SftpFileTransportTest {
 	}
 
 	@Test
-	void resolve_listsTheRootWithAnAnchoredCaseSensitiveFileNameMask() throws Exception {
+	void list_listsTheRootWithAnAnchoredCaseSensitiveFileNameMask() throws Exception {
 		when(sshClient.listFiles(eq("/opt/metricshub/logs"), anyString(), eq(1))).thenReturn(
 			List.of(entry("/opt/metricshub/logs/a.log"), entry("/opt/metricshub/logs/my app;1.log"))
 		);
@@ -210,7 +206,7 @@ class SftpFileTransportTest {
 	}
 
 	@Test
-	void resolve_literalFileNameAndWholeDirectory() throws Exception {
+	void list_literalFileNameAndWholeDirectory() throws Exception {
 		resolve(DeviceKind.LINUX, "/opt/metricshub/logs/app.log", "/var/log/", "/var/tmp/*");
 
 		final String literal = fileMask("/opt/metricshub/logs");
@@ -222,7 +218,7 @@ class SftpFileTransportTest {
 	}
 
 	@Test
-	void resolve_walksWildcardDirectorySegments() throws Exception {
+	void list_walksWildcardDirectorySegments() throws Exception {
 		// The directory that cannot be listed comes first: its siblings must still be scanned
 		when(sshClient.listSubdirectories(eq("/opt/autosys"), anyString())).thenReturn(
 			List.of("/opt/autosys/autouser03", "/opt/autosys/autouser01", "/opt/autosys/autouser02")
@@ -253,7 +249,7 @@ class SftpFileTransportTest {
 	}
 
 	@Test
-	void resolve_walksTheRootAndConsecutiveWildcardSegments() throws Exception {
+	void list_walksTheRootAndConsecutiveWildcardSegments() throws Exception {
 		when(sshClient.listSubdirectories(eq("/"), anyString())).thenReturn(List.of("/opt", "/opt2"));
 		when(sshClient.listSubdirectories(eq("/opt"), anyString())).thenReturn(List.of("/opt/node1"));
 		when(sshClient.listSubdirectories(eq("/opt2"), anyString())).thenReturn(List.of());
@@ -269,7 +265,7 @@ class SftpFileTransportTest {
 	}
 
 	@Test
-	void resolve_wildcardDirectorySegmentsSkipHiddenDirectoriesLikeAShellGlob() throws Exception {
+	void list_wildcardDirectorySegmentsSkipHiddenDirectoriesLikeAShellGlob() throws Exception {
 		resolve(DeviceKind.LINUX, "/opt/*/app.log", "/srv/.node*/app.log", "/data/?ode/app.log");
 
 		final String any = directoryMask("/opt");
@@ -284,7 +280,7 @@ class SftpFileTransportTest {
 	}
 
 	@Test
-	void resolve_takesSpecialCharactersLiterally() throws Exception {
+	void list_takesSpecialCharactersLiterally() throws Exception {
 		when(sshClient.listSubdirectories(eq("/opt/my app/it's/$x/\"q\""), anyString())).thenReturn(
 			List.of("/opt/my app/it's/$x/\"q\"/node1")
 		);
@@ -322,7 +318,7 @@ class SftpFileTransportTest {
 	}
 
 	@Test
-	void resolve_windowsPathsGoToTheSftpSubsystemAsSlashDrivePaths() throws Exception {
+	void list_windowsPathsGoToTheSftpSubsystemAsSlashDrivePaths() throws Exception {
 		when(sshClient.listFiles(eq("/C:/Program Files/MetricsHub/logs"), anyString(), eq(1))).thenReturn(
 			List.of(entry("/C:/Program Files/MetricsHub/logs/test.log"))
 		);
@@ -362,7 +358,7 @@ class SftpFileTransportTest {
 	}
 
 	@Test
-	void resolve_skipsInvalidPatternsAndRootsThatCannotBeListed() throws Exception {
+	void list_skipsInvalidPatternsAndRootsThatCannotBeListed() throws Exception {
 		when(sshClient.listFiles(eq("/missing"), anyString(), eq(1))).thenThrow(new IOException("No such file"));
 		when(sshClient.listFiles(eq("/opt"), anyString(), eq(1))).thenReturn(List.of(entry("/opt/a.log")));
 
@@ -373,7 +369,7 @@ class SftpFileTransportTest {
 	}
 
 	@Test
-	void resolve_recordsTheSubdirectoriesThatCannotBeListed() throws Exception {
+	void list_recordsTheSubdirectoriesThatCannotBeListed() throws Exception {
 		when(sshClient.listSubdirectories(eq("/data"), anyString())).thenReturn(List.of("/data/a", "/data/b"));
 		when(sshClient.listFiles(eq("/data/a"), anyString(), eq(1))).thenThrow(mock(SFTPException.class));
 		when(sshClient.listFiles(eq("/data/b"), anyString(), eq(1))).thenReturn(List.of(entry("/data/b/x.log")));
@@ -384,7 +380,7 @@ class SftpFileTransportTest {
 	}
 
 	@Test
-	void resolve_windowsLiteralFileNameKeepsItsConfiguredCase() throws Exception {
+	void list_windowsLiteralFileNameKeepsItsConfiguredCase() throws Exception {
 		// The host reports the name as stored on disk
 		when(sshClient.listFiles(eq("/C:/Logs"), anyString(), eq(1))).thenReturn(
 			List.of(new SshClient.FileEntry("/C:/Logs/app.log", 42, 1))
@@ -397,7 +393,7 @@ class SftpFileTransportTest {
 	}
 
 	@Test
-	void resolve_matchesCharactersOutsideTheBmpAndFoldsUnicodeCaseOnWindows() throws Exception {
+	void list_matchesCharactersOutsideTheBmpAndFoldsUnicodeCaseOnWindows() throws Exception {
 		resolve(DeviceKind.LINUX, "/data/x😀.log", "/data2/?.log", "/data3/𠀀*/a.log");
 
 		assertListed(fileMask("/data"), "x😀.log");
@@ -627,23 +623,6 @@ class SftpFileTransportTest {
 		assertEquals(2, completedRequests());
 	}
 
-	/**
-	 * A processor whose SSH client is the mock.
-	 */
-	private FileSourceProcessor processor() {
-		return new FileSourceProcessor() {
-			@Override
-			protected SftpFileTransport createSftpFileTransport(
-				final String hostname,
-				final SshConfiguration sshConfiguration,
-				final DeviceKind deviceKind,
-				final RequestStats stats
-			) {
-				return new SftpFileTransport(sshClient, sshConfiguration, deviceKind, stats);
-			}
-		};
-	}
-
 	private static TelemetryManager telemetryManager() {
 		return TelemetryManager.builder()
 			.hostProperties(HostProperties.builder().isLocalhost(false).build())
@@ -658,52 +637,47 @@ class SftpFileTransportTest {
 	}
 
 	@Test
-	void processRunsTheSourcesOverOneConnectionThenClosesIt() throws IOException {
+	void openConnectsAndAuthenticates() throws IOException {
 		when(sshClient.authenticate(eq("user"), any(char[].class))).thenReturn(true);
 		when(sshClient.listFiles(eq("/logs"), anyString(), eq(1))).thenReturn(List.of(entry("/logs/a.log", 1, 2, 0100444)));
-		final byte[] content = "line1\nline2\n".getBytes(StandardCharsets.UTF_8);
-		when(sshClient.readBytes(eq("/logs/a.log"), anyLong(), anyInt())).thenAnswer(invocation -> {
-			final int offset = (int) (long) invocation.getArgument(1);
-			final int end = Math.min(content.length, offset + (int) invocation.getArgument(2));
-			return new SshClient.ReadResult(Arrays.copyOfRange(content, Math.min(offset, end), end), content.length);
-		});
 
-		final SourceResult listed = processor().process(
-			ListFilesSource.builder().key("list").path(Set.of("/logs/*.log")).build(),
-			"c",
-			telemetryManager()
-		);
-		assertEquals(List.of(List.of("/logs/a.log", "a.log", "10", "1", "2", "", "true")), listed.getTable());
-
-		final SourceResult read = processor().process(
-			ReadFileSource.builder().key("read").path("/logs/a.log").build(),
-			"c",
-			telemetryManager()
-		);
-		assertEquals("line1\nline2\n", read.getText());
-
-		verify(sshClient, times(2)).close();
+		try (SftpFileTransport transport = SftpFileTransport.open(sshClient, telemetryManager())) {
+			assertEquals(DeviceKind.LINUX, transport.hostType());
+			assertEquals(
+				List.of(new FileEntry("/logs/a.log", "a.log", 10, 1L, 2L, null, true)),
+				transport.list(new FileQuery(FileHelper.parsePathPattern("/logs/*.log", DeviceKind.LINUX), false, 1, null))
+			);
+			verify(sshClient, never()).close();
+		}
+		verify(sshClient).close();
 	}
 
 	@Test
-	void processFailsWhenTheConnectionFails() throws IOException {
+	void openFailsWhenTheConnectionFails() throws IOException {
 		final TelemetryManager telemetryManager = telemetryManager();
-		final ListFilesSource source = ListFilesSource.builder().key("list").path(Set.of("/logs/*.log")).build();
 
 		// The authentication fails
-		assertTrue(processor().process(source, "c", telemetryManager).isFailed());
+		assertEquals(
+			"No SSH connection to " + HOSTNAME + ".",
+			assertThrows(IOException.class, () -> SftpFileTransport.open(sshClient, telemetryManager)).getMessage()
+		);
 		verify(sshClient).close();
-		verify(sshClient, never()).listFiles(anyString(), any(), anyInt());
 
 		doThrow(new SocketTimeoutException("The connect() operation on the socket timed out.")).when(sshClient)
 			.connect(anyInt(), anyInt());
-		assertTrue(processor().process(source, "c", telemetryManager).isFailed());
+		assertThrows(IOException.class, () -> SftpFileTransport.open(sshClient, telemetryManager));
 		doThrow(new IOException("There was a problem while connecting to hostname:22")).when(sshClient)
 			.connect(anyInt(), anyInt());
-		assertTrue(processor().process(source, "c", telemetryManager).isFailed());
+		assertThrows(IOException.class, () -> SftpFileTransport.open(sshClient, telemetryManager));
 
 		// No authentication follows a connection that failed
 		verify(sshClient).authenticate(anyString(), any(char[].class));
+		verify(sshClient, times(3)).close();
 		assertEquals(sshCounts(0, 1, 2), telemetryManager.getRequestStats().snapshot());
+
+		// No SSH configuration
+		telemetryManager.getHostConfiguration().setConfigurations(Map.of());
+		assertThrows(IOException.class, () -> SftpFileTransport.open(sshClient, telemetryManager));
+		verify(sshClient, times(4)).close();
 	}
 }

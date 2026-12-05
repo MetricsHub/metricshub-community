@@ -30,15 +30,18 @@ import java.util.regex.Pattern;
 import org.metricshub.engine.common.helpers.FileHelper;
 import org.metricshub.engine.common.helpers.FileHelper.PathPattern;
 import org.metricshub.engine.common.helpers.ThreadHelper;
+import org.metricshub.engine.connector.model.common.DeviceKind;
 import org.metricshub.engine.strategy.source.file.FileEntry;
 import org.metricshub.engine.strategy.source.file.FileQuery;
 import org.metricshub.engine.strategy.source.file.FileTransport;
 import org.metricshub.engine.strategy.source.file.ReadResult;
+import org.metricshub.engine.telemetry.RequestOutcome;
 import org.metricshub.engine.telemetry.RequestStats;
 import org.metricshub.winrm.RemoteDirectoryListing;
 import org.metricshub.winrm.RemoteFile;
 import org.metricshub.winrm.RemoteFileInfo;
 import org.metricshub.winrm.WinRMClient;
+import org.metricshub.winrm.exceptions.WinRMAuthenticationException;
 import org.metricshub.winrm.exceptions.WinRMClientException;
 
 /**
@@ -51,6 +54,8 @@ import org.metricshub.winrm.exceptions.WinRMClientException;
  * reported.</li>
  * <li>A read is one PowerShell launch that returns the bytes and the size of the file.</li>
  * <li>Each listing and read is one request, counted in the request statistics given at construction.</li>
+ * <li>The entries of a source share the transport: its requests run one at a time, over the one shell of the
+ * client.</li>
  * </ul>
  */
 public class WinRmFileTransport implements FileTransport {
@@ -77,16 +82,26 @@ public class WinRmFileTransport implements FileTransport {
 	}
 
 	@Override
-	public List<FileEntry> list(final FileQuery query) throws IOException {
+	public DeviceKind hostType() {
+		return DeviceKind.WINDOWS;
+	}
+
+	// ponytail: synchronized, one request at a time per shell; a client per entry if maxParallel throughput matters
+	@Override
+	public synchronized List<FileEntry> list(final FileQuery query) throws IOException {
 		final PathPattern pattern = query.pattern();
 		final List<Pattern> globs = pattern.segments().stream().map(WinRmFileTransport::globToRegex).toList();
 		final RemoteDirectoryListing listing = client.file(pattern.root())
 			.list()
 			.filesOnly()
 			.glob(pattern.filename())
-			.maxDepth(globs.size() + (query.recursive() ? Math.max(1, query.maxDepth()) - 1 : 0));
+			.maxDepth(
+				(int) Math.min(Integer.MAX_VALUE, globs.size() + (query.recursive() ? Math.max(1L, query.maxDepth()) - 1 : 0))
+			);
 		if (query.modifiedSince() != null) {
-			listing.modifiedAfter(Instant.ofEpochSecond(query.modifiedSince()));
+			// winrm-java's bound is exclusive, at the 100 ns tick of a FileTime: one tick earlier keeps the files modified
+			// at that second, as the other transports do
+			listing.modifiedAfter(Instant.ofEpochSecond(query.modifiedSince()).minusNanos(100));
 		}
 		final String rootPrefix = rootPrefix(pattern);
 		try {
@@ -97,11 +112,30 @@ public class WinRmFileTransport implements FileTransport {
 				.map(WinRmFileTransport::toFileEntry)
 				.toList();
 		} catch (WinRMClientException e) {
-			if (!isDirectory(pattern.root())) {
+			if (mayBeMissing(e) && !isDirectory(pattern.root())) {
 				return List.of();
 			}
 			throw new IOException("Failed to list %s on %s".formatted(pattern.fullPattern(), hostname), e);
 		}
+	}
+
+	/**
+	 * Whether a failed listing may come from a missing directory: not a timeout, an authentication failure or a
+	 * connection failure, after which asking the host again would only fail the same way.
+	 *
+	 * @param e The failure of the listing
+	 * @return whether to ask the host if the directory exists
+	 */
+	private static boolean mayBeMissing(final WinRMClientException e) {
+		if (e instanceof WinRMAuthenticationException || WinRmRequestExecutor.outcomeOf(e) == RequestOutcome.TIMEOUT) {
+			return false;
+		}
+		for (Throwable cause = e.getCause(); cause != null; cause = cause.getCause()) {
+			if (cause instanceof IOException) {
+				return false;
+			}
+		}
+		return true;
 	}
 
 	/**
@@ -149,7 +183,8 @@ public class WinRmFileTransport implements FileTransport {
 	}
 
 	@Override
-	public Optional<ReadResult> read(final String path, final long offset, final int length) throws IOException {
+	public synchronized Optional<ReadResult> read(final String path, final long offset, final int length)
+		throws IOException {
 		final RemoteFile file = client.file(path).offset(offset).length(length);
 		try {
 			return WinRmRequestExecutor.executeRecorded(() -> {

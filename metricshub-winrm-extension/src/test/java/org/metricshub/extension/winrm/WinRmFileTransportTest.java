@@ -32,10 +32,12 @@ import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.io.IOException;
+import java.net.ConnectException;
 import java.nio.file.NoSuchFileException;
 import java.time.Instant;
 import java.util.List;
@@ -53,7 +55,9 @@ import org.metricshub.winrm.RemoteFile;
 import org.metricshub.winrm.RemoteFileInfo;
 import org.metricshub.winrm.RemoteFileList;
 import org.metricshub.winrm.WinRMClient;
+import org.metricshub.winrm.exceptions.WinRMAuthenticationException;
 import org.metricshub.winrm.exceptions.WinRMClientException;
+import org.metricshub.winrm.exceptions.WinRMTimeoutException;
 
 class WinRmFileTransportTest {
 
@@ -145,7 +149,18 @@ class WinRmFileTransportTest {
 			files.stream().map(FileEntry::path).toList()
 		);
 		verify(listing).maxDepth(3);
-		verify(listing).modifiedAfter(Instant.ofEpochSecond(1_700_000_000L));
+		// One FileTime tick earlier: winrm-java's bound is exclusive, the files modified at that second are kept
+		verify(listing).modifiedAfter(Instant.ofEpochSecond(1_700_000_000L).minusNanos(100));
+	}
+
+	@Test
+	void testListDepthDoesNotOverflow() throws IOException {
+		final WinRMClient client = mock(WinRMClient.class);
+		final RemoteDirectoryListing listing = listing(client, "C:\\logs");
+
+		new WinRmFileTransport(client, "host", null).list(query("C:\\logs\\*\\*.log", true, Integer.MAX_VALUE, null));
+
+		verify(listing).maxDepth(Integer.MAX_VALUE);
 	}
 
 	@Test
@@ -165,6 +180,16 @@ class WinRmFileTransportTest {
 		when(directory.info()).thenReturn(Optional.of(info));
 		final IOException e = assertThrows(IOException.class, () -> transport.list(query));
 		assertEquals("Failed to list C:\\logs\\*.log on host", e.getMessage());
+		verify(directory, times(2)).info();
+
+		// A timeout, an authentication or a connection failure fails at once, without asking whether the directory exists
+		doThrow(new WinRMTimeoutException("timed out", null)).when(listing).execute();
+		assertThrows(IOException.class, () -> transport.list(query));
+		doThrow(new WinRMAuthenticationException("denied")).when(listing).execute();
+		assertThrows(IOException.class, () -> transport.list(query));
+		doThrow(new WinRMClientException("unreachable", new ConnectException("refused"))).when(listing).execute();
+		assertThrows(IOException.class, () -> transport.list(query));
+		verify(directory, times(2)).info();
 	}
 
 	@Test

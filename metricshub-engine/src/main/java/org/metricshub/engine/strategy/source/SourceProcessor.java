@@ -25,11 +25,13 @@ import static org.metricshub.engine.common.helpers.MetricsHubConstants.NEW_LINE;
 
 import io.opentelemetry.instrumentation.annotations.SpanAttribute;
 import io.opentelemetry.instrumentation.annotations.WithSpan;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -37,11 +39,9 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.metricshub.engine.client.ClientsExecutor;
-import org.metricshub.engine.common.helpers.LocalOsHandler;
 import org.metricshub.engine.common.helpers.TextTableHelper;
 import org.metricshub.engine.common.helpers.ThreadHelper;
 import org.metricshub.engine.connector.model.common.ContentType;
-import org.metricshub.engine.connector.model.common.DeviceKind;
 import org.metricshub.engine.connector.model.monitor.task.source.CommandLineSource;
 import org.metricshub.engine.connector.model.monitor.task.source.CopySource;
 import org.metricshub.engine.connector.model.monitor.task.source.EventLogSource;
@@ -67,10 +67,13 @@ import org.metricshub.engine.connector.model.monitor.task.source.WmiSource;
 import org.metricshub.engine.extension.ExtensionManager;
 import org.metricshub.engine.extension.HttpResult;
 import org.metricshub.engine.extension.ICompositeSourceScriptExtension;
+import org.metricshub.engine.extension.IFileTransportExtension;
 import org.metricshub.engine.extension.IHttpRequestExtension;
 import org.metricshub.engine.extension.IProtocolExtension;
 import org.metricshub.engine.extension.ISourceComputationExtension;
+import org.metricshub.engine.extension.TcclClassLoaderDecorator;
 import org.metricshub.engine.strategy.source.file.FileSourceRunner;
+import org.metricshub.engine.strategy.source.file.FileTransport;
 import org.metricshub.engine.strategy.source.file.LocalFileTransport;
 import org.metricshub.engine.telemetry.TelemetryManager;
 
@@ -94,6 +97,13 @@ public class SourceProcessor implements ISourceProcessor {
 	 * Monitor attributes of the current mono-instance collect, used to resolve ${attribute::...} references.
 	 */
 	private Map<String, String> attributes;
+
+	/**
+	 * The file transport of a remote host, opened by the first <code>listFiles</code> or <code>readFile</code> this
+	 * processor runs: the <code>executeForEachEntryOf</code> entries of its source share it. Closed by
+	 * {@link #closeFileTransport()}.
+	 */
+	private FileTransport fileTransport;
 
 	@WithSpan("Source Copy Exec")
 	@Override
@@ -621,7 +631,7 @@ public class SourceProcessor implements ISourceProcessor {
 
 	/**
 	 * Lists files: the files of the collector itself on localhost, whatever the protocols of the host, else through
-	 * the extension of the host's protocol.
+	 * the file transport of the host's protocol.
 	 *
 	 * @param listFilesSource {@link ListFilesSource} source instance
 	 * @return {@link SourceResult} instance
@@ -629,21 +639,21 @@ public class SourceProcessor implements ISourceProcessor {
 	@WithSpan("Source ListFiles Exec")
 	@Override
 	public SourceResult process(@SpanAttribute("source.definition") final ListFilesSource listFilesSource) {
-		if (!telemetryManager.getHostProperties().isLocalhost() || ThreadHelper.isCancelled()) {
-			return processSourceThroughExtension(listFilesSource);
-		}
-		return FileSourceRunner.listFiles(
+		return runOnFileTransport(
 			listFilesSource,
-			new LocalFileTransport(),
-			localHostType(),
-			strategyTime(),
-			telemetryManager.getHostname()
+			transport -> FileSourceRunner.listFiles(
+				listFilesSource,
+				transport,
+				transport.hostType(),
+				strategyTime(),
+				telemetryManager.getHostname()
+			)
 		);
 	}
 
 	/**
 	 * Reads a file: a file of the collector itself on localhost, whatever the protocols of the host, else through the
-	 * extension of the host's protocol.
+	 * file transport of the host's protocol.
 	 *
 	 * @param readFileSource {@link ReadFileSource} source instance
 	 * @return {@link SourceResult} instance
@@ -651,24 +661,87 @@ public class SourceProcessor implements ISourceProcessor {
 	@WithSpan("Source ReadFile Exec")
 	@Override
 	public SourceResult process(@SpanAttribute("source.definition") final ReadFileSource readFileSource) {
-		if (!telemetryManager.getHostProperties().isLocalhost() || ThreadHelper.isCancelled()) {
-			return processSourceThroughExtension(readFileSource);
-		}
-		return FileSourceRunner.readFile(
+		return runOnFileTransport(
 			readFileSource,
-			new LocalFileTransport(),
-			localHostType(),
-			telemetryManager.getHostProperties().getConnectorNamespace(connectorId),
-			strategyTime(),
-			telemetryManager.getHostname()
+			transport -> FileSourceRunner.readFile(
+				readFileSource,
+				transport,
+				transport.hostType(),
+				telemetryManager.getHostProperties().getConnectorNamespace(connectorId),
+				strategyTime(),
+				telemetryManager.getHostname()
+			)
 		);
 	}
 
 	/**
-	 * @return the type of the collector's own system, which gives the syntax of its paths
+	 * Runs a <code>listFiles</code> or <code>readFile</code> source on the file transport of the host: the local file
+	 * system on localhost, the shared transport of the host's protocol otherwise.
+	 *
+	 * @param source The source
+	 * @param run    Runs the source on a transport
+	 * @return the result of the source, a failure when the host has no file transport or cannot be reached
 	 */
-	private static DeviceKind localHostType() {
-		return LocalOsHandler.isWindows() ? DeviceKind.WINDOWS : DeviceKind.LINUX;
+	private SourceResult runOnFileTransport(final Source source, final Function<FileTransport, SourceResult> run) {
+		if (ThreadHelper.isCancelled()) {
+			return SourceResult.failed("Not executed: the job was interrupted.");
+		}
+		if (telemetryManager.getHostProperties().isLocalhost()) {
+			return run.apply(new LocalFileTransport());
+		}
+		final FileTransport transport;
+		try {
+			transport = remoteFileTransport(source);
+		} catch (IOException e) {
+			return SourceResult.failed("Source %s: %s".formatted(source.getKey(), e.getMessage()));
+		}
+		return transport == null ? noExtension(source) : run.apply(transport);
+	}
+
+	/**
+	 * Gives the file transport of the remote host, opened by the first call. A transport that cannot be opened is not
+	 * kept: the next entry tries again.
+	 *
+	 * @param source The source, which selects the extension
+	 * @return the transport, <code>null</code> when no extension gives access to the files of the host
+	 * @throws IOException When the host cannot be reached or refuses the credentials
+	 */
+	private synchronized FileTransport remoteFileTransport(final Source source) throws IOException {
+		if (fileTransport == null) {
+			final Optional<IFileTransportExtension> extension = extensionManager.findSourceExtension(source, telemetryManager)
+				.filter(IFileTransportExtension.class::isInstance)
+				.map(IFileTransportExtension.class::cast);
+			if (extension.isEmpty()) {
+				return null;
+			}
+			final FileTransport transport = extension.get().openFileTransport(telemetryManager);
+			// The libraries of the extension look up their services through the thread context class loader
+			fileTransport = TcclClassLoaderDecorator.wrap(
+				FileTransport.class,
+				transport,
+				transport.getClass().getClassLoader()
+			);
+		}
+		return fileTransport;
+	}
+
+	/**
+	 * Closes the file transport opened by the <code>listFiles</code> or <code>readFile</code> source of this processor,
+	 * if any.
+	 */
+	public synchronized void closeFileTransport() {
+		if (fileTransport != null) {
+			try {
+				fileTransport.close();
+			} catch (Exception e) {
+				log.debug(
+					"Hostname {} - Failed to close the file transport: {}",
+					telemetryManager.getHostname(),
+					e.getMessage()
+				);
+			}
+			fileTransport = null;
+		}
 	}
 
 	/**

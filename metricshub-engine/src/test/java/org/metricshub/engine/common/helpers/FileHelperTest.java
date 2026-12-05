@@ -43,7 +43,6 @@ class FileHelperTest {
 		assertEquals("/opt/metricshub/logs", pattern.root());
 		assertEquals(List.of("*.log"), pattern.segments());
 		assertEquals("*.log", pattern.filename());
-		assertFalse(pattern.hasDirectoryWildcard());
 		assertEquals(LINUX_ABSOLUTE_PATH, pattern.fullPattern());
 	}
 
@@ -53,22 +52,7 @@ class FileHelperTest {
 		assertNotNull(pattern);
 		assertEquals("/opt/autosys", pattern.root());
 		assertEquals(List.of("autouser*", "out", "event_demon*PE2"), pattern.segments());
-		assertTrue(pattern.hasDirectoryWildcard());
 		assertEquals("/opt/autosys/autouser*/out/event_demon*PE2", pattern.fullPattern());
-		assertEquals("/opt/autosys/autouser*/out", pattern.directoryPattern());
-	}
-
-	@Test
-	void parsePathPattern_directoryPattern() {
-		assertEquals("/opt/metricshub/logs", parsePathPattern(LINUX_ABSOLUTE_PATH, DeviceKind.LINUX).directoryPattern());
-		assertEquals("/opt*", parsePathPattern("/opt*/x.log", DeviceKind.LINUX).directoryPattern());
-		assertEquals("/", parsePathPattern("/*.log", DeviceKind.LINUX).directoryPattern());
-		assertEquals(
-			"D:\\Autosys_waae\\autouser*\\out",
-			parsePathPattern("D:\\Autosys_waae\\autouser*\\out\\e*", DeviceKind.WINDOWS).directoryPattern()
-		);
-		assertEquals("D:\\auto*", parsePathPattern("D:\\auto*\\x.log", DeviceKind.WINDOWS).directoryPattern());
-		assertEquals("D:\\", parsePathPattern("D:\\", DeviceKind.WINDOWS).directoryPattern());
 	}
 
 	@Test
@@ -101,7 +85,6 @@ class FileHelperTest {
 		assertNotNull(pattern);
 		assertEquals("C:\\Program Files\\MetricsHub\\logs", pattern.root());
 		assertEquals(List.of("*.log"), pattern.segments());
-		assertFalse(pattern.hasDirectoryWildcard());
 		assertEquals(WINDOWS_ABSOLUTE_PATH, pattern.fullPattern());
 	}
 
@@ -114,7 +97,6 @@ class FileHelperTest {
 		assertNotNull(pattern);
 		assertEquals("D:\\Autosys_waae", pattern.root());
 		assertEquals(List.of("autouser*", "out", "event_demon*PE2"), pattern.segments());
-		assertTrue(pattern.hasDirectoryWildcard());
 		assertEquals("D:\\Autosys_waae\\autouser*\\out\\event_demon*PE2", pattern.fullPattern());
 	}
 
@@ -180,7 +162,6 @@ class FileHelperTest {
 		assertNotNull(pattern);
 		assertEquals("/opt", pattern.root());
 		assertEquals(List.of("node?", "app.log"), pattern.segments());
-		assertTrue(pattern.hasDirectoryWildcard());
 		assertTrue(FileHelper.containsWildcard("node?"));
 		assertTrue(FileHelper.containsWildcard("*"));
 		assertFalse(FileHelper.containsWildcard("node"));

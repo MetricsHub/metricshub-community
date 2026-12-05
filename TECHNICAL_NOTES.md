@@ -41,7 +41,7 @@ The other tools (`ListHosts`, `PingHost`, `GetMetricsFromCacheForHost`...) still
 
 ## listFiles and readFile sources
 
-The `listFiles` and `readFile` sources access the files of a resource without running any command on it:
+The `listFiles` and `readFile` sources access the files of a resource without any connector command:
 
 - On the machine running MetricsHub (localhost), MetricsHub reads its own files, whatever the protocols configured.
 - Over SSH, through the SFTP subsystem of the SSH server (`Subsystem sftp` in `sshd_config`, enabled by default).
@@ -50,7 +50,11 @@ The `listFiles` and `readFile` sources access the files of a resource without ru
 WMI alone gives no access to files. `*` and `?` match within a single path segment, and only regular files are
 returned. On Linux and UNIX, names are case-sensitive and a wildcard in a directory segment does not match hidden
 (dot-prefixed) directories, as in a shell glob. On Windows, names are case-insensitive. With `log: true`, `readFile`
-returns only the lines added since its previous poll.
+returns only the lines added since its previous poll. The `readOnly` column is the DOS attribute on Windows, and on
+Linux and UNIX means that the file has no write permission bit for anyone.
+
+A source opens one SSH or WinRM connection, shared by all its `executeForEachEntryOf` entries and closed once they are
+done. Over WinRM, the requests of parallel entries (`maxParallel`) run one at a time on that connection.
 
 ## OS Command and SSH health checks
 

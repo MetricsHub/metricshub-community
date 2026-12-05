@@ -38,14 +38,18 @@ import java.nio.file.SimpleFileVisitor;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.DosFileAttributes;
+import java.nio.file.attribute.PosixFileAttributes;
+import java.nio.file.attribute.PosixFilePermission;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import lombok.extern.slf4j.Slf4j;
 import org.metricshub.engine.common.helpers.LocalOsHandler;
+import org.metricshub.engine.connector.model.common.DeviceKind;
 
 /**
  * The files of the collector itself, through Java NIO.
@@ -54,13 +58,25 @@ import org.metricshub.engine.common.helpers.LocalOsHandler;
  * a literal directory of the pattern.</li>
  * <li>A directory that cannot be read is skipped.</li>
  * <li>The creation time is known on Windows only (Linux file systems often do not keep it).</li>
- * <li>Read-only: the DOS attribute on Windows, whether the agent may write the file elsewhere.</li>
+ * <li>A wildcard directory segment does not match dot-prefixed directories on Unix, like a shell glob.</li>
+ * <li>Read-only: the DOS attribute on Windows, no write permission bit for anyone elsewhere.</li>
  * </ul>
  */
 @Slf4j
 public class LocalFileTransport implements FileTransport {
 
 	private static final boolean WINDOWS = LocalOsHandler.isWindows();
+
+	private static final Set<PosixFilePermission> WRITE_PERMISSIONS = Set.of(
+		PosixFilePermission.OWNER_WRITE,
+		PosixFilePermission.GROUP_WRITE,
+		PosixFilePermission.OTHERS_WRITE
+	);
+
+	@Override
+	public DeviceKind hostType() {
+		return WINDOWS ? DeviceKind.WINDOWS : DeviceKind.LINUX;
+	}
 
 	@Override
 	public List<FileEntry> list(final FileQuery query) throws IOException {
@@ -101,7 +117,11 @@ public class LocalFileTransport implements FileTransport {
 			}
 		} else {
 			forEachMatch(directory, segment, path -> {
-				if (isPlainDirectory(path)) {
+				// On Unix, like a shell glob, a wildcard does not match a dot-prefixed directory
+				if (
+					isPlainDirectory(path) &&
+						(WINDOWS || segment.startsWith(".") || !path.getFileName().toString().startsWith("."))
+				) {
 					collect(path, segments, index + 1, query, files);
 				}
 			});
@@ -188,7 +208,7 @@ public class LocalFileTransport implements FileTransport {
 		try {
 			attributes = WINDOWS
 				? Files.readAttributes(path, DosFileAttributes.class)
-				: Files.readAttributes(path, BasicFileAttributes.class);
+				: Files.readAttributes(path, PosixFileAttributes.class);
 		} catch (IOException e) {
 			return;
 		}
@@ -196,7 +216,9 @@ public class LocalFileTransport implements FileTransport {
 		if (!attributes.isRegularFile() || (query.modifiedSince() != null && lastModified < query.modifiedSince())) {
 			return;
 		}
-		final boolean readOnly = attributes instanceof DosFileAttributes dos ? dos.isReadOnly() : !Files.isWritable(path);
+		final boolean readOnly = attributes instanceof DosFileAttributes dos
+			? dos.isReadOnly()
+			: Collections.disjoint(((PosixFileAttributes) attributes).permissions(), WRITE_PERMISSIONS);
 		files.add(
 			new FileEntry(
 				path.toString(),

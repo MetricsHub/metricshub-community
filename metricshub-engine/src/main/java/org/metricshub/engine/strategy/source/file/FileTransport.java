@@ -24,12 +24,18 @@ package org.metricshub.engine.strategy.source.file;
 import java.io.IOException;
 import java.util.List;
 import java.util.Optional;
+import org.metricshub.engine.connector.model.common.DeviceKind;
 
 /**
  * The file access of one host, for the <code>listFiles</code> and <code>readFile</code> sources: the local file system
  * of the collector, SFTP or WinRM. {@link FileSourceRunner} does the rest. One transport serves one source poll.
  */
 public interface FileTransport extends AutoCloseable {
+	/**
+	 * @return The type of the host, which gives the syntax of its paths
+	 */
+	DeviceKind hostType();
+
 	/**
 	 * Lists the regular files that match a query. A directory that does not exist or cannot be read gives no file.
 	 *

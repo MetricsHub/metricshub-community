@@ -206,13 +206,6 @@ public class FileHelper {
 	 */
 	public record PathPattern(String root, List<String> segments, String delimiter) {
 		/**
-		 * @return true when a directory segment (any segment but the last) contains a wildcard
-		 */
-		public boolean hasDirectoryWildcard() {
-			return segments.subList(0, segments.size() - 1).stream().anyMatch(FileHelper::containsWildcard);
-		}
-
-		/**
 		 * @return the last segment, i.e. the filename pattern
 		 */
 		public String filename() {
@@ -224,16 +217,6 @@ public class FileHelper {
 		 */
 		public String fullPattern() {
 			return joinPath(root, String.join(delimiter, segments), delimiter);
-		}
-
-		/**
-		 * @return the directory pattern: the root followed by every segment but the last, or the root alone when the
-		 * pattern has a single segment
-		 */
-		public String directoryPattern() {
-			return segments.size() == 1
-				? root
-				: joinPath(root, String.join(delimiter, segments.subList(0, segments.size() - 1)), delimiter);
 		}
 	}
 

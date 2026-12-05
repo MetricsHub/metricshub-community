@@ -38,7 +38,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.metricshub.engine.common.exception.InvalidConfigurationException;
 import org.metricshub.engine.common.helpers.TextTableHelper;
 import org.metricshub.engine.configuration.IConfiguration;
-import org.metricshub.engine.connector.model.common.DeviceKind;
 import org.metricshub.engine.connector.model.identity.criterion.CommandLineCriterion;
 import org.metricshub.engine.connector.model.identity.criterion.Criterion;
 import org.metricshub.engine.connector.model.identity.criterion.ServiceCriterion;
@@ -49,10 +48,11 @@ import org.metricshub.engine.connector.model.monitor.task.source.ListFilesSource
 import org.metricshub.engine.connector.model.monitor.task.source.ReadFileSource;
 import org.metricshub.engine.connector.model.monitor.task.source.Source;
 import org.metricshub.engine.connector.model.monitor.task.source.WmiSource;
+import org.metricshub.engine.extension.IFileTransportExtension;
 import org.metricshub.engine.extension.IProtocolExtension;
 import org.metricshub.engine.strategy.detection.CriterionTestResult;
 import org.metricshub.engine.strategy.source.SourceResult;
-import org.metricshub.engine.strategy.source.file.FileSourceRunner;
+import org.metricshub.engine.strategy.source.file.FileTransport;
 import org.metricshub.engine.telemetry.TelemetryManager;
 import org.metricshub.engine.tool.ToolDefinition;
 import org.metricshub.engine.tool.ToolResult;
@@ -74,7 +74,7 @@ import org.metricshub.extension.win.source.WmiSourceProcessor;
  * processes WMI sources and criteria through WinRm.
  */
 @Slf4j
-public class WinRmExtension implements IProtocolExtension {
+public class WinRmExtension implements IProtocolExtension, IFileTransportExtension {
 
 	/**
 	 * WinRm Test Query
@@ -244,8 +244,6 @@ public class WinRmExtension implements IProtocolExtension {
 				eventLogSource,
 				telemetryManager
 			);
-		} else if (source instanceof ListFilesSource || source instanceof ReadFileSource) {
-			return processFileSource(source, connectorId, telemetryManager);
 		}
 
 		throw new IllegalArgumentException(
@@ -258,42 +256,15 @@ public class WinRmExtension implements IProtocolExtension {
 	}
 
 	/**
-	 * Lists or reads files on the host over one WinRM connection, closed once the source is done.
-	 *
-	 * @param source           A {@link ListFilesSource} or a {@link ReadFileSource}
-	 * @param connectorId      The identifier of the connector, whose namespace keeps the cursors of the logs
-	 * @param telemetryManager The telemetry manager of the host
-	 * @return the table of the files, or the text of the file
+	 * Opens the files of the host: one WinRM connection, which the engine closes.
 	 */
-	private SourceResult processFileSource(
-		final Source source,
-		final String connectorId,
-		final TelemetryManager telemetryManager
-	) {
-		final WinRmConfiguration configuration = (WinRmConfiguration) telemetryManager.getHostConfiguration()
-			.getConfigurations()
-			.get(WinRmConfiguration.class);
-		final String hostname = telemetryManager.getHostname();
-		final Long time = telemetryManager.getStrategyTime();
-		final long strategyTime = time != null ? time : System.currentTimeMillis();
-		try (
-			WinRmFileTransport transport = winRmRequestExecutor.openFileTransport(
-				telemetryManager.getHostname(List.of(WinRmConfiguration.class)),
-				configuration,
-				telemetryManager.getRequestStats()
-			)
-		) {
-			return source instanceof ListFilesSource listFilesSource
-				? FileSourceRunner.listFiles(listFilesSource, transport, DeviceKind.WINDOWS, strategyTime, hostname)
-				: FileSourceRunner.readFile(
-					(ReadFileSource) source,
-					transport,
-					DeviceKind.WINDOWS,
-					telemetryManager.getHostProperties().getConnectorNamespace(connectorId),
-					strategyTime,
-					hostname
-				);
-		}
+	@Override
+	public FileTransport openFileTransport(final TelemetryManager telemetryManager) {
+		return winRmRequestExecutor.openFileTransport(
+			telemetryManager.getHostname(List.of(WinRmConfiguration.class)),
+			(WinRmConfiguration) telemetryManager.getHostConfiguration().getConfigurations().get(WinRmConfiguration.class),
+			telemetryManager.getRequestStats()
+		);
 	}
 
 	@Override

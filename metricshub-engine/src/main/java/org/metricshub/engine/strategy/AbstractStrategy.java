@@ -74,7 +74,6 @@ import org.metricshub.engine.extension.ExtensionManager;
 import org.metricshub.engine.strategy.detection.ConnectorSelection;
 import org.metricshub.engine.strategy.detection.ConnectorTestResult;
 import org.metricshub.engine.strategy.detection.CriterionTestResult;
-import org.metricshub.engine.strategy.source.ISourceProcessor;
 import org.metricshub.engine.strategy.source.SourceProcessor;
 import org.metricshub.engine.strategy.source.SourceResult;
 import org.metricshub.engine.strategy.source.SourceUpdaterProcessor;
@@ -831,7 +830,7 @@ public abstract class AbstractStrategy implements IStrategy {
 	 * @return new {@link SourceResult} instance, a failed one when the source processor gave nothing
 	 */
 	private SourceResult runSource(final String connectorId, final Map<String, String> attributes, final Source source) {
-		final ISourceProcessor sourceProcessor = SourceProcessor.builder()
+		final SourceProcessor sourceProcessor = SourceProcessor.builder()
 			.connectorId(connectorId)
 			.clientsExecutor(clientsExecutor)
 			.telemetryManager(telemetryManager)
@@ -849,20 +848,24 @@ public abstract class AbstractStrategy implements IStrategy {
 				.build()
 		);
 
-		// Process the source to get a source table
-
-		final SourceResult result = source.isForceSerialization()
-			? ForceSerializationHelper.forceSerialization(
-				executable,
-				telemetryManager,
-				connectorId,
-				source,
-				SOURCE,
-				SourceResult.failed(
-					"Not executed: the force serialization lock is not available or an earlier request still runs on the device."
+		// Process the source to get a source table, then close the file transport its entries shared
+		final SourceResult result;
+		try {
+			result = source.isForceSerialization()
+				? ForceSerializationHelper.forceSerialization(
+					executable,
+					telemetryManager,
+					connectorId,
+					source,
+					SOURCE,
+					SourceResult.failed(
+						"Not executed: the force serialization lock is not available or an earlier request still runs on the device."
+					)
 				)
-			)
-			: executable.get();
+				: executable.get();
+		} finally {
+			sourceProcessor.closeFileTransport();
+		}
 		return result != null ? result : SourceResult.failed("The source processor gave no result.");
 	}
 

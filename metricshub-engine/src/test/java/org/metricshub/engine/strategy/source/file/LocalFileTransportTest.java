@@ -12,6 +12,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -116,6 +117,32 @@ class LocalFileTransportTest {
 			assertTrue(entry.creationTime() > 0);
 		} else {
 			assertNull(entry.creationTime());
+		}
+	}
+
+	@Test
+	void hiddenDirectoriesAndReadOnlyFiles() throws IOException {
+		write(".cache/x.log", "1");
+		write("home/x.log", "1");
+		// On Unix, like a shell glob, a wildcard does not match a dot-prefixed directory
+		assertEquals(
+			LocalOsHandler.isWindows() ? Set.of(".cache/x.log", "home/x.log") : Set.of("home/x.log"),
+			names(pattern("*/x.log"), false, 5, null)
+		);
+		assertEquals(Set.of(".cache/x.log"), names(pattern(".*/x.log"), false, 5, null));
+
+		// Read-only: the DOS attribute on Windows, no write permission bit for anyone on Unix
+		final Path file = write("ro.log", "1");
+		final FileQuery query = new FileQuery(FileHelper.parsePathPattern(file.toString(), HOST_TYPE), false, 5, null);
+		if (LocalOsHandler.isWindows()) {
+			Files.setAttribute(file, "dos:readonly", true);
+			assertEquals(Boolean.TRUE, transport.list(query).get(0).readOnly());
+			Files.setAttribute(file, "dos:readonly", false);
+		} else {
+			Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("r--r-----"));
+			assertEquals(Boolean.TRUE, transport.list(query).get(0).readOnly());
+			Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("r--rw----"));
+			assertEquals(Boolean.FALSE, transport.list(query).get(0).readOnly());
 		}
 	}
 
