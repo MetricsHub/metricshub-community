@@ -112,7 +112,11 @@ class FileSourcesRoutingTest {
 	@Test
 	void remoteHostNeedsAnExtension() {
 		final SourceProcessor processor = processor(false);
-		assertTrue(processor.process(ReadFileSource.builder().path("/var/log/app.log").build()).isFailed());
+		assertEquals(
+			"Not executed: no extension for the ReadFileSource source, or no configuration for its protocol on the host." +
+				" listFiles/readFile need SSH or WinRM (or localhost).",
+			processor.process(ReadFileSource.builder().path("/var/log/app.log").build()).getError()
+		);
 		assertTrue(
 			processor.process(ListFilesSource.builder().path(new LinkedHashSet<>(List.of("/var/log/*.log"))).build())
 				.isFailed()

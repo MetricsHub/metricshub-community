@@ -15,8 +15,13 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doCallRealMethod;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.RETURNS_SELF;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.IntNode;
@@ -24,7 +29,9 @@ import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.databind.node.TextNode;
 import java.util.Arrays;
+import java.nio.file.NoSuchFileException;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -51,6 +58,8 @@ import org.metricshub.engine.connector.model.identity.criterion.WmiCriterion;
 import org.metricshub.engine.connector.model.monitor.task.source.CommandLineSource;
 import org.metricshub.engine.connector.model.monitor.task.source.EventLogSource;
 import org.metricshub.engine.connector.model.monitor.task.source.FileSource;
+import org.metricshub.engine.connector.model.monitor.task.source.ListFilesSource;
+import org.metricshub.engine.connector.model.monitor.task.source.ReadFileSource;
 import org.metricshub.engine.connector.model.monitor.task.source.WbemSource;
 import org.metricshub.engine.connector.model.monitor.task.source.WmiSource;
 import org.metricshub.engine.strategy.detection.CriterionTestResult;
@@ -62,6 +71,11 @@ import org.metricshub.engine.telemetry.TelemetryManager;
 import org.metricshub.engine.tool.ToolTable;
 import org.metricshub.extension.win.WinCommandService;
 import org.metricshub.extension.win.detection.WmiDetectionService;
+import org.metricshub.winrm.RemoteDirectoryListing;
+import org.metricshub.winrm.RemoteFile;
+import org.metricshub.winrm.RemoteFileInfo;
+import org.metricshub.winrm.RemoteFileList;
+import org.metricshub.winrm.WinRMClient;
 import org.metricshub.winrm.exceptions.WqlQuerySyntaxException;
 import org.metricshub.winrm.service.client.auth.AuthenticationEnum;
 import org.mockito.InjectMocks;
@@ -246,7 +260,14 @@ class WinRmExtensionTest {
 	@Test
 	void testGetSupportedSources() {
 		assertEquals(
-			Set.of(CommandLineSource.class, WmiSource.class, EventLogSource.class, FileSource.class),
+			Set.of(
+				CommandLineSource.class,
+				WmiSource.class,
+				EventLogSource.class,
+				FileSource.class,
+				ListFilesSource.class,
+				ReadFileSource.class
+			),
 			winRmExtension.getSupportedSources()
 		);
 	}
@@ -262,7 +283,10 @@ class WinRmExtensionTest {
 	@Test
 	void testGetConfigurationToSourceMapping() {
 		assertEquals(
-			Map.of(WinRmConfiguration.class, Set.of(WmiSource.class, EventLogSource.class, FileSource.class)),
+			Map.of(
+				WinRmConfiguration.class,
+				Set.of(WmiSource.class, EventLogSource.class, FileSource.class, ListFilesSource.class, ReadFileSource.class)
+			),
 			winRmExtension.getConfigurationToSourceMapping()
 		);
 	}
@@ -444,6 +468,50 @@ class WinRmExtensionTest {
 				winRmExtension.processSource(wmiSource, CONNECTOR_ID, telemetryManager)
 			);
 		}
+	}
+
+	@Test
+	void testProcessFileSourcesOverOneTransportEach() throws Exception {
+		initWinRm();
+		final WinRMClient client = mock(WinRMClient.class);
+		final RemoteFile directory = mock(RemoteFile.class);
+		final RemoteDirectoryListing listing = mock(RemoteDirectoryListing.class, RETURNS_SELF);
+		final RemoteFileList list = mock(RemoteFileList.class);
+		final RemoteFileInfo info = mock(RemoteFileInfo.class);
+		when(client.file("C:\\logs")).thenReturn(directory);
+		when(directory.list()).thenReturn(listing);
+		doReturn(list).when(listing).execute();
+		when(list.entries()).thenReturn(List.of(info));
+		when(info.path()).thenReturn("C:\\logs\\app.log");
+		when(info.name()).thenReturn("app.log");
+		when(info.size()).thenReturn(3L);
+		doReturn(new WinRmFileTransport(client, HOST_NAME, null), new WinRmFileTransport(client, HOST_NAME, null)).when(
+			winRmRequestExecutorMock
+		).openFileTransport(eq(HOST_NAME), any(WinRmConfiguration.class), any());
+
+		assertEquals(
+			SourceResult.ofTable(List.of(Arrays.asList("C:\\logs\\app.log", "app.log", "3", "", "", "", "false"))),
+			winRmExtension.processSource(
+				ListFilesSource.builder().path(new LinkedHashSet<>(List.of("C:\\logs\\*.log"))).build(),
+				CONNECTOR_ID,
+				telemetryManager
+			)
+		);
+		verify(client).close();
+
+		// A missing file is an empty text
+		final RemoteFile file = mock(RemoteFile.class, RETURNS_SELF);
+		when(client.file("C:\\logs\\gone.log")).thenReturn(file);
+		doThrow(new NoSuchFileException("C:\\logs\\gone.log")).when(file).readRange();
+		assertEquals(
+			SourceResult.ofText(""),
+			winRmExtension.processSource(
+				ReadFileSource.builder().path("C:\\logs\\gone.log").build(),
+				CONNECTOR_ID,
+				telemetryManager
+			)
+		);
+		verify(client, times(2)).close();
 	}
 
 	@Test
