@@ -23,6 +23,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.trilead.ssh2.SFTPException;
 import java.io.IOException;
 import java.io.InterruptedIOException;
 import java.net.SocketTimeoutException;
@@ -144,7 +145,7 @@ class FileSourceProcessorTest {
 	 */
 	private String fileMask(final String directory) throws IOException {
 		final ArgumentCaptor<String> mask = ArgumentCaptor.forClass(String.class);
-		verify(sshClient).listFiles(eq(directory), mask.capture(), eq(false));
+		verify(sshClient).listFiles(eq(directory), mask.capture(), eq(1));
 		return mask.getValue();
 	}
 
@@ -183,7 +184,7 @@ class FileSourceProcessorTest {
 
 	@Test
 	void resolveRemoteFiles_listsTheRootWithAnAnchoredCaseSensitiveFileNameMask() throws Exception {
-		when(sshClient.listFiles(eq("/opt/metricshub/logs"), anyString(), eq(false))).thenReturn(
+		when(sshClient.listFiles(eq("/opt/metricshub/logs"), anyString(), eq(1))).thenReturn(
 			List.of(entry("/opt/metricshub/logs/a.log"), entry("/opt/metricshub/logs/my app;1.log"))
 		);
 
@@ -218,15 +219,15 @@ class FileSourceProcessorTest {
 		when(sshClient.listSubdirectories(eq("/opt/autosys"), anyString())).thenReturn(
 			List.of("/opt/autosys/autouser03", "/opt/autosys/autouser01", "/opt/autosys/autouser02")
 		);
-		when(sshClient.listFiles(eq("/opt/autosys/autouser01/out"), anyString(), eq(false))).thenReturn(
+		when(sshClient.listFiles(eq("/opt/autosys/autouser01/out"), anyString(), eq(1))).thenReturn(
 			List.of(entry("/opt/autosys/autouser01/out/event_demon.PE2"))
 		);
-		when(sshClient.listFiles(eq("/opt/autosys/autouser02/out"), anyString(), eq(false))).thenReturn(
+		when(sshClient.listFiles(eq("/opt/autosys/autouser02/out"), anyString(), eq(1))).thenReturn(
 			List.of(entry("/opt/autosys/autouser02/out/event_demon_XPE2"))
 		);
 		// A matched directory without "out", or one that cannot be read, is skipped
-		when(sshClient.listFiles(eq("/opt/autosys/autouser03/out"), anyString(), eq(false))).thenThrow(
-			new IOException("No such file")
+		when(sshClient.listFiles(eq("/opt/autosys/autouser03/out"), anyString(), eq(1))).thenThrow(
+			mock(SFTPException.class)
 		);
 
 		assertEquals(
@@ -248,7 +249,7 @@ class FileSourceProcessorTest {
 		when(sshClient.listSubdirectories(eq("/"), anyString())).thenReturn(List.of("/opt", "/opt2"));
 		when(sshClient.listSubdirectories(eq("/opt"), anyString())).thenReturn(List.of("/opt/node1"));
 		when(sshClient.listSubdirectories(eq("/opt2"), anyString())).thenReturn(List.of());
-		when(sshClient.listFiles(eq("/opt/node1"), anyString(), eq(false))).thenReturn(List.of(entry("/opt/node1/x.log")));
+		when(sshClient.listFiles(eq("/opt/node1"), anyString(), eq(1))).thenReturn(List.of(entry("/opt/node1/x.log")));
 
 		assertEquals(Set.of("/opt/node1/x.log"), resolve(DeviceKind.LINUX, "/opt*/node?/"));
 
@@ -280,7 +281,7 @@ class FileSourceProcessorTest {
 			List.of("/opt/my app/it's/$x/\"q\"/node1")
 		);
 		when(sshClient.listSubdirectories(eq("/apps"), anyString())).thenReturn(List.of("/apps/node1"));
-		when(sshClient.listFiles(eq("/apps/node1/[prod]"), anyString(), eq(false))).thenReturn(
+		when(sshClient.listFiles(eq("/apps/node1/[prod]"), anyString(), eq(1))).thenReturn(
 			List.of(entry("/apps/node1/[prod]/app.log"))
 		);
 
@@ -314,17 +315,17 @@ class FileSourceProcessorTest {
 
 	@Test
 	void resolveRemoteFiles_windowsPathsGoToTheSftpSubsystemAsSlashDrivePaths() throws Exception {
-		when(sshClient.listFiles(eq("/C:/Program Files/MetricsHub/logs"), anyString(), eq(false))).thenReturn(
+		when(sshClient.listFiles(eq("/C:/Program Files/MetricsHub/logs"), anyString(), eq(1))).thenReturn(
 			List.of(entry("/C:/Program Files/MetricsHub/logs/test.log"))
 		);
 		when(sshClient.listSubdirectories(eq("/D:/Autosys_waae"), anyString())).thenReturn(
 			List.of("/D:/Autosys_waae/AutoUser1")
 		);
-		when(sshClient.listFiles(eq("/D:/Autosys_waae/AutoUser1/out"), anyString(), eq(false))).thenReturn(
+		when(sshClient.listFiles(eq("/D:/Autosys_waae/AutoUser1/out"), anyString(), eq(1))).thenReturn(
 			List.of(entry("/D:/Autosys_waae/AutoUser1/out/event_demon_PE2"))
 		);
 		// A UNC path keeps its double slash: ///server/share is rejected by the Windows OpenSSH SFTP subsystem
-		when(sshClient.listFiles(eq("//server/share/logs"), anyString(), eq(false))).thenReturn(
+		when(sshClient.listFiles(eq("//server/share/logs"), anyString(), eq(1))).thenReturn(
 			List.of(entry("//server/share/logs/unc.log"))
 		);
 
@@ -354,11 +355,11 @@ class FileSourceProcessorTest {
 
 	@Test
 	void resolveRemoteFiles_skipsInvalidPatternsAndRootsThatCannotBeListed() throws Exception {
-		when(sshClient.listFiles(eq("/missing"), anyString(), eq(false))).thenThrow(new IOException("No such file"));
-		when(sshClient.listFiles(eq("/opt"), anyString(), eq(false))).thenReturn(List.of(entry("/opt/a.log")));
+		when(sshClient.listFiles(eq("/missing"), anyString(), eq(1))).thenThrow(new IOException("No such file"));
+		when(sshClient.listFiles(eq("/opt"), anyString(), eq(1))).thenReturn(List.of(entry("/opt/a.log")));
 
 		assertEquals(Set.of("/opt/a.log"), resolve(DeviceKind.LINUX, "/missing/*.log", "relative/path.log", "/opt/*.log"));
-		verify(sshClient, times(2)).listFiles(anyString(), anyString(), eq(false));
+		verify(sshClient, times(2)).listFiles(anyString(), anyString(), eq(1));
 		// The invalid pattern sends nothing; the root that cannot be listed is a failed request
 		assertEquals(sshCounts(1, 0, 1), requestStats.snapshot());
 	}
@@ -366,19 +367,19 @@ class FileSourceProcessorTest {
 	@Test
 	void resolveRemoteFiles_recordsTheSubdirectoriesThatCannotBeListed() throws Exception {
 		when(sshClient.listSubdirectories(eq("/data"), anyString())).thenReturn(List.of("/data/a", "/data/b"));
-		when(sshClient.listFiles(eq("/data/a"), anyString(), eq(false))).thenThrow(new IOException("Permission denied"));
-		when(sshClient.listFiles(eq("/data/b"), anyString(), eq(false))).thenReturn(List.of(entry("/data/b/x.log")));
+		when(sshClient.listFiles(eq("/data/a"), anyString(), eq(1))).thenThrow(mock(SFTPException.class));
+		when(sshClient.listFiles(eq("/data/b"), anyString(), eq(1))).thenReturn(List.of(entry("/data/b/x.log")));
 
-		// The directory that cannot be listed is skipped, as before
+		// The directory the host refuses to list is skipped, and its request completed
 		assertEquals(Set.of("/data/b/x.log"), resolve(DeviceKind.LINUX, "/data/*/*.log"));
-		assertEquals(sshCounts(2, 0, 1), requestStats.snapshot());
+		assertEquals(sshCounts(3, 0, 0), requestStats.snapshot());
 	}
 
 	@Test
 	void resolveRemoteFiles_windowsLiteralFileNameKeepsItsConfiguredCase() throws Exception {
 		final RemoteFilesRequestExecutor operations = remoteFileOperations(DeviceKind.WINDOWS);
 		// The host reports the name as stored on disk
-		when(sshClient.listFiles(eq("/C:/Logs"), anyString(), eq(false))).thenReturn(
+		when(sshClient.listFiles(eq("/C:/Logs"), anyString(), eq(1))).thenReturn(
 			List.of(new FileEntry("/C:/Logs/app.log", 42, 1))
 		);
 
@@ -410,7 +411,7 @@ class FileSourceProcessorTest {
 	@Test
 	void remoteFileOperations_translateWindowsPathsAndReuseListedSizes() throws Exception {
 		final RemoteFilesRequestExecutor operations = remoteFileOperations(DeviceKind.WINDOWS);
-		when(sshClient.listFiles(eq("/C:/logs"), anyString(), eq(false))).thenReturn(
+		when(sshClient.listFiles(eq("/C:/logs"), anyString(), eq(1))).thenReturn(
 			List.of(new FileEntry("/C:/logs/listed.log", 42, 1))
 		);
 		operations.resolve(FileHelper.parsePathPattern("C:\\logs\\*.log", DeviceKind.WINDOWS));
@@ -643,7 +644,7 @@ class FileSourceProcessorTest {
 		final String newContent = "Initial file content\nNew content added";
 
 		authenticate();
-		when(sshClient.listFiles(eq("/C:/Program Files/MetricsHub/logs"), anyString(), eq(false))).thenReturn(
+		when(sshClient.listFiles(eq("/C:/Program Files/MetricsHub/logs"), anyString(), eq(1))).thenReturn(
 			List.of(entry(sftpPath))
 		);
 		when(sshClient.readFile(sftpPath, null, null)).thenReturn(initialContent, newContent);
@@ -682,7 +683,7 @@ class FileSourceProcessorTest {
 		final long newFileSize = initialFileSize + newContent.length();
 
 		authenticate();
-		when(sshClient.listFiles(eq("/C:/Program Files/MetricsHub/logs"), anyString(), eq(false))).thenReturn(
+		when(sshClient.listFiles(eq("/C:/Program Files/MetricsHub/logs"), anyString(), eq(1))).thenReturn(
 			List.of(new FileEntry(sftpPath, initialFileSize, 1)),
 			List.of(new FileEntry(sftpPath, newFileSize, 2))
 		);
@@ -726,9 +727,7 @@ class FileSourceProcessorTest {
 		final String newContent = "Initial log content\nLine 2\nNew content added";
 
 		authenticate();
-		when(sshClient.listFiles(eq("/opt/metricshub/logs"), anyString(), eq(false))).thenReturn(
-			List.of(entry(resolvedPath))
-		);
+		when(sshClient.listFiles(eq("/opt/metricshub/logs"), anyString(), eq(1))).thenReturn(List.of(entry(resolvedPath)));
 		when(sshClient.readFile(resolvedPath, null, null)).thenReturn(initialContent, newContent);
 
 		final FileSourceProcessor processor = new TestableFileSourceProcessor(sshClient);
@@ -766,7 +765,7 @@ class FileSourceProcessorTest {
 		final long newFileSize = initialFileSize + newContent.length();
 
 		authenticate();
-		when(sshClient.listFiles(eq("/opt/metricshub/logs"), anyString(), eq(false))).thenReturn(
+		when(sshClient.listFiles(eq("/opt/metricshub/logs"), anyString(), eq(1))).thenReturn(
 			List.of(new FileEntry(resolvedPath, initialFileSize, 1)),
 			List.of(new FileEntry(resolvedPath, newFileSize, 2))
 		);
@@ -814,7 +813,7 @@ class FileSourceProcessorTest {
 
 		assertTrue((result).isFailed());
 		verify(sshClient).close();
-		verify(sshClient, never()).listFiles(anyString(), any(), eq(false));
+		verify(sshClient, never()).listFiles(anyString(), any(), eq(1));
 		assertEquals(sshCounts(0, 0, 1), telemetryManager.getRequestStats().snapshot());
 	}
 
@@ -855,7 +854,7 @@ class FileSourceProcessorTest {
 			.setHostname("ssh-host");
 
 		authenticate();
-		when(sshClient.listFiles(eq("/opt/metricshub/logs"), anyString(), eq(false))).thenReturn(
+		when(sshClient.listFiles(eq("/opt/metricshub/logs"), anyString(), eq(1))).thenReturn(
 			List.of(entry("/opt/metricshub/logs/ok.log"), entry("/opt/metricshub/logs/ko.log"))
 		);
 		when(sshClient.readFile("/opt/metricshub/logs/ok.log", null, null)).thenReturn("ok");

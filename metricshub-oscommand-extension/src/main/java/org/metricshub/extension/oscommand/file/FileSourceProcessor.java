@@ -39,12 +39,16 @@ import org.metricshub.engine.connector.model.common.DeviceKind;
 import org.metricshub.engine.connector.model.common.FileOperations;
 import org.metricshub.engine.connector.model.monitor.task.source.FileSource;
 import org.metricshub.engine.connector.model.monitor.task.source.FileSourceProcessingMode;
+import org.metricshub.engine.connector.model.monitor.task.source.ListFilesSource;
+import org.metricshub.engine.connector.model.monitor.task.source.ReadFileSource;
+import org.metricshub.engine.connector.model.monitor.task.source.Source;
 import org.metricshub.engine.strategy.source.FileSourceProcessingResult;
 import org.metricshub.engine.strategy.source.SourceResult;
+import org.metricshub.engine.strategy.source.file.FileSourceRunner;
 import org.metricshub.engine.telemetry.RequestStats;
 import org.metricshub.engine.telemetry.TelemetryManager;
+import org.metricshub.extension.oscommand.OsCommandRequestExecutor;
 import org.metricshub.extension.oscommand.SshConfiguration;
-import org.metricshub.ssh.SshClient;
 
 /**
  * Processor for file sources that handles both local and remote file reading operations.
@@ -52,6 +56,40 @@ import org.metricshub.ssh.SshClient;
  */
 @Slf4j
 public class FileSourceProcessor {
+
+	/**
+	 * Runs a <code>listFiles</code> or <code>readFile</code> source over one SSH connection (SFTP), closed at the end.
+	 *
+	 * @param source           The {@link ListFilesSource} or {@link ReadFileSource}
+	 * @param connectorId      The connector identifier, whose namespace keeps the <code>readFile</code> cursors
+	 * @param telemetryManager The telemetry manager of the host
+	 * @return the result of the source, a failure when the SSH connection cannot be established
+	 */
+	public SourceResult processOverSftp(
+		final Source source,
+		final String connectorId,
+		final TelemetryManager telemetryManager
+	) {
+		final String hostname = telemetryManager.getHostname(List.of(SshConfiguration.class));
+		final DeviceKind hostType = telemetryManager.getHostConfiguration().getHostType();
+		final Long strategyTime = telemetryManager.getStrategyTime();
+		final long time = strategyTime != null ? strategyTime : System.currentTimeMillis();
+		try (RemoteFilesRequestExecutor transport = createRemoteFileOperations(hostname, telemetryManager)) {
+			if (transport == null) {
+				return SourceResult.failed("Source %s: no SSH connection to %s.".formatted(source.getKey(), hostname));
+			}
+			return source instanceof ReadFileSource readFileSource
+				? FileSourceRunner.readFile(
+					readFileSource,
+					transport,
+					hostType,
+					telemetryManager.getHostProperties().getConnectorNamespace(connectorId),
+					time,
+					hostname
+				)
+				: FileSourceRunner.listFiles((ListFilesSource) source, transport, hostType, time, hostname);
+		}
+	}
 
 	/**
 	 * Processes a file source by reading files either locally or remotely based on the host configuration.
@@ -358,7 +396,12 @@ public class FileSourceProcessor {
 		final DeviceKind deviceKind,
 		final RequestStats requestStats
 	) {
-		return new RemoteFilesRequestExecutor(new SshClient(hostname), sshConfiguration, deviceKind, requestStats);
+		return new RemoteFilesRequestExecutor(
+			OsCommandRequestExecutor.createSshClientInstance(hostname),
+			sshConfiguration,
+			deviceKind,
+			requestStats
+		);
 	}
 
 	/**

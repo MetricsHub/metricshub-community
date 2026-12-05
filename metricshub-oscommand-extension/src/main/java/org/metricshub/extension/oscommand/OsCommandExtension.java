@@ -40,6 +40,8 @@ import org.metricshub.engine.connector.model.identity.criterion.CommandLineCrite
 import org.metricshub.engine.connector.model.identity.criterion.Criterion;
 import org.metricshub.engine.connector.model.monitor.task.source.CommandLineSource;
 import org.metricshub.engine.connector.model.monitor.task.source.FileSource;
+import org.metricshub.engine.connector.model.monitor.task.source.ListFilesSource;
+import org.metricshub.engine.connector.model.monitor.task.source.ReadFileSource;
 import org.metricshub.engine.connector.model.monitor.task.source.Source;
 import org.metricshub.engine.extension.IProtocolExtension;
 import org.metricshub.engine.strategy.detection.CriterionTestResult;
@@ -115,13 +117,16 @@ public class OsCommandExtension implements IProtocolExtension {
 
 	@Override
 	public Set<Class<? extends Source>> getSupportedSources() {
-		return Set.of(CommandLineSource.class, FileSource.class);
+		return Set.of(CommandLineSource.class, FileSource.class, ListFilesSource.class, ReadFileSource.class);
 	}
 
 	@Override
 	public Map<Class<? extends IConfiguration>, Set<Class<? extends Source>>> getConfigurationToSourceMapping() {
 		return Map.ofEntries(
-			Map.entry(SshConfiguration.class, Set.of(CommandLineSource.class, FileSource.class)),
+			Map.entry(
+				SshConfiguration.class,
+				Set.of(CommandLineSource.class, FileSource.class, ListFilesSource.class, ReadFileSource.class)
+			),
 			Map.entry(OsCommandConfiguration.class, Set.of(CommandLineSource.class, FileSource.class))
 		);
 	}
@@ -184,6 +189,8 @@ public class OsCommandExtension implements IProtocolExtension {
 	public SourceResult processSource(Source source, String connectorId, TelemetryManager telemetryManager) {
 		if (source instanceof CommandLineSource commandLineSource) {
 			return new CommandLineSourceProcessor(osCommandService).process(commandLineSource, connectorId, telemetryManager);
+		} else if (source instanceof ListFilesSource || source instanceof ReadFileSource) {
+			return new FileSourceProcessor().processOverSftp(source, connectorId, telemetryManager);
 		} else if (source instanceof FileSource fileSource) {
 			return new FileSourceProcessor().process(fileSource, connectorId, telemetryManager);
 		}
