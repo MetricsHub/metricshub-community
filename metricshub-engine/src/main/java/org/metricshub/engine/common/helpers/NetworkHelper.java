@@ -72,6 +72,27 @@ public class NetworkHelper {
 	private NetworkHelper() {}
 
 	/**
+	 * Holds the canonical name of the local host, resolved on first use only: the reverse lookup behind it can take
+	 * seconds (several on Windows), and the name does not change while the agent runs.
+	 */
+	private static final class LocalCanonicalHostname {
+
+		private static final String VALUE = StringHelper.getValue(
+			() -> InetAddress.getLocalHost().getCanonicalHostName(),
+			"unknown"
+		);
+	}
+
+	/**
+	 * Get the canonical (fully qualified) name of the local host, resolved once per JVM.
+	 *
+	 * @return The canonical name of the local host, or "unknown" if it cannot be resolved.
+	 */
+	public static String getLocalCanonicalHostname() {
+		return LocalCanonicalHostname.VALUE;
+	}
+
+	/**
 	 * Read the Linux kernel hostname.
 	 *
 	 * @return the kernel hostname, or an empty {@link Optional} when not on Linux or unreadable
