@@ -42,6 +42,8 @@ import org.metricshub.engine.connector.model.common.DeviceKind;
 import org.metricshub.engine.connector.model.identity.criterion.CommandLineCriterion;
 import org.metricshub.engine.connector.model.monitor.task.source.CommandLineSource;
 import org.metricshub.engine.connector.model.monitor.task.source.FileSource;
+import org.metricshub.engine.connector.model.monitor.task.source.ListFilesSource;
+import org.metricshub.engine.connector.model.monitor.task.source.ReadFileSource;
 import org.metricshub.engine.strategy.detection.CriterionTestResult;
 import org.metricshub.engine.strategy.source.SourceResult;
 import org.metricshub.engine.strategy.utils.OsCommandResult;
@@ -121,6 +123,9 @@ class OsCommandExtensionTest {
 		assertTrue(mapping.get(SshConfiguration.class).contains(FileSource.class));
 		assertTrue(mapping.get(OsCommandConfiguration.class).contains(CommandLineSource.class));
 		assertTrue(mapping.get(OsCommandConfiguration.class).contains(FileSource.class));
+		// listFiles and readFile run over SFTP; localhost is served by the engine
+		assertTrue(mapping.get(SshConfiguration.class).containsAll(Set.of(ListFilesSource.class, ReadFileSource.class)));
+		assertFalse(mapping.get(OsCommandConfiguration.class).contains(ListFilesSource.class));
 	}
 
 	@Test

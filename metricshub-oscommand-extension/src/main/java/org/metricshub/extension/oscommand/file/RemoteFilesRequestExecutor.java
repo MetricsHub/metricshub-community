@@ -21,16 +21,21 @@ package org.metricshub.extension.oscommand.file;
  * ╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱
  */
 
+import com.trilead.ssh2.SFTPException;
 import java.io.File;
 import java.io.IOException;
 import java.io.InterruptedIOException;
+import java.nio.file.NoSuchFileException;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
+import java.util.function.BiConsumer;
 import java.util.regex.Pattern;
 import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
@@ -40,6 +45,10 @@ import org.metricshub.engine.common.helpers.FileHelper.PathPattern;
 import org.metricshub.engine.common.helpers.ThreadHelper;
 import org.metricshub.engine.connector.model.common.DeviceKind;
 import org.metricshub.engine.connector.model.common.FileOperations;
+import org.metricshub.engine.strategy.source.file.FileEntry;
+import org.metricshub.engine.strategy.source.file.FileQuery;
+import org.metricshub.engine.strategy.source.file.FileTransport;
+import org.metricshub.engine.strategy.source.file.ReadResult;
 import org.metricshub.engine.telemetry.RequestOutcome;
 import org.metricshub.engine.telemetry.RequestStats;
 import org.metricshub.extension.oscommand.OsCommandExtension;
@@ -47,18 +56,17 @@ import org.metricshub.extension.oscommand.OsCommandRequestExecutor;
 import org.metricshub.extension.oscommand.OsCommandService;
 import org.metricshub.extension.oscommand.SshConfiguration;
 import org.metricshub.ssh.SshClient;
-import org.metricshub.ssh.SshClient.FileEntry;
 
 /**
  * Remote file access over the SFTP subsystem of an SSH connection: sizes, byte ranges and whole files are read through
  * ssh-java, and path patterns are resolved with SFTP directory listings, without running any command on the host.
  * Windows paths ({@code C:\logs\app.log}, {@code \\server\share\app.log}) are translated to the form of the OpenSSH
  * SFTP subsystem ({@code /C:/logs/app.log}, {@code //server/share/app.log}). One instance serves a whole file source
- * poll; {@link #close()} releases the connection.
+ * poll, over one SFTP channel; {@link #close()} releases the connection.
  */
 @Slf4j
 @RequiredArgsConstructor
-public class RemoteFilesRequestExecutor implements FileOperations {
+public class RemoteFilesRequestExecutor implements FileOperations, FileTransport {
 
 	// A UNC path in the form of the Windows OpenSSH SFTP subsystem: //server/share
 	private static final String UNC_SFTP_PREFIX = "//";
@@ -78,7 +86,7 @@ public class RemoteFilesRequestExecutor implements FileOperations {
 	private final RequestStats requestStats;
 
 	// Files listed by resolve(), by absolute path: their size spares an SFTP stat in getFileSize()
-	private final Map<String, FileEntry> listedFiles = new HashMap<>();
+	private final Map<String, SshClient.FileEntry> listedFiles = new HashMap<>();
 
 	/**
 	 * A request sent through the SFTP subsystem.
@@ -232,16 +240,89 @@ public class RemoteFilesRequestExecutor implements FileOperations {
 	 * wildcard directory segment lists the subdirectories of the directories matched so far, and the last segment lists
 	 * their files. Symbolic links are followed. {@code *} and {@code ?} match within a single segment; on a Unix host,
 	 * names are case-sensitive and a wildcard directory segment does not match dot-prefixed directories, like a shell
-	 * glob. A matched directory that cannot be listed is skipped.
+	 * glob. A directory that cannot be listed is skipped.
 	 *
 	 * @param pattern the parsed path pattern
 	 * @return the absolute paths of the matching files, empty when nothing matches
-	 * @throws IOException when the root of the pattern cannot be listed
+	 * @throws IOException when the SFTP subsystem cannot be reached
 	 */
 	public Set<String> resolve(final PathPattern pattern) throws IOException {
 		final Set<String> resolved = new HashSet<>();
-		collectMatchingFiles(toSftpPath(pattern.root()), pattern.segments(), 0, resolved);
+		collect(toSftpPath(pattern.root()), pattern.segments(), 0, 1, (path, entry) -> {
+			listedFiles.put(path, entry);
+			resolved.add(path);
+		});
 		return resolved;
+	}
+
+	/**
+	 * Lists the regular files matching a query, resolved like {@link #resolve(PathPattern)}; with
+	 * {@link FileQuery#recursive()}, the last segment matches files down to {@link FileQuery#maxDepth()} levels below its
+	 * directory, never through a link to a directory (a wildcard directory segment still matches links to directories).
+	 * SFTP has no creation time.
+	 */
+	@Override
+	public List<FileEntry> list(final FileQuery query) throws IOException {
+		final List<FileEntry> files = new ArrayList<>();
+		final Long since = query.modifiedSince();
+		collect(
+			toSftpPath(query.pattern().root()),
+			query.pattern().segments(),
+			0,
+			query.recursive() ? query.maxDepth() : 1,
+			(path, entry) -> {
+				if (since == null || entry.mtime >= since) {
+					files.add(
+						new FileEntry(
+							path,
+							path.substring(path.lastIndexOf(isWindows() ? FileHelper.BACKSLASH : FileHelper.SLASH) + 1),
+							entry.size,
+							entry.mtime,
+							entry.atime > 0 ? entry.atime : null,
+							null,
+							entry.permissions >= 0 ? (entry.permissions & 0222) == 0 : null
+						)
+					);
+				}
+			}
+		);
+		return files;
+	}
+
+	/**
+	 * Reads a byte range of a file through SFTP.
+	 */
+	@Override
+	public Optional<ReadResult> read(final String path, final long offset, final int length) throws IOException {
+		final String sftpPath = toSftpPath(path);
+		// A missing file is an answer of the host: the request completed
+		final SshClient.ReadResult result = send(() -> {
+			try {
+				return sshClient.readBytes(sftpPath, offset, length);
+			} catch (NoSuchFileException e) {
+				return null;
+			}
+		});
+		return Optional.ofNullable(result).map(read -> new ReadResult(read.bytes, read.size));
+	}
+
+	/**
+	 * Lists a directory through SFTP: a directory the host cannot list (missing, denied) has no entry.
+	 *
+	 * @param <T>     The type of the entries.
+	 * @param listing The SFTP listing request.
+	 * @return The entries.
+	 * @throws IOException When the SFTP subsystem cannot be reached.
+	 */
+	private <T> List<T> listing(final SftpRequest<List<T>> listing) throws IOException {
+		return send(() -> {
+			try {
+				return listing.send();
+			} catch (SFTPException e) {
+				log.debug("Hostname {} - Unable to list a directory: {}", sshConfiguration.getHostname(), e.getMessage());
+				return List.of();
+			}
+		});
 	}
 
 	/**
@@ -251,46 +332,36 @@ public class RemoteFilesRequestExecutor implements FileOperations {
 	 * @param directory the SFTP path of the directory to list
 	 * @param segments  all pattern segments
 	 * @param index     index of the segment to match in {@code directory}
-	 * @param resolved  accumulator of the resolved absolute file paths
-	 * @throws IOException when {@code directory} cannot be listed
+	 * @param maxDepth  levels the last segment is matched in: 1 for the files of its directory only
+	 * @param sink      receives the absolute path of the host and the SFTP entry of each matching file
+	 * @throws IOException when the SFTP subsystem cannot be reached
 	 */
-	private void collectMatchingFiles(
+	private void collect(
 		final String directory,
 		final List<String> segments,
 		final int index,
-		final Set<String> resolved
+		final int maxDepth,
+		final BiConsumer<String, SshClient.FileEntry> sink
 	) throws IOException {
 		final String segment = segments.get(index);
 
 		if (index == segments.size() - 1) {
-			final boolean literal = !FileHelper.containsWildcard(segment);
+			// A literal file name keeps its configured case, which a Windows listing may not report
+			final String literal = FileHelper.containsWildcard(segment) || maxDepth > 1 ? null : join(directory, segment);
 			final String fileRegex = nameRegex(segment, false);
-			for (final FileEntry entry : send(() -> sshClient.listFiles(directory, fileRegex, false))) {
-				// A literal file name keeps its configured case, which a Windows listing may not report
-				final String path = fromSftpPath(literal ? join(directory, segment) : entry.path);
-				listedFiles.put(path, entry);
-				resolved.add(path);
+			for (final SshClient.FileEntry entry : listing(() -> sshClient.listFiles(directory, fileRegex, maxDepth))) {
+				sink.accept(fromSftpPath(literal != null ? literal : entry.path), entry);
 			}
 			return;
 		}
 
-		// A literal segment needs no listing: a missing directory fails when it is listed itself
+		// A literal segment needs no listing: a missing directory has no entry when it is listed itself
 		final List<String> subdirectories = FileHelper.containsWildcard(segment)
-			? send(() -> sshClient.listSubdirectories(directory, nameRegex(segment, true)))
+			? listing(() -> sshClient.listSubdirectories(directory, nameRegex(segment, true)))
 			: List.of(join(directory, segment));
 
 		for (final String subdirectory : subdirectories) {
-			try {
-				collectMatchingFiles(subdirectory, segments, index + 1, resolved);
-			} catch (IOException e) {
-				// One matched directory cannot be listed: skip it and keep scanning its siblings
-				log.debug(
-					"Hostname {} - Unable to scan directory {}: {}",
-					sshConfiguration.getHostname(),
-					subdirectory,
-					e.getMessage()
-				);
-			}
+			collect(subdirectory, segments, index + 1, maxDepth, sink);
 		}
 	}
 
@@ -372,7 +443,7 @@ public class RemoteFilesRequestExecutor implements FileOperations {
 
 	@Override
 	public Long getFileSize(final String path) {
-		final FileEntry listed = listedFiles.get(path);
+		final SshClient.FileEntry listed = listedFiles.get(path);
 		if (listed != null) {
 			return listed.size;
 		}
