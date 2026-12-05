@@ -105,16 +105,22 @@ public class WinRmFileTransport implements FileTransport {
 		}
 		final String rootPrefix = rootPrefix(pattern);
 		try {
-			return WinRmRequestExecutor.executeRecorded(listing::execute, requestStats)
-				.entries()
+			return WinRmRequestExecutor.executeRecorded(() -> {
+				try {
+					return listing.execute().entries();
+				} catch (WinRMClientException e) {
+					// A missing directory has no file: the listing is recorded as completed
+					if (mayBeMissing(e) && !isDirectory(pattern.root())) {
+						return List.<RemoteFileInfo>of();
+					}
+					throw e;
+				}
+			}, requestStats)
 				.stream()
 				.filter(entry -> matches(rootPrefix, globs, query.recursive(), entry.path()))
 				.map(WinRmFileTransport::toFileEntry)
 				.toList();
 		} catch (WinRMClientException e) {
-			if (mayBeMissing(e) && !isDirectory(pattern.root())) {
-				return List.of();
-			}
 			throw new IOException("Failed to list %s on %s".formatted(pattern.fullPattern(), hostname), e);
 		}
 	}
@@ -144,16 +150,12 @@ public class WinRmFileTransport implements FileTransport {
 	 *
 	 * @param path The path
 	 * @return whether the path exists and is a directory
-	 * @throws IOException When the host cannot tell
+	 * @throws WinRMClientException When the host cannot tell
 	 */
-	private boolean isDirectory(final String path) throws IOException {
-		try {
-			return WinRmRequestExecutor.executeRecorded(client.file(path)::info, requestStats)
-				.map(RemoteFileInfo::isDirectory)
-				.orElse(false);
-		} catch (WinRMClientException e) {
-			throw new IOException("Failed to get the properties of %s on %s".formatted(path, hostname), e);
-		}
+	private boolean isDirectory(final String path) {
+		return WinRmRequestExecutor.executeRecorded(client.file(path)::info, requestStats)
+			.map(RemoteFileInfo::isDirectory)
+			.orElse(false);
 	}
 
 	/**

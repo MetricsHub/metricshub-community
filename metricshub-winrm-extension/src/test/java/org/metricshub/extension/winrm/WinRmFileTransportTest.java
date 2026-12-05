@@ -50,6 +50,8 @@ import org.metricshub.engine.connector.model.common.DeviceKind;
 import org.metricshub.engine.strategy.source.file.FileEntry;
 import org.metricshub.engine.strategy.source.file.FileQuery;
 import org.metricshub.engine.strategy.source.file.ReadResult;
+import org.metricshub.engine.telemetry.RequestOutcome;
+import org.metricshub.engine.telemetry.RequestStats;
 import org.metricshub.winrm.RemoteDirectoryListing;
 import org.metricshub.winrm.RemoteFile;
 import org.metricshub.winrm.RemoteFileInfo;
@@ -169,11 +171,15 @@ class WinRmFileTransportTest {
 		final RemoteDirectoryListing listing = listing(client, "C:\\logs");
 		doThrow(new WinRMClientException("Remote path not found")).when(listing).execute();
 		final RemoteFile directory = client.file("C:\\logs");
-		final WinRmFileTransport transport = new WinRmFileTransport(client, "host", null);
+		final RequestStats stats = new RequestStats();
+		final WinRmFileTransport transport = new WinRmFileTransport(client, "host", stats);
 		final FileQuery query = query("C:\\logs\\*.log", false, 1, null);
 
+		// A missing directory: the listing and the question that follows it both completed
 		when(directory.info()).thenReturn(Optional.empty());
 		assertEquals(List.of(), transport.list(query));
+		assertEquals(2L, stats.snapshot().get(WinRmExtension.IDENTIFIER).get(RequestOutcome.COMPLETED));
+		assertEquals(0L, stats.snapshot().get(WinRmExtension.IDENTIFIER).get(RequestOutcome.FAILED));
 
 		final RemoteFileInfo info = mock(RemoteFileInfo.class);
 		when(info.isDirectory()).thenReturn(true);
@@ -181,6 +187,7 @@ class WinRmFileTransportTest {
 		final IOException e = assertThrows(IOException.class, () -> transport.list(query));
 		assertEquals("Failed to list C:\\logs\\*.log on host", e.getMessage());
 		verify(directory, times(2)).info();
+		assertEquals(1L, stats.snapshot().get(WinRmExtension.IDENTIFIER).get(RequestOutcome.FAILED));
 
 		// A timeout, an authentication or a connection failure fails at once, without asking whether the directory exists
 		doThrow(new WinRMTimeoutException("timed out", null)).when(listing).execute();

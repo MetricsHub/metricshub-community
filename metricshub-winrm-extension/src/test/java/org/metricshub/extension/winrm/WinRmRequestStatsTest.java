@@ -366,7 +366,7 @@ class WinRmRequestStatsTest {
 		assertThrows(IOException.class, () -> transport.read(PATH, 0, 10));
 		assertEquals(List.of(1L, 1L, 1L), winRmCounts(requestStats));
 
-		// A failed listing, then the properties of its directory: missing, so no file
+		// A failed listing, then the properties of its directory: missing, so no file, and both requests completed
 		when(client.file("C:\\logs").list().filesOnly().glob("*.log").maxDepth(1).execute()).thenThrow(
 			new WinRMClientException("Not found")
 		);
@@ -375,7 +375,7 @@ class WinRmRequestStatsTest {
 			List.of(),
 			transport.list(new FileQuery(FileHelper.parsePathPattern("C:\\logs\\*.log", DeviceKind.WINDOWS), false, 1, null))
 		);
-		assertEquals(List.of(2L, 1L, 2L), winRmCounts(requestStats));
+		assertEquals(List.of(3L, 1L, 1L), winRmCounts(requestStats));
 	}
 
 	@Test
