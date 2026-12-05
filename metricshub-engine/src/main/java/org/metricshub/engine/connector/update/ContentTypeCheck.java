@@ -48,6 +48,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import lombok.extern.slf4j.Slf4j;
+import org.metricshub.engine.awk.MappingExpression;
 import org.metricshub.engine.common.helpers.JsonHelper;
 import org.metricshub.engine.connector.model.Connector;
 import org.metricshub.engine.connector.model.ContentTypeFinding;
@@ -536,7 +537,13 @@ public class ContentTypeCheck {
 		} else if (!simple && task.getMapping().getSource() == null) {
 			add(NONE, location, Rule.TABLE_MAPPING_WITHOUT_SOURCE, "a source", NONE);
 		}
+		// The expressions (= ...) are compiled now, at load, not when a job first evaluates them
+		task.getMapping().getCompiled();
 		walk(toTree(task.getMapping()), "", (field, value) -> {
+			// An expression is AWK: no reference, and a "$1" may be in a string literal
+			if (isSectionField(field) && MappingExpression.isExpression(value)) {
+				return;
+			}
 			// What the mapping reads as a column: $0 too, anywhere
 			if (simple && readsColumn(value)) {
 				add(NONE, location + "." + field, Rule.COLUMN_IN_SIMPLE_MAPPING, "a constant or a text source", "a column");
@@ -560,6 +567,17 @@ public class ContentTypeCheck {
 				}
 			}
 		});
+	}
+
+	/**
+	 * @return whether the field of the mapping is a value of a section: attributes, metrics, conditionalCollection,
+	 *         legacyTextParameters
+	 */
+	private static boolean isSectionField(final String field) {
+		return (field.startsWith("attributes.") ||
+			field.startsWith("metrics.") ||
+			field.startsWith("conditionalCollection.") ||
+			field.startsWith("legacyTextParameters."));
 	}
 
 	/**

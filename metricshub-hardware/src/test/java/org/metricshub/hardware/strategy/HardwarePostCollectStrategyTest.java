@@ -23,6 +23,7 @@ import org.metricshub.engine.connector.model.common.DeviceKind;
 import org.metricshub.engine.connector.model.identity.ConnectorIdentity;
 import org.metricshub.engine.connector.model.identity.Detection;
 import org.metricshub.engine.extension.ExtensionManager;
+import org.metricshub.engine.telemetry.MetricFactory;
 import org.metricshub.engine.telemetry.Monitor;
 import org.metricshub.engine.telemetry.MonitorFactory;
 import org.metricshub.engine.telemetry.TelemetryManager;
@@ -117,5 +118,55 @@ class HardwarePostCollectStrategyTest {
 
 		// Make sure the presentMetric hasn't been updated
 		assertFalse(presentMetric.isUpdated());
+	}
+
+	@Test
+	void testRunComputesPowerSupplyUtilization() {
+		final ConnectorStore connectorStore = new ConnectorStore();
+		final Connector connector = new Connector();
+		connector.setConnectorIdentity(
+			ConnectorIdentity.builder()
+				.detection(Detection.builder().tags(Set.of("hardware")).appliesTo(Set.of(DeviceKind.WINDOWS)).build())
+				.build()
+		);
+		connectorStore.setStore(Map.of(CONNECTOR, connector));
+		final TelemetryManager telemetryManager = TelemetryManager.builder()
+			.hostConfiguration(HostConfiguration.builder().hostId(HOST_NAME).hostname(HOST_NAME).sequential(false).build())
+			.connectorStore(connectorStore)
+			.build();
+		StrategyTestHelper.setConnectorStatusInNamespace(true, CONNECTOR, telemetryManager);
+		final ClientsExecutor clientsExecutor = new ClientsExecutor(telemetryManager);
+		final ExtensionManager extensionManager = ExtensionManager.builder().build();
+
+		final Monitor monitor = MonitorFactory.builder()
+			.attributes(new HashMap<>(Map.of(MONITOR_ATTRIBUTE_ID, "ps")))
+			.discoveryTime(0L)
+			.connectorId(CONNECTOR)
+			.telemetryManager(telemetryManager)
+			.monitorType("power_supply")
+			.keys(DEFAULT_KEYS)
+			.build()
+			.createOrUpdateMonitor();
+		final MetricFactory metricFactory = new MetricFactory(HOST_NAME, connectorStore);
+		metricFactory.collectNumberMetric(monitor, "hw.power_supply.limit", 400.0, 0L);
+
+		// Usage collected now, no utilization: usage / limit
+		metricFactory.collectNumberMetric(monitor, "hw.power_supply.usage", 100.0, 60_000L);
+		new HardwarePostCollectStrategy(telemetryManager, 60_000L, clientsExecutor, extensionManager).run();
+		assertEquals(0.25, utilization(monitor).getValue());
+
+		// A utilization collected by the connector is kept
+		metricFactory.collectNumberMetric(monitor, "hw.power_supply.usage", 200.0, 120_000L);
+		metricFactory.collectNumberMetric(monitor, "hw.power_supply.utilization", 0.9, 120_000L);
+		new HardwarePostCollectStrategy(telemetryManager, 120_000L, clientsExecutor, extensionManager).run();
+		assertEquals(0.9, utilization(monitor).getValue());
+
+		// No usage collected now: no utilization
+		new HardwarePostCollectStrategy(telemetryManager, 180_000L, clientsExecutor, extensionManager).run();
+		assertEquals(120_000L, utilization(monitor).getCollectTime());
+	}
+
+	private static NumberMetric utilization(final Monitor monitor) {
+		return monitor.getMetric("hw.power_supply.utilization", NumberMetric.class);
 	}
 }
