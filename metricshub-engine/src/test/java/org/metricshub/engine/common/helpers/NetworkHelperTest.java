@@ -50,6 +50,18 @@ class NetworkHelperTest {
 	}
 
 	@Test
+	void testGetLocalCanonicalHostnameResolvesOnce() throws Exception {
+		final String hostname = NetworkHelper.getLocalCanonicalHostname();
+		assertEquals(InetAddress.getLocalHost().getCanonicalHostName(), hostname);
+
+		// No new lookup: the name was resolved by the first call
+		try (MockedStatic<InetAddress> inetAddressMock = mockStatic(InetAddress.class)) {
+			assertEquals(hostname, NetworkHelper.getLocalCanonicalHostname());
+			inetAddressMock.verifyNoInteractions();
+		}
+	}
+
+	@Test
 	void testIsLocalhost() throws Exception {
 		assertTrue(NetworkHelper.isLocalhost("localhost"));
 		assertTrue(NetworkHelper.isLocalhost("127.0.0.1"));

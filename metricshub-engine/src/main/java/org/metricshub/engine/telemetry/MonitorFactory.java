@@ -27,7 +27,6 @@ import static org.metricshub.engine.common.helpers.MetricsHubConstants.HOST_TYPE
 import static org.metricshub.engine.common.helpers.MetricsHubConstants.HOST_TYPE_TO_OTEL_OS_TYPE;
 import static org.metricshub.engine.common.helpers.MetricsHubConstants.UNDERSCORE;
 
-import java.net.InetAddress;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -46,7 +45,6 @@ import org.metricshub.engine.alert.AlertRule;
 import org.metricshub.engine.common.helpers.KnownMonitorType;
 import org.metricshub.engine.common.helpers.MetricsHubConstants;
 import org.metricshub.engine.common.helpers.NetworkHelper;
-import org.metricshub.engine.common.helpers.StringHelper;
 import org.metricshub.engine.configuration.HostConfiguration;
 import org.metricshub.engine.connector.model.common.DeviceKind;
 import org.metricshub.engine.telemetry.metric.AbstractMetric;
@@ -217,7 +215,7 @@ public class MonitorFactory {
 				"os.type",
 				osType,
 				"agent.host.name",
-				StringHelper.getValue(() -> InetAddress.getLocalHost().getCanonicalHostName(), "unknown")
+				NetworkHelper.getLocalCanonicalHostname()
 			)
 		);
 
