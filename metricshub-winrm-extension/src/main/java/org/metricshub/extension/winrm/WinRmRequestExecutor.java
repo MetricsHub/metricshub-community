@@ -560,6 +560,23 @@ public class WinRmRequestExecutor implements IWinRequestExecutor {
 	}
 
 	/**
+	 * Open the file access of a <code>listFiles</code> or <code>readFile</code> source poll: one authenticated
+	 * connection serves every listing and read of the poll, until the transport is closed.
+	 *
+	 * @param hostname           The hostname of the device where the WinRM service is running
+	 * @param winRmConfiguration WinRM Protocol configuration (credentials, timeout)
+	 * @param requestStats       The request statistics of the monitored resource, or {@code null} to count nothing
+	 * @return the transport, to close
+	 */
+	WinRmFileTransport openFileTransport(
+		final String hostname,
+		final WinRmConfiguration winRmConfiguration,
+		final RequestStats requestStats
+	) {
+		return new WinRmFileTransport(newClient(hostname, winRmConfiguration), hostname, requestStats);
+	}
+
+	/**
 	 * Read a whole file on the remote host as UTF-8 text (capped at winrm-java's default of 64 MiB).
 	 *
 	 * @param hostname           The hostname of the device where the WinRM service is running

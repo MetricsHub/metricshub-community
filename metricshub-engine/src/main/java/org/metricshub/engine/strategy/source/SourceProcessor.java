@@ -193,8 +193,11 @@ public class SourceProcessor implements ISourceProcessor {
 	 */
 	private static SourceResult noExtension(final Source source) {
 		return SourceResult.failed(
-			"Not executed: no extension for the %s source, or no configuration for its protocol on the host.".formatted(
-				source.getClass().getSimpleName()
+			"Not executed: no extension for the %s source, or no configuration for its protocol on the host.%s".formatted(
+				source.getClass().getSimpleName(),
+				source instanceof ListFilesSource || source instanceof ReadFileSource
+					? " listFiles/readFile need SSH or WinRM (or localhost)."
+					: ""
 			)
 		);
 	}

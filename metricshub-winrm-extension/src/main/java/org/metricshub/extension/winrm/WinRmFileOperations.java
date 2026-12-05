@@ -29,7 +29,6 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
 import org.metricshub.engine.common.exception.ClientException;
-import org.metricshub.engine.common.helpers.FileHelper;
 import org.metricshub.engine.common.helpers.FileHelper.PathPattern;
 import org.metricshub.engine.common.helpers.ThreadHelper;
 import org.metricshub.engine.telemetry.RequestStats;
@@ -122,8 +121,8 @@ public class WinRmFileOperations implements WinFileOperations {
 	 * @throws ClientException when the listing fails
 	 */
 	List<RemoteFileInfo> list(final PathPattern pattern) throws ClientException {
-		final String rootPrefix = rootPrefix(pattern);
-		final List<Pattern> globs = pattern.segments().stream().map(WinRmFileOperations::globToRegex).toList();
+		final String rootPrefix = WinRmFileTransport.rootPrefix(pattern);
+		final List<Pattern> globs = pattern.segments().stream().map(WinRmFileTransport::globToRegex).toList();
 		try {
 			final RemoteDirectoryListing listing = client.file(pattern.root())
 				.list()
@@ -133,67 +132,11 @@ public class WinRmFileOperations implements WinFileOperations {
 			return WinRmRequestExecutor.executeRecorded(listing::execute, requestStats)
 				.entries()
 				.stream()
-				.filter(entry -> matches(rootPrefix, globs, entry.path()))
+				.filter(entry -> WinRmFileTransport.matches(rootPrefix, globs, false, entry.path()))
 				.collect(Collectors.toList());
 		} catch (WinRMClientException e) {
 			throw new ClientException(String.format("Failed to list %s on %s", pattern.fullPattern(), hostname), e);
 		}
-	}
-
-	/**
-	 * The pattern's root with a trailing backslash, the prefix every matching path starts with.
-	 *
-	 * @param pattern the parsed path pattern
-	 * @return the root, ending with a backslash
-	 */
-	static String rootPrefix(final PathPattern pattern) {
-		final String root = pattern.root();
-		return root.endsWith(FileHelper.BACKSLASH) ? root : root + FileHelper.BACKSLASH;
-	}
-
-	/**
-	 * Whether an absolute path matches a pattern: it starts with the root prefix, and the rest has
-	 * exactly one segment per glob, each matching its glob. Comparisons ignore case, as Windows
-	 * file names do.
-	 *
-	 * @param rootPrefix the pattern's root, ending with a backslash (see {@link #rootPrefix(PathPattern)})
-	 * @param globs      one compiled glob per pattern segment (see {@link #globToRegex(String)})
-	 * @param path       the absolute path reported by the host
-	 * @return whether the path matches
-	 */
-	static boolean matches(final String rootPrefix, final List<Pattern> globs, final String path) {
-		if (path.length() <= rootPrefix.length() || !path.regionMatches(true, 0, rootPrefix, 0, rootPrefix.length())) {
-			return false;
-		}
-		final String[] segments = path.substring(rootPrefix.length()).split(Pattern.quote(FileHelper.BACKSLASH), -1);
-		if (segments.length != globs.size()) {
-			return false;
-		}
-		for (int i = 0; i < segments.length; i++) {
-			if (!globs.get(i).matcher(segments[i]).matches()) {
-				return false;
-			}
-		}
-		return true;
-	}
-
-	/**
-	 * Compile a file source glob, where only {@code *} (any sequence) and {@code ?} (one character)
-	 * are special, into a case-insensitive whole-segment regular expression.
-	 *
-	 * @param glob the glob
-	 * @return the compiled pattern
-	 */
-	static Pattern globToRegex(final String glob) {
-		final StringBuilder regex = new StringBuilder();
-		for (final char c : glob.toCharArray()) {
-			switch (c) {
-				case '*' -> regex.append(".*");
-				case '?' -> regex.append('.');
-				default -> regex.append(Pattern.quote(String.valueOf(c)));
-			}
-		}
-		return Pattern.compile(regex.toString(), Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
 	}
 
 	@Override
