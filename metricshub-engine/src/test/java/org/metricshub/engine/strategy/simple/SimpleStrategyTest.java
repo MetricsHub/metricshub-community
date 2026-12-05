@@ -46,7 +46,7 @@ import org.metricshub.engine.connector.model.identity.criterion.SnmpGetCriterion
 import org.metricshub.engine.connector.model.identity.criterion.SnmpGetNextCriterion;
 import org.metricshub.engine.connector.model.monitor.SimpleMonitorJob;
 import org.metricshub.engine.connector.model.monitor.task.source.EventLogSource;
-import org.metricshub.engine.connector.model.monitor.task.source.FileSource;
+import org.metricshub.engine.connector.model.monitor.task.source.ReadFileSource;
 import org.metricshub.engine.connector.model.monitor.task.source.SnmpGetSource;
 import org.metricshub.engine.connector.model.monitor.task.source.SnmpTableSource;
 import org.metricshub.engine.connector.model.monitor.task.source.Source;
@@ -565,7 +565,7 @@ class SimpleStrategyTest {
 			.get("no_attributes");
 		noAttributesJob.getSimple().getMapping().setAttributes(null);
 
-		// The incremental file source of beforeAll, read by before_all_log and before_all_log_copy
+		// The incremental readFile source of beforeAll, read by before_all_log and before_all_log_copy
 		sourceResults.put("${source::beforeAll.logLines}", "new;1");
 
 		// null_source's source(2) answered during the previous run: now the extension returns null, a failure, so the
@@ -827,7 +827,7 @@ class SimpleStrategyTest {
 
 		// Lenient: the jobs of an interrupted strategy may never call the extension
 		lenient().doReturn(true).when(protocolExtensionMock).isValidConfiguration(snmpConfig);
-		lenient().doReturn(Set.of(SnmpTableSource.class, EventLogSource.class, FileSource.class))
+		lenient().doReturn(Set.of(SnmpTableSource.class, EventLogSource.class, ReadFileSource.class))
 			.when(protocolExtensionMock)
 			.getSupportedSources();
 		lenient().doAnswer(

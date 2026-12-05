@@ -27,12 +27,8 @@ import java.io.IOException;
 import java.io.InterruptedIOException;
 import java.nio.file.NoSuchFileException;
 import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
 import java.util.function.BiConsumer;
@@ -41,10 +37,8 @@ import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.metricshub.engine.common.helpers.FileHelper;
-import org.metricshub.engine.common.helpers.FileHelper.PathPattern;
 import org.metricshub.engine.common.helpers.ThreadHelper;
 import org.metricshub.engine.connector.model.common.DeviceKind;
-import org.metricshub.engine.connector.model.common.FileOperations;
 import org.metricshub.engine.strategy.source.file.FileEntry;
 import org.metricshub.engine.strategy.source.file.FileQuery;
 import org.metricshub.engine.strategy.source.file.FileTransport;
@@ -58,15 +52,15 @@ import org.metricshub.extension.oscommand.SshConfiguration;
 import org.metricshub.ssh.SshClient;
 
 /**
- * Remote file access over the SFTP subsystem of an SSH connection: sizes, byte ranges and whole files are read through
- * ssh-java, and path patterns are resolved with SFTP directory listings, without running any command on the host.
+ * The files of a host over the SFTP subsystem of an SSH connection: byte ranges are read through ssh-java, and path
+ * patterns are resolved with SFTP directory listings, without running any command on the host.
  * Windows paths ({@code C:\logs\app.log}, {@code \\server\share\app.log}) are translated to the form of the OpenSSH
- * SFTP subsystem ({@code /C:/logs/app.log}, {@code //server/share/app.log}). One instance serves a whole file source
- * poll, over one SFTP channel; {@link #close()} releases the connection.
+ * SFTP subsystem ({@code /C:/logs/app.log}, {@code //server/share/app.log}). One instance serves a whole poll, over one
+ * SFTP channel; {@link #close()} releases the connection.
  */
 @Slf4j
 @RequiredArgsConstructor
-public class RemoteFilesRequestExecutor implements FileOperations, FileTransport {
+public class SftpFileTransport implements FileTransport {
 
 	// A UNC path in the form of the Windows OpenSSH SFTP subsystem: //server/share
 	private static final String UNC_SFTP_PREFIX = "//";
@@ -84,9 +78,6 @@ public class RemoteFilesRequestExecutor implements FileOperations, FileTransport
 	 * nothing.
 	 */
 	private final RequestStats requestStats;
-
-	// Files listed by resolve(), by absolute path: their size spares an SFTP stat in getFileSize()
-	private final Map<String, SshClient.FileEntry> listedFiles = new HashMap<>();
 
 	/**
 	 * A request sent through the SFTP subsystem.
@@ -236,27 +227,10 @@ public class RemoteFilesRequestExecutor implements FileOperations, FileTransport
 	}
 
 	/**
-	 * Resolves a path pattern into the absolute paths of the regular files matching it, with SFTP listings: each
-	 * wildcard directory segment lists the subdirectories of the directories matched so far, and the last segment lists
-	 * their files. Symbolic links are followed. {@code *} and {@code ?} match within a single segment; on a Unix host,
-	 * names are case-sensitive and a wildcard directory segment does not match dot-prefixed directories, like a shell
-	 * glob. A directory that cannot be listed is skipped.
-	 *
-	 * @param pattern the parsed path pattern
-	 * @return the absolute paths of the matching files, empty when nothing matches
-	 * @throws IOException when the SFTP subsystem cannot be reached
-	 */
-	public Set<String> resolve(final PathPattern pattern) throws IOException {
-		final Set<String> resolved = new HashSet<>();
-		collect(toSftpPath(pattern.root()), pattern.segments(), 0, 1, (path, entry) -> {
-			listedFiles.put(path, entry);
-			resolved.add(path);
-		});
-		return resolved;
-	}
-
-	/**
-	 * Lists the regular files matching a query, resolved like {@link #resolve(PathPattern)}; with
+	 * Lists the regular files matching a query, with SFTP listings: each wildcard directory segment lists the
+	 * subdirectories of the directories matched so far, and the last segment lists their files. {@code *} and {@code ?}
+	 * match within a single segment; on a Unix host, names are case-sensitive and a wildcard directory segment does not
+	 * match dot-prefixed directories, like a shell glob. A directory that cannot be listed has no file. With
 	 * {@link FileQuery#recursive()}, the last segment matches files down to {@link FileQuery#maxDepth()} levels below its
 	 * directory, never through a link to a directory (a wildcard directory segment still matches links to directories).
 	 * SFTP has no creation time.
@@ -439,35 +413,6 @@ public class RemoteFilesRequestExecutor implements FileOperations, FileTransport
 		}
 		final String path = sftpPath.startsWith(UNC_SFTP_PREFIX) ? sftpPath : sftpPath.substring(1);
 		return path.replace(FileHelper.SLASH, FileHelper.BACKSLASH);
-	}
-
-	@Override
-	public Long getFileSize(final String path) {
-		final SshClient.FileEntry listed = listedFiles.get(path);
-		if (listed != null) {
-			return listed.size;
-		}
-		try {
-			final String sftpPath = toSftpPath(path);
-			return send(() -> sshClient.fileSize(sftpPath));
-		} catch (Exception e) {
-			final String hostname = sshConfiguration.getHostname();
-			log.info("Hostname {} - Unable to get \"{}\" file size: {}", hostname, path, e.getMessage());
-			log.debug("Hostname {} - An error has occurred when reading the file size of {}: {}", hostname, path, e);
-			return null;
-		}
-	}
-
-	@Override
-	public String readFromOffset(final String path, final Long offset, final Integer length) throws IOException {
-		final String sftpPath = toSftpPath(path);
-		return send(() -> sshClient.readFile(sftpPath, offset, length));
-	}
-
-	@Override
-	public String readFileContent(final String path) throws IOException {
-		final String sftpPath = toSftpPath(path);
-		return send(() -> sshClient.readFile(sftpPath, null, null));
 	}
 
 	/**

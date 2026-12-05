@@ -75,7 +75,6 @@ import org.metricshub.engine.strategy.source.SourceResult;
 		@JsonSubTypes.Type(value = SqlSource.class, name = "sql"),
 		@JsonSubTypes.Type(value = JmxSource.class, name = "jmx"),
 		@JsonSubTypes.Type(value = EventLogSource.class, name = "eventLog"),
-		@JsonSubTypes.Type(value = FileSource.class, name = "file"),
 		@JsonSubTypes.Type(value = ListFilesSource.class, name = "listFiles"),
 		@JsonSubTypes.Type(value = ReadFileSource.class, name = "readFile") }
 )

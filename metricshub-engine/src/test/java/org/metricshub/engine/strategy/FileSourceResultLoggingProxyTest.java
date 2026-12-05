@@ -42,11 +42,11 @@ class FileSourceResultLoggingProxyTest {
 		FileSourceResultLoggingProxy proxy = new FileSourceResultLoggingProxy(delegate, false);
 		SourceResult sourceResult = SourceResult.ofText("any content");
 
-		String result = proxy.formatForLog(OPERATION_TAG, "FileSource", "key1", CONNECTOR_ID, sourceResult, HOSTNAME);
+		String result = proxy.formatForLog(OPERATION_TAG, "ReadFileSource", "key1", CONNECTOR_ID, sourceResult, HOSTNAME);
 
 		assertNotNull(result);
 		assertTrue(result.contains("Hostname " + HOSTNAME));
-		assertTrue(result.contains("FileSource"));
+		assertTrue(result.contains("ReadFileSource"));
 		assertTrue(result.contains("key1"));
 		assertFalse(result.contains("Raw result:"));
 		assertFalse(result.contains("Table result:"));
@@ -59,7 +59,7 @@ class FileSourceResultLoggingProxyTest {
 		FileSourceResultLoggingProxy proxy = new FileSourceResultLoggingProxy(delegate, true);
 		SourceResult sourceResult = SourceResult.ofText("any content");
 
-		String result = proxy.formatForLog(OPERATION_TAG, "FileSource", "key1", CONNECTOR_ID, sourceResult, HOSTNAME);
+		String result = proxy.formatForLog(OPERATION_TAG, "ReadFileSource", "key1", CONNECTOR_ID, sourceResult, HOSTNAME);
 
 		assertNotNull(result);
 		assertTrue(result.contains("any content"));
@@ -69,7 +69,7 @@ class FileSourceResultLoggingProxyTest {
 		// A table after the computes of the source
 		result = proxy.formatForLog(
 			OPERATION_TAG,
-			"FileSource",
+			"ReadFileSource",
 			"key1",
 			CONNECTOR_ID,
 			SourceResult.ofTable(List.of(List.of("cell"))),

@@ -4,20 +4,20 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.when;
 
 import java.io.IOException;
 import java.net.ConnectException;
-import java.nio.charset.StandardCharsets;
+import java.nio.file.NoSuchFileException;
 import java.time.Duration;
 import java.util.Collections;
 import java.util.List;
@@ -31,6 +31,7 @@ import org.metricshub.engine.common.helpers.FileHelper;
 import org.metricshub.engine.configuration.HostConfiguration;
 import org.metricshub.engine.connector.model.common.DeviceKind;
 import org.metricshub.engine.connector.model.monitor.task.source.EventLogSource;
+import org.metricshub.engine.strategy.source.file.FileQuery;
 import org.metricshub.engine.telemetry.RequestOutcome;
 import org.metricshub.engine.telemetry.RequestStats;
 import org.metricshub.engine.telemetry.TelemetryManager;
@@ -341,58 +342,51 @@ class WinRmRequestStatsTest {
 	}
 
 	@Test
-	void testFileOperationsCountEachOperation() throws Exception {
+	void testFileTransportCountsEachRequest() throws Exception {
 		final RequestStats requestStats = new RequestStats();
 		final WinRMClient client = mock(WinRMClient.class, RETURNS_DEEP_STUBS);
 		final RemoteFile file = mock(RemoteFile.class);
 		when(client.file(PATH)).thenReturn(file);
 		when(file.offset(0L)).thenReturn(file);
 		when(file.length(10L)).thenReturn(file);
-		final WinRmFileOperations fileOperations = new WinRmFileOperations(client, HOSTNAME, requestStats);
+		final WinRmFileTransport transport = new WinRmFileTransport(client, HOSTNAME, requestStats);
 
-		// A missing file is an answer: completed, and no size as before
-		when(file.info()).thenReturn(Optional.empty());
-		assertNull(fileOperations.getFileSize(PATH));
+		// A missing file is an answer: completed, and nothing read
+		doThrow(new NoSuchFileException(PATH)).when(file).readRange();
+		assertEquals(Optional.empty(), transport.read(PATH, 0, 10));
 		assertEquals(List.of(1L, 0L, 0L), winRmCounts(requestStats));
 
-		// Access denied: failed, and still no size
-		when(file.info()).thenThrow(new WinRMClientException("Access denied"));
-		assertNull(fileOperations.getFileSize(PATH));
-		assertEquals(List.of(1L, 0L, 1L), winRmCounts(requestStats));
+		// Read timed out: an IOException
+		doThrow(new WinRMTimeoutException("timed out", new TimeoutException())).when(file).readRange();
+		assertThrows(IOException.class, () -> transport.read(PATH, 0, 10));
+		assertEquals(List.of(1L, 1L, 0L), winRmCounts(requestStats));
 
-		// Read timed out: still an IOException
-		when(file.readBytes()).thenThrow(new WinRMTimeoutException("timed out", new TimeoutException()));
-		assertThrows(IOException.class, () -> fileOperations.readFromOffset(PATH, 0L, 10));
+		// Access denied: failed
+		doThrow(new WinRMClientException("Access denied")).when(file).readRange();
+		assertThrows(IOException.class, () -> transport.read(PATH, 0, 10));
 		assertEquals(List.of(1L, 1L, 1L), winRmCounts(requestStats));
 
-		// Read
-		when(file.readText(StandardCharsets.UTF_8)).thenReturn("content");
-		assertEquals("content", fileOperations.readFileContent(PATH));
-		assertEquals(List.of(2L, 1L, 1L), winRmCounts(requestStats));
-
-		// Not found: failed, and no content as before
-		when(file.readText(StandardCharsets.UTF_8)).thenThrow(new WinRMClientException("Remote path not found"));
-		assertNull(fileOperations.readFileContent(PATH));
+		// A failed listing, then the properties of its directory: missing, so no file
+		when(client.file("C:\\logs").list().filesOnly().glob("*.log").maxDepth(1).execute()).thenThrow(
+			new WinRMClientException("Not found")
+		);
+		when(client.file("C:\\logs").info()).thenReturn(Optional.empty());
+		assertEquals(
+			List.of(),
+			transport.list(new FileQuery(FileHelper.parsePathPattern("C:\\logs\\*.log", DeviceKind.WINDOWS), false, 1, null))
+		);
 		assertEquals(List.of(2L, 1L, 2L), winRmCounts(requestStats));
-
-		// Listing failed: still a ClientException
-		when(client.file("C:\\logs").list().maxDepth(1).filesOnly().glob("*.log").execute()).thenThrow(
-			new WinRMClientException("Access denied")
-		);
-		assertThrows(
-			ClientException.class,
-			() -> fileOperations.list(FileHelper.parsePathPattern("C:\\logs\\*.log", DeviceKind.WINDOWS))
-		);
-		assertEquals(List.of(2L, 1L, 3L), winRmCounts(requestStats));
 	}
 
 	@Test
-	void testFileOperationsWithoutRequestStats() {
+	void testFileTransportWithoutRequestStats() throws Exception {
 		final WinRMClient client = mock(WinRMClient.class);
 		final RemoteFile file = mock(RemoteFile.class);
 		when(client.file(PATH)).thenReturn(file);
-		when(file.info()).thenThrow(new WinRMClientException("Access denied"));
-		assertNull(new WinRmFileOperations(client, HOSTNAME, null).getFileSize(PATH));
+		when(file.offset(0L)).thenReturn(file);
+		when(file.length(10L)).thenReturn(file);
+		doThrow(new WinRMClientException("Access denied")).when(file).readRange();
+		assertThrows(IOException.class, () -> new WinRmFileTransport(client, HOSTNAME, null).read(PATH, 0, 10));
 	}
 
 	/**

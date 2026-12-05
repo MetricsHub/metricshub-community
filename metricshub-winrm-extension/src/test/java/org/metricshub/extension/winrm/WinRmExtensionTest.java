@@ -57,7 +57,6 @@ import org.metricshub.engine.connector.model.identity.criterion.WbemCriterion;
 import org.metricshub.engine.connector.model.identity.criterion.WmiCriterion;
 import org.metricshub.engine.connector.model.monitor.task.source.CommandLineSource;
 import org.metricshub.engine.connector.model.monitor.task.source.EventLogSource;
-import org.metricshub.engine.connector.model.monitor.task.source.FileSource;
 import org.metricshub.engine.connector.model.monitor.task.source.ListFilesSource;
 import org.metricshub.engine.connector.model.monitor.task.source.ReadFileSource;
 import org.metricshub.engine.connector.model.monitor.task.source.WbemSource;
@@ -264,7 +263,6 @@ class WinRmExtensionTest {
 				CommandLineSource.class,
 				WmiSource.class,
 				EventLogSource.class,
-				FileSource.class,
 				ListFilesSource.class,
 				ReadFileSource.class
 			),
@@ -285,7 +283,7 @@ class WinRmExtensionTest {
 		assertEquals(
 			Map.of(
 				WinRmConfiguration.class,
-				Set.of(WmiSource.class, EventLogSource.class, FileSource.class, ListFilesSource.class, ReadFileSource.class)
+				Set.of(WmiSource.class, EventLogSource.class, ListFilesSource.class, ReadFileSource.class)
 			),
 			winRmExtension.getConfigurationToSourceMapping()
 		);

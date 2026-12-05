@@ -39,7 +39,6 @@ import org.metricshub.engine.connector.model.common.DeviceKind;
 import org.metricshub.engine.connector.model.identity.criterion.CommandLineCriterion;
 import org.metricshub.engine.connector.model.identity.criterion.Criterion;
 import org.metricshub.engine.connector.model.monitor.task.source.CommandLineSource;
-import org.metricshub.engine.connector.model.monitor.task.source.FileSource;
 import org.metricshub.engine.connector.model.monitor.task.source.ListFilesSource;
 import org.metricshub.engine.connector.model.monitor.task.source.ReadFileSource;
 import org.metricshub.engine.connector.model.monitor.task.source.Source;
@@ -117,17 +116,14 @@ public class OsCommandExtension implements IProtocolExtension {
 
 	@Override
 	public Set<Class<? extends Source>> getSupportedSources() {
-		return Set.of(CommandLineSource.class, FileSource.class, ListFilesSource.class, ReadFileSource.class);
+		return Set.of(CommandLineSource.class, ListFilesSource.class, ReadFileSource.class);
 	}
 
 	@Override
 	public Map<Class<? extends IConfiguration>, Set<Class<? extends Source>>> getConfigurationToSourceMapping() {
 		return Map.ofEntries(
-			Map.entry(
-				SshConfiguration.class,
-				Set.of(CommandLineSource.class, FileSource.class, ListFilesSource.class, ReadFileSource.class)
-			),
-			Map.entry(OsCommandConfiguration.class, Set.of(CommandLineSource.class, FileSource.class))
+			Map.entry(SshConfiguration.class, Set.of(CommandLineSource.class, ListFilesSource.class, ReadFileSource.class)),
+			Map.entry(OsCommandConfiguration.class, Set.of(CommandLineSource.class))
 		);
 	}
 
@@ -190,9 +186,7 @@ public class OsCommandExtension implements IProtocolExtension {
 		if (source instanceof CommandLineSource commandLineSource) {
 			return new CommandLineSourceProcessor(osCommandService).process(commandLineSource, connectorId, telemetryManager);
 		} else if (source instanceof ListFilesSource || source instanceof ReadFileSource) {
-			return new FileSourceProcessor().processOverSftp(source, connectorId, telemetryManager);
-		} else if (source instanceof FileSource fileSource) {
-			return new FileSourceProcessor().process(fileSource, connectorId, telemetryManager);
+			return new FileSourceProcessor().process(source, connectorId, telemetryManager);
 		}
 		throw new IllegalArgumentException(
 			String.format(

@@ -23,9 +23,11 @@ package org.metricshub.extension.winrm;
 
 import io.opentelemetry.instrumentation.annotations.SpanAttribute;
 import io.opentelemetry.instrumentation.annotations.WithSpan;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
@@ -33,7 +35,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -48,17 +49,17 @@ import org.metricshub.engine.common.helpers.TextTableHelper;
 import org.metricshub.engine.common.helpers.ThreadHelper;
 import org.metricshub.engine.configuration.TransportProtocols;
 import org.metricshub.engine.connector.model.common.DeviceKind;
+import org.metricshub.engine.strategy.source.file.FileEntry;
+import org.metricshub.engine.strategy.source.file.FileQuery;
 import org.metricshub.engine.telemetry.RequestOutcome;
 import org.metricshub.engine.telemetry.RequestStats;
 import org.metricshub.engine.tool.ToolTable;
 import org.metricshub.extension.win.IWinConfiguration;
 import org.metricshub.extension.win.IWinRequestExecutor;
-import org.metricshub.extension.win.WinFileOperations;
 import org.metricshub.extension.win.WmiRecorder;
 import org.metricshub.winrm.AuthScheme;
 import org.metricshub.winrm.CommandRequest;
 import org.metricshub.winrm.CommandResult;
-import org.metricshub.winrm.RemoteFileInfo;
 import org.metricshub.winrm.WinRMClient;
 import org.metricshub.winrm.WinRMHttpProtocolEnum;
 import org.metricshub.winrm.WqlRequest;
@@ -544,22 +545,6 @@ public class WinRmRequestExecutor implements IWinRequestExecutor {
 	}
 
 	/**
-	 * Native remote file access through winrm-java: one authenticated connection serves every
-	 * size, read and listing of a file source poll.
-	 */
-	@Override
-	public Optional<WinFileOperations> openFileOperations(
-		final String hostname,
-		final IWinConfiguration winConfiguration,
-		final RequestStats requestStats
-	) {
-		if (winConfiguration instanceof WinRmConfiguration winRmConfiguration) {
-			return Optional.of(new WinRmFileOperations(newClient(hostname, winRmConfiguration), hostname, requestStats));
-		}
-		return Optional.empty();
-	}
-
-	/**
 	 * Open the file access of a <code>listFiles</code> or <code>readFile</code> source poll: one authenticated
 	 * connection serves every listing and read of the poll, until the transport is closed.
 	 *
@@ -605,8 +590,8 @@ public class WinRmRequestExecutor implements IWinRequestExecutor {
 	}
 
 	/**
-	 * List the files matching a path pattern on the remote host, with the syntax of a file
-	 * source's {@code paths} ({@code *} and {@code ?} wildcards in any segment, a trailing
+	 * List the files matching a path pattern on the remote host, with the syntax of the
+	 * {@code path} of a listFiles source ({@code *} and {@code ?} wildcards in any segment, a trailing
 	 * backslash for all the files of a directory).
 	 *
 	 * @param hostname           The hostname of the device where the WinRM service is running
@@ -625,18 +610,21 @@ public class WinRmRequestExecutor implements IWinRequestExecutor {
 		if (pattern == null) {
 			throw new ClientException(String.format("Invalid Windows file path pattern: %s", pathPattern));
 		}
-		try (
-			WinRmFileOperations fileOperations = new WinRmFileOperations(
-				newClient(hostname, winRmConfiguration),
-				hostname,
-				null
-			)
-		) {
+		try (WinRmFileTransport transport = openFileTransport(hostname, winRmConfiguration, null)) {
 			final List<List<String>> rows = new ArrayList<>();
-			for (final RemoteFileInfo file : fileOperations.list(pattern)) {
-				rows.add(List.of(file.path(), String.valueOf(file.size()), file.lastModified().toString()));
+			for (final FileEntry file : transport.list(new FileQuery(pattern, false, 1, null))) {
+				final Long lastModified = file.lastModified();
+				rows.add(
+					List.of(
+						file.path(),
+						String.valueOf(file.size()),
+						lastModified == null ? "" : Instant.ofEpochSecond(lastModified).toString()
+					)
+				);
 			}
 			return new ToolTable(List.of("Path", "Size", "LastModified"), rows);
+		} catch (IOException e) {
+			throw new ClientException(String.format("Failed to list %s on %s", pathPattern, hostname), e);
 		}
 	}
 

@@ -76,13 +76,6 @@ public class ConnectorNamespace {
 	private Map<String, Integer> eventLogSourceCursors = new ConcurrentHashMap<>();
 
 	/**
-	 * A map of log file sources. Each key represents the source, and the value
-	 * is a map of cursors, where keys are the filenames, and the values are cursors.
-	 */
-	@Default
-	private Map<String, Map<String, Long>> fileSourceCursors = new ConcurrentHashMap<>();
-
-	/**
 	 * The cursors of the readFile sources with <code>log: true</code>, by source key, then by file path (lower case on
 	 * a Windows host).
 	 */
@@ -188,18 +181,6 @@ public class ConnectorNamespace {
 	}
 
 	/**
-	 * Gets the file source cursors (byte offsets) for the specified source.
-	 * The returned map associates each file path with its last-read position.
-	 * The map is created on first access and mutations persist across polls.
-	 *
-	 * @param sourceKey the source key identifying the file source
-	 * @return a mutable map of file path to cursor (byte offset); never null
-	 */
-	public Map<String, Long> getFileSourceCursors(@NonNull String sourceKey) {
-		return fileSourceCursors.computeIfAbsent(sourceKey, _ -> new ConcurrentHashMap<>());
-	}
-
-	/**
 	 * Gets the cursors of the specified readFile source, by file. The map is created on first access.
 	 *
 	 * @param sourceKey the source key
@@ -255,18 +236,16 @@ public class ConnectorNamespace {
 	}
 
 	/**
-	 * The cursors of an incremental source at one point in time: its event log cursor, its file cursors and the
-	 * cursor its extension owns.
+	 * The cursors of an incremental source at one point in time: its event log cursor, the cursor its extension owns
+	 * and its readFile cursors and polls.
 	 *
 	 * @param eventLog    The event log cursor, null if none
-	 * @param files       A copy of the file cursors, by file
 	 * @param source      The cursor the extension owns, null if none
 	 * @param fileCursors A copy of the readFile cursors, by file
 	 * @param filePolls   The polls of the readFile source, null if none
 	 */
 	public record SourceCursors(
 		Integer eventLog,
-		Map<String, Long> files,
 		Object source,
 		Map<String, FileCursor> fileCursors,
 		FilePolls filePolls
@@ -281,7 +260,6 @@ public class ConnectorNamespace {
 	public SourceCursors getSourceCursors(@NonNull String sourceKey) {
 		return new SourceCursors(
 			eventLogSourceCursors.get(sourceKey),
-			Map.copyOf(getFileSourceCursors(sourceKey)),
 			sourceCursors.get(sourceKey),
 			Map.copyOf(getFileCursors(sourceKey)),
 			filePolls.get(sourceKey)
@@ -320,7 +298,6 @@ public class ConnectorNamespace {
 		rollBack(eventLogSourceCursors, sourceKey, before.eventLog(), after.eventLog());
 		rollBack(sourceCursors, sourceKey, before.source(), after.source());
 		rollBack(filePolls, sourceKey, before.filePolls(), after.filePolls());
-		rollBackAll(getFileSourceCursors(sourceKey), before.files(), after.files());
 		rollBackAll(getFileCursors(sourceKey), before.fileCursors(), after.fileCursors());
 	}
 

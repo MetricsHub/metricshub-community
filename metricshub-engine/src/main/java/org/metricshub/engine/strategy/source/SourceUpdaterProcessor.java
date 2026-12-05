@@ -58,7 +58,6 @@ import org.metricshub.engine.connector.model.common.IEntryConcatMethod;
 import org.metricshub.engine.connector.model.monitor.task.source.CommandLineSource;
 import org.metricshub.engine.connector.model.monitor.task.source.CopySource;
 import org.metricshub.engine.connector.model.monitor.task.source.EventLogSource;
-import org.metricshub.engine.connector.model.monitor.task.source.FileSource;
 import org.metricshub.engine.connector.model.monitor.task.source.HttpSource;
 import org.metricshub.engine.connector.model.monitor.task.source.InternalDbQuerySource;
 import org.metricshub.engine.connector.model.monitor.task.source.IpmiRawSource;
@@ -138,11 +137,6 @@ public class SourceUpdaterProcessor implements ISourceProcessor {
 	@Override
 	public SourceResult process(EventLogSource eventLogSource) {
 		return processSource(eventLogSource.copy());
-	}
-
-	@Override
-	public SourceResult process(FileSource fileSource) {
-		return processSource(fileSource.copy());
 	}
 
 	@Override

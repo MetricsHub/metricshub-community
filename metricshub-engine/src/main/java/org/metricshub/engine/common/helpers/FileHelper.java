@@ -22,14 +22,9 @@ package org.metricshub.engine.common.helpers;
  */
 
 import static org.metricshub.engine.common.helpers.MetricsHubConstants.CONNECTORS;
-import static org.metricshub.engine.common.helpers.MetricsHubConstants.NEW_LINE;
 
-import java.io.FileNotFoundException;
 import java.io.IOException;
-import java.io.RandomAccessFile;
 import java.net.URI;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.DirectoryStream;
 import java.nio.file.FileSystem;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
@@ -37,25 +32,19 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.Arrays;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.regex.Pattern;
-import java.util.stream.Collectors;
-import java.util.stream.Stream;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import lombok.NonNull;
-import lombok.extern.slf4j.Slf4j;
 import org.metricshub.engine.connector.model.common.DeviceKind;
 
 /**
- * Utility class for common file-related operations used by connectors and extensions (path parsing, local file discovery,
- * formatting multi-path text into delimiter-bounded segments, and small string escapes for table transport).
+ * Utility class for common file-related operations used by connectors and extensions (path parsing and small string
+ * escapes for table transport).
  */
-@Slf4j
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public class FileHelper {
 
@@ -81,34 +70,9 @@ public class FileHelper {
 	private static final String GLOB_SPECIALS = "[]{}\\";
 
 	/**
-	 * Regex to split command output by line; accepts both {@code \n} and {@code \r\n}.
-	 */
-	private static final String LINE_SPLIT_REGEX = "\\r?\\n";
-
-	/**
-	 * Valid absolute Windows path: drive letter ({@code C:\...}) or UNC ({@code \\server\share\...}).
-	 */
-	private static final Pattern ABSOLUTE_WINDOWS_PATH = Pattern.compile("^(?:[A-Za-z]:\\\\" + ".+" + "|\\\\\\\\.+)$");
-
-	/**
-	 * Valid absolute Linux/Unix path: starts with {@code /}.
-	 */
-	private static final Pattern ABSOLUTE_LINUX_PATH = Pattern.compile("^/.*");
-
-	/**
 	 * Escape string for new lines.
 	 */
 	private static final String NEW_LINE_ESCAPE_STRING = "@{newLine}@";
-
-	/**
-	 * Opening delimiter for one text segment in {@link #buildLogBlock}; includes the file path in the segment header.
-	 */
-	private static final String LOG_START_MARKER = "<<<LOG:file=\"%s\">>>";
-
-	/**
-	 * Closing delimiter for one text segment in {@link #buildLogBlock}, paired with {@link #LOG_START_MARKER}.
-	 */
-	private static final String LOG_END_MARKER = "<<<END_LOG>>>";
 
 	/**
 	 * Returns the time of last modification of the specified Path in milliseconds since EPOCH.
@@ -187,20 +151,6 @@ public class FileHelper {
 	) throws Exception {
 		try (FileSystem _ = FileSystems.newFileSystem(uri, env)) {
 			return callable.call();
-		}
-	}
-
-	/**
-	 * Utility method to read the content of a file specified by a URI.
-	 * The file content is read line by line and joined into a single string.
-	 *
-	 * @param filePath The path of the file to be read.
-	 * @return A string representing the content of the file.
-	 * @throws IOException If an I/O error occurs while reading the file.
-	 */
-	public static String readFileContent(final Path filePath) throws IOException {
-		try (Stream<String> lines = Files.lines(filePath)) {
-			return lines.collect(Collectors.joining(NEW_LINE));
 		}
 	}
 
@@ -378,192 +328,6 @@ public class FileHelper {
 	}
 
 	/**
-	 * Parses remote command output into a set of validated absolute file paths.
-	 * Splits on {@code \n} or {@code \r\n}, skips blank lines, keeps each path verbatim (spaces are significant in
-	 * file names), and keeps only lines
-	 * matching the expected format for the given device kind. Non-matching lines are logged and skipped.
-	 *
-	 * @param result      raw command output
-	 * @param deviceKind  Windows or Linux to select the path validation pattern
-	 * @param hostname    hostname for logging (may be null)
-	 * @param pathPattern path pattern for logging (may be null)
-	 * @return set of validated absolute paths (possibly empty)
-	 */
-	public static Set<String> parseResolvedPathsFromCommandResult(
-		final String result,
-		final DeviceKind deviceKind,
-		final String hostname,
-		final String pathPattern
-	) {
-		final Set<String> resolved = new HashSet<>();
-		if (result == null || result.isEmpty()) {
-			return resolved;
-		}
-		final Pattern pathPatternMatcher = deviceKind.equals(DeviceKind.WINDOWS)
-			? ABSOLUTE_WINDOWS_PATH
-			: ABSOLUTE_LINUX_PATH;
-
-		for (final String line : result.split(LINE_SPLIT_REGEX, -1)) {
-			if (line.isBlank()) {
-				continue;
-			}
-			if (pathPatternMatcher.matcher(line).matches()) {
-				resolved.add(line);
-			} else {
-				log.debug("Hostname {} - Skipping non-path output when resolving path {}: {}", hostname, pathPattern, line);
-			}
-		}
-		return resolved;
-	}
-
-	/**
-	 * Reads the entire content of a file as a string using UTF-8 encoding.
-	 *
-	 * @param path The absolute path to the file
-	 * @return The entire file content as a string
-	 * @throws IOException If an I/O error occurs while reading the file
-	 */
-	public static String readFileContent(final String path) throws IOException {
-		return Files.readString(Path.of(path), StandardCharsets.UTF_8);
-	}
-
-	/**
-	 * Reads a byte range from a file starting at {@code offset} for at most {@code length} bytes, decoded as UTF-8.
-	 *
-	 * @param path   absolute path to the file
-	 * @param offset byte offset from the start of the file
-	 * @param length maximum number of bytes to read
-	 * @return the decoded text for the bytes actually read; empty string if end-of-file is reached immediately
-	 * @throws FileNotFoundException if the file does not exist
-	 * @throws IOException           if an I/O error occurs while reading
-	 */
-	public static String readOffset(final String path, final long offset, final int length) throws FileNotFoundException,
-		IOException {
-		try (RandomAccessFile file = new RandomAccessFile(path, "r")) {
-			// Set the file pointer to the cursor offset position
-			file.seek(offset);
-
-			// Create a byte array to read the requested length
-			byte[] buffer = new byte[length];
-
-			// Read bytes from the file into the buffer
-			int bytesRead = file.read(buffer);
-
-			// If EOF is reached, return empty string
-			if (bytesRead == -1) {
-				return "";
-			}
-			// Convert bytes to string using UTF-8 encoding
-			return new String(buffer, 0, bytesRead, StandardCharsets.UTF_8);
-		}
-	}
-
-	/**
-	 * Returns the size of a regular file in bytes.
-	 *
-	 * @param path absolute path to the file
-	 * @return file size in bytes
-	 * @throws IOException if the file cannot be accessed or is not a regular file
-	 */
-	public static Long getFileSize(final String path) throws IOException {
-		return Files.size(Path.of(path));
-	}
-
-	/**
-	 * Resolves file path patterns locally using the native Java file system APIs.
-	 * Each pattern is walked segment by segment from its literal root, so {@code *} and {@code ?} are honored in
-	 * directory segments as well as in the filename. Only regular files are returned. A pattern that cannot be
-	 * parsed or resolved is logged and skipped without affecting the other patterns.
-	 *
-	 * @param hostname   The hostname for logging purposes
-	 * @param paths      The set containing path patterns to resolve
-	 * @param deviceKind The device kind (Windows/Linux) to determine path delimiters
-	 * @return A set of resolved absolute file paths matching the patterns
-	 */
-	public static Set<String> findFilesByPattern(
-		final String hostname,
-		final Set<String> paths,
-		final DeviceKind deviceKind
-	) {
-		final Set<String> resolvedPaths = new HashSet<>();
-
-		if (paths == null) {
-			return resolvedPaths;
-		}
-
-		for (final String stringPath : paths) {
-			final PathPattern pattern = parsePathPattern(stringPath, deviceKind);
-			if (pattern == null) {
-				log.info("Hostname {} - Skipping invalid file path pattern: {}", hostname, stringPath);
-				continue;
-			}
-
-			try {
-				collectMatchingFiles(Path.of(pattern.root()), pattern.segments(), 0, resolvedPaths, hostname);
-			} catch (IOException | RuntimeException e) {
-				// I/O failure or invalid path (e.g. InvalidPathException): log and continue with the other patterns
-				log.info("Hostname {} - Unable to resolve path: {}. Message: {}", hostname, stringPath, e.getMessage());
-				log.debug("Hostname {} - Exception occurred when resolving path {}: {}", hostname, stringPath, e);
-			}
-		}
-
-		return resolvedPaths;
-	}
-
-	/**
-	 * Walks one segment of a path pattern under {@code directory}, recursing into matching directories and
-	 * collecting matching regular files on the last segment.
-	 *
-	 * @param directory     the directory to scan
-	 * @param segments      all pattern segments
-	 * @param index         index of the segment to match in {@code directory}
-	 * @param resolvedPaths accumulator of resolved absolute file paths
-	 * @param hostname      the hostname for logging purposes
-	 * @throws IOException if {@code directory} cannot be listed
-	 */
-	private static void collectMatchingFiles(
-		final Path directory,
-		final List<String> segments,
-		final int index,
-		final Set<String> resolvedPaths,
-		final String hostname
-	) throws IOException {
-		final String segment = segments.get(index);
-		final boolean isLast = index == segments.size() - 1;
-
-		// Literal segment: resolve it directly, no directory listing needed
-		if (!containsWildcard(segment)) {
-			final Path candidate = directory.resolve(segment);
-			if (isLast) {
-				if (Files.isRegularFile(candidate)) {
-					resolvedPaths.add(candidate.toString());
-				}
-			} else if (Files.isDirectory(candidate)) {
-				collectMatchingFiles(candidate, segments, index + 1, resolvedPaths, hostname);
-			}
-			return;
-		}
-
-		// Wildcard segment: list the directory with a glob restricted to '*' and '?'
-		try (DirectoryStream<Path> stream = Files.newDirectoryStream(directory, escapeGlobSpecials(segment))) {
-			for (final Path match : stream) {
-				if (isLast) {
-					if (Files.isRegularFile(match)) {
-						resolvedPaths.add(match.toString());
-					}
-				} else if (Files.isDirectory(match)) {
-					try {
-						collectMatchingFiles(match, segments, index + 1, resolvedPaths, hostname);
-					} catch (IOException e) {
-						// One matched directory cannot be listed: skip it and keep scanning its siblings
-						log.debug("Hostname {} - Unable to scan directory {}: {}", hostname, match, e.getMessage());
-					}
-				}
-			}
-		}
-	}
-
-	/**
 	 * Escapes the glob characters other than {@code *} and {@code ?} so that they match literally.
 	 *
 	 * @param segment the path segment to escape
@@ -576,33 +340,6 @@ public class FileHelper {
 				escaped.append('\\');
 			}
 			escaped.append(c);
-		}
-		return escaped.toString();
-	}
-
-	/**
-	 * Escapes a path pattern embedded in a double-quoted PowerShell string and passed to {@code Get-Item -Path}, so
-	 * that only {@code *} and {@code ?} act as wildcards and nothing is expanded or executed:
-	 * <ul>
-	 * <li>{@code $} is escaped for the string ({@code `$}), otherwise PowerShell expands variables and {@code $()}
-	 * subexpressions;</li>
-	 * <li>{@code [} and {@code ]} are wildcard character classes: they need a backtick for the wildcard engine, doubled
-	 * so that the string parsing does not consume it ({@code ``[});</li>
-	 * <li>a literal backtick is the escape character of both layers, so it is written four times.</li>
-	 * </ul>
-	 *
-	 * @param pattern the PowerShell path pattern
-	 * @return the escaped pattern
-	 */
-	public static String escapePowerShellPattern(final String pattern) {
-		final StringBuilder escaped = new StringBuilder(pattern.length());
-		for (final char c : pattern.toCharArray()) {
-			switch (c) {
-				case '`' -> escaped.append("````");
-				case '$' -> escaped.append("`$");
-				case '[', ']' -> escaped.append("``").append(c);
-				default -> escaped.append(c);
-			}
 		}
 		return escaped.toString();
 	}
@@ -624,88 +361,5 @@ public class FileHelper {
 		return value.replace("\r\n", NEW_LINE_ESCAPE_STRING)
 			.replace("\n", NEW_LINE_ESCAPE_STRING)
 			.replace("\r", NEW_LINE_ESCAPE_STRING);
-	}
-
-	/**
-	 * Normalizes {@code [path, text]} rows into a single raw payload for {@link org.metricshub.engine.strategy.source.SourceResult}.
-	 * <p>
-	 * When {@link #isSinglePathMapping(Set, Set, List)} is true, the sole row text is returned as-is (path and segment
-	 * markers are omitted).
-	 * Otherwise, each {@code [path, text]} pair is appended as a segment bounded by {@code LOG_START_MARKER} and
-	 * {@code LOG_END_MARKER}, with the path embedded in the opening marker.
-	 * </p>
-	 *
-	 * @param monitoringResults rows with at least two columns: absolute path and associated text
-	 * @param paths             configured path literals or patterns
-	 * @param resolvedPaths     paths after resolution on the host
-	 * @return formatted raw data, or {@code null} when there is nothing to emit
-	 */
-	public static String buildLogBlock(
-		final List<List<String>> monitoringResults,
-		final Set<String> paths,
-		final Set<String> resolvedPaths
-	) {
-		if (monitoringResults.isEmpty()) {
-			return null;
-		}
-
-		// One-to-one path resolution with a single read result: emit text only, without segment markers.
-		if (isSinglePathMapping(paths, resolvedPaths, monitoringResults)) {
-			return monitoringResults.get(0).get(1);
-		}
-
-		final StringBuilder logBlocks = new StringBuilder();
-
-		monitoringResults.forEach(row -> {
-			final String path = row.get(0);
-			appendLogBlock(logBlocks, path, row.get(1));
-		});
-
-		return logBlocks.toString();
-	}
-
-	/**
-	 * Appends a formatted log block to the provided raw data buffer.
-	 * <p>
-	 * Each log block contains:
-	 * <ul>
-	 *   <li>a start marker containing the file path</li>
-	 *   <li>the file content, if not empty</li>
-	 *   <li>an end marker</li>
-	 * </ul>
-	 *
-	 * @param rawData the buffer that accumulates the formatted log blocks
-	 * @param path the path associated with the log content
-	 * @param content the escaped log content to append
-	 */
-	public static void appendLogBlock(final StringBuilder rawData, final String path, final String content) {
-		rawData.append(LOG_START_MARKER.formatted(path)).append("\n");
-
-		if (!content.isEmpty()) {
-			rawData.append(content).append("\n");
-		}
-
-		rawData.append(LOG_END_MARKER).append("\n\n");
-	}
-
-	/**
-	 * Returns {@code true} when configured and resolved paths match one-to-one (same literal, no wildcard expansion) and
-	 * {@code monitoringResults} contains exactly one {@code [path, text]} row.
-	 *
-	 * @param paths             configured path literals or patterns
-	 * @param resolvedPaths     paths after resolution on the host
-	 * @param monitoringResults rows with at least two columns: absolute path and associated text
-	 * @return {@code true} when path sets match one-to-one and there is a single monitoring row
-	 */
-	public static boolean isSinglePathMapping(
-		final Set<String> paths,
-		final Set<String> resolvedPaths,
-		final List<List<String>> monitoringResults
-	) {
-		if (paths.size() != 1 || resolvedPaths.size() != 1 || monitoringResults.size() != 1) {
-			return false;
-		}
-
-		return paths.iterator().next().equals(resolvedPaths.iterator().next());
 	}
 }

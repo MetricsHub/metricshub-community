@@ -45,7 +45,6 @@ import org.metricshub.engine.connector.model.identity.criterion.ServiceCriterion
 import org.metricshub.engine.connector.model.identity.criterion.WmiCriterion;
 import org.metricshub.engine.connector.model.monitor.task.source.CommandLineSource;
 import org.metricshub.engine.connector.model.monitor.task.source.EventLogSource;
-import org.metricshub.engine.connector.model.monitor.task.source.FileSource;
 import org.metricshub.engine.connector.model.monitor.task.source.ListFilesSource;
 import org.metricshub.engine.connector.model.monitor.task.source.ReadFileSource;
 import org.metricshub.engine.connector.model.monitor.task.source.Source;
@@ -67,7 +66,6 @@ import org.metricshub.extension.win.detection.WinServiceCriterionProcessor;
 import org.metricshub.extension.win.detection.WmiCriterionProcessor;
 import org.metricshub.extension.win.detection.WmiDetectionService;
 import org.metricshub.extension.win.source.EventLogSourceProcessor;
-import org.metricshub.extension.win.source.FileSourceProcessor;
 import org.metricshub.extension.win.source.WinCommandLineSourceProcessor;
 import org.metricshub.extension.win.source.WmiSourceProcessor;
 
@@ -117,7 +115,6 @@ public class WinRmExtension implements IProtocolExtension {
 			WmiSource.class,
 			CommandLineSource.class,
 			EventLogSource.class,
-			FileSource.class,
 			ListFilesSource.class,
 			ReadFileSource.class
 		);
@@ -127,7 +124,7 @@ public class WinRmExtension implements IProtocolExtension {
 	public Map<Class<? extends IConfiguration>, Set<Class<? extends Source>>> getConfigurationToSourceMapping() {
 		return Map.of(
 			WinRmConfiguration.class,
-			Set.of(WmiSource.class, EventLogSource.class, FileSource.class, ListFilesSource.class, ReadFileSource.class)
+			Set.of(WmiSource.class, EventLogSource.class, ListFilesSource.class, ReadFileSource.class)
 		);
 	}
 
@@ -245,11 +242,6 @@ public class WinRmExtension implements IProtocolExtension {
 		} else if (source instanceof EventLogSource eventLogSource) {
 			return new EventLogSourceProcessor(winRmRequestExecutor, configurationRetriever, connectorId).process(
 				eventLogSource,
-				telemetryManager
-			);
-		} else if (source instanceof FileSource fileSource) {
-			return new FileSourceProcessor(winRmRequestExecutor, configurationRetriever, connectorId).process(
-				fileSource,
 				telemetryManager
 			);
 		} else if (source instanceof ListFilesSource || source instanceof ReadFileSource) {

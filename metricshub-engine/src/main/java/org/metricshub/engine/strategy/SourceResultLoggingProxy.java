@@ -25,14 +25,14 @@ import org.metricshub.engine.strategy.source.SourceResult;
 
 /**
  * Proxy that formats a {@link SourceResult} for logging.
- * Allows source-type-specific handling (e.g. FileSource: summary only; others: full table).
+ * Allows source-type-specific handling (e.g. readFile: summary only; others: full table).
  */
 public interface SourceResultLoggingProxy {
 	/**
 	 * Produces the log message for this source table result.
 	 *
 	 * @param operationTag       e.g. "source" or "compute"
-	 * @param executionClassName e.g. "FileSource"
+	 * @param executionClassName e.g. "ReadFileSource"
 	 * @param executionKey       source or compute key
 	 * @param connectorId        connector identifier
 	 * @param sourceResult        the result (may be large for file sources)

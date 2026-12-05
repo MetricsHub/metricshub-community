@@ -1,6 +1,7 @@
 package org.metricshub.engine.connector.deserializer.source;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.io.IOException;
 import java.util.LinkedHashMap;
@@ -99,5 +100,11 @@ class FileSourcesDeserializerTest extends DeserializerTest {
 			.build();
 		listFiles.update(value -> value.replace("$1", "/var/log"));
 		assertEquals(new LinkedHashSet<>(List.of("/var/log/*.log", "/x/*.txt")), listFiles.getPath());
+	}
+
+	@Test
+	void theOldFileSourceNoLongerLoads() {
+		// type: file was replaced by listFiles and readFile
+		assertThrows(IOException.class, () -> getConnector("file"));
 	}
 }

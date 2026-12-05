@@ -66,8 +66,6 @@ import org.metricshub.engine.connector.model.identity.criterion.Criterion;
 import org.metricshub.engine.connector.model.monitor.SimpleMonitorJob;
 import org.metricshub.engine.connector.model.monitor.StandardMonitorJob;
 import org.metricshub.engine.connector.model.monitor.task.source.EventLogSource;
-import org.metricshub.engine.connector.model.monitor.task.source.FileSource;
-import org.metricshub.engine.connector.model.monitor.task.source.FileSourceProcessingMode;
 import org.metricshub.engine.connector.model.monitor.task.source.IpmiSelSource;
 import org.metricshub.engine.connector.model.monitor.task.source.ReadFileSource;
 import org.metricshub.engine.connector.model.monitor.task.source.Source;
@@ -489,16 +487,13 @@ public abstract class AbstractStrategy implements IStrategy {
 	}
 
 	/**
-	 * Whether the given source is incremental: an eventLog or ipmiSel source, a file source in LOG mode, or a readFile
-	 * source with <code>log: true</code>.
+	 * Whether the given source is incremental: an eventLog or ipmiSel source, or a readFile source with
+	 * <code>log: true</code>.
 	 *
 	 * @param source The source to check
 	 * @return {@code true} if the source only returns the entries added since the previous poll
 	 */
 	protected static boolean isIncremental(final Source source) {
-		if (source instanceof FileSource fileSource) {
-			return fileSource.getMode() == FileSourceProcessingMode.LOG;
-		}
 		if (source instanceof ReadFileSource readFileSource) {
 			return readFileSource.isLog();
 		}
@@ -936,7 +931,7 @@ public abstract class AbstractStrategy implements IStrategy {
 	 * @return the proxy (never null)
 	 */
 	private SourceResultLoggingProxy resolveSourceResultLoggingProxy(final Source source) {
-		if (source instanceof FileSource || source instanceof ReadFileSource) {
+		if (source instanceof ReadFileSource) {
 			return new FileSourceResultLoggingProxy(DEFAULT_SOURCE_RESULT_LOGGING_PROXY, isLogFileSourceDetails());
 		}
 		return DEFAULT_SOURCE_RESULT_LOGGING_PROXY;
