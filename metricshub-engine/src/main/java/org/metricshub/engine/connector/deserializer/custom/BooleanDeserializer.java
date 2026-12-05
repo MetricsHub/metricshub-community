@@ -53,7 +53,8 @@ public class BooleanDeserializer extends JsonDeserializer<Boolean> {
 		final String key = jsonParser.currentName();
 
 		final String str = jsonParser.getValueAsString();
-		if (str == null) {
+		// A blank value (a connector variable left empty) means not set
+		if (str == null || str.isBlank()) {
 			return false;
 		}
 		Boolean booleanValue = BOOLEAN_MAP.get(str);

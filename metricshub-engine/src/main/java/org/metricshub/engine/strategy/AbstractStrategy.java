@@ -69,6 +69,7 @@ import org.metricshub.engine.connector.model.monitor.task.source.EventLogSource;
 import org.metricshub.engine.connector.model.monitor.task.source.FileSource;
 import org.metricshub.engine.connector.model.monitor.task.source.FileSourceProcessingMode;
 import org.metricshub.engine.connector.model.monitor.task.source.IpmiSelSource;
+import org.metricshub.engine.connector.model.monitor.task.source.ReadFileSource;
 import org.metricshub.engine.connector.model.monitor.task.source.Source;
 import org.metricshub.engine.connector.model.monitor.task.source.compute.Compute;
 import org.metricshub.engine.extension.ExtensionManager;
@@ -262,11 +263,17 @@ public abstract class AbstractStrategy implements IStrategy {
 			final SourceCursors cursorsBefore = isIncremental(source) ? connectorNamespace.getSourceCursors(sourceKey) : null;
 
 			// A source that reads a failed source fails as well. Otherwise, execute the source and retry it once when it
-			// fails or gives nothing while it gave data before: the last attempt is the result
+			// fails or gives nothing while it gave data before: the last attempt is the result. Never an incremental
+			// source: nothing new is not an error, and a retry would lose what the first attempt read
 			SourceResult sourceResult = failureOfReferences(source, connectorNamespace);
 			if (sourceResult == null) {
 				sourceResult = runSource(connectorId, attributes, source);
-				if (sourceResult.isEmpty() && !isNullOrEmptySourceResult(previousSourceResult) && waitBeforeRetry(sourceKey)) {
+				if (
+					sourceResult.isEmpty() &&
+						!isIncremental(source) &&
+						!isNullOrEmptySourceResult(previousSourceResult) &&
+						waitBeforeRetry(sourceKey)
+				) {
 					sourceResult = runSource(connectorId, attributes, source);
 				}
 			}
@@ -476,7 +483,8 @@ public abstract class AbstractStrategy implements IStrategy {
 	}
 
 	/**
-	 * Whether the given source is incremental: an eventLog or ipmiSel source, or a file source in LOG mode.
+	 * Whether the given source is incremental: an eventLog or ipmiSel source, a file source in LOG mode, or a readFile
+	 * source with <code>log: true</code>.
 	 *
 	 * @param source The source to check
 	 * @return {@code true} if the source only returns the entries added since the previous poll
@@ -484,6 +492,9 @@ public abstract class AbstractStrategy implements IStrategy {
 	protected static boolean isIncremental(final Source source) {
 		if (source instanceof FileSource fileSource) {
 			return fileSource.getMode() == FileSourceProcessingMode.LOG;
+		}
+		if (source instanceof ReadFileSource readFileSource) {
+			return readFileSource.isLog();
 		}
 		return source instanceof EventLogSource || source instanceof IpmiSelSource;
 	}
@@ -919,7 +930,7 @@ public abstract class AbstractStrategy implements IStrategy {
 	 * @return the proxy (never null)
 	 */
 	private SourceResultLoggingProxy resolveSourceResultLoggingProxy(final Source source) {
-		if (source instanceof FileSource) {
+		if (source instanceof FileSource || source instanceof ReadFileSource) {
 			return new FileSourceResultLoggingProxy(DEFAULT_SOURCE_RESULT_LOGGING_PROXY, isLogFileSourceDetails());
 		}
 		return DEFAULT_SOURCE_RESULT_LOGGING_PROXY;

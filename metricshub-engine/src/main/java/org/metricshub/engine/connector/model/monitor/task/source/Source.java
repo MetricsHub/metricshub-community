@@ -75,7 +75,9 @@ import org.metricshub.engine.strategy.source.SourceResult;
 		@JsonSubTypes.Type(value = SqlSource.class, name = "sql"),
 		@JsonSubTypes.Type(value = JmxSource.class, name = "jmx"),
 		@JsonSubTypes.Type(value = EventLogSource.class, name = "eventLog"),
-		@JsonSubTypes.Type(value = FileSource.class, name = "file") }
+		@JsonSubTypes.Type(value = FileSource.class, name = "file"),
+		@JsonSubTypes.Type(value = ListFilesSource.class, name = "listFiles"),
+		@JsonSubTypes.Type(value = ReadFileSource.class, name = "readFile") }
 )
 @Data
 @NoArgsConstructor
@@ -153,7 +155,8 @@ public abstract class Source implements Serializable {
 
 	/**
 	 * The content type this source produces, before its computes run: text for <code>http</code>, <code>file</code>,
-	 * <code>ipmi</code>, <code>commandLine</code>, <code>textUnion</code>, and the <code>snmpGet</code> and
+	 * <code>readFile</code>, <code>ipmi</code>, <code>commandLine</code>, <code>textUnion</code>, and the
+	 * <code>snmpGet</code> and
 	 * <code>awk</code> sources without <code>output: table</code>, a table for every other source
 	 * (<code>ipmiRaw</code> included: its result is one row holding the request and the response).
 	 * A static property of the class, except the <code>output</code> field of <code>snmpGet</code> and

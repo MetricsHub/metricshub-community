@@ -37,6 +37,7 @@ import org.metricshub.agent.opentelemetry.MetricsExporter;
 import org.metricshub.agent.opentelemetry.client.NoopClient;
 import org.metricshub.configuration.YamlConfigurationProvider;
 import org.metricshub.engine.extension.ExtensionManager;
+import org.metricshub.engine.strategy.source.file.FileCursor;
 import org.metricshub.engine.telemetry.TelemetryManager;
 import org.metricshub.extension.http.HttpConfiguration;
 import org.metricshub.extension.http.HttpExtension;
@@ -287,6 +288,19 @@ class ReloadServiceTest {
 
 		assertEquals("storage", hostTypeBefore, "Initial host type should be 'storage'");
 
+		// A readFile cursor of the modified resource, to carry over
+		final FileCursor cursor = new FileCursor(10, "", "UTF-8", 1, 10, null);
+		defaultTelemetryManagers.get(TOP_LEVEL_VIRTUAL_RESOURCE_GROUP_KEY)
+			.get("top-level-server-2")
+			.getHostProperties()
+			.getConnectorNamespace("connector")
+			.getFileCursors("source")
+			.put("/var/log/app.log", cursor);
+		final TelemetryManager reloadedTelemetryManager = newContext.getTaskSchedulingService()
+			.getTelemetryManagers()
+			.get(TOP_LEVEL_VIRTUAL_RESOURCE_GROUP_KEY)
+			.get("top-level-server-2");
+
 		// Prepare ReloadService
 		final ReloadService reloadService = ReloadService.builder()
 			.withRunningAgentContext(defaultContext)
@@ -298,6 +312,13 @@ class ReloadServiceTest {
 			TOP_LEVEL_VIRTUAL_RESOURCE_GROUP_KEY,
 			defaultTopLevelResources,
 			newTopLevelResources
+		);
+		assertEquals(
+			cursor,
+			reloadedTelemetryManager.getHostProperties()
+				.getConnectorNamespace("connector")
+				.getFileCursors("source")
+				.get("/var/log/app.log")
 		);
 
 		final Map<String, Map<String, ResourceConfig>> groupToSchedule = reloadService.compareResourceGroups(

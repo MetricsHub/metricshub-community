@@ -37,9 +37,11 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.metricshub.engine.client.ClientsExecutor;
+import org.metricshub.engine.common.helpers.LocalOsHandler;
 import org.metricshub.engine.common.helpers.TextTableHelper;
 import org.metricshub.engine.common.helpers.ThreadHelper;
 import org.metricshub.engine.connector.model.common.ContentType;
+import org.metricshub.engine.connector.model.common.DeviceKind;
 import org.metricshub.engine.connector.model.monitor.task.source.CommandLineSource;
 import org.metricshub.engine.connector.model.monitor.task.source.CopySource;
 import org.metricshub.engine.connector.model.monitor.task.source.EventLogSource;
@@ -51,6 +53,8 @@ import org.metricshub.engine.connector.model.monitor.task.source.IpmiSelSource;
 import org.metricshub.engine.connector.model.monitor.task.source.IpmiSource;
 import org.metricshub.engine.connector.model.monitor.task.source.JawkSource;
 import org.metricshub.engine.connector.model.monitor.task.source.JmxSource;
+import org.metricshub.engine.connector.model.monitor.task.source.ListFilesSource;
+import org.metricshub.engine.connector.model.monitor.task.source.ReadFileSource;
 import org.metricshub.engine.connector.model.monitor.task.source.SnmpGetSource;
 import org.metricshub.engine.connector.model.monitor.task.source.SnmpTableSource;
 import org.metricshub.engine.connector.model.monitor.task.source.Source;
@@ -67,6 +71,8 @@ import org.metricshub.engine.extension.ICompositeSourceScriptExtension;
 import org.metricshub.engine.extension.IHttpRequestExtension;
 import org.metricshub.engine.extension.IProtocolExtension;
 import org.metricshub.engine.extension.ISourceComputationExtension;
+import org.metricshub.engine.strategy.source.file.FileSourceRunner;
+import org.metricshub.engine.strategy.source.file.LocalFileTransport;
 import org.metricshub.engine.telemetry.TelemetryManager;
 
 /**
@@ -621,5 +627,65 @@ public class SourceProcessor implements ISourceProcessor {
 	@Override
 	public SourceResult process(@SpanAttribute("source.definition") FileSource fileSource) {
 		return processSourceThroughExtension(fileSource);
+	}
+
+	/**
+	 * Lists files: the files of the collector itself on localhost, whatever the protocols of the host, else through
+	 * the extension of the host's protocol.
+	 *
+	 * @param listFilesSource {@link ListFilesSource} source instance
+	 * @return {@link SourceResult} instance
+	 */
+	@WithSpan("Source ListFiles Exec")
+	@Override
+	public SourceResult process(@SpanAttribute("source.definition") final ListFilesSource listFilesSource) {
+		if (!telemetryManager.getHostProperties().isLocalhost() || ThreadHelper.isCancelled()) {
+			return processSourceThroughExtension(listFilesSource);
+		}
+		return FileSourceRunner.listFiles(
+			listFilesSource,
+			new LocalFileTransport(),
+			localHostType(),
+			strategyTime(),
+			telemetryManager.getHostname()
+		);
+	}
+
+	/**
+	 * Reads a file: a file of the collector itself on localhost, whatever the protocols of the host, else through the
+	 * extension of the host's protocol.
+	 *
+	 * @param readFileSource {@link ReadFileSource} source instance
+	 * @return {@link SourceResult} instance
+	 */
+	@WithSpan("Source ReadFile Exec")
+	@Override
+	public SourceResult process(@SpanAttribute("source.definition") final ReadFileSource readFileSource) {
+		if (!telemetryManager.getHostProperties().isLocalhost() || ThreadHelper.isCancelled()) {
+			return processSourceThroughExtension(readFileSource);
+		}
+		return FileSourceRunner.readFile(
+			readFileSource,
+			new LocalFileTransport(),
+			localHostType(),
+			telemetryManager.getHostProperties().getConnectorNamespace(connectorId),
+			strategyTime(),
+			telemetryManager.getHostname()
+		);
+	}
+
+	/**
+	 * @return the type of the collector's own system, which gives the syntax of its paths
+	 */
+	private static DeviceKind localHostType() {
+		return LocalOsHandler.isWindows() ? DeviceKind.WINDOWS : DeviceKind.LINUX;
+	}
+
+	/**
+	 * @return the time of the running strategy, now when there is none
+	 */
+	private long strategyTime() {
+		final Long strategyTime = telemetryManager.getStrategyTime();
+		return strategyTime != null ? strategyTime : System.currentTimeMillis();
 	}
 }

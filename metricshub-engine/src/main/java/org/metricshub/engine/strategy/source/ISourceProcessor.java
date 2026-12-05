@@ -32,6 +32,8 @@ import org.metricshub.engine.connector.model.monitor.task.source.IpmiSelSource;
 import org.metricshub.engine.connector.model.monitor.task.source.IpmiSource;
 import org.metricshub.engine.connector.model.monitor.task.source.JawkSource;
 import org.metricshub.engine.connector.model.monitor.task.source.JmxSource;
+import org.metricshub.engine.connector.model.monitor.task.source.ListFilesSource;
+import org.metricshub.engine.connector.model.monitor.task.source.ReadFileSource;
 import org.metricshub.engine.connector.model.monitor.task.source.SnmpGetSource;
 import org.metricshub.engine.connector.model.monitor.task.source.SnmpTableSource;
 import org.metricshub.engine.connector.model.monitor.task.source.SqlSource;
@@ -205,4 +207,20 @@ public interface ISourceProcessor {
 	 * @return The SourceResult.
 	 */
 	SourceResult process(FileSource fileSource);
+
+	/**
+	 * Processes a ListFilesSource and returns a SourceResult.
+	 *
+	 * @param listFilesSource The ListFilesSource to process.
+	 * @return The SourceResult.
+	 */
+	SourceResult process(ListFilesSource listFilesSource);
+
+	/**
+	 * Processes a ReadFileSource and returns a SourceResult.
+	 *
+	 * @param readFileSource The ReadFileSource to process.
+	 * @return The SourceResult.
+	 */
+	SourceResult process(ReadFileSource readFileSource);
 }

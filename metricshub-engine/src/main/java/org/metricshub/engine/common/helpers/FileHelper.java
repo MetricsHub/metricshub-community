@@ -569,7 +569,7 @@ public class FileHelper {
 	 * @param segment the path segment to escape
 	 * @return a glob expression where only {@code *} and {@code ?} act as wildcards
 	 */
-	static String escapeGlobSpecials(final String segment) {
+	public static String escapeGlobSpecials(final String segment) {
 		final StringBuilder escaped = new StringBuilder(segment.length());
 		for (final char c : segment.toCharArray()) {
 			if (GLOB_SPECIALS.indexOf(c) >= 0) {

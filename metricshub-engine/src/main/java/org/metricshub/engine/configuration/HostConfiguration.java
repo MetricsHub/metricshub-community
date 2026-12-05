@@ -37,6 +37,8 @@ import lombok.NoArgsConstructor;
 import org.metricshub.engine.alert.AlertInfo;
 import org.metricshub.engine.connector.model.common.DeviceKind;
 import org.metricshub.engine.connector.model.monitor.task.source.CommandLineSource;
+import org.metricshub.engine.connector.model.monitor.task.source.ListFilesSource;
+import org.metricshub.engine.connector.model.monitor.task.source.ReadFileSource;
 import org.metricshub.engine.connector.model.monitor.task.source.Source;
 import org.metricshub.engine.connector.model.monitor.task.source.WmiSource;
 import org.metricshub.engine.extension.ExtensionManager;
@@ -125,8 +127,10 @@ public class HostConfiguration {
 
 		// Handle localhost protocols
 		if (isLocalhost) {
-			// OS Command always enabled locally
+			// OS Command always enabled locally, and the files of the collector are read by the engine itself
 			sources.add(CommandLineSource.class);
+			sources.add(ListFilesSource.class);
+			sources.add(ReadFileSource.class);
 		}
 
 		return sources;

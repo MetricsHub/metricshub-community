@@ -66,6 +66,8 @@ import org.metricshub.engine.connector.model.monitor.task.source.IpmiSelSource;
 import org.metricshub.engine.connector.model.monitor.task.source.IpmiSource;
 import org.metricshub.engine.connector.model.monitor.task.source.JawkSource;
 import org.metricshub.engine.connector.model.monitor.task.source.JmxSource;
+import org.metricshub.engine.connector.model.monitor.task.source.ListFilesSource;
+import org.metricshub.engine.connector.model.monitor.task.source.ReadFileSource;
 import org.metricshub.engine.connector.model.monitor.task.source.SnmpGetSource;
 import org.metricshub.engine.connector.model.monitor.task.source.SnmpTableSource;
 import org.metricshub.engine.connector.model.monitor.task.source.Source;
@@ -141,6 +143,16 @@ public class SourceUpdaterProcessor implements ISourceProcessor {
 	@Override
 	public SourceResult process(FileSource fileSource) {
 		return processSource(fileSource.copy());
+	}
+
+	@Override
+	public SourceResult process(final ListFilesSource listFilesSource) {
+		return processSource(listFilesSource.copy());
+	}
+
+	@Override
+	public SourceResult process(final ReadFileSource readFileSource) {
+		return processSource(readFileSource.copy());
 	}
 
 	@Override

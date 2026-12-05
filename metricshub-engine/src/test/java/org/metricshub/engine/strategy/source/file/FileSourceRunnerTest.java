@@ -1,0 +1,450 @@
+package org.metricshub.engine.strategy.source.file;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import org.junit.jupiter.api.Test;
+import org.metricshub.engine.connector.model.common.DeviceKind;
+import org.metricshub.engine.connector.model.monitor.task.source.ListFilesSource;
+import org.metricshub.engine.connector.model.monitor.task.source.ReadFileSource;
+import org.metricshub.engine.strategy.source.SourceResult;
+import org.metricshub.engine.telemetry.ConnectorNamespace;
+import org.metricshub.engine.telemetry.ConnectorNamespace.SourceCursors;
+
+/**
+ * The listFiles and readFile sources over an in-memory transport: columns, cursors, rotations, decoding and limits.
+ */
+class FileSourceRunnerTest {
+
+	private static final String KEY = "${source::monitors.logs.simple.sources.lines}";
+	private static final String APP = "/logs/app.log";
+	private static final String ROTATED = "/logs/app.log.1";
+	private static final long HOUR = 3_600_000L;
+
+	/**
+	 * Files in memory, with their creation time in seconds (null when unknown).
+	 */
+	private static class MemoryTransport implements FileTransport {
+
+		private final Map<String, byte[]> files = new HashMap<>();
+		private final Map<String, Long> creationTimes = new HashMap<>();
+		private int reads;
+
+		void write(final String path, final byte[] bytes) {
+			files.put(path, bytes);
+		}
+
+		void write(final String path, final String text) {
+			write(path, text.getBytes(StandardCharsets.UTF_8));
+		}
+
+		void append(final String path, final byte[] bytes) {
+			final ByteArrayOutputStream out = new ByteArrayOutputStream();
+			out.writeBytes(files.getOrDefault(path, new byte[0]));
+			out.writeBytes(bytes);
+			files.put(path, out.toByteArray());
+		}
+
+		void append(final String path, final String text) {
+			append(path, text.getBytes(StandardCharsets.UTF_8));
+		}
+
+		void rename(final String from, final String to) {
+			files.put(to, files.remove(from));
+			creationTimes.put(to, creationTimes.remove(from));
+		}
+
+		@Override
+		public List<FileEntry> list(final FileQuery query) {
+			final List<FileEntry> entries = new ArrayList<>();
+			files.forEach((path, bytes) -> {
+				if (path.equals(query.pattern().fullPattern())) {
+					entries.add(new FileEntry(path, path, bytes.length, 0L, 0L, creationTimes.get(path), false));
+				}
+			});
+			return entries;
+		}
+
+		@Override
+		public Optional<ReadResult> read(final String path, final long offset, final int length) {
+			reads++;
+			final byte[] bytes = files.get(path);
+			if (bytes == null) {
+				return Optional.empty();
+			}
+			final int from = (int) Math.min(offset, bytes.length);
+			final int to = (int) Math.min(bytes.length, offset + length);
+			return Optional.of(new ReadResult(Arrays.copyOfRange(bytes, from, to), bytes.length));
+		}
+	}
+
+	private final MemoryTransport transport = new MemoryTransport();
+	private final ConnectorNamespace namespace = new ConnectorNamespace();
+
+	private static ReadFileSource log(final String path, final String encoding, final long maxSize) {
+		return ReadFileSource.builder()
+			.type("readFile")
+			.key(KEY)
+			.path(path)
+			.log(true)
+			.encoding(encoding)
+			.maxSize(maxSize)
+			.build();
+	}
+
+	private String poll(final String path, final long time) {
+		return poll(log(path, null, 0), time);
+	}
+
+	private String poll(final ReadFileSource source, final long time) {
+		final SourceResult result = FileSourceRunner.readFile(source, transport, DeviceKind.LINUX, namespace, time, "host");
+		assertFalse(result.isFailed(), result::getError);
+		return result.getText();
+	}
+
+	private FileCursor cursor(final String path) {
+		return namespace.getFileCursors(KEY).get(path);
+	}
+
+	@Test
+	void firstPollStartsAfterTheLastLineFeedThenReturnsCompleteLines() {
+		transport.write(APP, "old 1\nold 2\npartial");
+		assertEquals("", poll(APP, 1000));
+		assertEquals(12, cursor(APP).offset());
+
+		transport.append(APP, " line\nnew 1\nnew");
+		assertEquals("partial line\nnew 1\n", poll(APP, 2000));
+
+		// A trailing line without line feed waits
+		assertEquals("", poll(APP, 3000));
+		transport.append(APP, " 2\n");
+		assertEquals("new 2\n", poll(APP, 4000));
+	}
+
+	@Test
+	void unchangedFileIsReadOnceForItsTail() {
+		transport.write(APP, "a\n");
+		poll(APP, 1000);
+		transport.reads = 0;
+		assertEquals("", poll(APP, 2000));
+		assertEquals(1, transport.reads);
+		assertEquals(2000, cursor(APP).lastSeen());
+	}
+
+	@Test
+	void multibyteCharacterSplitAcrossPolls() {
+		transport.write(APP, "start\n");
+		poll(APP, 1000);
+
+		final byte[] eAcute = "é".getBytes(StandardCharsets.UTF_8);
+		transport.append(APP, "x\n".getBytes(StandardCharsets.UTF_8));
+		transport.append(APP, new byte[] { eAcute[0] });
+		assertEquals("x\n", poll(APP, 2000));
+
+		transport.append(APP, new byte[] { eAcute[1] });
+		transport.append(APP, "\n");
+		assertEquals("é\n", poll(APP, 3000));
+	}
+
+	@Test
+	void carriageReturnLineFeedSplitAcrossPolls() {
+		transport.write(APP, "start\r\n");
+		poll(APP, 1000);
+		transport.append(APP, "line\r");
+		assertEquals("", poll(APP, 2000));
+		transport.append(APP, "\nnext\r\n");
+		assertEquals("line\nnext\n", poll(APP, 3000));
+	}
+
+	@Test
+	void lineLongerThanMaxSizeIsReturnedInWholeWindowsWithoutSplittingCharacters() {
+		transport.write(APP, "");
+		final ReadFileSource source = log(APP, null, 7);
+		poll(source, 1000);
+
+		// 10 characters of 2 bytes each, no line feed: windows of 7 bytes never cut a character
+		final String line = "éééééééééé";
+		transport.append(APP, line);
+		final StringBuilder read = new StringBuilder();
+		for (int i = 0; i < 3; i++) {
+			read.append(poll(source, 2000 + i));
+		}
+		assertEquals(line.substring(1), read.toString());
+		assertEquals(18, cursor(APP).offset());
+
+		// The rest of the line is not a full window: it waits for its line feed
+		assertEquals("", poll(source, 3000));
+		transport.append(APP, "!\n");
+		assertEquals("é!\n", poll(source, 4000));
+	}
+
+	@Test
+	void utf16LittleEndianWithByteOrderMarkReadIncrementally() {
+		final Charset utf16 = StandardCharsets.UTF_16LE;
+		transport.write(APP, new byte[] { (byte) 0xFF, (byte) 0xFE });
+		transport.append(APP, "first\n".getBytes(utf16));
+		assertEquals("", poll(APP, 1000));
+		assertEquals("UTF-16LE", cursor(APP).charset());
+
+		transport.append(APP, "bé\nc".getBytes(utf16));
+		assertEquals("bé\n", poll(APP, 2000));
+
+		// Half a code unit, then the rest of the line
+		final byte[] lineFeed = "\n".getBytes(utf16);
+		transport.append(APP, new byte[] { lineFeed[0] });
+		assertEquals("", poll(APP, 3000));
+		transport.append(APP, new byte[] { lineFeed[1] });
+		assertEquals("c\n", poll(APP, 4000));
+	}
+
+	@Test
+	void newFileCreatedAfterThePreviousPollIsReadFromItsStartWithoutByteOrderMark() {
+		transport.write(APP, "a\n");
+		poll(APP, 1000);
+
+		transport.write(ROTATED, new byte[] { (byte) 0xEF, (byte) 0xBB, (byte) 0xBF });
+		transport.append(ROTATED, "créé\nsecond\n");
+		transport.creationTimes.put(ROTATED, 1L);
+		assertEquals("créé\nsecond\n", poll(ROTATED, 2000));
+	}
+
+	@Test
+	void newFileOfUnknownOrOldCreationIsReadFromItsLastMaxSizeBytesAfterALineFeed() {
+		transport.write(APP, "a\n");
+		final ReadFileSource first = log(APP, null, 10);
+		poll(first, 1000);
+
+		transport.write(ROTATED, "0123456789\nabc\nde\n");
+		assertEquals("abc\nde\n", poll(log(ROTATED, null, 10), 5000));
+
+		final String old = "/logs/old.log";
+		transport.write(old, "9876543210\nxyz\nuv\n");
+		transport.creationTimes.put(old, 0L);
+		assertEquals("xyz\nuv\n", poll(log(old, null, 10), 6000));
+	}
+
+	@Test
+	void filesFirstSeenDuringTheFirstPollAllStartAtTheirEnd() {
+		transport.write(APP, "a\n");
+		transport.write(ROTATED, "b\n");
+		transport.creationTimes.put(ROTATED, 5L);
+		assertEquals("", poll(APP, 1000));
+		assertEquals("", poll(ROTATED, 1000));
+		assertEquals(new FilePolls(1000, null, 1000), namespace.getFilePolls().get(KEY));
+	}
+
+	@Test
+	void truncatedFileIsReadFromItsStart() {
+		transport.write(APP, "aaaa\nbbbb\n");
+		poll(APP, 1000);
+		transport.write(APP, "c\n");
+		assertEquals("c\n", poll(APP, 2000));
+		assertEquals(2, cursor(APP).offset());
+	}
+
+	@Test
+	void copyTruncatedFileThatGrewPastTheCursorIsReadFromItsStart() {
+		transport.write(APP, "aaaa\nbbbb\n");
+		poll(APP, 1000);
+		transport.write(APP, "cccc\ndddd\neeee\n");
+		assertEquals("cccc\ndddd\neeee\n", poll(APP, 2000));
+	}
+
+	@Test
+	void renamedFileContinuesFromTheCursorOfTheFileItWas() {
+		transport.write(APP, "1\n2\n");
+		poll(APP, 1000);
+		transport.append(APP, "3\n");
+
+		// logrotate: app.log becomes app.log.1, a new app.log starts
+		transport.rename(APP, ROTATED);
+		transport.write(APP, "4\n");
+
+		assertEquals("4\n", poll(APP, 2000));
+		assertEquals("3\n", poll(ROTATED, 2000));
+		assertNotNull(cursor(APP).orphan());
+		assertEquals(6, cursor(ROTATED).offset());
+	}
+
+	@Test
+	void renamedFileReadBeforeTheNewFileContinuesFromTheCursorOfTheFileItWas() {
+		transport.write(APP, "1\n2\n");
+		poll(APP, 1000);
+		transport.append(APP, "3\n");
+		transport.rename(APP, ROTATED);
+		transport.write(APP, "4\n");
+
+		assertEquals("3\n", poll(ROTATED, 2000));
+		assertEquals("4\n", poll(APP, 2000));
+	}
+
+	@Test
+	void missingFileIsEmptyWithoutCursor() {
+		assertEquals("", poll(APP, 1000));
+		assertNull(cursor(APP));
+
+		// Its cursor stays while it is gone
+		transport.write(APP, "a\n");
+		poll(APP, 2000);
+		transport.files.remove(APP);
+		assertEquals("", poll(APP, 3000));
+		assertEquals(2000, cursor(APP).lastSeen());
+	}
+
+	@Test
+	void cursorsNotSeenForADayArePruned() {
+		transport.write(APP, "a\n");
+		transport.write(ROTATED, "b\n");
+		poll(APP, 1000);
+		poll(ROTATED, 1000);
+		poll(APP, 1000 + 23 * HOUR);
+		assertNotNull(cursor(ROTATED));
+		poll(APP, 1000 + 25 * HOUR);
+		assertNull(cursor(ROTATED));
+	}
+
+	@Test
+	void nulCharactersAtTheEndAreTheEndOfTheData() {
+		transport.write(APP, "x\n\0\0\0\0\0\0");
+		assertEquals("", poll(APP, 1000));
+		assertEquals(2, cursor(APP).offset());
+
+		// The preallocated file is written in place: same size
+		transport.write(APP, "x\ny\n\0\0\0\0");
+		assertEquals("y\n", poll(APP, 2000));
+	}
+
+	@Test
+	void rollbackRestoresTheCursorsAndTheFirstPollMarker() {
+		transport.write(APP, "a\n");
+
+		// The first poll is rolled back: the next poll is the first one again
+		long poll = namespace.beginPoll(KEY);
+		SourceCursors before = namespace.getSourceCursors(KEY);
+		poll(APP, 1000);
+		namespace.rollBackSourceCursors(KEY, poll, before, namespace.getSourceCursors(KEY));
+		assertNull(cursor(APP));
+		assertNull(namespace.getFilePolls().get(KEY));
+		transport.append(APP, "b\n");
+		assertEquals("", poll(APP, 2000));
+
+		// A later poll that read lines and pruned a cursor is rolled back: the lines come again, the cursor is back
+		transport.write(ROTATED, "r\n");
+		poll(ROTATED, 2000);
+		assertEquals("", poll(APP, 2000 + 13 * HOUR));
+		transport.append(APP, "c\n");
+		poll = namespace.beginPoll(KEY);
+		before = namespace.getSourceCursors(KEY);
+		final long later = 2000 + 25 * HOUR;
+		assertEquals("c\n", poll(APP, later));
+		assertNull(cursor(ROTATED));
+		namespace.rollBackSourceCursors(KEY, poll, before, namespace.getSourceCursors(KEY));
+		assertEquals(before.fileCursors(), namespace.getFileCursors(KEY));
+		assertEquals(before.filePolls(), namespace.getFilePolls().get(KEY));
+		assertEquals("c\n", poll(APP, later + 1));
+	}
+
+	@Test
+	void windowsPathsAreCaseInsensitive() {
+		transport.write("C:\\Logs\\App.log", "a\n");
+		final ReadFileSource source = log("C:\\Logs\\App.log", null, 0);
+		FileSourceRunner.readFile(source, transport, DeviceKind.WINDOWS, namespace, 1000, "host");
+		assertNotNull(namespace.getFileCursors(KEY).get("c:\\logs\\app.log"));
+	}
+
+	@Test
+	void readWholeFile() {
+		final ReadFileSource source = ReadFileSource.builder().key(KEY).path(APP).maxSize(10L).build();
+		transport.write(APP, new byte[] { (byte) 0xEF, (byte) 0xBB, (byte) 0xBF });
+		transport.append(APP, "é\r\nb\n");
+		assertEquals("é\nb\n", read(source));
+
+		// Cut: the last 10 bytes, from their first line feed
+		transport.write(APP, "0123456789\nabc\nde\n");
+		assertEquals("abc\nde\n", read(source));
+
+		// UTF-16 found by its byte order mark
+		transport.write(APP, new byte[] { (byte) 0xFE, (byte) 0xFF });
+		transport.append(APP, "hé".getBytes(StandardCharsets.UTF_16BE));
+		assertEquals("hé", read(source));
+
+		// An explicit charset
+		transport.write(APP, "caf\u00e9".getBytes(StandardCharsets.ISO_8859_1));
+		assertEquals("café", read(ReadFileSource.builder().key(KEY).path(APP).encoding("ISO-8859-1").maxSize(10L).build()));
+
+		transport.files.remove(APP);
+		assertEquals("", read(source));
+		assertTrue(namespace.getFileCursors(KEY).isEmpty());
+	}
+
+	private String read(final ReadFileSource source) {
+		final SourceResult result = FileSourceRunner.readFile(source, transport, DeviceKind.LINUX, namespace, 0, "host");
+		assertFalse(result.isFailed(), result::getError);
+		return result.getText();
+	}
+
+	@Test
+	void failures() {
+		assertTrue(read(ReadFileSource.builder().path("relative.log").build(), DeviceKind.LINUX).isFailed());
+		assertTrue(
+			read(ReadFileSource.builder().path(APP).encoding("no-such-charset").build(), DeviceKind.LINUX).isFailed()
+		);
+		final FileTransport broken = new MemoryTransport() {
+			@Override
+			public Optional<ReadResult> read(final String path, final long offset, final int length) {
+				throw new IllegalStateException("connection lost");
+			}
+		};
+		final SourceResult result = FileSourceRunner.readFile(
+			ReadFileSource.builder().path(APP).build(),
+			broken,
+			DeviceKind.LINUX,
+			namespace,
+			0,
+			"host"
+		);
+		assertTrue(result.getError().contains("connection lost"));
+	}
+
+	private SourceResult read(final ReadFileSource source, final DeviceKind hostType) {
+		return FileSourceRunner.readFile(source, transport, hostType, namespace, 0, "host");
+	}
+
+	@Test
+	void listFilesColumnsDeduplicatedAndSorted() throws IOException {
+		final FileTransport listing = new MemoryTransport() {
+			@Override
+			public List<FileEntry> list(final FileQuery query) {
+				return List.of(
+					new FileEntry("C:\\logs\\b.log", "b.log", 20, 1700000000L, null, null, true),
+					new FileEntry("C:\\logs\\A.log", "A.log", 10, 1700000001L, 1700000002L, 1600000000L, false)
+				);
+			}
+		};
+		final ListFilesSource source = ListFilesSource.builder()
+			.path(new java.util.LinkedHashSet<>(List.of("C:\\logs\\*.log", "C:\\LOGS\\*.log", "relative\\*.log")))
+			.build();
+		final SourceResult result = FileSourceRunner.listFiles(source, listing, DeviceKind.WINDOWS, 0, "host");
+		assertEquals(
+			List.of(
+				List.of("C:\\logs\\A.log", "A.log", "10", "1700000001", "1700000002", "1600000000", "false"),
+				List.of("C:\\logs\\b.log", "b.log", "20", "1700000000", "", "", "true")
+			),
+			result.getTable()
+		);
+		listing.close();
+	}
+}
