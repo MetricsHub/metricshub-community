@@ -75,6 +75,7 @@ import org.metricshub.engine.extension.TcclClassLoaderDecorator;
 import org.metricshub.engine.strategy.source.file.FileSourceRunner;
 import org.metricshub.engine.strategy.source.file.FileTransport;
 import org.metricshub.engine.strategy.source.file.LocalFileTransport;
+import org.metricshub.engine.telemetry.ConnectorNamespace;
 import org.metricshub.engine.telemetry.TelemetryManager;
 
 /**
@@ -667,17 +668,22 @@ public class SourceProcessor implements ISourceProcessor {
 	@WithSpan("Source ReadFile Exec")
 	@Override
 	public SourceResult process(@SpanAttribute("source.definition") final ReadFileSource readFileSource) {
-		return runOnFileTransport(
+		final ConnectorNamespace namespace = telemetryManager.getHostProperties().getConnectorNamespace(connectorId);
+		final SourceResult result = runOnFileTransport(
 			readFileSource,
 			transport -> FileSourceRunner.readFile(
 				readFileSource,
 				transport,
 				transport.hostType(),
-				telemetryManager.getHostProperties().getConnectorNamespace(connectorId),
+				namespace,
 				strategyTime(),
 				telemetryManager.getHostname()
 			)
 		);
+		if (result.isFailed()) {
+			FileSourceRunner.readFailed(readFileSource, namespace, strategyTime());
+		}
+		return result;
 	}
 
 	/**

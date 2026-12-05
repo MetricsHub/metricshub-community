@@ -92,6 +92,24 @@ class FileSourcesRoutingTest {
 	}
 
 	@Test
+	void logFileNotReadDuringTheFirstPollStartsAtItsEndOnceRead() {
+		final SourceProcessor processor = processor(true);
+		final ReadFileSource log = ReadFileSource.builder()
+			.key("${source::lines}")
+			.path(directory.toString())
+			.log(true)
+			.build();
+		assertTrue(processor.process(log).isFailed());
+		assertEquals(
+			Set.of(directory.toString()),
+			processor.getTelemetryManager()
+				.getHostProperties()
+				.getConnectorNamespace("connector")
+				.getFilesToStartAtEnd("${source::lines}")
+		);
+	}
+
+	@Test
 	void readFileForEachFileOfAListing() throws IOException {
 		final Path a = Files.writeString(directory.resolve("a.log"), "old\n");
 		final Path b = Files.writeString(directory.resolve("b.log"), "old\n");

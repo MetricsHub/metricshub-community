@@ -37,6 +37,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.TimeUnit;
 import lombok.AccessLevel;
@@ -207,6 +208,26 @@ public class FileSourceRunner {
 			return SourceResult.ofText(text);
 		} catch (Exception e) {
 			return SourceResult.failed("readFile " + path, e);
+		}
+	}
+
+	/**
+	 * Records that a <code>readFile</code> source with <code>log: true</code> failed to read its file (the file could
+	 * not be read, or the host could not be reached). During the first poll of the source, the first read of the file
+	 * that succeeds then starts at its end, as the first poll would have, instead of returning the lines written before
+	 * as new ones.
+	 *
+	 * @param source       The source
+	 * @param namespace    The namespace of the connector, which keeps the cursors
+	 * @param strategyTime The strategy time, in milliseconds, which identifies the poll
+	 */
+	public static void readFailed(
+		final ReadFileSource source,
+		final ConnectorNamespace namespace,
+		final long strategyTime
+	) {
+		if (source.isLog() && namespace.beginFilePoll(source.getKey(), strategyTime).isFirst()) {
+			namespace.getFilesToStartAtEnd(source.getKey()).add(source.getPath());
 		}
 	}
 
@@ -491,6 +512,7 @@ public class FileSourceRunner {
 		private final long now;
 		private final FilePolls polls;
 		private final Map<String, FileCursor> cursors;
+		private final Set<String> toStartAtEnd;
 		private final String cursorKey;
 
 		private LogPoll(
@@ -513,6 +535,7 @@ public class FileSourceRunner {
 			this.now = now;
 			this.polls = namespace.beginFilePoll(sourceKey, now);
 			this.cursors = namespace.getFileCursors(sourceKey);
+			this.toStartAtEnd = namespace.getFilesToStartAtEnd(sourceKey);
 			this.cursorKey = DeviceKind.WINDOWS == hostType ? path.toLowerCase(Locale.ROOT) : path;
 		}
 
@@ -605,12 +628,15 @@ public class FileSourceRunner {
 		private String readNew() throws IOException {
 			final Optional<ReadResult> head = transport.read(path, 0, UTF_8_BOM.length);
 			if (head.isEmpty()) {
+				// Created later, the file is a new one
+				toStartAtEnd.remove(path);
 				return "";
 			}
 			final long size = head.get().size();
 			final Charset charset = resolveCharset(requested, head.get().bytes());
-			if (polls.isFirst()) {
+			if (polls.isFirst() || toStartAtEnd.contains(path)) {
 				startAtEnd(size, charset);
+				toStartAtEnd.remove(path);
 				return "";
 			}
 			final String adopted = adopt(size, null);

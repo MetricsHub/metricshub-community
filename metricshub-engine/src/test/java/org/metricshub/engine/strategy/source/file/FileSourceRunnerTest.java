@@ -276,6 +276,36 @@ class FileSourceRunnerTest {
 	}
 
 	@Test
+	void fileNotReadDuringTheFirstPollStartsAtItsEndOnceRead() {
+		final ReadFileSource source = log(APP, null, 0);
+		transport.write(APP, "error 1\n");
+		final FileTransport denied = new MemoryTransport() {
+			@Override
+			public Optional<ReadResult> read(final String path, final long offset, final int length) {
+				throw new IllegalStateException("Access denied");
+			}
+		};
+		assertTrue(FileSourceRunner.readFile(source, denied, DeviceKind.LINUX, namespace, 1000, "host").isFailed());
+		FileSourceRunner.readFailed(source, namespace, 1000);
+		// The host could not be reached: the file may not exist
+		FileSourceRunner.readFailed(log(ROTATED, null, 0), namespace, 1000);
+
+		// Readable later, the file starts at its end: the lines written before are not new
+		transport.append(APP, "error 2\n");
+		assertEquals("", poll(source, 2000));
+		transport.append(APP, "error 3\n");
+		assertEquals("error 3\n", poll(source, 3000));
+
+		// Missing later, the file is a new one when created
+		assertEquals("", poll(ROTATED, 3000));
+		assertTrue(namespace.getFilesToStartAtEnd(KEY).isEmpty());
+
+		// After the first poll, a failure changes nothing
+		FileSourceRunner.readFailed(log(ROTATED, null, 0), namespace, 4000);
+		assertTrue(namespace.getFilesToStartAtEnd(KEY).isEmpty());
+	}
+
+	@Test
 	void truncatedFileIsReadFromItsStart() {
 		transport.write(APP, "aaaa\nbbbb\n");
 		poll(APP, 1000);

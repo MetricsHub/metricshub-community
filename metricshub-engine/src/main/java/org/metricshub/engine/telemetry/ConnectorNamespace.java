@@ -89,6 +89,13 @@ public class ConnectorNamespace {
 	private Map<String, FilePolls> filePolls = new ConcurrentHashMap<>();
 
 	/**
+	 * The files that the readFile sources with <code>log: true</code> failed to read during their first poll, by source
+	 * key: the first read that succeeds starts at the end of the file, as the first poll would have.
+	 */
+	@Default
+	private Map<String, Set<String>> filesToStartAtEnd = new ConcurrentHashMap<>();
+
+	/**
 	 * The cursor of each incremental source handled by an extension (the ipmiSel source, for one), by source key.
 	 * The extension owns the type of the cursor.
 	 */
@@ -191,6 +198,17 @@ public class ConnectorNamespace {
 	}
 
 	/**
+	 * Gets the paths of the files that the specified readFile source failed to read during its first poll. The set is
+	 * created on first access.
+	 *
+	 * @param sourceKey the source key
+	 * @return a mutable set of paths; never null
+	 */
+	public Set<String> getFilesToStartAtEnd(@NonNull String sourceKey) {
+		return filesToStartAtEnd.computeIfAbsent(sourceKey, _ -> ConcurrentHashMap.newKeySet());
+	}
+
+	/**
 	 * Takes over the readFile cursors and polls of the namespace of the same connector before a configuration reload,
 	 * so that the lines written since the last poll are not lost. The keys of the sources that no longer exist are
 	 * never polled. The cursor maps are shared, not copied: a poll of the previous namespace still running (cancelled
@@ -201,6 +219,7 @@ public class ConnectorNamespace {
 	public void carryOverFileCursors(@NonNull ConnectorNamespace previous) {
 		fileCursors.putAll(previous.fileCursors);
 		filePolls.putAll(previous.filePolls);
+		filesToStartAtEnd.putAll(previous.filesToStartAtEnd);
 	}
 
 	/**
