@@ -102,7 +102,7 @@ class FileSourcesRoutingTest {
 		Files.writeString(a, "a1\n", StandardOpenOption.APPEND);
 		Files.writeString(b, "b1\n", StandardOpenOption.APPEND);
 		telemetryManager.setStrategyTime(2000L);
-		assertEquals("a1\n\nb1\n", updater.process(lines).getText());
+		assertEquals("a1\nb1\n", updater.process(lines).getText());
 		assertEquals(
 			2,
 			telemetryManager.getHostProperties().getConnectorNamespace("connector").getFileCursors("${source::lines}").size()

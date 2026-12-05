@@ -278,6 +278,15 @@ class SourceUpdaterProcessorTest {
 			extensionManager
 		).process(httpSource);
 		assertEquals(SourceResult.ofText("a\nb;c;"), list);
+
+		// No blank line after an entry that ends with a line feed (the lines of a file)
+		doReturn(SourceResult.ofText("a\n"), SourceResult.ofText("b\n"), SourceResult.ofText("c")).when(sourceProcessor)
+			.process(any(HttpSource.class));
+		assertEquals(
+			SourceResult.ofText("a\nb\nc"),
+			new SourceUpdaterProcessor(sourceProcessor, telemetryManager, MY_CONNECTOR_1_NAME, Map.of(), extensionManager)
+				.process(httpSource)
+		);
 	}
 
 	@Test

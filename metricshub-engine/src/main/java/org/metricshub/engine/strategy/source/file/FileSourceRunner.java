@@ -28,6 +28,7 @@ import java.nio.charset.Charset;
 import java.nio.charset.CharsetDecoder;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.InvalidPathException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
@@ -63,8 +64,9 @@ import org.metricshub.engine.telemetry.ConnectorNamespace;
  * before its offset match it (a renamed file, after a rotation), then reads from its start.</li>
  * <li>The cursor advances by the bytes of the complete lines returned, line feeds being found on the code units of
  * the charset. A window of <code>maxSize</code> bytes without line feed is returned whole. A run of NUL characters
- * ends the data (preallocated logs).</li>
- * <li>A file that does not exist gives an empty text. A cursor that no poll found for 24 hours is dropped.</li>
+ * ends the data (preallocated logs), whatever its length.</li>
+ * <li>A file that does not exist gives an empty text. A cursor that no poll found for 24 hours is dropped once its
+ * file no longer exists.</li>
  * </ul>
  */
 @Slf4j
@@ -98,7 +100,7 @@ public class FileSourceRunner {
 	/**
 	 * Lists the files of a <code>listFiles</code> source: one row per regular file, deduplicated (case-insensitive on a
 	 * Windows host) and sorted by path, with the columns path, name, size, lastModified, lastAccessed, creationTime and
-	 * readOnly. A pattern that is not absolute is skipped.
+	 * readOnly. A pattern that is not absolute or not a valid path of the host is skipped.
 	 *
 	 * @param source       The source
 	 * @param transport    The file access to the host
@@ -127,10 +129,14 @@ public class FileSourceRunner {
 					log.warn("Hostname {} - Source {} skips {}: not an absolute path pattern.", hostname, source.getKey(), path);
 					continue;
 				}
-				for (final FileEntry entry : transport.list(
-					new FileQuery(pattern, source.isRecursive(), source.getMaxDepth(), since)
-				)) {
-					files.putIfAbsent(entry.path(), entry);
+				try {
+					for (final FileEntry entry : transport.list(
+						new FileQuery(pattern, source.isRecursive(), source.getMaxDepth(), since)
+					)) {
+						files.putIfAbsent(entry.path(), entry);
+					}
+				} catch (InvalidPathException e) {
+					log.warn("Hostname {} - Source {} skips {}: {}", hostname, source.getKey(), path, e.getMessage());
 				}
 			}
 		} catch (Exception e) {
@@ -205,7 +211,8 @@ public class FileSourceRunner {
 	}
 
 	/**
-	 * Reads a whole file, at most its last <code>window</code> bytes, from the first line feed when cut.
+	 * Reads a whole file, at most the last <code>window</code> bytes of its data, from the first line feed when cut (a
+	 * window without line feed is returned whole).
 	 */
 	private static String readWhole(
 		final FileTransport transport,
@@ -213,24 +220,62 @@ public class FileSourceRunner {
 		final Charset requested,
 		final int window
 	) throws IOException {
-		final Optional<ReadResult> head = transport.read(path, 0, window);
+		final Optional<ReadResult> head = transport.read(path, 0, UTF_8_BOM.length);
 		if (head.isEmpty()) {
 			return "";
 		}
-		final byte[] first = head.get().bytes();
-		final Charset charset = resolveCharset(requested, first);
-		final long size = head.get().size();
-		if (size <= window) {
-			return text(first, bomLength(first, charset), first.length, charset);
-		}
+		final Charset charset = resolveCharset(requested, head.get().bytes());
 		final byte[] lineFeed = lineFeed(charset);
-		final Optional<ReadResult> tail = transport.read(path, align(size - window, lineFeed.length), window);
-		if (tail.isEmpty()) {
+		final long size = head.get().size();
+		final long end = size <= window ? size : dataEnd(transport, path, size, lineFeed.length);
+		final long start = align(Math.max(0, end - window), lineFeed.length);
+		final Optional<ReadResult> read = transport.read(path, start, (int) (end - start));
+		if (read.isEmpty()) {
 			return "";
 		}
-		final byte[] bytes = tail.get().bytes();
-		final int from = firstLineFeed(bytes, 0, alignedEnd(bytes, 0, bytes.length, lineFeed.length), lineFeed);
-		return from < 0 ? "" : text(bytes, from, bytes.length, charset);
+		final byte[] bytes = read.get().bytes();
+		if (start == 0) {
+			return text(bytes, bomLength(bytes, charset), bytes.length, charset);
+		}
+		final int afterLineFeed = firstLineFeed(bytes, 0, alignedEnd(bytes, 0, bytes.length, lineFeed.length), lineFeed);
+		return text(bytes, Math.max(0, afterLineFeed), bytes.length, charset);
+	}
+
+	/**
+	 * The end of the data of a file: its size, or the start of the run of NUL characters that ends it (a preallocated
+	 * log), found by bisection with reads of {@link #TAIL_LENGTH} bytes.
+	 *
+	 * @param transport The file access to the host
+	 * @param path      The path of the file
+	 * @param size      The size of the file
+	 * @param unit      The code unit of the charset of the file
+	 * @return the offset after the last code unit that is not NUL, 0 when the file no longer exists
+	 */
+	static long dataEnd(final FileTransport transport, final String path, final long size, final int unit)
+		throws IOException {
+		// The data ends in [low, high]; the first probe is the end of the file, which ends most files.
+		// ponytail: a run of 64 NULs inside the data stops the bisection early; scan linearly if such logs show up
+		long low = 0;
+		long high = size;
+		long probe = align(Math.max(0, size - TAIL_LENGTH), unit);
+		while (low < high) {
+			final int length = (int) Math.min(TAIL_LENGTH, high - probe);
+			final Optional<ReadResult> read = transport.read(path, probe, length);
+			if (read.isEmpty()) {
+				return 0;
+			}
+			final byte[] bytes = read.get().bytes();
+			final int data = trimNul(bytes, 0, alignedEnd(bytes, 0, bytes.length, unit), unit);
+			if (data == 0) {
+				high = probe;
+			} else if (data < length) {
+				return probe + data;
+			} else {
+				low = probe + length;
+			}
+			probe = align(low + (high - low) / 2, unit);
+		}
+		return high;
 	}
 
 	/**
@@ -470,9 +515,38 @@ public class FileSourceRunner {
 		 * @return the lines, with their line feeds
 		 */
 		private String read() throws IOException {
-			cursors.values().removeIf(cursor -> now - cursor.lastSeen() > CURSOR_RETENTION);
+			prune();
 			final FileCursor cursor = cursors.get(cursorKey);
 			return cursor == null ? readNew() : readKnown(cursor);
+		}
+
+		/**
+		 * Drops the cursors of the other files that no poll found for {@link #CURSOR_RETENTION} and that no longer
+		 * exist. The cursor of a file that still exists is kept (its file may be filtered out by a
+		 * <code>modifiedSince</code> while nobody writes it): its file continues where it stopped once written again.
+		 */
+		private void prune() {
+			for (final String key : List.copyOf(cursors.keySet())) {
+				final FileCursor cursor = cursors.get(key);
+				if (cursor == null || key.equals(cursorKey) || now - cursor.lastSeen() <= CURSOR_RETENTION) {
+					continue;
+				}
+				boolean exists;
+				try {
+					exists = transport.read(key, 0, 0).isPresent();
+				} catch (IOException e) {
+					exists = true;
+				}
+				if (exists) {
+					cursors.replace(
+						key,
+						cursor,
+						new FileCursor(cursor.offset(), cursor.tail(), cursor.charset(), now, cursor.size(), cursor.orphan())
+					);
+				} else {
+					cursors.remove(key, cursor);
+				}
+			}
 		}
 
 		/**
@@ -537,18 +611,19 @@ public class FileSourceRunner {
 			if (isCreatedSincePreviousPoll()) {
 				return readFromStart(null);
 			}
-			final long start = align(Math.max(0, size - window), lineFeed(charset).length);
+			final int unit = lineFeed(charset).length;
+			final long start = align(Math.max(0, dataEnd(transport, path, size, unit) - window), unit);
 			final Optional<Window> bytes = readFrom(start);
 			return bytes.isEmpty() ? "" : consume(bytes.get(), start, charset, start > 0, null);
 		}
 
 		/**
-		 * Places the cursor of a file at its end, after its last line feed.
+		 * Places the cursor of a file at the end of its data, after its last line feed.
 		 */
 		private void startAtEnd(final long size, final Charset charset) throws IOException {
 			final byte[] lineFeed = lineFeed(charset);
 			final int unit = lineFeed.length;
-			final long start = align(Math.max(0, size - Math.min(window, END_PROBE)), unit);
+			final long start = align(Math.max(0, dataEnd(transport, path, size, unit) - Math.min(window, END_PROBE)), unit);
 			final Optional<Window> read = readFrom(start);
 			if (read.isEmpty()) {
 				return;

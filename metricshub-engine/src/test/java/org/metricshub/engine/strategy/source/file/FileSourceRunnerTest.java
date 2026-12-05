@@ -10,6 +10,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.InvalidPathException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -305,15 +306,78 @@ class FileSourceRunnerTest {
 	}
 
 	@Test
-	void cursorsNotSeenForADayArePruned() {
+	void cursorsNotSeenForADayArePrunedOnceTheirFileIsGone() {
 		transport.write(APP, "a\n");
 		transport.write(ROTATED, "b\n");
 		poll(APP, 1000);
 		poll(ROTATED, 1000);
 		poll(APP, 1000 + 23 * HOUR);
-		assertNotNull(cursor(ROTATED));
+		assertEquals(1000, cursor(ROTATED).lastSeen());
+
+		// Its file still exists: kept
 		poll(APP, 1000 + 25 * HOUR);
+		assertEquals(1000 + 25 * HOUR, cursor(ROTATED).lastSeen());
+
+		transport.files.remove(ROTATED);
+		poll(APP, 1000 + 50 * HOUR);
 		assertNull(cursor(ROTATED));
+	}
+
+	@Test
+	void fileNotPolledForDaysContinuesWhereItStopped() {
+		// The rotated file is filtered out (modifiedSince) for days while the other one is polled
+		transport.write(APP, "a\n");
+		transport.write(ROTATED, "old 1\nold 2\n");
+		poll(APP, 1000);
+		poll(ROTATED, 1000);
+		for (int day = 1; day <= 3; day++) {
+			poll(APP, 1000 + day * 25 * HOUR);
+		}
+
+		// Written again: only its new lines, never its old ones
+		transport.append(ROTATED, "new\n");
+		assertEquals("new\n", poll(ROTATED, 1000 + 100 * HOUR));
+
+		// Not polled at all for days, the file itself keeps its cursor
+		transport.append(APP, "b\n");
+		assertEquals("b\n", poll(APP, 1000 + 200 * HOUR));
+	}
+
+	@Test
+	void dataEndIsFoundBeforeAnyRunOfNulCharacters() throws IOException {
+		for (final int data : new int[] { 0, 1, 63, 64, 65, 1000, 100_000 }) {
+			for (final int nuls : new int[] { 0, 1, 64, 65, 200_000 }) {
+				final byte[] bytes = new byte[data + nuls];
+				Arrays.fill(bytes, 0, data, (byte) 'x');
+				transport.write(APP, bytes);
+				assertEquals(data, FileSourceRunner.dataEnd(transport, APP, bytes.length, 1), data + "+" + nuls);
+			}
+		}
+		// On code units: a UTF-16 character whose second byte is 0 is data
+		transport.write(APP, "ab".getBytes(StandardCharsets.UTF_16LE));
+		transport.append(APP, new byte[1000]);
+		assertEquals(4, FileSourceRunner.dataEnd(transport, APP, 1004, 2));
+		assertEquals(0, FileSourceRunner.dataEnd(transport, ROTATED, 1004, 2));
+	}
+
+	@Test
+	void preallocatedFileWithNulRunLongerThanTheProbeStartsAtTheEndOfItsData() {
+		final byte[] preallocated = new byte[200_000];
+		final byte[] data = "a\nb\npartial".getBytes(StandardCharsets.UTF_8);
+		System.arraycopy(data, 0, preallocated, 0, data.length);
+		transport.write(APP, preallocated);
+		assertEquals("", poll(APP, 1000));
+		assertEquals(4, cursor(APP).offset());
+
+		// Written in place: only the new lines
+		final byte[] more = "a\nb\npartial line\nc\n".getBytes(StandardCharsets.UTF_8);
+		System.arraycopy(more, 0, preallocated, 0, more.length);
+		transport.write(APP, preallocated.clone());
+		assertEquals("partial line\nc\n", poll(APP, 2000));
+
+		// Read whole: the end of its data
+		final ReadFileSource whole = ReadFileSource.builder().key(KEY).path(APP).maxSize(10L).build();
+		assertEquals("c\n", read(whole));
 	}
 
 	@Test
@@ -346,6 +410,7 @@ class FileSourceRunnerTest {
 		poll(ROTATED, 2000);
 		assertEquals("", poll(APP, 2000 + 13 * HOUR));
 		transport.append(APP, "c\n");
+		transport.files.remove(ROTATED);
 		poll = namespace.beginPoll(KEY);
 		before = namespace.getSourceCursors(KEY);
 		final long later = 2000 + 25 * HOUR;
@@ -375,6 +440,12 @@ class FileSourceRunnerTest {
 		// Cut: the last 10 bytes, from their first line feed
 		transport.write(APP, "0123456789\nabc\nde\n");
 		assertEquals("abc\nde\n", read(source));
+
+		// A window without line feed is returned whole; reads: the byte order mark, the end of the data, the window
+		transport.write(APP, "0123456789\nabcdefghijkl");
+		transport.reads = 0;
+		assertEquals("cdefghijkl", read(source));
+		assertEquals(3, transport.reads);
 
 		// UTF-16 found by its byte order mark
 		transport.write(APP, new byte[] { (byte) 0xFE, (byte) 0xFF });
@@ -446,5 +517,24 @@ class FileSourceRunnerTest {
 			result.getTable()
 		);
 		listing.close();
+	}
+
+	@Test
+	void listFilesSkipsAnInvalidPath() {
+		final FileTransport listing = new MemoryTransport() {
+			@Override
+			public List<FileEntry> list(final FileQuery query) {
+				if (query.pattern().fullPattern().contains("|")) {
+					throw new InvalidPathException(query.pattern().fullPattern(), "Illegal char <|>");
+				}
+				return List.of(new FileEntry("C:\\logs\\a.log", "a.log", 1, 1L, null, null, false));
+			}
+		};
+		final ListFilesSource source = ListFilesSource.builder()
+			.path(new java.util.LinkedHashSet<>(List.of("C:\\lo|gs\\*.log", "C:\\logs\\*.log")))
+			.build();
+		final SourceResult result = FileSourceRunner.listFiles(source, listing, DeviceKind.WINDOWS, 0, "host");
+		assertFalse(result.isFailed(), result::getError);
+		assertEquals(1, result.getTable().size());
 	}
 }

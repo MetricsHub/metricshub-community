@@ -212,12 +212,13 @@ public class ConnectorNamespace {
 	/**
 	 * Takes over the readFile cursors and polls of the namespace of the same connector before a configuration reload,
 	 * so that the lines written since the last poll are not lost. The keys of the sources that no longer exist are
-	 * never polled.
+	 * never polled. The cursor maps are shared, not copied: a poll of the previous namespace still running (cancelled
+	 * by the reload) moves or rolls back the cursors the new namespace reads.
 	 *
 	 * @param previous the namespace of the connector before the reload
 	 */
 	public void carryOverFileCursors(@NonNull ConnectorNamespace previous) {
-		previous.fileCursors.forEach((sourceKey, cursors) -> fileCursors.put(sourceKey, new ConcurrentHashMap<>(cursors)));
+		fileCursors.putAll(previous.fileCursors);
 		filePolls.putAll(previous.filePolls);
 	}
 

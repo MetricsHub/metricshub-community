@@ -261,6 +261,12 @@ public abstract class AbstractStrategy implements IStrategy {
 			// The poll begins before its cursors are read: a late rollback of an older poll then leaves them alone
 			final long poll = isIncremental(source) ? connectorNamespace.beginPoll(sourceKey) : 0L;
 			final SourceCursors cursorsBefore = isIncremental(source) ? connectorNamespace.getSourceCursors(sourceKey) : null;
+			// A readFile poll counts even without any file (an executeForEachEntryOf without entry): a file found later
+			// was created after it, and is read from its start. The source processor reads the same time
+			final Long filePollTime = telemetryManager.getStrategyTime();
+			if (source instanceof ReadFileSource readFileSource && readFileSource.isLog() && filePollTime != null) {
+				connectorNamespace.beginFilePoll(sourceKey, filePollTime);
+			}
 
 			// A source that reads a failed source fails as well. Otherwise, execute the source and retry it once when it
 			// fails or gives nothing while it gave data before: the last attempt is the result. Never an incremental

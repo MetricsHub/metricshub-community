@@ -850,7 +850,8 @@ public class SourceUpdaterProcessor implements ISourceProcessor {
 			if (currentResult.getContentType() == ContentType.TEXT) {
 				final String text = sourceResultToConcat.asText();
 				if (!text.isBlank()) {
-					joinStringValue(currentResult, text, "\n");
+					// One line feed between two entries: none after an entry that ends with one already (a file)
+					joinStringValue(currentResult, text, currentResult.getText().endsWith("\n") ? EMPTY : "\n");
 				}
 			} else {
 				final List<List<String>> rows = currentResult.getTable();
