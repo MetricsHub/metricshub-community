@@ -152,9 +152,12 @@ class MappingExpressionTest {
 		assertEquals("= $3", MappingExpression.fromLegacy("$3"));
 		assertEquals("= $3", MappingExpression.fromLegacy(" $03 "));
 		assertEquals("= \"\"", MappingExpression.fromLegacy("$0"));
+		assertEquals("= \"\"", MappingExpression.fromLegacy("$00"));
+		assertEquals("= $99999999999", MappingExpression.fromLegacy("$99999999999"));
 		assertEquals("= \"cpu \" $1", MappingExpression.fromLegacy("cpu $1"));
 		assertEquals("= $3 \"/\" $16", MappingExpression.fromLegacy("$3/$16"));
 		assertEquals("= \"a \\\"b\\\" \" $2", MappingExpression.fromLegacy("a \"b\" $2"));
+		assertEquals("= \"disk \" $1 \"\\nname\\t\" $2", MappingExpression.fromLegacy("disk $1\nname\t$2"));
 
 		// AWK
 		assertEquals(
@@ -173,6 +176,7 @@ class MappingExpressionTest {
 			MappingExpression.fromLegacy("lookup(\"disk_controller\", id, \"controller_number\", $3)")
 		);
 		assertNull(MappingExpression.fromLegacy("rate($3) * 8"));
+		assertNull(MappingExpression.fromLegacy("rate($3) + rate($4)"));
 		assertNull(MappingExpression.fromLegacy("Refresh rate(Hz)"));
 		assertNull(MappingExpression.fromLegacy("lookup(a, b, $1)"));
 
@@ -182,7 +186,13 @@ class MappingExpressionTest {
 		assertNull(MappingExpression.fromLegacy("${source::model} $1"));
 
 		// every expression compiles
-		for (final String legacy : new String[] { "$3", "cpu $1", "a \"b\" $2", "rate($3)", "lookup(t, a, b, $1)" }) {
+		for (final String legacy : new String[] {
+			"$3",
+			"cpu $1",
+			"a \"b\" $2",
+			"disk $1\nname\t$2",
+			"rate($3)",
+			"lookup(t, a, b, $1)" }) {
 			assertNotEquals(Kind.INVALID, MappingExpression.of(MappingExpression.fromLegacy(legacy)).getKind(), legacy);
 		}
 	}

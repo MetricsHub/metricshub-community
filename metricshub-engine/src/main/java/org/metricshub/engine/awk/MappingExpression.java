@@ -30,6 +30,7 @@ import io.jawk.jrt.AwkPrintf;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.NoSuchElementException;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
@@ -227,7 +228,13 @@ public final class MappingExpression {
 		) {
 			return null;
 		}
-		final List<String> arguments = FunctionArgumentsExtractor.extractArguments(value);
+		final List<String> arguments;
+		try {
+			arguments = FunctionArgumentsExtractor.extractArguments(value);
+		} catch (NoSuchElementException e) {
+			// A ")" closes the call before the end of the value: rate($3) + rate($4)
+			return null;
+		}
 		if (arguments.size() != ("lookup".equals(function) ? 4 : 1)) {
 			return null;
 		}
@@ -247,12 +254,15 @@ public final class MappingExpression {
 		if (!matcher.find()) {
 			return null;
 		}
-		final int index = Integer.parseInt(matcher.group(1));
-		return index == 0 ? "\"\"" : "$" + index;
+		// Not parsed: any count of digits, without the leading zeros
+		final String index = matcher.group(1).replaceFirst("^0+", "");
+		return index.isEmpty() ? "\"\"" : "$" + index;
 	}
 
 	private static String awkString(final String text) {
-		return '"' + text.replace("\\", "\\\\").replace("\"", "\\\"") + '"';
+		return ('"' +
+			text.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t") +
+			'"');
 	}
 
 	private static MappingExpression compile(final String body) {
