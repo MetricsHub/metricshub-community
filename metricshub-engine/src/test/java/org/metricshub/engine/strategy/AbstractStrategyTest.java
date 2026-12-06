@@ -29,11 +29,15 @@ import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
+import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -41,6 +45,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.LongFunction;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.metricshub.engine.client.ClientsExecutor;
 import org.metricshub.engine.common.JobInfo;
 import org.metricshub.engine.common.exception.SourceFailedException;
@@ -59,9 +64,12 @@ import org.metricshub.engine.connector.model.identity.criterion.SnmpGetCriterion
 import org.metricshub.engine.connector.model.monitor.MonitorJob;
 import org.metricshub.engine.connector.model.monitor.SimpleMonitorJob;
 import org.metricshub.engine.connector.model.monitor.task.Simple;
+import org.metricshub.engine.connector.model.common.ExecuteForEachEntryOf;
 import org.metricshub.engine.connector.model.monitor.task.source.CopySource;
 import org.metricshub.engine.connector.model.monitor.task.source.HttpSource;
 import org.metricshub.engine.connector.model.monitor.task.source.IpmiSelSource;
+import org.metricshub.engine.connector.model.monitor.task.source.ListFilesSource;
+import org.metricshub.engine.connector.model.monitor.task.source.ReadFileSource;
 import org.metricshub.engine.connector.model.monitor.task.source.SnmpTableSource;
 import org.metricshub.engine.connector.model.monitor.task.source.Source;
 import org.metricshub.engine.connector.model.monitor.task.source.TableUnionSource;
@@ -78,6 +86,8 @@ import org.metricshub.engine.strategy.detection.ConnectorTestResult;
 import org.metricshub.engine.strategy.detection.CriterionTestResult;
 import org.metricshub.engine.strategy.simple.SimpleStrategy;
 import org.metricshub.engine.strategy.source.SourceResult;
+import org.metricshub.engine.strategy.source.file.FileCursor;
+import org.metricshub.engine.strategy.source.file.FilePolls;
 import org.metricshub.engine.strategy.surrounding.BeforeAllStrategy;
 import org.metricshub.engine.strategy.tool.ToolStrategy;
 import org.metricshub.engine.telemetry.ConnectorNamespace;
@@ -1359,5 +1369,99 @@ class AbstractStrategyTest {
 		// Its rows are not returned: the next call must poll them again
 		assertTrue(strategy.getResult().isEmpty());
 		assertTrue(rolledBack.get());
+	}
+
+	@Test
+	void testIncrementalSourceIsNotRetriedWhenItGivesNothing() throws Exception {
+		final TelemetryManager telemetryManager = newInterruptibleTelemetryManager();
+		final ConnectorNamespace namespace = telemetryManager.getHostProperties().getConnectorNamespace(TEST_CONNECTOR_ID);
+		namespace.addSourceResult("${source::sel}", SourceResult.ofTable(SourceResult.csvToTable("event;1", ";")));
+		final IProtocolExtension extension = mock(IProtocolExtension.class);
+		doReturn(true).when(extension).isValidConfiguration(any());
+		doReturn(Set.of(IpmiSelSource.class)).when(extension).getSupportedSources();
+		doReturn(SourceResult.empty()).when(extension).processSource(any(), anyString(), any());
+		final SimpleStrategy strategy = SimpleStrategy.builder()
+			.strategyTime(STRATEGY_TIME)
+			.telemetryManager(telemetryManager)
+			.clientsExecutor(new ClientsExecutor(telemetryManager))
+			.extensionManager(ExtensionManager.builder().withProtocolExtensions(List.of(extension)).build())
+			.build();
+
+		strategy.processSourcesAndComputes(List.of(IpmiSelSource.builder().key("${source::sel}").build()), SIMPLE_JOB);
+
+		// Nothing new is not an error: a retry would lose what the first attempt read
+		verify(extension).processSource(any(), anyString(), any());
+	}
+
+	@Test
+	void testReadFileLogPollIsRolledBackWhenItsJobFails(@TempDir final Path directory) throws Exception {
+		final Path file = directory.resolve("app.log");
+		Files.writeString(file, "a\n");
+		final TelemetryManager telemetryManager = newInterruptibleTelemetryManager();
+		telemetryManager.getHostProperties().setLocalhost(true);
+		final SimpleStrategy strategy = newFailingHttpStrategy(
+			telemetryManager,
+			mock(IProtocolExtension.class),
+			new ClientsExecutor(telemetryManager)
+		);
+		final ReadFileSource lines = ReadFileSource.builder()
+			.path(file.toString())
+			.log(true)
+			.key("${source::lines}")
+			.build();
+		final HttpSource failing = HttpSource.builder().url("/x").key("${source::a}").build();
+		final ConnectorNamespace namespace = telemetryManager.getHostProperties().getConnectorNamespace(TEST_CONNECTOR_ID);
+
+		// The first poll starts at the end of the file
+		telemetryManager.setStrategyTime(1000L);
+		strategy.processSourcesAndComputes(List.of(lines), SIMPLE_JOB);
+		final Map<String, FileCursor> before = Map.copyOf(namespace.getFileCursors("${source::lines}"));
+		assertEquals(2, before.values().iterator().next().offset());
+
+		// A poll that reads a new line, then its job fails: the cursor and the poll marker go back
+		Files.writeString(file, "a\nb\n");
+		telemetryManager.setStrategyTime(2000L);
+		assertThrows(
+			SourceFailedException.class,
+			() -> strategy.processSourcesAndComputes(List.of(lines, failing), SIMPLE_JOB)
+		);
+		assertEquals(before, namespace.getFileCursors("${source::lines}"));
+		assertEquals(new FilePolls(1000L, null, 1000L), namespace.getFilePolls().get("${source::lines}"));
+
+		// The next poll reads the line again
+		telemetryManager.setStrategyTime(3000L);
+		strategy.processSourcesAndComputes(List.of(lines), SIMPLE_JOB);
+		assertEquals("b\n", namespace.getSourceResult("${source::lines}").getText());
+	}
+
+	@Test
+	void testReadFileLogEntriesOfAStrategyRunOutsideTheTelemetryManagerAreOnePoll(@TempDir final Path directory)
+		throws Exception {
+		Files.writeString(directory.resolve("a.log"), "old\n");
+		Files.writeString(directory.resolve("b.log"), "old\n");
+		// No strategy time in the telemetry manager: the strategy runs on its own, like a connector tool
+		final TelemetryManager telemetryManager = newInterruptibleTelemetryManager();
+		telemetryManager.getHostProperties().setLocalhost(true);
+		final SimpleStrategy strategy = newFailingHttpStrategy(
+			telemetryManager,
+			mock(IProtocolExtension.class),
+			new ClientsExecutor(telemetryManager)
+		);
+		final ListFilesSource files = ListFilesSource.builder()
+			.path(new LinkedHashSet<>(List.of(directory + File.separator + "*.log")))
+			.key("${source::files}")
+			.build();
+		final ReadFileSource lines = ReadFileSource.builder()
+			.path("$1")
+			.log(true)
+			.key("${source::lines}")
+			.executeForEachEntryOf(ExecuteForEachEntryOf.builder().source("${source::files}").build())
+			.build();
+
+		// Both files start at their end: their entries are the first poll, at the time of the strategy
+		strategy.processSourcesAndComputes(List.of(files, lines), SIMPLE_JOB);
+		final ConnectorNamespace namespace = telemetryManager.getHostProperties().getConnectorNamespace(TEST_CONNECTOR_ID);
+		assertEquals("", namespace.getSourceResult("${source::lines}").getText());
+		assertEquals(new FilePolls(STRATEGY_TIME, null, STRATEGY_TIME), namespace.getFilePolls().get("${source::lines}"));
 	}
 }

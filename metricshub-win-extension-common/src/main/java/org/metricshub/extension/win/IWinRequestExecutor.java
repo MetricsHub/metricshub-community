@@ -24,7 +24,6 @@ package org.metricshub.extension.win;
 import static org.metricshub.engine.common.helpers.MetricsHubConstants.WMI_DEFAULT_NAMESPACE;
 
 import java.util.List;
-import java.util.Optional;
 import lombok.NonNull;
 import org.metricshub.engine.common.exception.ClientException;
 import org.metricshub.engine.telemetry.RequestOutcome;
@@ -124,26 +123,6 @@ public interface IWinRequestExecutor {
 			query,
 			executeWmi(hostname, winConfiguration, query, namespace == null ? WMI_DEFAULT_NAMESPACE : namespace, null, null)
 		);
-	}
-
-	/**
-	 * Open protocol-native access to the files of a remote Windows host, for a file source poll.
-	 * The default has none: the file source then reads files by running PowerShell scripts as
-	 * remote commands through {@link #executeWinRemoteCommand(String, IWinConfiguration, String, List, RequestStats)}.
-	 *
-	 * @param hostname         The hostname of the device.
-	 * @param winConfiguration Windows Protocol configuration (credentials, timeout). E.g. WMI or WinRm.
-	 * @param requestStats     The request statistics of the monitored resource, where the outcome of each
-	 *                         file operation is counted, or {@code null} to count nothing.
-	 * @return The file operations, to be closed by the caller once the poll is over, or empty when
-	 *         this protocol has no native file access.
-	 */
-	default Optional<WinFileOperations> openFileOperations(
-		final String hostname,
-		final IWinConfiguration winConfiguration,
-		final RequestStats requestStats
-	) {
-		return Optional.empty();
 	}
 
 	/**

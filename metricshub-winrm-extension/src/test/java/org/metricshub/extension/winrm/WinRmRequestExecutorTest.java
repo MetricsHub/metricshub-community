@@ -2,6 +2,7 @@ package org.metricshub.extension.winrm;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -31,8 +32,6 @@ import org.junit.jupiter.api.Test;
 import org.metricshub.engine.common.exception.ClientException;
 import org.metricshub.engine.configuration.TransportProtocols;
 import org.metricshub.engine.tool.ToolTable;
-import org.metricshub.extension.win.IWinConfiguration;
-import org.metricshub.extension.win.WinFileOperations;
 import org.metricshub.winrm.AuthScheme;
 import org.metricshub.winrm.CommandResult;
 import org.metricshub.winrm.RemoteFileInfo;
@@ -248,7 +247,7 @@ class WinRmRequestExecutorTest {
 		when(file.size()).thenReturn(12L);
 		when(file.lastModified()).thenReturn(Instant.parse("2026-01-02T03:04:05Z"));
 		final WinRMClient client = mock(WinRMClient.class, RETURNS_DEEP_STUBS);
-		when(client.file("C:\\logs").list().maxDepth(1).filesOnly().glob("*.log").execute().entries()).thenReturn(
+		when(client.file("C:\\logs").list().filesOnly().glob("*.log").maxDepth(1).execute().entries()).thenReturn(
 			List.of(file)
 		);
 
@@ -266,21 +265,17 @@ class WinRmRequestExecutorTest {
 	}
 
 	@Test
-	void testOpenFileOperations() throws Exception {
+	void testOpenFileTransport() throws Exception {
 		final WinRmRequestExecutor winRmRequestExecutor = new WinRmRequestExecutor();
 		final WinRmConfiguration configuration = WinRmConfiguration.builder()
 			.username("user")
 			.password("pass".toCharArray())
 			.timeout(30L)
 			.build();
-		// Building the client connects nothing: the native file operations can be opened and closed offline
-		try (
-			WinFileOperations fileOperations = winRmRequestExecutor.openFileOperations("host", configuration, null).get()
-		) {
-			assertTrue(fileOperations instanceof WinRmFileOperations);
+		// Building the client connects nothing: the file transport can be opened and closed offline
+		try (WinRmFileTransport transport = winRmRequestExecutor.openFileTransport("host", configuration, null)) {
+			assertNotNull(transport);
 		}
-		// Any other Windows configuration falls back to the script-based file operations
-		assertTrue(winRmRequestExecutor.openFileOperations("host", mock(IWinConfiguration.class), null).isEmpty());
 	}
 
 	/**
@@ -437,14 +432,10 @@ class WinRmRequestExecutorTest {
 	void testFileOperationsOfAnInterruptedCallerDoNotWaitForTheShellDeletion() throws Exception {
 		final CountDownLatch release = new CountDownLatch(1);
 		final CountDownLatch closed = new CountDownLatch(1);
-		final WinRmFileOperations fileOperations = new WinRmFileOperations(
-			clientWithBlockingClose(release, closed),
-			"host",
-			null
-		);
+		final WinRmFileTransport transport = new WinRmFileTransport(clientWithBlockingClose(release, closed), "host", null);
 		assertReturnsAtOnce(() -> {
 			Thread.currentThread().interrupt();
-			fileOperations.close();
+			transport.close();
 			return null;
 		}, release, closed);
 	}
@@ -453,11 +444,7 @@ class WinRmRequestExecutorTest {
 	void testFileOperationsCloseWaitsForTheShellDeletion() {
 		final CountDownLatch release = new CountDownLatch(1);
 		final CountDownLatch closed = new CountDownLatch(1);
-		final WinRmFileOperations fileOperations = new WinRmFileOperations(
-			clientWithBlockingClose(release, closed),
-			"host",
-			null
-		);
+		final WinRmFileTransport transport = new WinRmFileTransport(clientWithBlockingClose(release, closed), "host", null);
 		Thread.startVirtualThread(() -> {
 			try {
 				Thread.sleep(200);
@@ -466,7 +453,7 @@ class WinRmRequestExecutorTest {
 			}
 			release.countDown();
 		});
-		fileOperations.close();
+		transport.close();
 		// A caller that is not interrupted returns once its client is closed, as before
 		assertEquals(0, closed.getCount());
 	}

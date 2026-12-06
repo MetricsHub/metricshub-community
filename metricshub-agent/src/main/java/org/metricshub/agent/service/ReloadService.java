@@ -267,6 +267,8 @@ public class ReloadService {
 					// Update the resource configuration
 					runningResources.put(resourceKey, newResource);
 
+					carryOverFileCursors(resourceGroupKey, resourceKey);
+
 					// Stop the resource schedule and delete its Telemetry Manager
 					removeResourceFromTaskSchedulingService(
 						resourceGroupKey,
@@ -280,6 +282,46 @@ public class ReloadService {
 			}
 		}
 		return resourcesToSchedule;
+	}
+
+	/**
+	 * Carries the readFile cursors of a modified resource over to its new {@link TelemetryManager} when its hostname
+	 * is unchanged, so that the lines written to its files since the last poll are not lost.
+	 *
+	 * @param resourceGroupKey the key of the resource group of the resource
+	 * @param resourceKey      the key of the modified resource
+	 */
+	void carryOverFileCursors(final String resourceGroupKey, final String resourceKey) {
+		final TelemetryManager previous = findTelemetryManager(runningAgentContext, resourceGroupKey, resourceKey);
+		final TelemetryManager next = findTelemetryManager(reloadedAgentContext, resourceGroupKey, resourceKey);
+		if (previous == null || next == null || !Objects.equals(previous.getHostname(), next.getHostname())) {
+			return;
+		}
+		previous.getHostProperties()
+			.getConnectorNamespaces()
+			.forEach(
+				(connectorId, namespace) -> next.getHostProperties()
+					.getConnectorNamespace(connectorId)
+					.carryOverFileCursors(namespace)
+			);
+	}
+
+	/**
+	 * The telemetry manager of a resource in the given agent context.
+	 *
+	 * @return the telemetry manager, null if none
+	 */
+	private static TelemetryManager findTelemetryManager(
+		final AgentContext agentContext,
+		final String resourceGroupKey,
+		final String resourceKey
+	) {
+		return Optional.ofNullable(agentContext)
+			.map(AgentContext::getTaskSchedulingService)
+			.map(service -> service.getTelemetryManagers())
+			.map(groups -> groups.get(resourceGroupKey))
+			.map(resources -> resources.get(resourceKey))
+			.orElse(null);
 	}
 
 	/**

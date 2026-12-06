@@ -58,7 +58,6 @@ import org.metricshub.engine.connector.model.common.IEntryConcatMethod;
 import org.metricshub.engine.connector.model.monitor.task.source.CommandLineSource;
 import org.metricshub.engine.connector.model.monitor.task.source.CopySource;
 import org.metricshub.engine.connector.model.monitor.task.source.EventLogSource;
-import org.metricshub.engine.connector.model.monitor.task.source.FileSource;
 import org.metricshub.engine.connector.model.monitor.task.source.HttpSource;
 import org.metricshub.engine.connector.model.monitor.task.source.InternalDbQuerySource;
 import org.metricshub.engine.connector.model.monitor.task.source.IpmiRawSource;
@@ -66,6 +65,8 @@ import org.metricshub.engine.connector.model.monitor.task.source.IpmiSelSource;
 import org.metricshub.engine.connector.model.monitor.task.source.IpmiSource;
 import org.metricshub.engine.connector.model.monitor.task.source.JawkSource;
 import org.metricshub.engine.connector.model.monitor.task.source.JmxSource;
+import org.metricshub.engine.connector.model.monitor.task.source.ListFilesSource;
+import org.metricshub.engine.connector.model.monitor.task.source.ReadFileSource;
 import org.metricshub.engine.connector.model.monitor.task.source.SnmpGetSource;
 import org.metricshub.engine.connector.model.monitor.task.source.SnmpTableSource;
 import org.metricshub.engine.connector.model.monitor.task.source.Source;
@@ -139,8 +140,13 @@ public class SourceUpdaterProcessor implements ISourceProcessor {
 	}
 
 	@Override
-	public SourceResult process(FileSource fileSource) {
-		return processSource(fileSource.copy());
+	public SourceResult process(final ListFilesSource listFilesSource) {
+		return processSource(listFilesSource.copy());
+	}
+
+	@Override
+	public SourceResult process(final ReadFileSource readFileSource) {
+		return processSource(readFileSource.copy());
 	}
 
 	@Override
@@ -838,7 +844,8 @@ public class SourceUpdaterProcessor implements ISourceProcessor {
 			if (currentResult.getContentType() == ContentType.TEXT) {
 				final String text = sourceResultToConcat.asText();
 				if (!text.isBlank()) {
-					joinStringValue(currentResult, text, "\n");
+					// One line feed between two entries: none after an entry that ends with one already (a file)
+					joinStringValue(currentResult, text, currentResult.getText().endsWith("\n") ? EMPTY : "\n");
 				}
 			} else {
 				final List<List<String>> rows = currentResult.getTable();

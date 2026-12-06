@@ -21,6 +21,7 @@ package org.metricshub.engine.telemetry;
  * ╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱
  */
 
+import java.util.HashSet;
 import java.util.Map;
 import java.util.Queue;
 import java.util.Set;
@@ -37,6 +38,8 @@ import lombok.NoArgsConstructor;
 import lombok.NonNull;
 import lombok.ToString;
 import org.metricshub.engine.strategy.source.SourceResult;
+import org.metricshub.engine.strategy.source.file.FileCursor;
+import org.metricshub.engine.strategy.source.file.FilePolls;
 
 /**
  * Represents a namespace for a connector, containing information about source tables and related settings.
@@ -73,11 +76,24 @@ public class ConnectorNamespace {
 	private Map<String, Integer> eventLogSourceCursors = new ConcurrentHashMap<>();
 
 	/**
-	 * A map of log file sources. Each key represents the source, and the value
-	 * is a map of cursors, where keys are the filenames, and the values are cursors.
+	 * The cursors of the readFile sources with <code>log: true</code>, by source key, then by file path (lower case on
+	 * a Windows host).
 	 */
 	@Default
-	private Map<String, Map<String, Long>> fileSourceCursors = new ConcurrentHashMap<>();
+	private Map<String, Map<String, FileCursor>> fileCursors = new ConcurrentHashMap<>();
+
+	/**
+	 * The polls of the readFile sources with <code>log: true</code>, by source key.
+	 */
+	@Default
+	private Map<String, FilePolls> filePolls = new ConcurrentHashMap<>();
+
+	/**
+	 * The files that the readFile sources with <code>log: true</code> failed to read during their first poll, by source
+	 * key: the first read that succeeds starts at the end of the file, as the first poll would have.
+	 */
+	@Default
+	private Map<String, Set<String>> filesToStartAtEnd = new ConcurrentHashMap<>();
 
 	/**
 	 * The cursor of each incremental source handled by an extension (the ipmiSel source, for one), by source key.
@@ -172,15 +188,50 @@ public class ConnectorNamespace {
 	}
 
 	/**
-	 * Gets the file source cursors (byte offsets) for the specified source.
-	 * The returned map associates each file path with its last-read position.
-	 * The map is created on first access and mutations persist across polls.
+	 * Gets the cursors of the specified readFile source, by file. The map is created on first access.
 	 *
-	 * @param sourceKey the source key identifying the file source
-	 * @return a mutable map of file path to cursor (byte offset); never null
+	 * @param sourceKey the source key
+	 * @return a mutable map of file to cursor; never null
 	 */
-	public Map<String, Long> getFileSourceCursors(@NonNull String sourceKey) {
-		return fileSourceCursors.computeIfAbsent(sourceKey, _ -> new ConcurrentHashMap<>());
+	public Map<String, FileCursor> getFileCursors(@NonNull String sourceKey) {
+		return fileCursors.computeIfAbsent(sourceKey, _ -> new ConcurrentHashMap<>());
+	}
+
+	/**
+	 * Gets the paths of the files that the specified readFile source failed to read during its first poll. The set is
+	 * created on first access.
+	 *
+	 * @param sourceKey the source key
+	 * @return a mutable set of paths; never null
+	 */
+	public Set<String> getFilesToStartAtEnd(@NonNull String sourceKey) {
+		return filesToStartAtEnd.computeIfAbsent(sourceKey, _ -> ConcurrentHashMap.newKeySet());
+	}
+
+	/**
+	 * Takes over the readFile cursors and polls of the namespace of the same connector before a configuration reload,
+	 * so that the lines written since the last poll are not lost. The keys of the sources that no longer exist are
+	 * never polled. The cursor maps are shared, not copied: a poll of the previous namespace still running (cancelled
+	 * by the reload) moves or rolls back the cursors the new namespace reads.
+	 *
+	 * @param previous the namespace of the connector before the reload
+	 */
+	public void carryOverFileCursors(@NonNull ConnectorNamespace previous) {
+		fileCursors.putAll(previous.fileCursors);
+		filePolls.putAll(previous.filePolls);
+		filesToStartAtEnd.putAll(previous.filesToStartAtEnd);
+	}
+
+	/**
+	 * Begins the poll of the specified readFile source at the given strategy time, unless it already began (another
+	 * entry or instance of the same poll).
+	 *
+	 * @param sourceKey the source key
+	 * @param time      the strategy time
+	 * @return the polls of the source
+	 */
+	public FilePolls beginFilePoll(@NonNull String sourceKey, final long time) {
+		return filePolls.compute(sourceKey, (_, polls) -> FilePolls.begin(polls, time));
 	}
 
 	/**
@@ -204,14 +255,20 @@ public class ConnectorNamespace {
 	}
 
 	/**
-	 * The cursors of an incremental source at one point in time: its event log cursor, its file cursors and the
-	 * cursor its extension owns.
+	 * The cursors of an incremental source at one point in time: its event log cursor, the cursor its extension owns
+	 * and its readFile cursors and polls.
 	 *
-	 * @param eventLog The event log cursor, null if none
-	 * @param files    A copy of the file cursors, by file
-	 * @param source   The cursor the extension owns, null if none
+	 * @param eventLog    The event log cursor, null if none
+	 * @param source      The cursor the extension owns, null if none
+	 * @param fileCursors A copy of the readFile cursors, by file
+	 * @param filePolls   The polls of the readFile source, null if none
 	 */
-	public record SourceCursors(Integer eventLog, Map<String, Long> files, Object source) {}
+	public record SourceCursors(
+		Integer eventLog,
+		Object source,
+		Map<String, FileCursor> fileCursors,
+		FilePolls filePolls
+	) {}
 
 	/**
 	 * Gets a snapshot of the cursors of the specified incremental source.
@@ -222,8 +279,9 @@ public class ConnectorNamespace {
 	public SourceCursors getSourceCursors(@NonNull String sourceKey) {
 		return new SourceCursors(
 			eventLogSourceCursors.get(sourceKey),
-			Map.copyOf(getFileSourceCursors(sourceKey)),
-			sourceCursors.get(sourceKey)
+			sourceCursors.get(sourceKey),
+			Map.copyOf(getFileCursors(sourceKey)),
+			filePolls.get(sourceKey)
 		);
 	}
 
@@ -258,8 +316,26 @@ public class ConnectorNamespace {
 		}
 		rollBack(eventLogSourceCursors, sourceKey, before.eventLog(), after.eventLog());
 		rollBack(sourceCursors, sourceKey, before.source(), after.source());
-		final Map<String, Long> files = getFileSourceCursors(sourceKey);
-		after.files().forEach((file, cursor) -> rollBack(files, file, before.files().get(file), cursor));
+		rollBack(filePolls, sourceKey, before.filePolls(), after.filePolls());
+		rollBackAll(getFileCursors(sourceKey), before.fileCursors(), after.fileCursors());
+	}
+
+	/**
+	 * Puts every key of the given concurrent map that is in the snapshot before or after a poll back to its value
+	 * before the poll, see {@link #rollBack}: a cursor the poll created is removed, a cursor it pruned comes back.
+	 *
+	 * @param map    the concurrent map of cursors
+	 * @param before the cursors before the poll
+	 * @param after  the cursors right after the poll
+	 */
+	private static <V> void rollBackAll(
+		final Map<String, V> map,
+		final Map<String, V> before,
+		final Map<String, V> after
+	) {
+		final Set<String> keys = new HashSet<>(before.keySet());
+		keys.addAll(after.keySet());
+		keys.forEach(key -> rollBack(map, key, before.get(key), after.get(key)));
 	}
 
 	/**
@@ -272,7 +348,13 @@ public class ConnectorNamespace {
 	 * @param after  the value the poll left, null if absent
 	 */
 	private static <K, V> void rollBack(final Map<K, V> map, final K key, final V before, final V after) {
-		if (after == null || after.equals(before)) {
+		if (after == null) {
+			if (before != null) {
+				map.putIfAbsent(key, before);
+			}
+			return;
+		}
+		if (after.equals(before)) {
 			return;
 		}
 		if (before == null) {

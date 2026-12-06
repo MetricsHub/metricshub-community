@@ -1,0 +1,17 @@
+connector:
+  detection:
+    appliesTo: Linux
+
+beforeAll:
+  log:
+    type: readFile
+    path: /var/log/app.log
+    log: "true"
+    encoding: UTF-16LE
+    maxSize: 1mb
+  defaults:
+    type: readFile
+    path: /var/log/app.log
+    log: ""
+    encoding: ""
+    maxSize: ""

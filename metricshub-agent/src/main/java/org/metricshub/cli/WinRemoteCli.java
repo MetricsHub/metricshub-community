@@ -126,7 +126,7 @@ public class WinRemoteCli implements IQuery, Callable<Integer> {
 		names = "--list-files",
 		order = 3,
 		paramLabel = "PATTERN",
-		description = "Lists the files matching a file source path pattern, e.g. C:\\logs\\*.log (WinRM only)"
+		description = "Lists the files matching a listFiles path pattern, e.g. C:\\logs\\*.log (WinRM only)"
 	)
 	private String listFiles;
 

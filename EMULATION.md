@@ -95,4 +95,4 @@ resources:
 ## 7) Limitations
 
 - Only the requests that answered are recorded: a request that failed (a timeout, an HTTP error status, an SQL error...) fails again when it is replayed, and so does its source.
-- The commands run through WMI or WinRM, and the `file` and `eventLog` sources, are not recorded. When replayed, their sources fail: with `continueOnFailure: false` (the default), the job of such a source stops.
+- The commands run through WMI or WinRM, and the `listFiles`, `readFile` and `eventLog` sources, are not recorded. When replayed, their sources fail: with `continueOnFailure: false` (the default), the job of such a source stops.
