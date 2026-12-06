@@ -1,0 +1,140 @@
+package org.metricshub.engine.awk;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import io.jawk.intermediate.UninitializedObject;
+import io.jawk.jrt.GawkBool;
+import java.util.Set;
+import org.junit.jupiter.api.Test;
+import org.metricshub.engine.awk.MappingExpression.Kind;
+
+class MappingExpressionTest {
+
+	private static void assertInvalid(final String value) {
+		final MappingExpression expression = MappingExpression.of(value);
+		assertEquals(Kind.INVALID, expression.getKind(), value);
+		assertNotNull(expression.getError(), value);
+	}
+
+	@Test
+	void isExpressionTestsTheFirstCharacter() {
+		assertTrue(MappingExpression.isExpression("= $1"));
+		assertTrue(MappingExpression.isExpression("=$1"));
+		assertFalse(MappingExpression.isExpression(" = $1"));
+		assertFalse(MappingExpression.isExpression("a=b"));
+		assertFalse(MappingExpression.isExpression(""));
+		assertFalse(MappingExpression.isExpression(null));
+	}
+
+	@Test
+	void fieldFastPath() {
+		final MappingExpression field = MappingExpression.of("= $3");
+		assertEquals(Kind.FIELD, field.getKind());
+		assertEquals(3, field.getFieldIndex());
+		assertEquals(" $3", field.getBody());
+		assertEquals(Kind.FIELD, MappingExpression.of("= $(3)").getKind());
+		assertEquals(3, MappingExpression.of("= $(3)").getFieldIndex());
+		assertEquals(Kind.FIELD, MappingExpression.of("=$3").getKind());
+		assertEquals(Kind.EVAL, MappingExpression.of("= $0").getKind());
+	}
+
+	@Test
+	void constantFastPath() {
+		assertConstant("= \"enclosure\"", "enclosure");
+		assertConstant("= 42", "42");
+		assertConstant("= 2 * 3", "6");
+		assertConstant("= 010", "10");
+		assertConstant("= 1/3", "0.333333333333333");
+		assertConstant("= \"\"", "");
+	}
+
+	private static void assertConstant(final String value, final String text) {
+		final MappingExpression expression = MappingExpression.of(value);
+		assertEquals(Kind.CONSTANT, expression.getKind(), value);
+		assertEquals(text, expression.getConstantText(), value);
+	}
+
+	@Test
+	void evalAndReferencedNames() {
+		final MappingExpression product = MappingExpression.of("= $1 * BLOCK_SIZE * scale");
+		assertEquals(Kind.EVAL, product.getKind());
+		assertTrue(product.getReferencedNames().containsAll(Set.of("BLOCK_SIZE", "scale")));
+
+		final MappingExpression split = MappingExpression.of("= split($1, a, \".\") ? a[1] : \"\"");
+		assertEquals(Kind.EVAL, split.getKind());
+		assertTrue(split.getReferencedNames().contains("a"));
+	}
+
+	@Test
+	void trailingWhitespaceIsIgnored() {
+		// The line feed a YAML block scalar (| or >) keeps
+		final MappingExpression field = MappingExpression.of("= $1\n");
+		assertEquals(Kind.FIELD, field.getKind());
+		assertEquals(1, field.getFieldIndex());
+		assertConstant("= \"x\"\n\n", "x");
+		assertEquals(Kind.EVAL, MappingExpression.of("= rate($1)\n").getKind());
+		assertEquals(Kind.EVAL, MappingExpression.of("= $1 / 10 \n").getKind());
+		assertEquals(MappingExpression.of("=").getKind(), MappingExpression.of("=\n").getKind());
+	}
+
+	@Test
+	void compileErrors() {
+		assertInvalid("= $1 +");
+		assertInvalid("= x = 5");
+		assertInvalid("= foo($1)");
+		assertInvalid("= megabit2bit($1)");
+		assertInvalid("= megaBit2Bit($1, 2)");
+		assertInvalid("= system(\"ls\")");
+		// A reference is not AWK
+		assertInvalid("= ${source::monitors.m.discovery.sources.x} \" a\"");
+		// The power share is a rule of the hardware extension
+		assertInvalid("= computePowerShareRatio($1)");
+	}
+
+	@Test
+	void stateFunctionsAnyArithmetic() {
+		// fakeCounter and accumulate keep their total under an id: any arithmetic around them
+		for (final String value : new String[] {
+			"= rate($1) * 8",
+			"= fakeCounter($5) / 1000",
+			"= fakeCounter($5, \"energy\") / 1000",
+			"= $1 ? accumulate($2) : 0",
+			"= fakeCounter(rate($5))",
+			"= accumulate($1, \"in\") + accumulate($2, \"out\")" }) {
+			assertEquals(Kind.EVAL, MappingExpression.of(value).getKind(), value);
+		}
+	}
+
+	@Test
+	void cacheKeyedByValue() {
+		assertSame(MappingExpression.of("= $1 * 2"), MappingExpression.of("= $1 * 2"));
+		assertSame(MappingExpression.of("= foo($1)"), MappingExpression.of("= foo($1)"));
+	}
+
+	@Test
+	void toTextAsPrint() {
+		assertNull(MappingExpression.toText(null));
+		assertEquals("abc", MappingExpression.toText("abc"));
+		assertEquals("125000000", MappingExpression.toText(125000000.0));
+		assertEquals("0.5", MappingExpression.toText(0.5));
+		assertEquals("12345678.9", MappingExpression.toText(12345678.9));
+		assertEquals("1e-05", MappingExpression.toText(1.0E-5));
+		assertEquals("0", MappingExpression.toText(-0.0));
+		assertEquals("1000000000000000019884624838656", MappingExpression.toText(1e30));
+		// Not a finite number: no value
+		assertNull(MappingExpression.toText(Double.NaN));
+		assertNull(MappingExpression.toText(Double.POSITIVE_INFINITY));
+		assertNull(MappingExpression.toText(Double.NEGATIVE_INFINITY));
+		assertNull(MappingExpression.toText(Float.POSITIVE_INFINITY));
+		assertEquals("3", MappingExpression.toText(3.0f));
+		assertEquals("1", MappingExpression.toText(Integer.valueOf(1)));
+		assertEquals("42", MappingExpression.toText(Long.valueOf(42)));
+		assertEquals("1", MappingExpression.toText(new GawkBool(true)));
+		assertEquals("", MappingExpression.toText(new UninitializedObject()));
+	}
+}

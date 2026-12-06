@@ -78,7 +78,21 @@ public class ConstantsProcessor extends AbstractNodeProcessor {
 				.build()
 				.update();
 
-			((ObjectNode) node).remove("constants");
+			// Keep the constants, as texts, for the AWK expressions and scripts that use them by name.
+			// Lists, maps and nulls cannot be AWK variables.
+			final ObjectNode keptConstants = ((ObjectNode) node).objectNode();
+			node.get("constants").properties().forEach(entry -> {
+				final JsonNode value = entry.getValue();
+				if (value.isValueNode() && !value.isNull()) {
+					final String text = value.asText();
+					// A constant that names an embedded file is not kept: EmbeddedFilesResolver would load a ${file::}
+					// that nothing uses
+					if (!text.contains("${file::")) {
+						keptConstants.put(entry.getKey(), text);
+					}
+				}
+			});
+			((ObjectNode) node).set("constants", keptConstants);
 		}
 
 		return node;

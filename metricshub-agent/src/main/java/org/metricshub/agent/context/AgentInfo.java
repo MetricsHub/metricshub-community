@@ -45,7 +45,6 @@ import static org.metricshub.engine.common.helpers.MetricsHubConstants.OTEL_SUN_
 import static org.metricshub.engine.common.helpers.MetricsHubConstants.OTEL_WINDOWS_OS_TYPE;
 
 import java.io.IOException;
-import java.net.InetAddress;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
@@ -55,6 +54,7 @@ import org.metricshub.agent.context.ApplicationProperties.Project;
 import org.metricshub.engine.common.helpers.JsonHelper;
 import org.metricshub.engine.common.helpers.LocalOsHandler;
 import org.metricshub.engine.common.helpers.LocalOsHandler.ILocalOs;
+import org.metricshub.engine.common.helpers.NetworkHelper;
 import org.metricshub.engine.common.helpers.StringHelper;
 import org.springframework.core.io.ClassPathResource;
 
@@ -89,10 +89,7 @@ public class AgentInfo {
 
 	private static final String UNKNOWN = "unknown";
 
-	private static final String AGENT_HOSTNAME = StringHelper.getValue(
-		() -> InetAddress.getLocalHost().getCanonicalHostName(),
-		UNKNOWN
-	);
+	private static final String AGENT_HOSTNAME = NetworkHelper.getLocalCanonicalHostname();
 
 	private static final String OTEL_LOCAL_OS_TYPE = StringHelper.getValue(AgentInfo::getLocalOsTypeForOtel, UNKNOWN);
 

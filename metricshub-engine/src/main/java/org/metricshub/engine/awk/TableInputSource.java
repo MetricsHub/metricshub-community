@@ -22,79 +22,46 @@ package org.metricshub.engine.awk;
  */
 
 import io.jawk.jrt.InputSource;
-import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 
 /**
  * Feeds a table to an AWK script as structured records: each row is one record whose cells are
  * <code>$1..$NF</code>. Nothing is serialized, no field separator is involved, so a <code>;</code> inside a cell
- * cannot move a column.
+ * cannot move a column. Jawk reads a <code>null</code> cell as an empty field.
  * <p>
  * <code>$0</code> is not provided: Jawk synthesizes it only when the script reads it, joining the cells with the
  * <code>FS</code> in force when the record was read, taken literally (with <code>BEGIN { FS = "@" }</code>, the
  * cells <code>b</code> and <code>c d</code> make <code>b@c d</code>), or with <code>OFS</code> once the script
- * assigned a field or <code>NF</code>. {@link #ofRow(List, String)} also exposes the row joined with a given
- * separator as <code>$0</code>, for the <code>;</code>-joined row of a mapping expression.
+ * assigned a field or <code>NF</code>.
  */
 public class TableInputSource implements InputSource {
 
 	private final List<List<String>> rows;
-	private final String separator;
 	private int index = -1;
 	private List<String> fields;
-	private String recordText;
 
 	/**
-	 * A source over the rows of a table, <code>$0</code> left to Jawk.
+	 * A source over the rows of a table.
 	 *
 	 * @param rows The rows, null meaning no record
 	 */
 	public TableInputSource(final List<List<String>> rows) {
-		this(rows, null);
-	}
-
-	private TableInputSource(final List<List<String>> rows, final String separator) {
 		this.rows = rows == null ? List.of() : rows;
-		this.separator = separator;
-	}
-
-	/**
-	 * A source holding one record: the given row, its cells as <code>$1..$NF</code> and joined with the separator as
-	 * <code>$0</code>.
-	 *
-	 * @param row       The cells of the record
-	 * @param separator The separator joining the cells in <code>$0</code>
-	 * @return the source
-	 */
-	public static TableInputSource ofRow(final List<String> row, final String separator) {
-		return new TableInputSource(List.of(row == null ? List.of() : row), separator);
 	}
 
 	@Override
 	public boolean nextRecord() {
-		final int next = index + 1;
-		if (next >= rows.size()) {
+		if (index + 1 >= rows.size()) {
 			fields = null;
-			recordText = null;
 			return false;
 		}
-		index = next;
-		final List<String> row = rows.get(index);
-		final List<String> cells = new ArrayList<>(row == null ? 0 : row.size());
-		if (row != null) {
-			for (final String cell : row) {
-				cells.add(cell == null ? "" : cell);
-			}
-		}
-		fields = Collections.unmodifiableList(cells);
-		recordText = separator == null ? null : String.join(separator, fields);
+		fields = rows.get(++index);
 		return true;
 	}
 
 	@Override
 	public String getRecordText() {
-		return recordText;
+		return null;
 	}
 
 	@Override

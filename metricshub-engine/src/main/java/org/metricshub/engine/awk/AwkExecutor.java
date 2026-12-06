@@ -36,6 +36,7 @@ import io.jawk.util.AwkSettings;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -77,7 +78,7 @@ public class AwkExecutor {
 	/**
 	 * The <code>OFMT</code> a script whose output is a table starts with
 	 */
-	private static final String TABLE_OFMT = "%.15g";
+	static final String TABLE_OFMT = "%.15g";
 
 	/**
 	 * Build a Jawk engine with the extensions every MetricsHub script can call: the given ones, the MetricsHub utility
@@ -122,14 +123,13 @@ public class AwkExecutor {
 	 * <p>
 	 * Retrieves the program from the cache if present to avoid compiling the same
 	 * script again and again.
-	 * <p>
 	 *
 	 * @param awkScript Script to compile
 	 * @param awkEngine The Awk engine used to compile the script
 	 * @return the corresponding AwkProgram
 	 * @throws AwkException when unable to compile the script
 	 */
-	private static AwkProgram getAwkProgram(String awkScript, Awk awkEngine) throws AwkException {
+	public static AwkProgram compile(final String awkScript, final Awk awkEngine) throws AwkException {
 		// We're using our ConcurrentHashMap to cache the intermediate
 		// code, so we don't "compile" it every time.
 		// This saves a lot of CPU.
@@ -240,7 +240,7 @@ public class AwkExecutor {
 		final Awk awkEngine,
 		final Map<String, Object> awkVariables
 	) throws AwkException {
-		final AwkProgram program = getAwkProgram(awkScript, awkEngine);
+		final AwkProgram program = compile(awkScript, awkEngine);
 		if (program == null) {
 			throw new AwkException("Failed to compile Awk script:\n" + awkScript);
 		}
@@ -275,7 +275,7 @@ public class AwkExecutor {
 		final Awk awkEngine,
 		final Map<String, Object> awkVariables
 	) throws AwkException {
-		final Awk.AwkRunBuilder runBuilder = awkEngine.script(getAwkProgram(awkScript, awkEngine)).input(input);
+		final Awk.AwkRunBuilder runBuilder = awkEngine.script(compile(awkScript, awkEngine)).input(input);
 		if (awkVariables != null && !awkVariables.isEmpty()) {
 			runBuilder.variables(awkVariables);
 		}
@@ -304,7 +304,7 @@ public class AwkExecutor {
 		final Awk awkEngine,
 		final Map<String, Object> awkVariables
 	) throws AwkException {
-		final Awk.AwkRunBuilder runBuilder = awkEngine.script(getAwkProgram(awkScript, awkEngine))
+		final Awk.AwkRunBuilder runBuilder = awkEngine.script(compile(awkScript, awkEngine))
 			.input(awkInput == null ? EMPTY : awkInput);
 		return executeToTable(runBuilder, awkVariables);
 	}
@@ -327,7 +327,7 @@ public class AwkExecutor {
 		final Awk awkEngine,
 		final Map<String, Object> awkVariables
 	) throws AwkException {
-		final Awk.AwkRunBuilder runBuilder = awkEngine.script(getAwkProgram(awkScript, awkEngine)).input(input);
+		final Awk.AwkRunBuilder runBuilder = awkEngine.script(compile(awkScript, awkEngine)).input(input);
 		return executeToTable(runBuilder, awkVariables);
 	}
 
@@ -381,7 +381,8 @@ public class AwkExecutor {
 			throw new AwkException("Failed to compile Awk expression: " + awkExpression);
 		}
 		try {
-			return String.valueOf(AWK_FOR_EVAL.eval(expression, TableInputSource.ofRow(row, EVAL_FIELD_SEPARATOR)));
+			// FS is ";": Jawk joins the cells with it when the expression reads $0
+			return String.valueOf(AWK_FOR_EVAL.eval(expression, new TableInputSource(Collections.singletonList(row))));
 		} catch (Exception e) {
 			throw new RuntimeException(e.getMessage());
 		}

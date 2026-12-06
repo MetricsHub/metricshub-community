@@ -112,6 +112,11 @@ public class SourceProcessor implements ISourceProcessor {
 	 */
 	private FileTransport fileTransport;
 
+	/**
+	 * The sources that ran before this source in this run of the job, by name: the AWK variables of an awk source.
+	 */
+	private Map<String, Object> namedSources;
+
 	@WithSpan("Source Copy Exec")
 	@Override
 	public SourceResult process(@SpanAttribute("source.definition") final CopySource copySource) {

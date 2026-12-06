@@ -287,6 +287,7 @@ class MonitorFactoryTest {
 		try (MockedStatic<NetworkHelper> networkHelperMock = Mockito.mockStatic(NetworkHelper.class)) {
 			final String expectedHostname = "host.name.resolved";
 			networkHelperMock.when(() -> NetworkHelper.getFqdn(HOST_NAME)).thenReturn(expectedHostname);
+			networkHelperMock.when(NetworkHelper::getLocalCanonicalHostname).thenReturn(AGENT_HOSTNAME_VALUE);
 
 			final Monitor fqdnHostMonitor = monitorFactory.createEndpointHostMonitor();
 

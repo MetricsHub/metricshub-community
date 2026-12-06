@@ -24,7 +24,6 @@ package org.metricshub.engine.strategy.source;
 import static org.metricshub.engine.common.helpers.MetricsHubConstants.COLUMN_REFERENCE_PATTERN;
 import static org.metricshub.engine.common.helpers.MetricsHubConstants.EMPTY;
 import static org.metricshub.engine.common.helpers.MetricsHubConstants.MAX_THREADS_COUNT;
-import static org.metricshub.engine.common.helpers.MetricsHubConstants.NEW_LINE;
 import static org.metricshub.engine.common.helpers.MetricsHubConstants.SOURCE_REF_PATTERN;
 
 import java.util.ArrayList;
@@ -48,6 +47,7 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
+import org.metricshub.engine.awk.AwkNames;
 import org.metricshub.engine.common.helpers.EscapeType;
 import org.metricshub.engine.common.helpers.ProtocolPropertyReferenceHelper;
 import org.metricshub.engine.common.helpers.ThreadHelper;
@@ -590,7 +590,7 @@ public class SourceUpdaterProcessor implements ISourceProcessor {
 		log.debug("Hostname {} - Get {} referenced in {} ({}).", hostname, sourceRefKey, operationType, operationKey);
 
 		// The text as it is, without its final line feeds, which would end up in a URL, a body or an attribute
-		return String.join(NEW_LINE, sourceResult.getText().split(NEW_LINE));
+		return AwkNames.textValue(sourceResult.getText());
 	}
 
 	/**

@@ -39,10 +39,9 @@ class AwkStructuredIoTest {
 
 		assertFalse(new TableInputSource(null).nextRecord());
 
-		final TableInputSource withText = TableInputSource.ofRow(List.of("a;b", "c"), ";");
-		assertTrue(withText.nextRecord());
-		assertEquals("a;b;c", withText.getRecordText());
-		assertEquals(List.of("a;b", "c"), withText.getFields());
+		// $0 is the row joined with ";", and Jawk reads a null cell as an empty field
+		assertEquals("a;b;c|c", AwkExecutor.evalAwk("$0 \"|\" $2", List.of("a;b", "c")));
+		assertEquals("x;|", AwkExecutor.evalAwk("$0 \"|\" $2", Arrays.asList("x", null)));
 	}
 
 	@Test

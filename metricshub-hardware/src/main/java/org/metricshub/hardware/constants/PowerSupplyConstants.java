@@ -33,5 +33,7 @@ public class PowerSupplyConstants {
 
 	public static final String POWER_SUPPLY_TYPE = "power_supply_type";
 	public static final String POWER_SUPPLY_LIMIT_METRIC = "hw.power_supply.limit";
+	public static final String POWER_SUPPLY_USAGE_METRIC = "hw.power_supply.usage";
+	public static final String POWER_SUPPLY_UTILIZATION_METRIC = "hw.power_supply.utilization";
 	public static final Pattern POWER_SUPPLY_TRIM_PATTERN = Pattern.compile("power|supply", Pattern.CASE_INSENSITIVE);
 }
