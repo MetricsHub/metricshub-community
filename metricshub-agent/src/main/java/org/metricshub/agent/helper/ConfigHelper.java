@@ -44,8 +44,11 @@ import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -53,6 +56,7 @@ import java.util.Map.Entry;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
@@ -70,6 +74,7 @@ import org.metricshub.agent.config.ResourceGroupConfig;
 import org.metricshub.agent.config.StateSetMetricCompression;
 import org.metricshub.agent.context.MetricDefinitions;
 import org.metricshub.agent.security.PasswordEncrypt;
+import org.metricshub.engine.awk.MappingExpression;
 import org.metricshub.engine.common.exception.InvalidConfigurationException;
 import org.metricshub.engine.common.helpers.JsonHelper;
 import org.metricshub.engine.common.helpers.LocalOsHandler;
@@ -87,6 +92,10 @@ import org.metricshub.engine.connector.model.common.DeviceKind;
 import org.metricshub.engine.connector.model.identity.ConnectorIdentity;
 import org.metricshub.engine.connector.model.metric.MetricDefinition;
 import org.metricshub.engine.connector.model.monitor.MonitorJob;
+import org.metricshub.engine.connector.model.monitor.SimpleMonitorJob;
+import org.metricshub.engine.connector.model.monitor.StandardMonitorJob;
+import org.metricshub.engine.connector.model.monitor.task.AbstractMonitorTask;
+import org.metricshub.engine.connector.model.monitor.task.Mapping;
 import org.metricshub.engine.connector.parser.AdditionalConnectorsParsingResult;
 import org.metricshub.engine.connector.parser.ConnectorParser;
 import org.metricshub.engine.connector.parser.ConnectorStoreComposer;
@@ -394,6 +403,85 @@ public class ConfigHelper {
 			.configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
 			.configure(DeserializationFeature.FAIL_ON_INVALID_SUBTYPE, false)
 			.build();
+	}
+
+	/**
+	 * The warning for the mapping values of the <code>monitors:</code> of the resources that use the legacy syntax
+	 * (<code>$1</code>, <code>${awk::...}</code>, <code>rate($3)</code>...), which the next version refuses.
+	 *
+	 * @param agentConfig The configuration of the agent
+	 * @return the count of legacy values and the first one, with the expression to write; empty when there is none
+	 */
+	public static Optional<String> legacyMappingValues(final AgentConfig agentConfig) {
+		final Map<String, ResourceConfig> resources = new TreeMap<>();
+		agentConfig.getResources().forEach((key, resource) -> resources.put("resources." + key, resource));
+		agentConfig.getResourceGroups()
+			.forEach(
+				(group, groupConfig) -> groupConfig.getResources()
+					.forEach((key, resource) -> resources.put("resourceGroups." + group + ".resources." + key, resource))
+			);
+
+		// Several hosts of one resource share its connector
+		final Set<Connector> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+		int count = 0;
+		String first = null;
+		for (final Entry<String, ResourceConfig> resource : resources.entrySet()) {
+			final Connector connector = resource.getValue().getConnector();
+			if (connector == null || connector.getMonitors() == null || !seen.add(connector)) {
+				continue;
+			}
+			for (final Entry<String, MonitorJob> monitor : new TreeMap<>(connector.getMonitors()).entrySet()) {
+				final Map<String, AbstractMonitorTask> tasks = new LinkedHashMap<>();
+				if (monitor.getValue() instanceof StandardMonitorJob job) {
+					tasks.put("discovery", job.getDiscovery());
+					tasks.put("collect", job.getCollect());
+				} else if (monitor.getValue() instanceof SimpleMonitorJob job) {
+					tasks.put("simple", job.getSimple());
+				}
+				for (final Entry<String, AbstractMonitorTask> task : tasks.entrySet()) {
+					final Mapping mapping = task.getValue() == null ? null : task.getValue().getMapping();
+					if (mapping == null) {
+						continue;
+					}
+					final Map<String, Map<String, String>> sections = new LinkedHashMap<>();
+					sections.put("attributes", mapping.getAttributes());
+					sections.put("metrics", mapping.getMetrics());
+					sections.put("conditionalCollection", mapping.getConditionalCollection());
+					sections.put("legacyTextParameters", mapping.getLegacyTextParameters());
+					for (final Entry<String, Map<String, String>> section : sections.entrySet()) {
+						if (section.getValue() == null) {
+							continue;
+						}
+						for (final Entry<String, String> value : section.getValue().entrySet()) {
+							final String expression = MappingExpression.fromLegacy(value.getValue());
+							if (Objects.equals(expression, value.getValue())) {
+								continue;
+							}
+							count++;
+							if (first == null) {
+								first = "%s.monitors.%s.%s.mapping.%s.%s: %s".formatted(
+									resource.getKey(),
+									monitor.getKey(),
+									task.getKey(),
+									section.getKey(),
+									value.getKey(),
+									expression == null ? "rewrite it by hand" : "write " + expression
+								);
+							}
+						}
+					}
+				}
+			}
+		}
+		return count == 0
+			? Optional.empty()
+			: Optional.of(
+				("Configuration - %d mapping values of the monitors of the resources use the legacy syntax, which the next " +
+					"version refuses: write each of them as an = expression (see the upgrade notes). First: %s.").formatted(
+						count,
+						first
+					)
+			);
 	}
 
 	/**

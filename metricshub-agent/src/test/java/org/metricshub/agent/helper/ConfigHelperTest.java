@@ -33,6 +33,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledOnOs;
 import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
+import org.metricshub.engine.connector.model.monitor.task.Simple;
+import org.metricshub.engine.connector.model.monitor.task.Mapping;
+import org.metricshub.engine.connector.model.monitor.SimpleMonitorJob;
+import org.metricshub.agent.config.ResourceGroupConfig;
+import org.metricshub.agent.config.ResourceConfig;
 import org.metricshub.agent.config.AgentConfig;
 import org.metricshub.agent.config.StateSetMetricCompression;
 import org.metricshub.agent.context.AgentContext;
@@ -791,5 +796,47 @@ class ConfigHelperTest {
 		);
 
 		assertTrue(connectorStore.getStore().get("PatchConnector").isPatched());
+	}
+
+	@Test
+	void legacyMappingValues() {
+		final AgentConfig agentConfig = new AgentConfig();
+		assertEquals(Optional.empty(), ConfigHelper.legacyMappingValues(agentConfig));
+
+		// two resources share one connector: its values count once
+		final Connector connector = new Connector();
+		connector.setMonitors(
+			Map.of(
+				"service",
+				SimpleMonitorJob.simpleBuilder()
+					.simple(
+						Simple.builder()
+							.mapping(
+								Mapping.builder()
+									.attributes(Map.of("id", "$1", "name", "= $2", "type", "service"))
+									.metrics(Map.of("service.calls", "rate($3)"))
+									.build()
+							)
+							.build()
+					)
+					.build()
+			)
+		);
+		final ResourceConfig shared = new ResourceConfig();
+		shared.setConnector(connector);
+		agentConfig.getResources().put("web-1", shared);
+		final ResourceGroupConfig group = new ResourceGroupConfig();
+		group.getResources().put("web", shared);
+		agentConfig.getResourceGroups().put("paris", group);
+		agentConfig.getResources().put("plain", new ResourceConfig());
+
+		assertEquals(
+			Optional.of(
+				"Configuration - 2 mapping values of the monitors of the resources use the legacy syntax, which the next " +
+					"version refuses: write each of them as an = expression (see the upgrade notes). First: " +
+					"resourceGroups.paris.resources.web.monitors.service.simple.mapping.attributes.id: write = $1."
+			),
+			ConfigHelper.legacyMappingValues(agentConfig)
+		);
 	}
 }

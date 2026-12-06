@@ -2,6 +2,7 @@ package org.metricshub.engine.awk;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -136,5 +137,63 @@ class MappingExpressionTest {
 		assertEquals("42", MappingExpression.toText(Long.valueOf(42)));
 		assertEquals("1", MappingExpression.toText(new GawkBool(true)));
 		assertEquals("", MappingExpression.toText(new UninitializedObject()));
+	}
+
+	@Test
+	void fromLegacy() {
+		// texts and expressions are left as they are
+		assertEquals("enclosure", MappingExpression.fromLegacy("enclosure"));
+		assertEquals("${source::vendor}", MappingExpression.fromLegacy("${source::vendor}"));
+		assertEquals("= $1 * 2", MappingExpression.fromLegacy("= $1 * 2"));
+		assertEquals("$$1", MappingExpression.fromLegacy("$$1"));
+		assertNull(MappingExpression.fromLegacy(null));
+
+		// columns
+		assertEquals("= $3", MappingExpression.fromLegacy("$3"));
+		assertEquals("= $3", MappingExpression.fromLegacy(" $03 "));
+		assertEquals("= \"\"", MappingExpression.fromLegacy("$0"));
+		assertEquals("= \"\"", MappingExpression.fromLegacy("$00"));
+		assertEquals("= $99999999999", MappingExpression.fromLegacy("$99999999999"));
+		assertEquals("= \"cpu \" $1", MappingExpression.fromLegacy("cpu $1"));
+		assertEquals("= $3 \"/\" $16", MappingExpression.fromLegacy("$3/$16"));
+		assertEquals("= \"a \\\"b\\\" \" $2", MappingExpression.fromLegacy("a \"b\" $2"));
+		assertEquals("= \"disk \" $1 \"\\nname\\t\" $2", MappingExpression.fromLegacy("disk $1\nname\t$2"));
+
+		// AWK
+		assertEquals(
+			"= sprintf(\"%s (%s)\", $1, $2)",
+			MappingExpression.fromLegacy("${awk::sprintf(\"%s (%s)\", $1, $2)}")
+		);
+		assertNull(MappingExpression.fromLegacy("${awk::sprintf(\"%s\", \"${source::model}\")}"));
+		assertNull(MappingExpression.fromLegacy("x ${awk::$1}"));
+
+		// functions: the name as AWK writes it, columns and quoted texts as arguments
+		assertEquals("= rate($3)", MappingExpression.fromLegacy("rate($3)"));
+		assertEquals("= megaBit2Byte($4)", MappingExpression.fromLegacy("megabit2byte( $4 )"));
+		assertEquals("= legacyFullDuplex(\"full\")", MappingExpression.fromLegacy("legacyFullDuplex(\"full\")"));
+		assertEquals(
+			"= lookup(\"disk_controller\", \"id\", \"controller_number\", $3)",
+			MappingExpression.fromLegacy("lookup(\"disk_controller\", id, \"controller_number\", $3)")
+		);
+		assertNull(MappingExpression.fromLegacy("rate($3) * 8"));
+		assertNull(MappingExpression.fromLegacy("rate($3) + rate($4)"));
+		assertNull(MappingExpression.fromLegacy("Refresh rate(Hz)"));
+		assertNull(MappingExpression.fromLegacy("lookup(a, b, $1)"));
+
+		// no exact expression
+		assertNull(MappingExpression.fromLegacy("$2 $index"));
+		assertNull(MappingExpression.fromLegacy("Disk $index"));
+		assertNull(MappingExpression.fromLegacy("${source::model} $1"));
+
+		// every expression compiles
+		for (final String legacy : new String[] {
+			"$3",
+			"cpu $1",
+			"a \"b\" $2",
+			"disk $1\nname\t$2",
+			"rate($3)",
+			"lookup(t, a, b, $1)" }) {
+			assertNotEquals(Kind.INVALID, MappingExpression.of(MappingExpression.fromLegacy(legacy)).getKind(), legacy);
+		}
 	}
 }
