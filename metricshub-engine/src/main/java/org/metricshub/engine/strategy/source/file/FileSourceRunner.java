@@ -707,32 +707,35 @@ public class FileSourceRunner {
 		 * @return the lines read, null when no cursor matches
 		 */
 		private String adopt(final long size, final FileCursor orphan) throws IOException {
-			final List<FileCursor> candidates = new ArrayList<>();
+			// The path of the file of each candidate, null for an orphan (its file was replaced)
+			record Candidate(String key, FileCursor cursor) {}
+			final List<Candidate> candidates = new ArrayList<>();
 			for (final Map.Entry<String, FileCursor> entry : cursors.entrySet()) {
 				final FileCursor cursor = entry.getValue();
 				if (entry.getKey().equals(cursorKey)) {
 					continue;
 				}
-				// A file still holding the bytes before its cursor was not renamed: not read yet in this poll, or filtered out
-				if (cursor.lastSeen() < now && !isStillThere(entry.getKey(), cursor)) {
-					candidates.add(cursor);
+				if (cursor.lastSeen() < now) {
+					candidates.add(new Candidate(entry.getKey(), cursor));
 				}
 				if (cursor.orphan() != null) {
-					candidates.add(cursor.orphan());
+					candidates.add(new Candidate(null, cursor.orphan()));
 				}
 			}
 			candidates.removeIf(
-				candidate -> candidate.offset() <= 0 ||
-					candidate.offset() > size ||
-					now - candidate.lastSeen() > CURSOR_RETENTION
+				candidate -> candidate.cursor().offset() <= 0 ||
+					candidate.cursor().offset() > size ||
+					now - candidate.cursor().lastSeen() > CURSOR_RETENTION
 			);
-			candidates.sort(Comparator.comparingLong(FileCursor::lastSeen).reversed());
-			for (final FileCursor candidate : candidates) {
+			candidates.sort(Comparator.comparingLong((Candidate candidate) -> candidate.cursor().lastSeen()).reversed());
+			for (final Candidate entry : candidates) {
+				final FileCursor candidate = entry.cursor();
 				final Optional<Window> read = readFrom(candidate.offset());
 				if (read.isEmpty()) {
 					return "";
 				}
-				if (read.get().matches(candidate)) {
+				// A file still holding the bytes before its cursor was not renamed: not read yet in this poll, or filtered out
+				if (read.get().matches(candidate) && (entry.key() == null || !isStillThere(entry.key(), candidate))) {
 					log.debug(
 						"Hostname {} - Source {}: {} continues at offset {}.",
 						hostname,
@@ -747,12 +750,18 @@ public class FileSourceRunner {
 		}
 
 		/**
-		 * Whether the file of the given cursor still exists with the bytes before its offset.
+		 * Whether the file of the given cursor still exists with the bytes before its offset. A file that cannot be read
+		 * counts as still there, as in {@link #prune}: its cursor is not taken over.
 		 */
-		private boolean isStillThere(final String key, final FileCursor cursor) throws IOException {
+		private boolean isStillThere(final String key, final FileCursor cursor) {
 			final long from = Math.max(0, cursor.offset() - TAIL_LENGTH);
-			final Optional<ReadResult> read = transport.read(key, from, (int) (cursor.offset() - from));
-			return read.isPresent() && new Window(from, read.get().bytes(), read.get().size()).matches(cursor);
+			try {
+				final Optional<ReadResult> read = transport.read(key, from, (int) (cursor.offset() - from));
+				return read.isPresent() && new Window(from, read.get().bytes(), read.get().size()).matches(cursor);
+			} catch (IOException | RuntimeException e) {
+				log.debug("Hostname {} - Source {}: unable to read {}: {}", hostname, sourceKey, key, e.getMessage());
+				return true;
+			}
 		}
 
 		/**

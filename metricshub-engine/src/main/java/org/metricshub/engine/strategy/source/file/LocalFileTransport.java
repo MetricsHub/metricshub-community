@@ -239,8 +239,8 @@ public class LocalFileTransport implements FileTransport {
 	public Optional<ReadResult> read(final String path, final long offset, final int length) throws IOException {
 		try (FileChannel channel = FileChannel.open(Path.of(path), StandardOpenOption.READ)) {
 			final long size = channel.size();
-			if (size == 0) {
-				// procfs reports 0 for files that have data: read what is there, up to the requested length
+			if (size == 0 && Files.isRegularFile(Path.of(path))) {
+				// procfs reports 0 for files that have data: read what is there, up to the requested length (never devices)
 				return Optional.of(new ReadResult(Channels.newInputStream(channel.position(offset)).readNBytes(length), 0));
 			}
 			final ByteBuffer buffer = ByteBuffer.allocate((int) Math.max(0, Math.min(length, size - offset)));

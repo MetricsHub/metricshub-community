@@ -46,6 +46,8 @@ class FileSourceRunnerTest {
 		private final Map<String, Long> creationTimes = new HashMap<>();
 		// Files reported with size 0, like those of procfs
 		private final Set<String> sizeless = new HashSet<>();
+		// Files whose reads fail (access denied)
+		private final Set<String> denied = new HashSet<>();
 		private int reads;
 
 		@Override
@@ -89,8 +91,11 @@ class FileSourceRunnerTest {
 		}
 
 		@Override
-		public Optional<ReadResult> read(final String path, final long offset, final int length) {
+		public Optional<ReadResult> read(final String path, final long offset, final int length) throws IOException {
 			reads++;
+			if (denied.contains(path)) {
+				throw new IOException("Access denied: " + path);
+			}
 			final byte[] bytes = files.get(path);
 			if (bytes == null) {
 				return Optional.empty();
@@ -373,6 +378,26 @@ class FileSourceRunnerTest {
 		transport.write(other, "header\nnew\nmore\n");
 		transport.creationTimes.put(other, 2L);
 		assertEquals("header\nnew\nmore\n", poll(other, 3000));
+
+		// A file still there that cannot be read keeps its cursor and does not fail the new file
+		transport.denied.add(ROTATED);
+		final String last = "/logs/last.log";
+		transport.write(last, "header\nlast\n");
+		transport.creationTimes.put(last, 3L);
+		assertEquals("header\nlast\n", poll(last, 4000));
+	}
+
+	@Test
+	void renamedFileContinuesWhenTheNewFileAlreadyGrewPastItsCursor() {
+		transport.write(APP, "1\n2\n");
+		poll(APP, 1000);
+		transport.append(APP, "3\n");
+		transport.rename(APP, ROTATED);
+		// The new app.log is already longer than the old cursor, with other bytes before it
+		transport.write(APP, "fresh line\n");
+
+		assertEquals("3\n", poll(ROTATED, 2000));
+		assertEquals("fresh line\n", poll(APP, 2000));
 	}
 
 	@Test
