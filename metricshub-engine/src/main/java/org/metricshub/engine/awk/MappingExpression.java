@@ -21,13 +21,22 @@ package org.metricshub.engine.awk;
  * ╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱
  */
 
+import static org.metricshub.engine.common.helpers.MetricsHubConstants.COLUMN_PATTERN;
+import static org.metricshub.engine.common.helpers.MetricsHubConstants.COLUMN_REFERENCE_PATTERN;
+
 import io.jawk.Awk;
 import io.jawk.AwkExpression;
 import io.jawk.jrt.AwkPrintf;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
+import java.util.NoSuchElementException;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import lombok.Getter;
+import org.metricshub.engine.common.helpers.FunctionArgumentsExtractor;
 
 /**
  * The compiled and classified form of a mapping value that starts with <code>=</code>: one AWK expression. Immutable,
@@ -132,6 +141,128 @@ public final class MappingExpression {
 			return null;
 		}
 		return AwkPrintf.toAwkString(result, AwkExecutor.TABLE_OFMT, Locale.US);
+	}
+
+	/**
+	 * The legacy mapping functions, in the order the legacy <code>MappingProcessor</code> tries them
+	 */
+	private static final List<String> LEGACY_FUNCTIONS = List.of(
+		"megaBit2Bit",
+		"megaBit2Byte",
+		"percent2Ratio",
+		"megaHertz2Hertz",
+		"mebiByte2Byte",
+		"milliVolt2Volt",
+		"boolean",
+		"legacyLedStatus",
+		"legacyIntrusionStatus",
+		"legacyPredictedFailure",
+		"legacyNeedsCleaning",
+		"legacyLinkStatus",
+		"legacyFullDuplex",
+		"lookup",
+		"fakeCounter",
+		"accumulate",
+		"rate"
+	);
+
+	private static final Pattern LEGACY_AWK_PATTERN = Pattern.compile("\\$\\{awk::.+\\}");
+
+	/**
+	 * The expression that gives what a legacy mapping value gives today: <code>$1</code> is <code>= $1</code>,
+	 * <code>${awk::X}</code> is <code>= X</code>, <code>rate($3)</code> is <code>= rate($3)</code> and
+	 * <code>cpu $1</code> is <code>= "cpu " $1</code>.
+	 *
+	 * @param value A mapping value, as written in the connector
+	 * @return the value itself when it is a text or an expression (nothing legacy in it), its expression when it is a
+	 *         legacy value, <code>null</code> when it is a legacy value without an exact expression
+	 *         (<code>$index</code>, text around a function call or an AWK value, a reference inside one)
+	 */
+	public static String fromLegacy(final String value) {
+		if (value == null || isExpression(value)) {
+			return value;
+		}
+		final String column = column(value);
+		if (column != null) {
+			return "= " + column;
+		}
+		final String trimmed = value.trim();
+		if (LEGACY_AWK_PATTERN.matcher(value).find()) {
+			final String body = trimmed.startsWith("${awk::") && trimmed.endsWith("}")
+				? trimmed.substring(7, trimmed.length() - 1)
+				: null;
+			return body == null || body.contains("}") || body.contains("${") ? null : "= " + body.strip();
+		}
+		for (final String function : LEGACY_FUNCTIONS) {
+			if (Pattern.compile(function + "\\(.+\\)", Pattern.CASE_INSENSITIVE).matcher(value).find()) {
+				return fromLegacyCall(function, trimmed);
+			}
+		}
+		if (!COLUMN_REFERENCE_PATTERN.matcher(value).find()) {
+			return value.contains("$index") ? null : value;
+		}
+		if (value.contains("$index") || value.contains("${")) {
+			return null;
+		}
+		final List<String> parts = new ArrayList<>();
+		final Matcher reference = COLUMN_REFERENCE_PATTERN.matcher(value);
+		int start = 0;
+		while (reference.find()) {
+			if (reference.start() > start) {
+				parts.add(awkString(value.substring(start, reference.start())));
+			}
+			parts.add(reference.group());
+			start = reference.end();
+		}
+		if (start < value.length()) {
+			parts.add(awkString(value.substring(start)));
+		}
+		return "= " + String.join(" ", parts);
+	}
+
+	private static String fromLegacyCall(final String function, final String value) {
+		if (
+			!value.regionMatches(true, 0, function + "(", 0, function.length() + 1) ||
+				!value.endsWith(")") ||
+				value.contains("${")
+		) {
+			return null;
+		}
+		final List<String> arguments;
+		try {
+			arguments = FunctionArgumentsExtractor.extractArguments(value);
+		} catch (NoSuchElementException e) {
+			// A ")" closes the call before the end of the value: rate($3) + rate($4)
+			return null;
+		}
+		if (arguments.size() != ("lookup".equals(function) ? 4 : 1)) {
+			return null;
+		}
+		final List<String> converted = new ArrayList<>();
+		for (final String argument : arguments) {
+			final String column = column(argument);
+			converted.add(column != null ? column : awkString(argument));
+		}
+		return "= " + function + "(" + String.join(", ", converted) + ")";
+	}
+
+	/**
+	 * A legacy column, <code>$n</code> alone with blanks around: its field, the empty text for <code>$0</code>.
+	 */
+	private static String column(final String value) {
+		final Matcher matcher = COLUMN_PATTERN.matcher(value);
+		if (!matcher.find()) {
+			return null;
+		}
+		// Not parsed: any count of digits, without the leading zeros
+		final String index = matcher.group(1).replaceFirst("^0+", "");
+		return index.isEmpty() ? "\"\"" : "$" + index;
+	}
+
+	private static String awkString(final String text) {
+		return ('"' +
+			text.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t") +
+			'"');
 	}
 
 	private static MappingExpression compile(final String body) {
