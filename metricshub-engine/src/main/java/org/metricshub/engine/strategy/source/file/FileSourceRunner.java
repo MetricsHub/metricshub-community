@@ -827,8 +827,10 @@ public class FileSourceRunner {
 			if (afterLineFeed >= 0) {
 				chunk = decode(data, from, afterLineFeed, charset, true);
 			} else if (data.length - first >= window && end > from) {
-				final Chunk partial = decode(data, from, end, charset, false);
-				chunk = partial.stop() > from ? partial : decode(data, from, end, charset, true);
+				// A carriage return at the end waits for its line feed, so that the CRLF of a line is never split
+				final int cut = end - unit > from && startsWith(data, end - unit, "\r".getBytes(charset)) ? end - unit : end;
+				final Chunk partial = decode(data, from, cut, charset, false);
+				chunk = partial.stop() > from ? partial : decode(data, from, cut, charset, true);
 			} else {
 				chunk = new Chunk("", from);
 			}

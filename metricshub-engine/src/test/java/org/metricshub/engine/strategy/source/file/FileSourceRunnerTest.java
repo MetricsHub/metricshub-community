@@ -187,6 +187,19 @@ class FileSourceRunnerTest {
 	}
 
 	@Test
+	void fullWindowEndingWithACarriageReturnKeepsItForItsLineFeed() {
+		transport.write(APP, "");
+		final ReadFileSource source = log(APP, null, 5);
+		poll(source, 1000);
+
+		// The window of 5 bytes ends between the CR and the LF: the CR waits, the line ends with LF only
+		transport.append(APP, "abcd\r\n");
+		assertEquals("abcd", poll(source, 2000));
+		assertEquals("\n", poll(source, 3000));
+		assertEquals(6, cursor(APP).offset());
+	}
+
+	@Test
 	void lineLongerThanMaxSizeIsReturnedInWholeWindowsWithoutSplittingCharacters() {
 		transport.write(APP, "");
 		final ReadFileSource source = log(APP, null, 7);
