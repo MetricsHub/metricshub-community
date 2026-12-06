@@ -14,9 +14,11 @@ import java.nio.file.InvalidPathException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.metricshub.engine.connector.model.common.DeviceKind;
 import org.metricshub.engine.connector.model.monitor.task.source.ListFilesSource;
@@ -42,6 +44,8 @@ class FileSourceRunnerTest {
 
 		private final Map<String, byte[]> files = new HashMap<>();
 		private final Map<String, Long> creationTimes = new HashMap<>();
+		// Files reported with size 0, like those of procfs
+		private final Set<String> sizeless = new HashSet<>();
 		private int reads;
 
 		@Override
@@ -93,7 +97,9 @@ class FileSourceRunnerTest {
 			}
 			final int from = (int) Math.min(offset, bytes.length);
 			final int to = (int) Math.min(bytes.length, offset + length);
-			return Optional.of(new ReadResult(Arrays.copyOfRange(bytes, from, to), bytes.length));
+			return Optional.of(
+				new ReadResult(Arrays.copyOfRange(bytes, from, to), sizeless.contains(path) ? 0 : bytes.length)
+			);
 		}
 	}
 
@@ -351,6 +357,46 @@ class FileSourceRunnerTest {
 	}
 
 	@Test
+	void newFileDoesNotTakeOverTheCursorOfAFileStillThere() {
+		transport.write(ROTATED, "header\n");
+		poll(ROTATED, 1000);
+
+		// app.log sorts before app.log.1, which is read after it in this poll and still holds its bytes
+		transport.write(APP, "header\nnew\n");
+		transport.creationTimes.put(APP, 1L);
+		assertEquals("header\nnew\n", poll(APP, 2000));
+		assertEquals("", poll(ROTATED, 2000));
+		assertEquals(7, cursor(ROTATED).offset());
+
+		// Same when the files still there are not read at all in this poll (modifiedSince)
+		final String other = "/logs/other.log";
+		transport.write(other, "header\nnew\nmore\n");
+		transport.creationTimes.put(other, 2L);
+		assertEquals("header\nnew\nmore\n", poll(other, 3000));
+	}
+
+	@Test
+	void emptyFileFirstSeenTakesTheByteOrderMarkWrittenLater() {
+		transport.write(APP, new byte[0]);
+		assertEquals("", poll(APP, 1000));
+		transport.write(APP, new byte[] { (byte) 0xFF, (byte) 0xFE });
+		transport.append(APP, "hello\n".getBytes(StandardCharsets.UTF_16LE));
+		assertEquals("hello\n", poll(APP, 2000));
+		assertEquals("UTF-16LE", cursor(APP).charset());
+	}
+
+	@Test
+	void emptyFileFirstSeenTakesTheByteOrderMarkWrittenLaterWithUtf16Requested() {
+		final ReadFileSource source = log(APP, "UTF-16", 0);
+		transport.write(APP, new byte[0]);
+		assertEquals("", poll(source, 1000));
+		transport.write(APP, new byte[] { (byte) 0xFF, (byte) 0xFE });
+		transport.append(APP, "hello\n".getBytes(StandardCharsets.UTF_16LE));
+		assertEquals("hello\n", poll(source, 2000));
+		assertEquals("UTF-16LE", cursor(APP).charset());
+	}
+
+	@Test
 	void missingFileIsEmptyWithoutCursor() {
 		assertEquals("", poll(APP, 1000));
 		assertNull(cursor(APP));
@@ -523,6 +569,15 @@ class FileSourceRunnerTest {
 		transport.files.remove(APP);
 		assertEquals("", read(source));
 		assertTrue(namespace.getFileCursors(KEY).isEmpty());
+	}
+
+	@Test
+	void readWholeFileThatDoesNotTellItsSize() {
+		// procfs: size 0, its bytes up to maxSize
+		transport.write(APP, "MemTotal: 1 kB\nMemFree: 2 kB\n");
+		transport.sizeless.add(APP);
+		assertEquals("MemTotal: 1 kB\nMemFree: 2 kB\n", read(ReadFileSource.builder().key(KEY).path(APP).build()));
+		assertEquals("MemTotal: ", read(ReadFileSource.builder().key(KEY).path(APP).maxSize(10L).build()));
 	}
 
 	private String read(final ReadFileSource source) {

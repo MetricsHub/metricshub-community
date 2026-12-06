@@ -21,11 +21,13 @@ package org.metricshub.engine.strategy.source.file;
  * ╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱
  */
 
+import static java.nio.file.FileVisitOption.FOLLOW_LINKS;
 import static org.metricshub.engine.common.helpers.FileHelper.containsWildcard;
 import static org.metricshub.engine.common.helpers.FileHelper.escapeGlobSpecials;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.nio.channels.Channels;
 import java.nio.channels.FileChannel;
 import java.nio.file.DirectoryStream;
 import java.nio.file.FileVisitResult;
@@ -178,10 +180,11 @@ public class LocalFileTransport implements FileTransport {
 		final List<FileEntry> files
 	) throws IOException {
 		final PathMatcher matcher = directory.getFileSystem().getPathMatcher("glob:" + escapeGlobSpecials(segment));
-		Files.walkFileTree(directory, Set.of(), Math.max(1, query.maxDepth()), new SimpleFileVisitor<>() {
+		// Links followed for the literal directory of the pattern, which may be one; never below it
+		Files.walkFileTree(directory, Set.of(FOLLOW_LINKS), Math.max(1, query.maxDepth()), new SimpleFileVisitor<>() {
 			@Override
 			public FileVisitResult preVisitDirectory(final Path dir, final BasicFileAttributes attributes) {
-				return !dir.equals(directory) && attributes.isOther() ? FileVisitResult.SKIP_SUBTREE : FileVisitResult.CONTINUE;
+				return dir.equals(directory) || isPlainDirectory(dir) ? FileVisitResult.CONTINUE : FileVisitResult.SKIP_SUBTREE;
 			}
 
 			@Override
@@ -236,6 +239,10 @@ public class LocalFileTransport implements FileTransport {
 	public Optional<ReadResult> read(final String path, final long offset, final int length) throws IOException {
 		try (FileChannel channel = FileChannel.open(Path.of(path), StandardOpenOption.READ)) {
 			final long size = channel.size();
+			if (size == 0) {
+				// procfs reports 0 for files that have data: read what is there, up to the requested length
+				return Optional.of(new ReadResult(Channels.newInputStream(channel.position(offset)).readNBytes(length), 0));
+			}
 			final ByteBuffer buffer = ByteBuffer.allocate((int) Math.max(0, Math.min(length, size - offset)));
 			int read = 0;
 			while (buffer.hasRemaining() && read >= 0) {

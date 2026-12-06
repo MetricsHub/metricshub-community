@@ -25,6 +25,6 @@ package org.metricshub.engine.strategy.source.file;
 		 * The bytes read by {@link FileTransport#read}.
 		 *
 		 * @param bytes The bytes read, fewer than requested at the end of the file
-		 * @param size  The size of the file when it was opened, in bytes
+		 * @param size  The size of the file when it was opened, in bytes (0 for procfs, read up to the requested length)
 		 */
 public record ReadResult(byte[] bytes, long size) {}

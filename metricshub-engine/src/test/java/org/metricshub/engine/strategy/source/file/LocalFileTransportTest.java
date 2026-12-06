@@ -18,12 +18,16 @@ import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 import org.metricshub.engine.common.helpers.FileHelper;
 import org.metricshub.engine.common.helpers.LocalOsHandler;
 import org.metricshub.engine.connector.model.common.DeviceKind;
 import org.metricshub.engine.connector.model.monitor.task.source.ListFilesSource;
+import org.metricshub.engine.connector.model.monitor.task.source.ReadFileSource;
 import org.metricshub.engine.strategy.source.SourceResult;
+import org.metricshub.engine.telemetry.ConnectorNamespace;
 
 /**
  * The local files of the collector, listed and read through Java NIO, in a temporary directory.
@@ -93,6 +97,8 @@ class LocalFileTransportTest {
 
 		assertEquals(Set.of("target/inside.log", "link.log"), names(pattern("*.log"), true, 5, null));
 		assertEquals(Set.of("target/inside.log"), names(pattern("*/*.log"), false, 5, null));
+		// A literal directory of the pattern is entered even when it is a link
+		assertEquals(Set.of("linkdir/inside.log"), names(pattern("linkdir/*.log"), true, 5, null));
 	}
 
 	@Test
@@ -155,6 +161,22 @@ class LocalFileTransportTest {
 		assertEquals(2, transport.read(file.toString(), 8, 10).orElseThrow().bytes().length);
 		assertEquals(0, transport.read(file.toString(), 20, 10).orElseThrow().bytes().length);
 		assertTrue(transport.read(directory.resolve("missing.log").toString(), 0, 10).isEmpty());
+	}
+
+	@Test
+	@EnabledOnOs(OS.LINUX)
+	void readFileOfProcfsWhoseSizeIsZero() throws IOException {
+		final String status = "/proc/self/status";
+		assertEquals("Nam", new String(transport.read(status, 0, 3).orElseThrow().bytes(), StandardCharsets.UTF_8));
+		final SourceResult result = FileSourceRunner.readFile(
+			ReadFileSource.builder().path(status).build(),
+			transport,
+			DeviceKind.LINUX,
+			new ConnectorNamespace(),
+			0,
+			"localhost"
+		);
+		assertTrue(result.getText().startsWith("Name:"), result::getText);
 	}
 
 	@Test

@@ -248,7 +248,10 @@ public class FileSourceRunner {
 		final Charset charset = resolveCharset(requested, head.get().bytes());
 		final byte[] lineFeed = lineFeed(charset);
 		final long size = head.get().size();
-		final long end = size <= window ? size : dataEnd(transport, path, size, lineFeed.length);
+		// A file that does not tell its size (procfs) has more bytes than its size: its first window is read
+		final long end = head.get().bytes().length > size
+			? window
+			: size <= window ? size : dataEnd(transport, path, size, lineFeed.length);
 		final long start = align(Math.max(0, end - window), lineFeed.length);
 		// Cut, the read starts one code unit early: a line feed there means the window starts with a whole line
 		final long from = start == 0 ? 0 : start - lineFeed.length;
@@ -590,7 +593,11 @@ public class FileSourceRunner {
 			}
 			final Window bytes = read.get();
 			if (bytes.matches(cursor)) {
-				return consume(bytes, cursor.offset(), Charset.forName(cursor.charset()), false, fresh(cursor.orphan()));
+				// At offset 0 nothing was consumed: the charset comes from the bytes written since (a byte order mark)
+				final Charset charset = cursor.offset() == 0
+					? resolveCharset(requested, bytes.bytes())
+					: Charset.forName(cursor.charset());
+				return consume(bytes, cursor.offset(), charset, false, fresh(cursor.orphan()));
 			}
 
 			// Replaced: the previous cursor becomes an orphan, which the renamed file may take over
@@ -701,16 +708,19 @@ public class FileSourceRunner {
 		 */
 		private String adopt(final long size, final FileCursor orphan) throws IOException {
 			final List<FileCursor> candidates = new ArrayList<>();
-			cursors.forEach((key, cursor) -> {
-				if (!key.equals(cursorKey)) {
-					if (cursor.lastSeen() < now) {
-						candidates.add(cursor);
-					}
-					if (cursor.orphan() != null) {
-						candidates.add(cursor.orphan());
-					}
+			for (final Map.Entry<String, FileCursor> entry : cursors.entrySet()) {
+				final FileCursor cursor = entry.getValue();
+				if (entry.getKey().equals(cursorKey)) {
+					continue;
 				}
-			});
+				// A file still holding the bytes before its cursor was not renamed: not read yet in this poll, or filtered out
+				if (cursor.lastSeen() < now && !isStillThere(entry.getKey(), cursor)) {
+					candidates.add(cursor);
+				}
+				if (cursor.orphan() != null) {
+					candidates.add(cursor.orphan());
+				}
+			}
 			candidates.removeIf(
 				candidate -> candidate.offset() <= 0 ||
 					candidate.offset() > size ||
@@ -734,6 +744,15 @@ public class FileSourceRunner {
 				}
 			}
 			return null;
+		}
+
+		/**
+		 * Whether the file of the given cursor still exists with the bytes before its offset.
+		 */
+		private boolean isStillThere(final String key, final FileCursor cursor) throws IOException {
+			final long from = Math.max(0, cursor.offset() - TAIL_LENGTH);
+			final Optional<ReadResult> read = transport.read(key, from, (int) (cursor.offset() - from));
+			return read.isPresent() && new Window(from, read.get().bytes(), read.get().size()).matches(cursor);
 		}
 
 		/**
