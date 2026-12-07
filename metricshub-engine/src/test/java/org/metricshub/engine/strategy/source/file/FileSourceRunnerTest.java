@@ -242,6 +242,16 @@ class FileSourceRunnerTest {
 	}
 
 	@Test
+	void encodingChangedByAReloadAppliesToTheExistingCursor() {
+		transport.write(APP, "a\n");
+		assertEquals("", poll(log(APP, "UTF-8", 0), 1000));
+
+		// The reload corrects the encoding: the cursor reads on with the new one
+		transport.append(APP, "é\n".getBytes(StandardCharsets.ISO_8859_1));
+		assertEquals("é\n", poll(log(APP, "ISO-8859-1", 0), 2000));
+	}
+
+	@Test
 	void utf16LineLongerThanAnOddMaxSizeIsReturnedInWholeCodeUnits() {
 		final Charset utf16 = StandardCharsets.UTF_16LE;
 		final ReadFileSource source = log(APP, null, 5);

@@ -584,6 +584,22 @@ public class FileSourceRunner {
 		}
 
 		/**
+		 * The charset to read on from a cursor: the one found with <code>encoding: auto</code>, the requested one
+		 * otherwise, which a configuration reload may have changed since the cursor was created (UTF-16 keeps the byte
+		 * order of the cursor).
+		 */
+		private Charset charsetOf(final FileCursor cursor) {
+			final Charset charset = Charset.forName(cursor.charset());
+			if (requested == null) {
+				return charset;
+			}
+			if (StandardCharsets.UTF_16.equals(requested)) {
+				return StandardCharsets.UTF_16LE.equals(charset) ? StandardCharsets.UTF_16LE : StandardCharsets.UTF_16BE;
+			}
+			return requested;
+		}
+
+		/**
 		 * Reads a file with a cursor.
 		 */
 		private String readKnown(final FileCursor cursor) throws IOException {
@@ -595,9 +611,7 @@ public class FileSourceRunner {
 			final Window bytes = read.get();
 			if (bytes.matches(cursor)) {
 				// At offset 0 nothing was consumed: the charset comes from the bytes written since (a byte order mark)
-				final Charset charset = cursor.offset() == 0
-					? resolveCharset(requested, bytes.bytes())
-					: Charset.forName(cursor.charset());
+				final Charset charset = cursor.offset() == 0 ? resolveCharset(requested, bytes.bytes()) : charsetOf(cursor);
 				return consume(bytes, cursor.offset(), charset, false, fresh(cursor.orphan()));
 			}
 
@@ -748,7 +762,7 @@ public class FileSourceRunner {
 						path,
 						candidate.offset()
 					);
-					return consume(read.get(), candidate.offset(), Charset.forName(candidate.charset()), false, orphan);
+					return consume(read.get(), candidate.offset(), charsetOf(candidate), false, orphan);
 				}
 			}
 			return null;

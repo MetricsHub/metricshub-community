@@ -262,26 +262,27 @@ public abstract class AbstractStrategy implements IStrategy {
 			final ConnectorNamespace connectorNamespace = telemetryManager.getHostProperties()
 				.getConnectorNamespace(connectorId);
 			final SourceResult previousSourceResult = connectorNamespace.getSourceResult(sourceKey);
-			// The poll begins before its cursors are read: a late rollback of an older poll then leaves them alone. Its
-			// time begins after, so that a rollback restores it too. It counts even when the source reads nothing (an
-			// executeForEachEntryOf without entry): a file found later was created after it, and is read from its start.
-			// The source processor reads the same time: the one of this strategy when it runs outside
-			// TelemetryManager.run (a connector tool)
+			// The poll begins before its cursors are read: a late rollback of an older poll then leaves them alone
 			final boolean incremental = source.isIncremental();
 			final long poll = incremental ? connectorNamespace.beginPoll(sourceKey) : 0L;
 			final SourceCursors cursorsBefore = incremental ? connectorNamespace.getSourceCursors(sourceKey) : null;
-			final Long pollTime = telemetryManager.getStrategyTime() != null
-				? telemetryManager.getStrategyTime()
-				: strategyTime;
-			if (incremental && pollTime != null) {
-				connectorNamespace.beginPollAt(sourceKey, pollTime);
-			}
 
 			// A source that reads a failed source fails as well. Otherwise, execute the source and retry it once when it
 			// fails or gives nothing while it gave data before: the last attempt is the result. Never an incremental
 			// source: nothing new is not an error, and a retry would lose what the first attempt read
 			SourceResult sourceResult = failureOfReferences(source, connectorNamespace);
 			if (sourceResult == null) {
+				// The time of a poll begins after its cursors are read, so that a rollback restores it too, and only when
+				// the source runs: a source that did not run did not poll (its first poll still starts at the end of the
+				// files). It counts even when the source reads nothing (an executeForEachEntryOf without entry): a file
+				// found later was created after it, and is read from its start. The source processor reads the same
+				// time: the one of this strategy when it runs outside TelemetryManager.run (a connector tool)
+				final Long pollTime = telemetryManager.getStrategyTime() != null
+					? telemetryManager.getStrategyTime()
+					: strategyTime;
+				if (incremental && pollTime != null) {
+					connectorNamespace.beginPollAt(sourceKey, pollTime);
+				}
 				sourceResult = runSource(connectorId, attributes, source, namedSources);
 				if (
 					sourceResult.isEmpty() &&

@@ -1435,6 +1435,41 @@ class AbstractStrategyTest {
 	}
 
 	@Test
+	void testReadFileLogSkippedForAFailedReferenceDoesNotPoll(@TempDir final Path directory) throws Exception {
+		final Path file = directory.resolve("app.log");
+		Files.writeString(file, "old\n");
+		final TelemetryManager telemetryManager = newInterruptibleTelemetryManager();
+		telemetryManager.getHostProperties().setLocalhost(true);
+		final SimpleStrategy strategy = newFailingHttpStrategy(
+			telemetryManager,
+			mock(IProtocolExtension.class),
+			new ClientsExecutor(telemetryManager)
+		);
+		final ReadFileSource lines = ReadFileSource.builder()
+			.path("$1")
+			.log(true)
+			.continueOnFailure(true)
+			.key("${source::lines}")
+			.executeForEachEntryOf(ExecuteForEachEntryOf.builder().source("${source::files}").build())
+			.build();
+		lines.setReferences(Set.of("${source::files}"));
+		final ConnectorNamespace namespace = telemetryManager.getHostProperties().getConnectorNamespace(TEST_CONNECTOR_ID);
+
+		// The listing failed: the readFile source does not run, and does not poll
+		namespace.addSourceResult("${source::files}", SourceResult.failed("No connection"));
+		telemetryManager.setStrategyTime(1000L);
+		strategy.processSourcesAndComputes(List.of(lines), SIMPLE_JOB);
+		assertNull(namespace.getPollTimes().get("${source::lines}"));
+
+		// The listing answers again: the first poll starts at the end of the file
+		namespace.addSourceResult("${source::files}", SourceResult.ofTable(SourceResult.csvToTable(file.toString(), ";")));
+		telemetryManager.setStrategyTime(2000L);
+		strategy.processSourcesAndComputes(List.of(lines), SIMPLE_JOB);
+		assertEquals("", namespace.getSourceResult("${source::lines}").getText());
+		assertEquals(4, namespace.getFileCursors("${source::lines}").values().iterator().next().offset());
+	}
+
+	@Test
 	void testReadFileLogEntriesOfAStrategyRunOutsideTheTelemetryManagerAreOnePoll(@TempDir final Path directory)
 		throws Exception {
 		Files.writeString(directory.resolve("a.log"), "old\n");
