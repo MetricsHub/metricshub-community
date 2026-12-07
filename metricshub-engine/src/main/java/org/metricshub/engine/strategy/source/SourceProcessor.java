@@ -87,7 +87,7 @@ import org.metricshub.engine.telemetry.TelemetryManager;
 @NoArgsConstructor
 @Builder
 @Slf4j
-public class SourceProcessor implements ISourceProcessor {
+public class SourceProcessor implements ISourceProcessor, AutoCloseable {
 
 	private TelemetryManager telemetryManager;
 	private String connectorId;
@@ -108,7 +108,7 @@ public class SourceProcessor implements ISourceProcessor {
 	/**
 	 * The file transport of a remote host, opened by the first <code>listFiles</code> or <code>readFile</code> this
 	 * processor runs: the <code>executeForEachEntryOf</code> entries of its source share it. Closed by
-	 * {@link #closeFileTransport()}.
+	 * {@link #close()}.
 	 */
 	private FileTransport fileTransport;
 
@@ -214,11 +214,8 @@ public class SourceProcessor implements ISourceProcessor {
 	 */
 	private static SourceResult noExtension(final Source source) {
 		return SourceResult.failed(
-			"Not executed: no extension for the %s source, or no configuration for its protocol on the host.%s".formatted(
-				source.getClass().getSimpleName(),
-				source instanceof ListFilesSource || source instanceof ReadFileSource
-					? " listFiles/readFile need SSH or WinRM (or localhost)."
-					: ""
+			"Not executed: no extension for the %s source, or no configuration for its protocol on the host.".formatted(
+				source.getClass().getSimpleName()
 			)
 		);
 	}
@@ -743,10 +740,11 @@ public class SourceProcessor implements ISourceProcessor {
 	}
 
 	/**
-	 * Closes the file transport opened by the <code>listFiles</code> or <code>readFile</code> source of this processor,
-	 * if any.
+	 * Releases what the source of this processor opened for its entries: the file transport of a <code>listFiles</code>
+	 * or <code>readFile</code> source, if any. Never throws.
 	 */
-	public synchronized void closeFileTransport() {
+	@Override
+	public synchronized void close() {
 		if (fileTransport != null) {
 			try {
 				fileTransport.close();

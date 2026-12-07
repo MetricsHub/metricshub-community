@@ -26,6 +26,25 @@ class ConnectorNamespaceCursorRollbackTest {
 	}
 
 	@Test
+	void carriesOverTheCursorsOfEveryIncrementalSource() {
+		final ConnectorNamespace previous = new ConnectorNamespace();
+		previous.setEventLogCursor(KEY, 10);
+		previous.setSourceCursor(KEY, "sel-10");
+		previous.getFileCursors(KEY).put("a.log", cursor(100));
+		previous.beginPoll(KEY);
+		previous.beginPollAt(KEY, 1000L);
+
+		final ConnectorNamespace next = new ConnectorNamespace();
+		next.carryOverSourceCursors(previous);
+
+		assertEquals(10, next.getEventLogCursor(KEY));
+		assertEquals("sel-10", next.getSourceCursor(KEY));
+		assertEquals(Map.of("a.log", cursor(100)), next.getFileCursors(KEY));
+		// The next poll is not a first poll
+		assertEquals(new PollTimes(1000L, 1000L, 2000L), next.beginPollAt(KEY, 2000L));
+	}
+
+	@Test
 	void rollsBackTheCursorsThePollMoved() {
 		final ConnectorNamespace namespace = new ConnectorNamespace();
 		namespace.setEventLogCursor(KEY, 10);

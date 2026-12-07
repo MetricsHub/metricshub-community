@@ -26,6 +26,7 @@ import org.metricshub.engine.connector.model.monitor.task.source.ReadFileSource;
 import org.metricshub.engine.strategy.source.SourceResult;
 import org.metricshub.engine.telemetry.ConnectorNamespace;
 import org.metricshub.engine.telemetry.ConnectorNamespace.SourceCursors;
+import org.metricshub.engine.telemetry.PollTimes;
 
 /**
  * The listFiles and readFile sources over an in-memory transport: columns, cursors, rotations, decoding and limits.
@@ -296,7 +297,7 @@ class FileSourceRunnerTest {
 		transport.creationTimes.put(ROTATED, 5L);
 		assertEquals("", poll(APP, 1000));
 		assertEquals("", poll(ROTATED, 1000));
-		assertEquals(new FilePolls(1000, null, 1000), namespace.getFilePolls().get(KEY));
+		assertEquals(new PollTimes(1000, null, 1000), namespace.getPollTimes().get(KEY));
 	}
 
 	@Test
@@ -543,7 +544,7 @@ class FileSourceRunnerTest {
 		poll(APP, 1000);
 		namespace.rollBackSourceCursors(KEY, poll, before, namespace.getSourceCursors(KEY));
 		assertNull(cursor(APP));
-		assertNull(namespace.getFilePolls().get(KEY));
+		assertNull(namespace.getPollTimes().get(KEY));
 		transport.append(APP, "b\n");
 		assertEquals("", poll(APP, 2000));
 
@@ -560,7 +561,7 @@ class FileSourceRunnerTest {
 		assertNull(cursor(ROTATED));
 		namespace.rollBackSourceCursors(KEY, poll, before, namespace.getSourceCursors(KEY));
 		assertEquals(before.fileCursors(), namespace.getFileCursors(KEY));
-		assertEquals(before.filePolls(), namespace.getFilePolls().get(KEY));
+		assertEquals(before.pollTimes(), namespace.getPollTimes().get(KEY));
 		assertEquals("c\n", poll(APP, later + 1));
 	}
 

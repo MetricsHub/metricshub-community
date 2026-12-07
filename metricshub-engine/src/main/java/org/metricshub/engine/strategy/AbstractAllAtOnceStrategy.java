@@ -413,7 +413,7 @@ public abstract class AbstractAllAtOnceStrategy extends AbstractStrategy {
 			if (!visited.add(source)) {
 				continue;
 			}
-			if (isIncremental(source) || unansweredSourceKeys.contains(source.getKey())) {
+			if (source.isIncremental() || unansweredSourceKeys.contains(source.getKey())) {
 				return true;
 			}
 			source.getReferences().forEach(reference -> addReferencedSources(reference, sourcesByKey, pending));

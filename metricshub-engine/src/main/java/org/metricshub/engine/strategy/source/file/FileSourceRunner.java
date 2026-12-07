@@ -50,6 +50,7 @@ import org.metricshub.engine.connector.model.monitor.task.source.ListFilesSource
 import org.metricshub.engine.connector.model.monitor.task.source.ReadFileSource;
 import org.metricshub.engine.strategy.source.SourceResult;
 import org.metricshub.engine.telemetry.ConnectorNamespace;
+import org.metricshub.engine.telemetry.PollTimes;
 
 /**
  * Runs the <code>listFiles</code> and <code>readFile</code> sources over a {@link FileTransport}: patterns, cursors,
@@ -226,7 +227,7 @@ public class FileSourceRunner {
 		final ConnectorNamespace namespace,
 		final long strategyTime
 	) {
-		if (source.isLog() && namespace.beginFilePoll(source.getKey(), strategyTime).isFirst()) {
+		if (source.isLog() && namespace.beginPollAt(source.getKey(), strategyTime).isFirst()) {
 			namespace.getFilesToStartAtEnd(source.getKey()).add(source.getPath());
 		}
 	}
@@ -513,7 +514,7 @@ public class FileSourceRunner {
 		private final Charset requested;
 		private final int window;
 		private final long now;
-		private final FilePolls polls;
+		private final PollTimes polls;
 		private final Map<String, FileCursor> cursors;
 		private final Set<String> toStartAtEnd;
 		private final String cursorKey;
@@ -536,7 +537,7 @@ public class FileSourceRunner {
 			this.requested = requested;
 			this.window = window;
 			this.now = now;
-			this.polls = namespace.beginFilePoll(sourceKey, now);
+			this.polls = namespace.beginPollAt(sourceKey, now);
 			this.cursors = namespace.getFileCursors(sourceKey);
 			this.toStartAtEnd = namespace.getFilesToStartAtEnd(sourceKey);
 			this.cursorKey = DeviceKind.WINDOWS == hostType ? path.toLowerCase(Locale.ROOT) : path;

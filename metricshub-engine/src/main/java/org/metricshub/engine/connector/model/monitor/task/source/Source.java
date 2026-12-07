@@ -172,6 +172,18 @@ public abstract class Source implements Serializable {
 	}
 
 	/**
+	 * Whether this source is incremental: each poll only returns the entries added since the previous one, from a
+	 * cursor kept in the connector namespace. Such a source is never retried, and its cursors roll back with a job whose
+	 * mapping is skipped.
+	 *
+	 * @return {@code true} for an incremental source
+	 */
+	@JsonIgnore
+	public boolean isIncremental() {
+		return false;
+	}
+
+	/**
 	 * The content type of the result of this source, before its computes run: text for a source run for each entry
 	 * of another and concatenated as JSON or custom text, {@link #getOutputContentType()} otherwise.
 	 *

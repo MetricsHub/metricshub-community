@@ -371,6 +371,41 @@ class ReloadServiceTest {
 	}
 
 	@Test
+	void testCarryOverSourceCursors_protocolHostnameChanged_shouldNotCarryOver() throws IOException {
+		TestHelper.configureGlobalLogger();
+		final AgentContext defaultContext = loadAgentContext("default-config");
+		final AgentContext newContext = loadAgentContext("updated-host-config");
+		final TelemetryManager previous = defaultContext.getTaskSchedulingService()
+			.getTelemetryManagers()
+			.get(TOP_LEVEL_VIRTUAL_RESOURCE_GROUP_KEY)
+			.get("top-level-server-2");
+		final TelemetryManager next = newContext.getTaskSchedulingService()
+			.getTelemetryManagers()
+			.get(TOP_LEVEL_VIRTUAL_RESOURCE_GROUP_KEY)
+			.get("top-level-server-2");
+		previous.getHostProperties().getConnectorNamespace("connector").setSourceCursor("source", "sel-10");
+
+		// The resource keeps its hostname, but its HTTP protocol now reaches another host
+		((HttpConfiguration) next.getHostConfiguration().getConfigurations().get(HttpConfiguration.class)).setHostname(
+			"other-host"
+		);
+
+		final ReloadService reloadService = ReloadService.builder()
+			.withRunningAgentContext(defaultContext)
+			.withReloadedAgentContext(newContext)
+			.build();
+		reloadService.carryOverSourceCursors(TOP_LEVEL_VIRTUAL_RESOURCE_GROUP_KEY, "top-level-server-2");
+		assertNull(next.getHostProperties().getConnectorNamespace("connector").getSourceCursor("source"));
+
+		// The same hosts: the cursor is carried over
+		((HttpConfiguration) next.getHostConfiguration().getConfigurations().get(HttpConfiguration.class)).setHostname(
+			null
+		);
+		reloadService.carryOverSourceCursors(TOP_LEVEL_VIRTUAL_RESOURCE_GROUP_KEY, "top-level-server-2");
+		assertEquals("sel-10", next.getHostProperties().getConnectorNamespace("connector").getSourceCursor("source"));
+	}
+
+	@Test
 	void testCompareResourceGroups_newGroupAdded_shouldScheduleAndRegister() throws IOException, InterruptedException {
 		TestHelper.configureGlobalLogger();
 

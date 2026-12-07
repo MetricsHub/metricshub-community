@@ -67,8 +67,6 @@ import org.metricshub.engine.connector.model.identity.ConnectorIdentity;
 import org.metricshub.engine.connector.model.identity.criterion.Criterion;
 import org.metricshub.engine.connector.model.monitor.SimpleMonitorJob;
 import org.metricshub.engine.connector.model.monitor.StandardMonitorJob;
-import org.metricshub.engine.connector.model.monitor.task.source.EventLogSource;
-import org.metricshub.engine.connector.model.monitor.task.source.IpmiSelSource;
 import org.metricshub.engine.connector.model.monitor.task.source.ReadFileSource;
 import org.metricshub.engine.connector.model.monitor.task.source.Source;
 import org.metricshub.engine.connector.model.monitor.task.source.compute.Compute;
@@ -264,17 +262,19 @@ public abstract class AbstractStrategy implements IStrategy {
 			final ConnectorNamespace connectorNamespace = telemetryManager.getHostProperties()
 				.getConnectorNamespace(connectorId);
 			final SourceResult previousSourceResult = connectorNamespace.getSourceResult(sourceKey);
-			// The poll begins before its cursors are read: a late rollback of an older poll then leaves them alone
-			final long poll = isIncremental(source) ? connectorNamespace.beginPoll(sourceKey) : 0L;
-			final SourceCursors cursorsBefore = isIncremental(source) ? connectorNamespace.getSourceCursors(sourceKey) : null;
-			// A readFile poll counts even without any file (an executeForEachEntryOf without entry): a file found later
-			// was created after it, and is read from its start. The source processor reads the same time: the one of this
-			// strategy when it runs outside TelemetryManager.run (a connector tool)
-			final Long filePollTime = telemetryManager.getStrategyTime() != null
+			// The poll begins before its cursors are read: a late rollback of an older poll then leaves them alone. Its
+			// time begins after, so that a rollback restores it too. It counts even when the source reads nothing (an
+			// executeForEachEntryOf without entry): a file found later was created after it, and is read from its start.
+			// The source processor reads the same time: the one of this strategy when it runs outside
+			// TelemetryManager.run (a connector tool)
+			final boolean incremental = source.isIncremental();
+			final long poll = incremental ? connectorNamespace.beginPoll(sourceKey) : 0L;
+			final SourceCursors cursorsBefore = incremental ? connectorNamespace.getSourceCursors(sourceKey) : null;
+			final Long pollTime = telemetryManager.getStrategyTime() != null
 				? telemetryManager.getStrategyTime()
 				: strategyTime;
-			if (source instanceof ReadFileSource readFileSource && readFileSource.isLog() && filePollTime != null) {
-				connectorNamespace.beginFilePoll(sourceKey, filePollTime);
+			if (incremental && pollTime != null) {
+				connectorNamespace.beginPollAt(sourceKey, pollTime);
 			}
 
 			// A source that reads a failed source fails as well. Otherwise, execute the source and retry it once when it
@@ -285,7 +285,7 @@ public abstract class AbstractStrategy implements IStrategy {
 				sourceResult = runSource(connectorId, attributes, source, namedSources);
 				if (
 					sourceResult.isEmpty() &&
-						!isIncremental(source) &&
+						!incremental &&
 						!isNullOrEmptySourceResult(previousSourceResult) &&
 						waitBeforeRetry(sourceKey)
 				) {
@@ -328,7 +328,7 @@ public abstract class AbstractStrategy implements IStrategy {
 			// A failure is empty: with continueOnFailure, the source goes on with the empty result of its type. Nothing new
 			// from an incremental source is a quiet poll, not worth a warning
 			if (sourceResult.isEmpty()) {
-				log.atLevel(failed || !isIncremental(source) ? Level.WARN : Level.DEBUG)
+				log.atLevel(failed || !incremental ? Level.WARN : Level.DEBUG)
 					.log(
 						"Hostname {} - Source {} {} - Connector {} - Monitor {}. Continuing with an empty result.",
 						hostname,
@@ -527,20 +527,6 @@ public abstract class AbstractStrategy implements IStrategy {
 			}
 		}
 		return null;
-	}
-
-	/**
-	 * Whether the given source is incremental: an eventLog or ipmiSel source, or a readFile source with
-	 * <code>log: true</code>.
-	 *
-	 * @param source The source to check
-	 * @return {@code true} if the source only returns the entries added since the previous poll
-	 */
-	protected static boolean isIncremental(final Source source) {
-		if (source instanceof ReadFileSource readFileSource) {
-			return readFileSource.isLog();
-		}
-		return source instanceof EventLogSource || source instanceof IpmiSelSource;
 	}
 
 	/**
@@ -880,30 +866,30 @@ public abstract class AbstractStrategy implements IStrategy {
 		final Source source,
 		final Map<String, Object> namedSources
 	) {
-		final SourceProcessor sourceProcessor = SourceProcessor.builder()
-			.connectorId(connectorId)
-			.clientsExecutor(clientsExecutor)
-			.telemetryManager(telemetryManager)
-			.extensionManager(extensionManager)
-			.attributes(attributes)
-			.strategyTime(strategyTime)
-			.namedSources(namedSources)
-			.build();
-
-		final Supplier<SourceResult> executable = () -> source.accept(
-			SourceUpdaterProcessor.builder()
+		// The processor is closed once the source and all its entries ran
+		try (
+			SourceProcessor sourceProcessor = SourceProcessor.builder()
 				.connectorId(connectorId)
-				.sourceProcessor(sourceProcessor)
+				.clientsExecutor(clientsExecutor)
 				.telemetryManager(telemetryManager)
-				.attributes(attributes)
 				.extensionManager(extensionManager)
+				.attributes(attributes)
+				.strategyTime(strategyTime)
+				.namedSources(namedSources)
 				.build()
-		);
+		) {
+			final Supplier<SourceResult> executable = () -> source.accept(
+				SourceUpdaterProcessor.builder()
+					.connectorId(connectorId)
+					.sourceProcessor(sourceProcessor)
+					.telemetryManager(telemetryManager)
+					.attributes(attributes)
+					.extensionManager(extensionManager)
+					.build()
+			);
 
-		// Process the source to get a source table, then close the file transport its entries shared
-		final SourceResult result;
-		try {
-			result = source.isForceSerialization()
+			// Process the source to get a source table
+			final SourceResult result = source.isForceSerialization()
 				? ForceSerializationHelper.forceSerialization(
 					executable,
 					telemetryManager,
@@ -915,10 +901,8 @@ public abstract class AbstractStrategy implements IStrategy {
 					)
 				)
 				: executable.get();
-		} finally {
-			sourceProcessor.closeFileTransport();
+			return result != null ? result : SourceResult.failed("The source processor gave no result.");
 		}
-		return result != null ? result : SourceResult.failed("The source processor gave no result.");
 	}
 
 	/**

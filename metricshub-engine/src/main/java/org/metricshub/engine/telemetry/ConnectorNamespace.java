@@ -39,7 +39,6 @@ import lombok.NonNull;
 import lombok.ToString;
 import org.metricshub.engine.strategy.source.SourceResult;
 import org.metricshub.engine.strategy.source.file.FileCursor;
-import org.metricshub.engine.strategy.source.file.FilePolls;
 
 /**
  * Represents a namespace for a connector, containing information about source tables and related settings.
@@ -83,10 +82,10 @@ public class ConnectorNamespace {
 	private Map<String, Map<String, FileCursor>> fileCursors = new ConcurrentHashMap<>();
 
 	/**
-	 * The polls of the readFile sources with <code>log: true</code>, by source key.
+	 * The poll times of the incremental sources, by source key.
 	 */
 	@Default
-	private Map<String, FilePolls> filePolls = new ConcurrentHashMap<>();
+	private Map<String, PollTimes> pollTimes = new ConcurrentHashMap<>();
 
 	/**
 	 * The files that the readFile sources with <code>log: true</code> failed to read during their first poll, by source
@@ -209,29 +208,32 @@ public class ConnectorNamespace {
 	}
 
 	/**
-	 * Takes over the readFile cursors and polls of the namespace of the same connector before a configuration reload,
-	 * so that the lines written since the last poll are not lost. The keys of the sources that no longer exist are
-	 * never polled. The cursor maps are shared, not copied: a poll of the previous namespace still running (cancelled
-	 * by the reload) moves or rolls back the cursors the new namespace reads.
+	 * Takes over the cursors and poll times of the incremental sources of the namespace of the same connector before a
+	 * configuration reload, so that the entries added since the last poll are not lost: a first poll would start at the
+	 * end of each log. The keys of the sources that no longer exist are never polled. The readFile cursor maps are
+	 * shared, not copied: a poll of the previous namespace still running (cancelled by the reload) moves or rolls back
+	 * the cursors the new namespace reads.
 	 *
 	 * @param previous the namespace of the connector before the reload
 	 */
-	public void carryOverFileCursors(@NonNull ConnectorNamespace previous) {
+	public void carryOverSourceCursors(@NonNull ConnectorNamespace previous) {
+		eventLogSourceCursors.putAll(previous.eventLogSourceCursors);
+		sourceCursors.putAll(previous.sourceCursors);
 		fileCursors.putAll(previous.fileCursors);
-		filePolls.putAll(previous.filePolls);
+		pollTimes.putAll(previous.pollTimes);
 		filesToStartAtEnd.putAll(previous.filesToStartAtEnd);
 	}
 
 	/**
-	 * Begins the poll of the specified readFile source at the given strategy time, unless it already began (another
+	 * Begins the poll of the specified incremental source at the given strategy time, unless it already began (another
 	 * entry or instance of the same poll).
 	 *
 	 * @param sourceKey the source key
 	 * @param time      the strategy time
-	 * @return the polls of the source
+	 * @return the poll times of the source
 	 */
-	public FilePolls beginFilePoll(@NonNull String sourceKey, final long time) {
-		return filePolls.compute(sourceKey, (_, polls) -> FilePolls.begin(polls, time));
+	public PollTimes beginPollAt(@NonNull String sourceKey, final long time) {
+		return pollTimes.compute(sourceKey, (_, polls) -> PollTimes.begin(polls, time));
 	}
 
 	/**
@@ -256,18 +258,18 @@ public class ConnectorNamespace {
 
 	/**
 	 * The cursors of an incremental source at one point in time: its event log cursor, the cursor its extension owns
-	 * and its readFile cursors and polls.
+	 * its readFile cursors and its poll times.
 	 *
 	 * @param eventLog    The event log cursor, null if none
 	 * @param source      The cursor the extension owns, null if none
 	 * @param fileCursors A copy of the readFile cursors, by file
-	 * @param filePolls   The polls of the readFile source, null if none
+	 * @param pollTimes   The poll times of the source, null if none
 	 */
 	public record SourceCursors(
 		Integer eventLog,
 		Object source,
 		Map<String, FileCursor> fileCursors,
-		FilePolls filePolls
+		PollTimes pollTimes
 	) {}
 
 	/**
@@ -281,12 +283,13 @@ public class ConnectorNamespace {
 			eventLogSourceCursors.get(sourceKey),
 			sourceCursors.get(sourceKey),
 			Map.copyOf(getFileCursors(sourceKey)),
-			filePolls.get(sourceKey)
+			pollTimes.get(sourceKey)
 		);
 	}
 
 	/**
-	 * Begins a poll of the specified incremental source, before its cursors are read.
+	 * Begins a poll of the specified incremental source, before its cursors are read. Its time is begun once they are,
+	 * see {@link #beginPollAt}: a rollback then restores the poll times as well.
 	 *
 	 * @param sourceKey the source key
 	 * @return the number of this poll, to pass to {@link #rollBackSourceCursors}
@@ -316,7 +319,7 @@ public class ConnectorNamespace {
 		}
 		rollBack(eventLogSourceCursors, sourceKey, before.eventLog(), after.eventLog());
 		rollBack(sourceCursors, sourceKey, before.source(), after.source());
-		rollBack(filePolls, sourceKey, before.filePolls(), after.filePolls());
+		rollBack(pollTimes, sourceKey, before.pollTimes(), after.pollTimes());
 		rollBackAll(getFileCursors(sourceKey), before.fileCursors(), after.fileCursors());
 	}
 

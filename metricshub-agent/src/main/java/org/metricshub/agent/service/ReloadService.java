@@ -27,6 +27,7 @@ import static org.metricshub.agent.service.scheduling.ResourceScheduling.METRICS
 
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -267,7 +268,7 @@ public class ReloadService {
 					// Update the resource configuration
 					runningResources.put(resourceKey, newResource);
 
-					carryOverFileCursors(resourceGroupKey, resourceKey);
+					carryOverSourceCursors(resourceGroupKey, resourceKey);
 
 					// Stop the resource schedule and delete its Telemetry Manager
 					removeResourceFromTaskSchedulingService(
@@ -285,16 +286,18 @@ public class ReloadService {
 	}
 
 	/**
-	 * Carries the readFile cursors of a modified resource over to its new {@link TelemetryManager} when its hostname
-	 * is unchanged, so that the lines written to its files since the last poll are not lost.
+	 * Carries the cursors of the incremental sources (eventLog, ipmiSel, readFile with <code>log: true</code>) of a
+	 * modified resource over to its new {@link TelemetryManager} when it still polls the same hosts: the new one would
+	 * start at the end of each log, losing the entries added since the last poll. A cursor never moves to another host
+	 * (the hostname of the resource or of a protocol changed): it would read that host's whole log as new entries.
 	 *
 	 * @param resourceGroupKey the key of the resource group of the resource
 	 * @param resourceKey      the key of the modified resource
 	 */
-	void carryOverFileCursors(final String resourceGroupKey, final String resourceKey) {
+	void carryOverSourceCursors(final String resourceGroupKey, final String resourceKey) {
 		final TelemetryManager previous = findTelemetryManager(runningAgentContext, resourceGroupKey, resourceKey);
 		final TelemetryManager next = findTelemetryManager(reloadedAgentContext, resourceGroupKey, resourceKey);
-		if (previous == null || next == null || !Objects.equals(previous.getHostname(), next.getHostname())) {
+		if (previous == null || next == null || !sameHosts(previous, next)) {
 			return;
 		}
 		previous.getHostProperties()
@@ -302,8 +305,26 @@ public class ReloadService {
 			.forEach(
 				(connectorId, namespace) -> next.getHostProperties()
 					.getConnectorNamespace(connectorId)
-					.carryOverFileCursors(namespace)
+					.carryOverSourceCursors(namespace)
 			);
+	}
+
+	/**
+	 * Whether two telemetry managers of a resource poll the same hosts: the same hostname, and the same hostname for
+	 * each protocol configured in both (a protocol added or removed has no cursor to move).
+	 *
+	 * @param previous the telemetry manager before the reload
+	 * @param next     the telemetry manager after the reload
+	 * @return {@code true} when no source would reach another host
+	 */
+	private static boolean sameHosts(final TelemetryManager previous, final TelemetryManager next) {
+		return (Objects.equals(previous.getHostname(), next.getHostname()) &&
+			previous.getHostConfiguration()
+				.getConfigurations()
+				.keySet()
+				.stream()
+				.filter(next.getHostConfiguration().getConfigurations()::containsKey)
+				.allMatch(type -> Objects.equals(previous.getHostname(List.of(type)), next.getHostname(List.of(type)))));
 	}
 
 	/**

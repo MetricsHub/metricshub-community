@@ -87,12 +87,12 @@ import org.metricshub.engine.strategy.detection.CriterionTestResult;
 import org.metricshub.engine.strategy.simple.SimpleStrategy;
 import org.metricshub.engine.strategy.source.SourceResult;
 import org.metricshub.engine.strategy.source.file.FileCursor;
-import org.metricshub.engine.strategy.source.file.FilePolls;
 import org.metricshub.engine.strategy.surrounding.BeforeAllStrategy;
 import org.metricshub.engine.strategy.tool.ToolStrategy;
 import org.metricshub.engine.telemetry.ConnectorNamespace;
 import org.metricshub.engine.telemetry.Monitor;
 import org.metricshub.engine.telemetry.MonitorFactory;
+import org.metricshub.engine.telemetry.PollTimes;
 import org.metricshub.engine.telemetry.TelemetryManager;
 import org.metricshub.engine.telemetry.metric.StateSetMetric;
 
@@ -1426,7 +1426,7 @@ class AbstractStrategyTest {
 			() -> strategy.processSourcesAndComputes(List.of(lines, failing), SIMPLE_JOB)
 		);
 		assertEquals(before, namespace.getFileCursors("${source::lines}"));
-		assertEquals(new FilePolls(1000L, null, 1000L), namespace.getFilePolls().get("${source::lines}"));
+		assertEquals(new PollTimes(1000L, null, 1000L), namespace.getPollTimes().get("${source::lines}"));
 
 		// The next poll reads the line again
 		telemetryManager.setStrategyTime(3000L);
@@ -1462,6 +1462,6 @@ class AbstractStrategyTest {
 		strategy.processSourcesAndComputes(List.of(files, lines), SIMPLE_JOB);
 		final ConnectorNamespace namespace = telemetryManager.getHostProperties().getConnectorNamespace(TEST_CONNECTOR_ID);
 		assertEquals("", namespace.getSourceResult("${source::lines}").getText());
-		assertEquals(new FilePolls(STRATEGY_TIME, null, STRATEGY_TIME), namespace.getFilePolls().get("${source::lines}"));
+		assertEquals(new PollTimes(STRATEGY_TIME, null, STRATEGY_TIME), namespace.getPollTimes().get("${source::lines}"));
 	}
 }

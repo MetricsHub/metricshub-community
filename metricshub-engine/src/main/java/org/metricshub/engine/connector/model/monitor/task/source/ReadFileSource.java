@@ -162,6 +162,14 @@ public class ReadFileSource extends Source {
 		return stringJoiner.toString();
 	}
 
+	/**
+	 * @return {@code true} with <code>log: true</code>: each poll only returns the lines added since the previous one
+	 */
+	@Override
+	public boolean isIncremental() {
+		return log;
+	}
+
 	@Override
 	public SourceResult accept(final ISourceProcessor sourceProcessor) {
 		return sourceProcessor.process(this);

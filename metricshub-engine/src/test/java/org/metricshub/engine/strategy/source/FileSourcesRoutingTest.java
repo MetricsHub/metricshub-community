@@ -208,7 +208,7 @@ class FileSourcesRoutingTest {
 		assertEquals("/a.log\n/b.log\n", updater.process(read).getText());
 		verify(files, times(2)).openFileTransport(telemetryManager);
 		verify(transport, never()).close();
-		processor.closeFileTransport();
+		processor.close();
 		verify(transport).close();
 	}
 
@@ -216,8 +216,7 @@ class FileSourcesRoutingTest {
 	void remoteHostNeedsAnExtension() {
 		final SourceProcessor processor = processor(false);
 		assertEquals(
-			"Not executed: no extension for the ReadFileSource source, or no configuration for its protocol on the host." +
-				" listFiles/readFile need SSH or WinRM (or localhost).",
+			"Not executed: no extension for the ReadFileSource source, or no configuration for its protocol on the host.",
 			processor.process(ReadFileSource.builder().path("/var/log/app.log").build()).getError()
 		);
 		assertTrue(

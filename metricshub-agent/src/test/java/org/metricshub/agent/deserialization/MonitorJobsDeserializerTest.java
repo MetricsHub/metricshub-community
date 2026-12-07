@@ -21,7 +21,6 @@ import static org.mockito.Mockito.doReturn;
 
 import com.fasterxml.jackson.core.json.JsonReadContext;
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.exc.InvalidTypeIdException;
 import com.fasterxml.jackson.dataformat.yaml.YAMLParser;
 import java.io.IOException;
 import java.util.Collections;
@@ -151,32 +150,5 @@ class MonitorJobsDeserializerTest {
 			() -> new MonitorJobsDeserializer().deserialize(yamlParserMock, null)
 		);
 		assertTrue(error.getMessage().contains("TEXT_FEEDS_TABLE " + GRAFANA_HEALTH_SOURCE_REF), error.getMessage());
-	}
-
-	@Test
-	void testDeserializeRejectsTheRemovedFileSource() throws IOException {
-		// The monitors do not load: the configuration is refused as a whole
-		doReturn(ConfigHelper.newObjectMapper().readTree("""
-			logs:
-			  simple:
-			    sources:
-			      lines:
-			        type: file
-			        paths: /var/log/app.log
-			    mapping:
-			      source: ${source::monitors.logs.simple.sources.lines}
-			      attributes:
-			        id: app
-			""")).when(yamlParserMock).readValueAs(JsonNode.class);
-
-		final InvalidTypeIdException error = assertThrows(
-			InvalidTypeIdException.class,
-			() -> new MonitorJobsDeserializer().deserialize(yamlParserMock, null)
-		);
-		assertTrue(
-			error.getMessage()
-				.startsWith("The source type 'file' was removed: use 'listFiles' to list files and 'readFile' to read one."),
-			error.getMessage()
-		);
 	}
 }

@@ -1,4 +1,4 @@
-package org.metricshub.engine.strategy.source.file;
+package org.metricshub.engine.telemetry;
 
 /*-
  * ╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲
@@ -22,27 +22,27 @@ package org.metricshub.engine.strategy.source.file;
  */
 
 /**
- * The strategy times of the polls of a <code>readFile</code> source with <code>log: true</code>, in milliseconds. A
- * poll is a strategy time: the entries of an <code>executeForEachEntryOf</code> and the instances of a mono-instance
- * collect that read the source at the same strategy time make one poll.
+ * The strategy times of the polls of an incremental source, in milliseconds. A poll is a strategy time: the entries of
+ * an <code>executeForEachEntryOf</code> and the instances of a mono-instance collect that read the source at the same
+ * strategy time make one poll.
  *
- * @param first    The first poll: a file without cursor then starts at its end
+ * @param first    The first poll: a readFile file without cursor then starts at its end
  * @param previous The poll before the current one, null during the first poll
  * @param current  The current poll
  */
-public record FilePolls(long first, Long previous, long current) {
+public record PollTimes(long first, Long previous, long current) {
 	/**
-	 * The polls once a poll at the given time begins.
+	 * The poll times once a poll at the given time begins.
 	 *
-	 * @param polls The polls so far, null before the first one
+	 * @param polls The poll times so far, null before the first poll
 	 * @param time  The strategy time of the poll
-	 * @return the polls, unchanged when the poll already began
+	 * @return the poll times, unchanged when the poll already began
 	 */
-	public static FilePolls begin(final FilePolls polls, final long time) {
+	public static PollTimes begin(final PollTimes polls, final long time) {
 		if (polls == null) {
-			return new FilePolls(time, null, time);
+			return new PollTimes(time, null, time);
 		}
-		return polls.current == time ? polls : new FilePolls(polls.first, polls.current, time);
+		return polls.current == time ? polls : new PollTimes(polls.first, polls.current, time);
 	}
 
 	/**
