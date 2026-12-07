@@ -260,18 +260,20 @@ public class ConnectorNamespace {
 
 	/**
 	 * The cursors of an incremental source at one point in time: its event log cursor, the cursor its extension owns
-	 * its readFile cursors and its poll times.
+	 * its readFile cursors, its poll times and its files to start at their end.
 	 *
-	 * @param eventLog    The event log cursor, null if none
-	 * @param source      The cursor the extension owns, null if none
-	 * @param fileCursors A copy of the readFile cursors, by file
-	 * @param pollTimes   The poll times of the source, null if none
+	 * @param eventLog          The event log cursor, null if none
+	 * @param source            The cursor the extension owns, null if none
+	 * @param fileCursors       A copy of the readFile cursors, by file
+	 * @param pollTimes         The poll times of the source, null if none
+	 * @param filesToStartAtEnd A copy of the files to start at their end, see {@link #getFilesToStartAtEnd}
 	 */
 	public record SourceCursors(
 		Integer eventLog,
 		Object source,
 		Map<String, FileCursor> fileCursors,
-		PollTimes pollTimes
+		PollTimes pollTimes,
+		Set<String> filesToStartAtEnd
 	) {}
 
 	/**
@@ -285,7 +287,8 @@ public class ConnectorNamespace {
 			eventLogSourceCursors.get(sourceKey),
 			sourceCursors.get(sourceKey),
 			Map.copyOf(getFileCursors(sourceKey)),
-			pollTimes.get(sourceKey)
+			pollTimes.get(sourceKey),
+			Set.copyOf(getFilesToStartAtEnd(sourceKey))
 		);
 	}
 
@@ -323,6 +326,16 @@ public class ConnectorNamespace {
 		rollBack(sourceCursors, sourceKey, before.source(), after.source());
 		rollBack(pollTimes, sourceKey, before.pollTimes(), after.pollTimes());
 		rollBackAll(getFileCursors(sourceKey), before.fileCursors(), after.fileCursors());
+		// A file the poll no longer starts at its end goes back to the set, a file it added leaves it
+		final Set<String> toStartAtEnd = getFilesToStartAtEnd(sourceKey);
+		before.filesToStartAtEnd()
+			.stream()
+			.filter(path -> !after.filesToStartAtEnd().contains(path))
+			.forEach(toStartAtEnd::add);
+		after.filesToStartAtEnd()
+			.stream()
+			.filter(path -> !before.filesToStartAtEnd().contains(path))
+			.forEach(toStartAtEnd::remove);
 	}
 
 	/**

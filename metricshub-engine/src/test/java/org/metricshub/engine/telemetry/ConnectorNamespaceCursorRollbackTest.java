@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
@@ -43,6 +44,27 @@ class ConnectorNamespaceCursorRollbackTest {
 		assertEquals(Map.of("a.log", cursor(100)), next.getFileCursors(KEY));
 		// The next poll is not a first poll
 		assertEquals(new PollTimes(1000L, 1000L, 2000L), next.beginPollAt(KEY, 2000L));
+	}
+
+	@Test
+	void rollsBackTheFilesToStartAtTheirEnd() {
+		// The first poll failed to read a.log
+		final ConnectorNamespace namespace = new ConnectorNamespace();
+		namespace.getFilesToStartAtEnd(KEY).add("a.log");
+		final long poll = namespace.beginPoll(KEY);
+		final SourceCursors before = namespace.getSourceCursors(KEY);
+
+		// This poll reads a.log at last, starting at its end, and fails to read b.log
+		namespace.getFilesToStartAtEnd(KEY).remove("a.log");
+		namespace.getFileCursors(KEY).put("a.log", cursor(100));
+		namespace.getFilesToStartAtEnd(KEY).add("b.log");
+		final SourceCursors after = namespace.getSourceCursors(KEY);
+
+		namespace.rollBackSourceCursors(KEY, poll, before, after);
+
+		// The next poll still starts a.log at its end
+		assertEquals(Map.of(), namespace.getFileCursors(KEY));
+		assertEquals(Set.of("a.log"), namespace.getFilesToStartAtEnd(KEY));
 	}
 
 	@Test
