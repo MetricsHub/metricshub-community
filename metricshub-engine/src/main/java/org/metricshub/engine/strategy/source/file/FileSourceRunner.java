@@ -666,7 +666,11 @@ public class FileSourceRunner {
 		private void startAtEnd(final long size, final Charset charset) throws IOException {
 			final byte[] lineFeed = lineFeed(charset);
 			final int unit = lineFeed.length;
-			final long start = align(Math.max(0, dataEnd(transport, path, size, unit) - Math.min(window, END_PROBE)), unit);
+			// Aligned up: the probe still reaches the end of the data with a window that is not whole code units
+			final long start = align(
+				Math.max(0, dataEnd(transport, path, size, unit) - Math.min(window, END_PROBE)) + unit - 1,
+				unit
+			);
 			final Optional<Window> read = readFrom(start);
 			if (read.isEmpty()) {
 				return;
@@ -827,8 +831,9 @@ public class FileSourceRunner {
 			final int afterLineFeed = lastLineFeed(data, from, end, lineFeed);
 			if (afterLineFeed >= 0) {
 				chunk = decode(data, from, afterLineFeed, charset, true);
-			} else if (end - first >= window && end > from) {
-				// Full of data, not of the NUL padding of a preallocated file: a shorter line waits for its line feed
+			} else if (end - first >= window - window % unit && end > from) {
+				// Full of data (whole code units), not of the NUL padding of a preallocated file: a shorter line waits for
+				// its line feed
 				// A carriage return at the end waits for its line feed, so that the CRLF of a line is never split
 				final int cut = end - unit > from && startsWith(data, end - unit, "\r".getBytes(charset)) ? end - unit : end;
 				final Chunk partial = decode(data, from, cut, charset, false);

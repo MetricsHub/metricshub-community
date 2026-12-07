@@ -43,6 +43,7 @@ import org.metricshub.agent.config.AgentConfig;
 import org.metricshub.agent.config.ResourceConfig;
 import org.metricshub.agent.config.ResourceGroupConfig;
 import org.metricshub.agent.context.AgentContext;
+import org.metricshub.engine.configuration.IConfiguration;
 import org.metricshub.engine.telemetry.TelemetryManager;
 
 /**
@@ -289,7 +290,8 @@ public class ReloadService {
 	 * Carries the cursors of the incremental sources (eventLog, ipmiSel, readFile with <code>log: true</code>) of a
 	 * modified resource over to its new {@link TelemetryManager} when it still polls the same hosts: the new one would
 	 * start at the end of each log, losing the entries added since the last poll. A cursor never moves to another host
-	 * (the hostname of the resource or of a protocol changed): it would read that host's whole log as new entries.
+	 * (the hostname of the resource or of a protocol changed, or a protocol was added or removed, which may change the
+	 * protocol a source uses): it would read that host's whole log as new entries.
 	 *
 	 * @param resourceGroupKey the key of the resource group of the resource
 	 * @param resourceKey      the key of the modified resource
@@ -310,21 +312,32 @@ public class ReloadService {
 	}
 
 	/**
-	 * Whether two telemetry managers of a resource poll the same hosts: the same hostname, and the same hostname for
-	 * each protocol configured in both (a protocol added or removed has no cursor to move).
+	 * Whether two telemetry managers of a resource poll the same hosts: the same hostname, the same protocols, and the
+	 * same hostname for each of them. A protocol added or removed may move a source to another protocol, and so to
+	 * another host (a file source then reads through WinRM instead of SSH, for one).
 	 *
 	 * @param previous the telemetry manager before the reload
 	 * @param next     the telemetry manager after the reload
 	 * @return {@code true} when no source would reach another host
 	 */
 	private static boolean sameHosts(final TelemetryManager previous, final TelemetryManager next) {
-		return (Objects.equals(previous.getHostname(), next.getHostname()) &&
-			previous.getHostConfiguration()
-				.getConfigurations()
-				.keySet()
-				.stream()
-				.filter(next.getHostConfiguration().getConfigurations()::containsKey)
-				.allMatch(type -> Objects.equals(previous.getHostname(List.of(type)), next.getHostname(List.of(type)))));
+		return Objects.equals(previous.getHostname(), next.getHostname()) && hosts(previous).equals(hosts(next));
+	}
+
+	/**
+	 * The hostname of each protocol of a telemetry manager (its hostname when the protocol has none).
+	 *
+	 * @param telemetryManager the telemetry manager
+	 * @return the hostnames by protocol
+	 */
+	private static Map<Class<? extends IConfiguration>, String> hosts(final TelemetryManager telemetryManager) {
+		// A HashMap: a hostname may be null
+		final Map<Class<? extends IConfiguration>, String> hosts = new HashMap<>();
+		telemetryManager.getHostConfiguration()
+			.getConfigurations()
+			.keySet()
+			.forEach(type -> hosts.put(type, telemetryManager.getHostname(List.of(type))));
+		return hosts;
 	}
 
 	/**

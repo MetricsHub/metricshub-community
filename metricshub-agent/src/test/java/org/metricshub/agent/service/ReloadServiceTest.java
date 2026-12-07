@@ -42,6 +42,7 @@ import org.metricshub.engine.telemetry.ConnectorNamespace;
 import org.metricshub.engine.telemetry.TelemetryManager;
 import org.metricshub.extension.http.HttpConfiguration;
 import org.metricshub.extension.http.HttpExtension;
+import org.metricshub.extension.ipmi.IpmiConfiguration;
 
 class ReloadServiceTest {
 
@@ -397,10 +398,16 @@ class ReloadServiceTest {
 		reloadService.carryOverSourceCursors(TOP_LEVEL_VIRTUAL_RESOURCE_GROUP_KEY, "top-level-server-2");
 		assertNull(next.getHostProperties().getConnectorNamespace("connector").getSourceCursor("source"));
 
-		// The same hosts: the cursor is carried over
+		// The same hostnames, but a protocol added: a source may now use it, and reach another host
 		((HttpConfiguration) next.getHostConfiguration().getConfigurations().get(HttpConfiguration.class)).setHostname(
 			null
 		);
+		next.getHostConfiguration().getConfigurations().put(IpmiConfiguration.class, new IpmiConfiguration());
+		reloadService.carryOverSourceCursors(TOP_LEVEL_VIRTUAL_RESOURCE_GROUP_KEY, "top-level-server-2");
+		assertNull(next.getHostProperties().getConnectorNamespace("connector").getSourceCursor("source"));
+
+		// The same hosts and protocols: the cursor is carried over
+		next.getHostConfiguration().getConfigurations().remove(IpmiConfiguration.class);
 		reloadService.carryOverSourceCursors(TOP_LEVEL_VIRTUAL_RESOURCE_GROUP_KEY, "top-level-server-2");
 		assertEquals("sel-10", next.getHostProperties().getConnectorNamespace("connector").getSourceCursor("source"));
 	}

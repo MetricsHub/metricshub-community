@@ -242,6 +242,24 @@ class FileSourceRunnerTest {
 	}
 
 	@Test
+	void utf16LineLongerThanAnOddMaxSizeIsReturnedInWholeCodeUnits() {
+		final Charset utf16 = StandardCharsets.UTF_16LE;
+		final ReadFileSource source = log(APP, null, 5);
+		transport.write(APP, new byte[] { (byte) 0xFF, (byte) 0xFE });
+		transport.append(APP, "x\n".getBytes(utf16));
+		assertEquals("", poll(source, 1000));
+
+		// Windows of 5 bytes hold 2 characters: the line comes in pieces, never stuck
+		transport.append(APP, "abcdef\n".getBytes(utf16));
+		final StringBuilder read = new StringBuilder();
+		for (int i = 0; i < 4; i++) {
+			read.append(poll(source, 2000 + i));
+		}
+		assertEquals("abcdef\n", read.toString());
+		assertEquals(20, cursor(APP).offset());
+	}
+
+	@Test
 	void newFileCreatedAfterThePreviousPollIsReadFromItsStartWithoutByteOrderMark() {
 		transport.write(APP, "a\n");
 		poll(APP, 1000);
