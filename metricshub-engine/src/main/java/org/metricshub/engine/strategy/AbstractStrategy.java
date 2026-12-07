@@ -272,17 +272,6 @@ public abstract class AbstractStrategy implements IStrategy {
 			// source: nothing new is not an error, and a retry would lose what the first attempt read
 			SourceResult sourceResult = failureOfReferences(source, connectorNamespace);
 			if (sourceResult == null) {
-				// The time of a poll begins after its cursors are read, so that a rollback restores it too, and only when
-				// the source runs: a source that did not run did not poll (its first poll still starts at the end of the
-				// files). It counts even when the source reads nothing (an executeForEachEntryOf without entry): a file
-				// found later was created after it, and is read from its start. The source processor reads the same
-				// time: the one of this strategy when it runs outside TelemetryManager.run (a connector tool)
-				final Long pollTime = telemetryManager.getStrategyTime() != null
-					? telemetryManager.getStrategyTime()
-					: strategyTime;
-				if (incremental && pollTime != null) {
-					connectorNamespace.beginPollAt(sourceKey, pollTime);
-				}
 				sourceResult = runSource(connectorId, attributes, source, namedSources);
 				if (
 					sourceResult.isEmpty() &&
@@ -879,15 +868,18 @@ public abstract class AbstractStrategy implements IStrategy {
 				.namedSources(namedSources)
 				.build()
 		) {
-			final Supplier<SourceResult> executable = () -> source.accept(
-				SourceUpdaterProcessor.builder()
-					.connectorId(connectorId)
-					.sourceProcessor(sourceProcessor)
-					.telemetryManager(telemetryManager)
-					.attributes(attributes)
-					.extensionManager(extensionManager)
-					.build()
-			);
+			final Supplier<SourceResult> executable = () -> {
+				beginPollTime(connectorId, source);
+				return source.accept(
+					SourceUpdaterProcessor.builder()
+						.connectorId(connectorId)
+						.sourceProcessor(sourceProcessor)
+						.telemetryManager(telemetryManager)
+						.attributes(attributes)
+						.extensionManager(extensionManager)
+						.build()
+				);
+			};
 
 			// Process the source to get a source table
 			final SourceResult result = source.isForceSerialization()
@@ -903,6 +895,26 @@ public abstract class AbstractStrategy implements IStrategy {
 				)
 				: executable.get();
 			return result != null ? result : SourceResult.failed("The source processor gave no result.");
+		}
+	}
+
+	/**
+	 * Begins the poll time of an incremental source as it runs. Its cursors were read before, so that a rollback
+	 * restores it too, and only a source that runs polls: one skipped (a failed reference, the force serialization lock
+	 * not available) did not, and its first poll still starts at the end of the files. It counts even when the source
+	 * reads nothing (an executeForEachEntryOf without entry): a file found later was created after it, and is read from
+	 * its start. The source processor reads the same time: the one of this strategy when it runs outside
+	 * TelemetryManager.run (a connector tool).
+	 *
+	 * @param connectorId The identifier of the connector
+	 * @param source      The source that runs
+	 */
+	private void beginPollTime(final String connectorId, final Source source) {
+		final Long pollTime = telemetryManager.getStrategyTime() != null
+			? telemetryManager.getStrategyTime()
+			: strategyTime;
+		if (source.isIncremental() && pollTime != null) {
+			telemetryManager.getHostProperties().getConnectorNamespace(connectorId).beginPollAt(source.getKey(), pollTime);
 		}
 	}
 

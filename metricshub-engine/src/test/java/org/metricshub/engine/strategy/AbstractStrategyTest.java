@@ -24,6 +24,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
@@ -44,8 +45,10 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.LongFunction;
+import java.util.function.Supplier;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.mockito.MockedStatic;
 import org.metricshub.engine.client.ClientsExecutor;
 import org.metricshub.engine.common.JobInfo;
 import org.metricshub.engine.common.exception.SourceFailedException;
@@ -89,6 +92,7 @@ import org.metricshub.engine.strategy.source.SourceResult;
 import org.metricshub.engine.strategy.source.file.FileCursor;
 import org.metricshub.engine.strategy.surrounding.BeforeAllStrategy;
 import org.metricshub.engine.strategy.tool.ToolStrategy;
+import org.metricshub.engine.strategy.utils.ForceSerializationHelper;
 import org.metricshub.engine.telemetry.ConnectorNamespace;
 import org.metricshub.engine.telemetry.Monitor;
 import org.metricshub.engine.telemetry.MonitorFactory;
@@ -1463,6 +1467,50 @@ class AbstractStrategyTest {
 
 		// The listing answers again: the first poll starts at the end of the file
 		namespace.addSourceResult("${source::files}", SourceResult.ofTable(SourceResult.csvToTable(file.toString(), ";")));
+		telemetryManager.setStrategyTime(2000L);
+		strategy.processSourcesAndComputes(List.of(lines), SIMPLE_JOB);
+		assertEquals("", namespace.getSourceResult("${source::lines}").getText());
+		assertEquals(4, namespace.getFileCursors("${source::lines}").values().iterator().next().offset());
+	}
+
+	@Test
+	void testReadFileLogSkippedByTheForceSerializationLockDoesNotPoll(@TempDir final Path directory) throws Exception {
+		final Path file = directory.resolve("app.log");
+		Files.writeString(file, "old\n");
+		final TelemetryManager telemetryManager = newInterruptibleTelemetryManager();
+		telemetryManager.getHostProperties().setLocalhost(true);
+		final SimpleStrategy strategy = newFailingHttpStrategy(
+			telemetryManager,
+			mock(IProtocolExtension.class),
+			new ClientsExecutor(telemetryManager)
+		);
+		final ReadFileSource lines = ReadFileSource.builder()
+			.path(file.toString())
+			.log(true)
+			.forceSerialization(true)
+			.continueOnFailure(true)
+			.key("${source::lines}")
+			.build();
+		final ConnectorNamespace namespace = telemetryManager.getHostProperties().getConnectorNamespace(TEST_CONNECTOR_ID);
+
+		// The lock is not available: the source does not run, and does not poll
+		try (MockedStatic<ForceSerializationHelper> helper = mockStatic(ForceSerializationHelper.class)) {
+			helper.when(
+				() -> ForceSerializationHelper.forceSerialization(
+					any(Supplier.class),
+					any(TelemetryManager.class),
+					anyString(),
+					any(),
+					anyString(),
+					any()
+				)
+			).thenAnswer(invocation -> invocation.getArgument(5));
+			telemetryManager.setStrategyTime(1000L);
+			strategy.processSourcesAndComputes(List.of(lines), SIMPLE_JOB);
+		}
+		assertNull(namespace.getPollTimes().get("${source::lines}"));
+
+		// The lock is available: the first poll starts at the end of the file
 		telemetryManager.setStrategyTime(2000L);
 		strategy.processSourcesAndComputes(List.of(lines), SIMPLE_JOB);
 		assertEquals("", namespace.getSourceResult("${source::lines}").getText());

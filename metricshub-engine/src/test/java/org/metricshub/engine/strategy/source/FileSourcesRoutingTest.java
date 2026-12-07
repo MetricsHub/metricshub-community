@@ -213,6 +213,22 @@ class FileSourcesRoutingTest {
 	}
 
 	@Test
+	void emulatedLocalhostNeverReadsItsOwnFiles() throws IOException {
+		final Path file = Files.writeString(directory.resolve("app.log"), "line\n");
+		// An emulation: a configuration that never contacts the host
+		final IConfiguration emulation = mock(IConfiguration.class);
+		when(emulation.resolvesHostname()).thenReturn(false);
+		final SourceProcessor processor = processor(true);
+		processor.getTelemetryManager().getHostConfiguration().setConfigurations(Map.of(IConfiguration.class, emulation));
+
+		assertTrue(processor.process(ReadFileSource.builder().path(file.toString()).build()).isFailed());
+		assertTrue(
+			processor.process(ListFilesSource.builder().path(new LinkedHashSet<>(List.of(file.toString()))).build())
+				.isFailed()
+		);
+	}
+
+	@Test
 	void remoteHostNeedsAnExtension() {
 		final SourceProcessor processor = processor(false);
 		assertEquals(

@@ -41,6 +41,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.metricshub.engine.client.ClientsExecutor;
 import org.metricshub.engine.common.helpers.TextTableHelper;
 import org.metricshub.engine.common.helpers.ThreadHelper;
+import org.metricshub.engine.configuration.IConfiguration;
 import org.metricshub.engine.connector.model.common.ContentType;
 import org.metricshub.engine.connector.model.monitor.task.source.CommandLineSource;
 import org.metricshub.engine.connector.model.monitor.task.source.CopySource;
@@ -700,7 +701,7 @@ public class SourceProcessor implements ISourceProcessor, AutoCloseable {
 		if (ThreadHelper.isCancelled()) {
 			return SourceResult.failed("Not executed: the job was interrupted.");
 		}
-		if (telemetryManager.getHostProperties().isLocalhost()) {
+		if (readsLocalFiles()) {
 			return run.apply(new LocalFileTransport());
 		}
 		final FileTransport transport;
@@ -710,6 +711,21 @@ public class SourceProcessor implements ISourceProcessor, AutoCloseable {
 			return SourceResult.failed("Source %s: %s".formatted(source.getKey(), e.getMessage()));
 		}
 		return transport == null ? noExtension(source) : run.apply(transport);
+	}
+
+	/**
+	 * Whether the engine reads the files of the host itself: the host is localhost, and none of its configurations
+	 * stands in for it without contacting it (an emulation replays recorded results only, its file sources fail).
+	 *
+	 * @return whether to use the local file system
+	 */
+	private boolean readsLocalFiles() {
+		if (!telemetryManager.getHostProperties().isLocalhost()) {
+			return false;
+		}
+		final Map<Class<? extends IConfiguration>, IConfiguration> configurations = telemetryManager.getHostConfiguration()
+			.getConfigurations();
+		return configurations == null || configurations.values().stream().allMatch(IConfiguration::resolvesHostname);
 	}
 
 	/**
