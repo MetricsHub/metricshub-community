@@ -598,6 +598,63 @@ class SourceUpdaterProcessorTest {
 	}
 
 	/**
+	 * An entry still running when the job is cancelled ends before the source returns: what it stores (the cursor of a
+	 * log) is then in the snapshot that the cancelled job rolls back.
+	 */
+	@Test
+	void testProcessExecuteForEachEntryParallelCancelledWaitsForTheRunningEntries() throws InterruptedException {
+		final TelemetryManager telemetryManager = TelemetryManager.builder()
+			.hostConfiguration(
+				HostConfiguration.builder().hostname(LOCALHOST).hostId(LOCALHOST).hostType(DeviceKind.LINUX).build()
+			)
+			.hostProperties(HostProperties.builder().build())
+			.build();
+		telemetryManager.getHostProperties()
+			.getConnectorNamespace(MY_CONNECTOR_1_NAME)
+			.addSourceResult(ENCLOSURE_COLLECT_SOURCE_1, SourceResult.ofTable(List.of(List.of("a"), List.of("b"))));
+		final HttpSource httpSource = HttpSource.builder()
+			.url(URL)
+			.path("$1")
+			.executeForEachEntryOf(ExecuteForEachEntryOf.builder().source(ENCLOSURE_COLLECT_SOURCE_1).maxParallel(2).build())
+			.build();
+
+		final CountDownLatch entryRunning = new CountDownLatch(1);
+		final CountDownLatch releaseEntry = new CountDownLatch(1);
+		final AtomicBoolean stored = new AtomicBoolean();
+		doAnswer(invocation -> {
+			if ("a".equals(invocation.<HttpSource>getArgument(0).getPath())) {
+				entryRunning.countDown();
+				// The work that ignores the interrupt, then the cursor it stores
+				awaitUninterruptibly(releaseEntry);
+				stored.set(true);
+			}
+			return SourceResult.ofText("x");
+		}).when(sourceProcessor).process(any(HttpSource.class));
+
+		final AtomicBoolean storedWhenReturned = new AtomicBoolean();
+		final Thread coordinator = new Thread(() -> {
+			new SourceUpdaterProcessor(
+				sourceProcessor,
+				telemetryManager,
+				MY_CONNECTOR_1_NAME,
+				new HashMap<>(),
+				extensionManager
+			).process(httpSource);
+			storedWhenReturned.set(stored.get());
+		});
+		coordinator.start();
+		try {
+			assertTrue(entryRunning.await(10, TimeUnit.SECONDS));
+			coordinator.interrupt();
+			Thread.sleep(200);
+		} finally {
+			releaseEntry.countDown();
+			coordinator.join(10_000);
+		}
+		assertTrue(storedWhenReturned.get());
+	}
+
+	/**
 	 * Waits for the latch without ever clearing the interrupt of the current thread, as a thread blocked in a request
 	 * that ignores interrupts does: other threads keep seeing it interrupted.
 	 *

@@ -49,6 +49,8 @@ class FileSourceRunnerTest {
 		private final Set<String> sizeless = new HashSet<>();
 		// Files whose reads fail (access denied)
 		private final Set<String> denied = new HashSet<>();
+		// Bytes appended by a writer during the next read up to the end of a file, past the size it reports
+		private final Map<String, byte[]> growing = new HashMap<>();
 		private int reads;
 
 		@Override
@@ -97,15 +99,18 @@ class FileSourceRunnerTest {
 			if (denied.contains(path)) {
 				throw new IOException("Access denied: " + path);
 			}
-			final byte[] bytes = files.get(path);
-			if (bytes == null) {
+			if (!files.containsKey(path)) {
 				return Optional.empty();
 			}
+			final int size = files.get(path).length;
+			if (offset + length > size && growing.containsKey(path)) {
+				// During a read that reaches the end of the file
+				append(path, growing.remove(path));
+			}
+			final byte[] bytes = files.get(path);
 			final int from = (int) Math.min(offset, bytes.length);
 			final int to = (int) Math.min(bytes.length, offset + length);
-			return Optional.of(
-				new ReadResult(Arrays.copyOfRange(bytes, from, to), sizeless.contains(path) ? 0 : bytes.length)
-			);
+			return Optional.of(new ReadResult(Arrays.copyOfRange(bytes, from, to), sizeless.contains(path) ? 0 : size));
 		}
 	}
 
@@ -319,6 +324,41 @@ class FileSourceRunnerTest {
 	}
 
 	@Test
+	void partialLastLineAfterASkippedLineWaitsForItsLineFeed() {
+		transport.write(APP, "a\n");
+		poll(log(APP, null, 10), 1000);
+
+		// The last 10 bytes hold one line feed: what follows it is a line still being written
+		transport.write(ROTATED, "0123456789\nabcdefg");
+		assertEquals("", poll(log(ROTATED, null, 10), 2000));
+		transport.append(ROTATED, "h\n");
+		assertEquals("abcdefgh\n", poll(log(ROTATED, null, 10), 3000));
+	}
+
+	@Test
+	void fileGrowingDuringTheReadKeepsItsCursor() {
+		transport.write(APP, "old 1\nold 2\n");
+		assertEquals("", poll(APP, 1000));
+
+		transport.append(APP, "new 1\n");
+		transport.growing.put(APP, "new 2\n".getBytes(StandardCharsets.UTF_8));
+		assertEquals("new 1\nnew 2\n", poll(APP, 2000));
+		transport.append(APP, "new 3\n");
+		assertEquals("new 3\n", poll(APP, 3000));
+
+		// The first poll of a file that grows during its probe starts at the end of what it read
+		transport.write(ROTATED, "old\n");
+		transport.growing.put(ROTATED, "older\n".getBytes(StandardCharsets.UTF_8));
+		final ConnectorNamespace other = new ConnectorNamespace();
+		FileSourceRunner.readFile(log(ROTATED, null, 0), transport, DeviceKind.LINUX, other, 1000, "host");
+		transport.append(ROTATED, "new\n");
+		assertEquals(
+			"new\n",
+			FileSourceRunner.readFile(log(ROTATED, null, 0), transport, DeviceKind.LINUX, other, 2000, "host").getText()
+		);
+	}
+
+	@Test
 	void filesFirstSeenDuringTheFirstPollAllStartAtTheirEnd() {
 		transport.write(APP, "a\n");
 		transport.write(ROTATED, "b\n");
@@ -373,6 +413,32 @@ class FileSourceRunnerTest {
 		poll(APP, 1000);
 		transport.write(APP, "cccc\ndddd\neeee\n");
 		assertEquals("cccc\ndddd\neeee\n", poll(APP, 2000));
+	}
+
+	@Test
+	void fileRenamedBeforeAReloadContinuesFromTheCursorOfTheFileItWas() {
+		for (final boolean rotatedFirst : new boolean[] { false, true }) {
+			final MemoryTransport files = new MemoryTransport();
+			final ConnectorNamespace before = new ConnectorNamespace();
+			files.write(APP, "1\n2\n");
+			FileSourceRunner.readFile(log(APP, null, 0), files, DeviceKind.LINUX, before, 1000, "host");
+			files.append(APP, "3\n");
+			files.rename(APP, ROTATED);
+			files.write(APP, "4\n");
+
+			// The first poll after the reload, in either order of the files
+			final ConnectorNamespace reloaded = new ConnectorNamespace();
+			reloaded.carryOverSourceCursors(before);
+			final Map<String, String> lines = new HashMap<>();
+			for (final String path : rotatedFirst ? List.of(ROTATED, APP) : List.of(APP, ROTATED)) {
+				lines.put(
+					path,
+					FileSourceRunner.readFile(log(path, null, 0), files, DeviceKind.LINUX, reloaded, 2000, "host").getText()
+				);
+			}
+			assertEquals("3\n", lines.get(ROTATED), "rotated first: " + rotatedFirst);
+			assertEquals("4\n", lines.get(APP), "rotated first: " + rotatedFirst);
+		}
 	}
 
 	@Test
@@ -580,15 +646,16 @@ class FileSourceRunnerTest {
 	void rollbackRestoresTheCursorsAndTheFirstPollMarker() {
 		transport.write(APP, "a\n");
 
-		// The first poll is rolled back: the next poll is the first one again
+		// The first poll is rolled back: the next poll is the first one again, and goes on from the end where the first
+		// poll started the file, which it returned no line of
 		long poll = namespace.beginPoll(KEY);
 		SourceCursors before = namespace.getSourceCursors(KEY);
 		poll(APP, 1000);
 		namespace.rollBackSourceCursors(KEY, poll, before, namespace.getSourceCursors(KEY));
-		assertNull(cursor(APP));
+		assertNotNull(cursor(APP));
 		assertNull(namespace.getPollTimes().get(KEY));
 		transport.append(APP, "b\n");
-		assertEquals("", poll(APP, 2000));
+		assertEquals("b\n", poll(APP, 2000));
 
 		// A later poll that read lines and pruned a cursor is rolled back: the lines come again, the cursor is back
 		transport.write(ROTATED, "r\n");

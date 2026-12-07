@@ -471,9 +471,14 @@ public class FileSourceRunner {
 	 *
 	 * @param from  The offset of the first byte, at most {@link #TAIL_LENGTH} before the start
 	 * @param bytes The bytes
-	 * @param size  The size of the file
+	 * @param size  The size of the file, at least the end of the bytes: a file that grows during the read gives bytes
+	 *              past the size it had when it was opened
 	 */
 	private record Window(long from, byte[] bytes, long size) {
+		Window {
+			size = Math.max(size, from + bytes.length);
+		}
+
 		/**
 		 * @return the index of the given offset in the bytes
 		 */
@@ -551,7 +556,12 @@ public class FileSourceRunner {
 		private String read() throws IOException {
 			prune();
 			final FileCursor cursor = cursors.get(cursorKey);
-			return cursor == null ? readNew() : readKnown(cursor);
+			if (cursor == null) {
+				return readNew();
+			}
+			// A file that has a cursor goes on from it, also when a poll failed to read it
+			toStartAtEnd.remove(path);
+			return readKnown(cursor);
 		}
 
 		/**
@@ -701,7 +711,7 @@ public class FileSourceRunner {
 				index = start == 0 ? from : end;
 			}
 			final long offset = bytes.from() + index;
-			cursors.put(cursorKey, new FileCursor(offset, bytes.tail(offset), charset.name(), now, bytes.size(), null));
+			cursors.put(cursorKey, new FileCursor(offset, bytes.tail(offset), charset.name(), now, bytes.size(), null, true));
 		}
 
 		/**
@@ -845,9 +855,9 @@ public class FileSourceRunner {
 			final int afterLineFeed = lastLineFeed(data, from, end, lineFeed);
 			if (afterLineFeed >= 0) {
 				chunk = decode(data, from, afterLineFeed, charset, true);
-			} else if (end - first >= window - window % unit && end > from) {
-				// Full of data (whole code units), not of the NUL padding of a preallocated file: a shorter line waits for
-				// its line feed
+			} else if (end - (skipPartialLine ? from : first) >= window - window % unit && end > from) {
+				// Full of data (whole code units), not of the NUL padding of a preallocated file nor of a skipped partial
+				// line: a shorter line waits for its line feed
 				// A carriage return at the end waits for its line feed, so that the CRLF of a line is never split
 				final int cut = end - unit > from && startsWith(data, end - unit, "\r".getBytes(charset)) ? end - unit : end;
 				final Chunk partial = decode(data, from, cut, charset, false);

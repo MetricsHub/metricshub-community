@@ -24,6 +24,8 @@ package org.metricshub.extension.winrm;
 import java.io.IOException;
 import java.nio.file.NoSuchFileException;
 import java.time.Instant;
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.List;
 import java.util.Optional;
 import java.util.regex.Pattern;
@@ -109,8 +111,12 @@ public class WinRmFileTransport implements FileTransport {
 				try {
 					return listing.execute().entries();
 				} catch (WinRMClientException e) {
-					// A missing directory has no file: the listing is recorded as completed
-					if (mayBeMissing(e) && !isDirectory(pattern.root())) {
+					// A missing directory, or one that cannot be read, has no file: the listing is recorded as completed
+					// ponytail: the message of winrm-java tells access denied; a typed exception there if it ever changes
+					if (
+						mayBeMissing(e) &&
+							(String.valueOf(e.getMessage()).startsWith("Access denied") || !isDirectory(pattern.root()))
+					) {
 						return List.<RemoteFileInfo>of();
 					}
 					throw e;
@@ -209,14 +215,36 @@ public class WinRmFileTransport implements FileTransport {
 	}
 
 	/**
-	 * The pattern's root with a trailing backslash, the prefix every matching path starts with.
+	 * The pattern's root with a trailing backslash, the prefix every matching path starts with. The host reports full
+	 * paths: the root is resolved as the host does, with backslashes only, and without <code>.</code> and
+	 * <code>..</code> segments.
 	 *
 	 * @param pattern The parsed path pattern
 	 * @return the root, ending with a backslash
 	 */
 	static String rootPrefix(final PathPattern pattern) {
-		final String root = pattern.root();
-		return root.endsWith(FileHelper.BACKSLASH) ? root : root + FileHelper.BACKSLASH;
+		final String path = pattern.root().replace('/', '\\');
+		final boolean unc = path.startsWith("\\\\");
+		final Deque<String> segments = new ArrayDeque<>();
+		// The drive, or the server and the share of a UNC path (the . of a \\.\ device path), are kept as they are
+		final int fixed = unc ? 2 : 1;
+		for (final String segment : path.split(Pattern.quote(FileHelper.BACKSLASH))) {
+			if (segment.isEmpty()) {
+				continue;
+			}
+			if (segments.size() < fixed) {
+				segments.addLast(segment);
+			} else if (".".equals(segment)) {
+				continue;
+			} else if ("..".equals(segment)) {
+				if (segments.size() > fixed) {
+					segments.removeLast();
+				}
+			} else {
+				segments.addLast(segment);
+			}
+		}
+		return (unc ? "\\\\" : "") + String.join(FileHelper.BACKSLASH, segments) + FileHelper.BACKSLASH;
 	}
 
 	/**
@@ -262,13 +290,14 @@ public class WinRmFileTransport implements FileTransport {
 	 */
 	static Pattern globToRegex(final String glob) {
 		final StringBuilder regex = new StringBuilder();
-		for (final char c : glob.toCharArray()) {
+		// By code point: a character outside the BMP is quoted whole
+		glob.codePoints().forEach(c -> {
 			switch (c) {
 				case '*' -> regex.append(".*");
 				case '?' -> regex.append('.');
-				default -> regex.append(Pattern.quote(String.valueOf(c)));
+				default -> regex.append(Pattern.quote(Character.toString(c)));
 			}
-		}
+		});
 		return Pattern.compile(regex.toString(), Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
 	}
 }

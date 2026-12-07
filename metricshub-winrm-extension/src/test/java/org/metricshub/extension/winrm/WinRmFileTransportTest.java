@@ -189,6 +189,11 @@ class WinRmFileTransportTest {
 		verify(directory, times(2)).info();
 		assertEquals(1L, stats.snapshot().get(WinRmExtension.IDENTIFIER).get(RequestOutcome.FAILED));
 
+		// A directory that cannot be read has no file either
+		doThrow(new WinRMClientException("Access denied to remote file C:\\logs on host")).when(listing).execute();
+		assertEquals(List.of(), transport.list(query));
+		verify(directory, times(2)).info();
+
 		// A timeout, an authentication or a connection failure fails at once, without asking whether the directory exists
 		doThrow(new WinRMTimeoutException("timed out", null)).when(listing).execute();
 		assertThrows(IOException.class, () -> transport.list(query));
@@ -242,6 +247,37 @@ class WinRmFileTransportTest {
 				FileHelper.parsePathPattern("C:\\Program Files\\MetricsHub\\logs\\*.log", DeviceKind.WINDOWS)
 			)
 		);
+
+		// Resolved as the host resolves the paths it reports
+		assertEquals(
+			"C:\\app\\logs\\",
+			WinRmFileTransport.rootPrefix(FileHelper.parsePathPattern("C:\\app\\bin\\..\\.\\logs\\*.log", DeviceKind.WINDOWS))
+		);
+		assertEquals(
+			"C:\\app\\logs\\",
+			WinRmFileTransport.rootPrefix(FileHelper.parsePathPattern("C:\\app/logs\\*.log", DeviceKind.WINDOWS))
+		);
+		assertEquals(
+			"C:\\",
+			WinRmFileTransport.rootPrefix(FileHelper.parsePathPattern("C:\\..\\*.log", DeviceKind.WINDOWS))
+		);
+		assertEquals(
+			"\\\\server\\share\\",
+			WinRmFileTransport.rootPrefix(
+				FileHelper.parsePathPattern("\\\\server\\share\\a\\..\\..\\*.log", DeviceKind.WINDOWS)
+			)
+		);
+		// The . of a device path is its server, which the host keeps
+		assertEquals(
+			"\\\\.\\C:\\logs\\",
+			WinRmFileTransport.rootPrefix(FileHelper.parsePathPattern("\\\\.\\C:\\logs\\.\\*.log", DeviceKind.WINDOWS))
+		);
+		assertTrue(matches("C:\\app\\bin\\..\\logs\\*.log", false, "C:\\app\\logs\\app.log"));
+	}
+
+	@Test
+	void testMatchesCharactersOutsideTheBasicPlane() {
+		assertTrue(matches("C:\\logs\\\uD83D\uDE00*.log", false, "C:\\logs\\\uD83D\uDE00app.log"));
 	}
 
 	@Test

@@ -27,6 +27,13 @@ class ConnectorNamespaceCursorRollbackTest {
 		return new FileCursor(offset, "", "UTF-8", 1, offset, null);
 	}
 
+	/**
+	 * A cursor that a poll placed at the end of its file.
+	 */
+	private static FileCursor atEnd(final long offset) {
+		return new FileCursor(offset, "", "UTF-8", 1, offset, null, true);
+	}
+
 	@Test
 	void carriesOverTheCursorsOfEveryIncrementalSource() {
 		final ConnectorNamespace previous = new ConnectorNamespace();
@@ -47,43 +54,74 @@ class ConnectorNamespaceCursorRollbackTest {
 	}
 
 	@Test
-	void rollsBackTheFilesToStartAtTheirEnd() {
+	void keepsTheFilesStartedAtTheirEnd() {
 		// The first poll failed to read a.log
 		final ConnectorNamespace namespace = new ConnectorNamespace();
 		namespace.getFilesToStartAtEnd(KEY).add("a.log");
 		final long poll = namespace.beginPoll(KEY);
 		final SourceCursors before = namespace.getSourceCursors(KEY);
 
-		// This poll reads a.log at last, starting at its end, and fails to read b.log
+		// This poll reads a.log at last, starting at its end, fails to read b.log, and reads c.log from its start
 		namespace.getFilesToStartAtEnd(KEY).remove("a.log");
-		namespace.getFileCursors(KEY).put("a.log", cursor(100));
+		namespace.getFileCursors(KEY).put("a.log", atEnd(100));
 		namespace.getFilesToStartAtEnd(KEY).add("b.log");
+		namespace.getFileCursors(KEY).put("c.log", cursor(30));
 		final SourceCursors after = namespace.getSourceCursors(KEY);
 
 		namespace.rollBackSourceCursors(KEY, poll, before, after);
 
-		// The next poll still starts a.log at its end
-		assertEquals(Map.of(), namespace.getFileCursors(KEY));
-		assertEquals(Set.of("a.log"), namespace.getFilesToStartAtEnd(KEY));
+		// The poll returned no line of a.log and b.log: they stay where it left them; the lines of c.log come again
+		assertEquals(Map.of("a.log", atEnd(100)), namespace.getFileCursors(KEY));
+		assertEquals(Set.of("b.log"), namespace.getFilesToStartAtEnd(KEY));
 	}
 
 	@Test
 	void aPollOfThePreviousNamespaceRolledBackAfterTheCarryOverRollsBackTheNextOne() {
-		// The reload comes while the first poll of the previous namespace runs, and its job is then cancelled
+		// The reload comes while a poll of the previous namespace runs, and its job is then cancelled
 		final ConnectorNamespace previous = new ConnectorNamespace();
+		previous.getFileCursors(KEY).put("a.log", cursor(100));
+		previous.beginPoll(KEY);
+		previous.beginPollAt(KEY, 1000L);
 		final long poll = previous.beginPoll(KEY);
 		final SourceCursors before = previous.getSourceCursors(KEY);
-		previous.beginPollAt(KEY, 1000L);
-		previous.getFileCursors(KEY).put("a.log", cursor(100));
+		previous.beginPollAt(KEY, 2000L);
+		previous.getFileCursors(KEY).put("a.log", cursor(200));
+		previous.getFileCursors(KEY).put("b.log", cursor(50));
 		final SourceCursors after = previous.getSourceCursors(KEY);
 
 		final ConnectorNamespace next = new ConnectorNamespace();
 		next.carryOverSourceCursors(previous);
 		previous.rollBackSourceCursors(KEY, poll, before, after);
 
-		// No cursor, and the next poll is the first one again: it starts at the end of the file
-		assertEquals(Map.of(), next.getFileCursors(KEY));
-		assertTrue(next.beginPollAt(KEY, 2000L).isFirst());
+		// The next poll reads a.log again from where it was, and b.log anew
+		assertEquals(Map.of("a.log", cursor(100)), next.getFileCursors(KEY));
+	}
+
+	@Test
+	void aFirstPollRolledBackKeepsTheFilesItStartedAtTheirEnd() {
+		// A carried-over cursor, then two instances of the same first poll, each with its own file
+		final ConnectorNamespace namespace = new ConnectorNamespace();
+		namespace.getFileCursors(KEY).put("carried.log", cursor(10));
+		namespace.beginPoll(KEY);
+		namespace.beginPollAt(KEY, 1000L);
+		namespace.getFileCursors(KEY).put("a.log", atEnd(100));
+		final long poll = namespace.beginPoll(KEY);
+		final SourceCursors before = namespace.getSourceCursors(KEY);
+		namespace.beginPollAt(KEY, 1000L);
+		namespace.getFileCursors(KEY).put("carried.log", cursor(20));
+		namespace.getFileCursors(KEY).put("b.log", atEnd(200));
+		namespace.getFilesToStartAtEnd(KEY).add("c.log");
+
+		// The job of the second instance fails
+		namespace.rollBackSourceCursors(KEY, poll, before, namespace.getSourceCursors(KEY));
+
+		// The lines it read come again, and the files it started at their end stay there
+		assertEquals(
+			Map.of("carried.log", cursor(10), "a.log", atEnd(100), "b.log", atEnd(200)),
+			namespace.getFileCursors(KEY)
+		);
+		assertEquals(Set.of("c.log"), namespace.getFilesToStartAtEnd(KEY));
+		assertEquals(new PollTimes(1000L, null, 1000L), namespace.getPollTimes().get(KEY));
 	}
 
 	@Test

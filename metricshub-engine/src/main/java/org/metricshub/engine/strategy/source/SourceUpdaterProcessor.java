@@ -36,6 +36,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.LockSupport;
 import java.util.function.BooleanSupplier;
@@ -751,6 +752,10 @@ public class SourceUpdaterProcessor implements ISourceProcessor {
 		} finally {
 			if (pool != null) {
 				pool.shutdownNow();
+				// The interrupted entries end before the source returns, so that what they store (the cursor of a log) is
+				// in the snapshot that a cancelled job rolls back
+				// ponytail: 5 s bound, an entry stuck in a call that ignores interrupts may still store after it
+				ThreadHelper.awaitTermination(pool, TimeUnit.SECONDS.toNanos(5));
 			}
 		}
 

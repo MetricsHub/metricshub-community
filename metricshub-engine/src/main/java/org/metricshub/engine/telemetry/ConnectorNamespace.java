@@ -260,20 +260,18 @@ public class ConnectorNamespace {
 
 	/**
 	 * The cursors of an incremental source at one point in time: its event log cursor, the cursor its extension owns
-	 * its readFile cursors, its poll times and its files to start at their end.
+	 * its readFile cursors and its poll times.
 	 *
-	 * @param eventLog          The event log cursor, null if none
-	 * @param source            The cursor the extension owns, null if none
-	 * @param fileCursors       A copy of the readFile cursors, by file
-	 * @param pollTimes         The poll times of the source, null if none
-	 * @param filesToStartAtEnd A copy of the files to start at their end, see {@link #getFilesToStartAtEnd}
+	 * @param eventLog    The event log cursor, null if none
+	 * @param source      The cursor the extension owns, null if none
+	 * @param fileCursors A copy of the readFile cursors, by file
+	 * @param pollTimes   The poll times of the source, null if none
 	 */
 	public record SourceCursors(
 		Integer eventLog,
 		Object source,
 		Map<String, FileCursor> fileCursors,
-		PollTimes pollTimes,
-		Set<String> filesToStartAtEnd
+		PollTimes pollTimes
 	) {}
 
 	/**
@@ -287,8 +285,7 @@ public class ConnectorNamespace {
 			eventLogSourceCursors.get(sourceKey),
 			sourceCursors.get(sourceKey),
 			Map.copyOf(getFileCursors(sourceKey)),
-			pollTimes.get(sourceKey),
-			Set.copyOf(getFilesToStartAtEnd(sourceKey))
+			pollTimes.get(sourceKey)
 		);
 	}
 
@@ -306,7 +303,9 @@ public class ConnectorNamespace {
 	/**
 	 * Rolls back a poll of the specified incremental source whose entries were not mapped, so that the next poll
 	 * returns them again: each cursor the poll moved goes back to where it was. Nothing is rolled back once a newer
-	 * poll of the source began, and a cursor that changed since the poll (moved by another run) is left as it is.
+	 * poll of the source began, and a cursor that changed since the poll (moved by another run) is left as it is. The
+	 * poll returned no line of a file it started at its end, or left to start there: such a cursor stays, as do the files
+	 * to start at their end, also when another instance of the same first poll keeps the source past its first poll.
 	 *
 	 * @param sourceKey the source key
 	 * @param poll      the number of the poll, returned by {@link #beginPoll}
@@ -325,35 +324,16 @@ public class ConnectorNamespace {
 		rollBack(eventLogSourceCursors, sourceKey, before.eventLog(), after.eventLog());
 		rollBack(sourceCursors, sourceKey, before.source(), after.source());
 		rollBack(pollTimes, sourceKey, before.pollTimes(), after.pollTimes());
-		rollBackAll(getFileCursors(sourceKey), before.fileCursors(), after.fileCursors());
-		// A file the poll no longer starts at its end goes back to the set, a file it added leaves it
-		final Set<String> toStartAtEnd = getFilesToStartAtEnd(sourceKey);
-		before.filesToStartAtEnd()
-			.stream()
-			.filter(path -> !after.filesToStartAtEnd().contains(path))
-			.forEach(toStartAtEnd::add);
-		after.filesToStartAtEnd()
-			.stream()
-			.filter(path -> !before.filesToStartAtEnd().contains(path))
-			.forEach(toStartAtEnd::remove);
-	}
-
-	/**
-	 * Puts every key of the given concurrent map that is in the snapshot before or after a poll back to its value
-	 * before the poll, see {@link #rollBack}: a cursor the poll created is removed, a cursor it pruned comes back.
-	 *
-	 * @param map    the concurrent map of cursors
-	 * @param before the cursors before the poll
-	 * @param after  the cursors right after the poll
-	 */
-	private static <V> void rollBackAll(
-		final Map<String, V> map,
-		final Map<String, V> before,
-		final Map<String, V> after
-	) {
-		final Set<String> keys = new HashSet<>(before.keySet());
-		keys.addAll(after.keySet());
-		keys.forEach(key -> rollBack(map, key, before.get(key), after.get(key)));
+		// A cursor the poll created is removed, a cursor it pruned comes back
+		final Map<String, FileCursor> cursors = getFileCursors(sourceKey);
+		final Set<String> keys = new HashSet<>(before.fileCursors().keySet());
+		keys.addAll(after.fileCursors().keySet());
+		for (final String key : keys) {
+			final FileCursor created = before.fileCursors().containsKey(key) ? null : after.fileCursors().get(key);
+			if (created == null || !created.startedAtEnd()) {
+				rollBack(cursors, key, before.fileCursors().get(key), after.fileCursors().get(key));
+			}
+		}
 	}
 
 	/**
