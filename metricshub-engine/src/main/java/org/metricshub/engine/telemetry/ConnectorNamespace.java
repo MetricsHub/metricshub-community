@@ -210,18 +210,20 @@ public class ConnectorNamespace {
 	/**
 	 * Takes over the cursors and poll times of the incremental sources of the namespace of the same connector before a
 	 * configuration reload, so that the entries added since the last poll are not lost: a first poll would start at the
-	 * end of each log. The keys of the sources that no longer exist are never polled. The readFile cursor maps are
-	 * shared, not copied: a poll of the previous namespace still running (cancelled by the reload) moves or rolls back
-	 * the cursors the new namespace reads.
+	 * end of each log. The keys of the sources that no longer exist are never polled. This namespace, created by the
+	 * reload, has not polled yet: it shares the maps of the previous one, poll numbers included, instead of copying
+	 * them, so that a poll of the previous namespace still running (cancelled by the reload) moves or rolls back the
+	 * cursors and poll times this namespace reads, all together.
 	 *
 	 * @param previous the namespace of the connector before the reload
 	 */
 	public void carryOverSourceCursors(@NonNull ConnectorNamespace previous) {
-		eventLogSourceCursors.putAll(previous.eventLogSourceCursors);
-		sourceCursors.putAll(previous.sourceCursors);
-		fileCursors.putAll(previous.fileCursors);
-		pollTimes.putAll(previous.pollTimes);
-		filesToStartAtEnd.putAll(previous.filesToStartAtEnd);
+		eventLogSourceCursors = previous.eventLogSourceCursors;
+		sourceCursors = previous.sourceCursors;
+		fileCursors = previous.fileCursors;
+		pollTimes = previous.pollTimes;
+		filesToStartAtEnd = previous.filesToStartAtEnd;
+		sourcePolls = previous.sourcePolls;
 	}
 
 	/**

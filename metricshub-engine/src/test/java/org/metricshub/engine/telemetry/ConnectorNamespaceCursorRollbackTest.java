@@ -2,6 +2,7 @@ package org.metricshub.engine.telemetry;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
@@ -42,6 +43,25 @@ class ConnectorNamespaceCursorRollbackTest {
 		assertEquals(Map.of("a.log", cursor(100)), next.getFileCursors(KEY));
 		// The next poll is not a first poll
 		assertEquals(new PollTimes(1000L, 1000L, 2000L), next.beginPollAt(KEY, 2000L));
+	}
+
+	@Test
+	void aPollOfThePreviousNamespaceRolledBackAfterTheCarryOverRollsBackTheNextOne() {
+		// The reload comes while the first poll of the previous namespace runs, and its job is then cancelled
+		final ConnectorNamespace previous = new ConnectorNamespace();
+		final long poll = previous.beginPoll(KEY);
+		final SourceCursors before = previous.getSourceCursors(KEY);
+		previous.beginPollAt(KEY, 1000L);
+		previous.getFileCursors(KEY).put("a.log", cursor(100));
+		final SourceCursors after = previous.getSourceCursors(KEY);
+
+		final ConnectorNamespace next = new ConnectorNamespace();
+		next.carryOverSourceCursors(previous);
+		previous.rollBackSourceCursors(KEY, poll, before, after);
+
+		// No cursor, and the next poll is the first one again: it starts at the end of the file
+		assertEquals(Map.of(), next.getFileCursors(KEY));
+		assertTrue(next.beginPollAt(KEY, 2000L).isFirst());
 	}
 
 	@Test

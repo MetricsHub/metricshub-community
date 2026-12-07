@@ -535,6 +535,20 @@ class FileSourceRunnerTest {
 	}
 
 	@Test
+	void nulPaddingDoesNotMakeAFullWindow() {
+		final ReadFileSource source = log(APP, null, 10);
+		transport.write(APP, "\0".repeat(100));
+		assertEquals("", poll(source, 1000));
+		assertEquals(0, cursor(APP).offset());
+
+		// A line being written in the padding waits for its line feed, even though the window is full of bytes
+		transport.write(APP, "abc" + "\0".repeat(97));
+		assertEquals("", poll(source, 2000));
+		transport.write(APP, "abcdef\n" + "\0".repeat(93));
+		assertEquals("abcdef\n", poll(source, 3000));
+	}
+
+	@Test
 	void rollbackRestoresTheCursorsAndTheFirstPollMarker() {
 		transport.write(APP, "a\n");
 

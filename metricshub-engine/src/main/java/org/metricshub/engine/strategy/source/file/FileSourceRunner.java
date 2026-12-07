@@ -827,7 +827,8 @@ public class FileSourceRunner {
 			final int afterLineFeed = lastLineFeed(data, from, end, lineFeed);
 			if (afterLineFeed >= 0) {
 				chunk = decode(data, from, afterLineFeed, charset, true);
-			} else if (data.length - first >= window && end > from) {
+			} else if (end - first >= window && end > from) {
+				// Full of data, not of the NUL padding of a preallocated file: a shorter line waits for its line feed
 				// A carriage return at the end waits for its line feed, so that the CRLF of a line is never split
 				final int cut = end - unit > from && startsWith(data, end - unit, "\r".getBytes(charset)) ? end - unit : end;
 				final Chunk partial = decode(data, from, cut, charset, false);
