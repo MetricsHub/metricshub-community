@@ -112,11 +112,12 @@ import org.metricshub.engine.strategy.source.SourceUpdaterProcessor;
  * <li>{@link Rule#KEYS_WITH_SIMPLE_MAPPING}: <code>keys</code> written on a job whose monitors a simple mapping
  * creates: its one instance has no key attribute.</li>
  * </ul>
- * A mapping reads the table of the source of its job that <code>forEachRowOf</code> names, one monitor instance per
- * row; without it, the mapping is simple: it is evaluated once, on a row without any cell. <code>type</code> and
- * <code>source</code> are the legacy spelling. The table of a mapping is a table ({@link Rule#TEXT_FEEDS_TABLE}), the
- * input of its <code>prepare</code> is a text ({@link Rule#TABLE_FEEDS_TEXT}), and its <code>prepare</code> script,
- * like its <code>=</code> values, is AWK that the check does not read.
+ * A mapping reads the table of the source that <code>forEachRowOf</code> names (a source of its job by its name, any
+ * source by its reference), one monitor instance per row; without it, the mapping is simple: it is evaluated once, on
+ * a row without any cell. <code>type</code> and <code>source</code> are the legacy spelling. The table of a mapping is
+ * a table ({@link Rule#TEXT_FEEDS_TABLE}), the input of its <code>prepare</code> is a text
+ * ({@link Rule#TABLE_FEEDS_TEXT}), and its <code>prepare</code> script, like its <code>=</code> values, is AWK that
+ * the check does not read.
  * <p>
  * The check also records the static types the engine reads at run time: what each <code>copy</code> produces
  * ({@link CopySource#getOutputContentType()}) and whether a tool returns a text (the <code>textResult</code> of a
@@ -545,7 +546,7 @@ public class ContentTypeCheck {
 		}
 		// The expressions (= ...) are compiled now, at load, not when a job first evaluates them
 		mapping.getCompiled();
-		// forEachRowOf is a name: its key is the source
+		// forEachRowOf is not walked: the source holds its key
 		walk(toTree(mapping, "forEachRowOf"), "", (field, value) -> {
 			// The prepare script is AWK, as the expressions are
 			if ("prepare.script".equals(field)) {

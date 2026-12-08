@@ -45,6 +45,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import lombok.extern.slf4j.Slf4j;
@@ -303,12 +304,17 @@ public class MappingEvaluator {
 				settings.putVariable(name, value);
 			}
 		}
+		final Optional<SourceResult> stored = inputKey == null
+			? Optional.empty()
+			: SourceResult.lookupSourceResult(inputKey, jobInfo.getConnectorId(), telemetryManager);
+		// A failed source fails what reads it. A source of the job that failed has stopped the job: this one is the
+		// source of another job, or of beforeAll
+		if (stored.filter(SourceResult::isFailed).isPresent()) {
+			failPrepare("reads a source that failed");
+			return;
+		}
 		// The text as it is stored. No input, a source that stored nothing or a table: the empty text
-		final String input = inputKey == null
-			? ""
-			: SourceResult.lookupSourceResult(inputKey, jobInfo.getConnectorId(), telemetryManager)
-				.map(SourceResult::getText)
-				.orElse("");
+		final String input = stored.map(SourceResult::getText).orElse("");
 		// The AVM has no sink: what the script prints goes nowhere
 		try (AVM prepareAvm = new SandboxedAVM(settings, PREPARE_EXTENSIONS)) {
 			try {

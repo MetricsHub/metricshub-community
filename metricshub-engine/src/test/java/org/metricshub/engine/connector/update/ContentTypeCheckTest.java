@@ -1065,7 +1065,7 @@ class ContentTypeCheckTest {
 	}
 
 	@Test
-	void forEachRowOfNamesATableSourceOfTheJob() throws IOException {
+	void forEachRowOfNamesATableSource() throws IOException {
 		assertEquals(List.of(), findings(forEachRowOf("source(1)")));
 		final SimpleMonitorJob job = (SimpleMonitorJob) parse(forEachRowOf("source(1)")).getMonitors().get("thing");
 		assertEquals("source(1)", job.getSimple().getMapping().getForEachRowOf());
@@ -1087,11 +1087,46 @@ class ContentTypeCheckTest {
 			lines(findings(forEachRowOf("beforeAll.rows")))
 		);
 
-		// A reference is not a name: the connector does not parse
+		// A reference names any source: a source of the job, whose reference the parser completes
+		assertEquals(List.of(), findings(forEachRowOf("${source::source(1)}")));
+		assertEquals(THING + "source(1)}", mappingOfThing(forEachRowOf("${source::source(1)}")).getSource());
+
+		// A source of elsewhere
+		final String elsewhere = """
+			beforeAll:
+			  rows:
+			    type: snmpTable
+			    oid: 1.3
+			    selectColumns: "1,2"
+			  text:
+			    type: commandLine
+			    commandLine: echo
+			""" + forEachRowOf("${source::beforeAll.rows}");
+		assertEquals(List.of(), findings(elsewhere));
+		assertEquals("${source::beforeAll.rows}", mappingOfThing(elsewhere).getSource());
+		assertFalse(((SimpleMonitorJob) parse(elsewhere).getMonitors().get("thing")).isSingleton());
 		assertEquals(
-			"monitors.thing.simple.mapping.forEachRowOf takes the name of a source of the job, not a reference (${source::...})",
-			assertThrows(IOException.class, () -> parse(forEachRowOf("${source::source(1)}"))).getMessage()
+			Set.of("TEXT_FEEDS_TABLE monitors.thing.simple.mapping"),
+			lines(findings(elsewhere.replace("beforeAll.rows}", "beforeAll.text}")))
 		);
+		assertEquals(
+			Set.of("UNRESOLVED_REFERENCE monitors.thing.simple.mapping.forEachRowOf -> ${source::beforeAll.missing}"),
+			lines(findings(elsewhere.replace("beforeAll.rows}", "beforeAll.missing}")))
+		);
+
+		// A reference among other text is not a reference
+		assertEquals(
+			Set.of("NOT_A_REFERENCE monitors.thing.simple.mapping.forEachRowOf"),
+			lines(findings(forEachRowOf("rows of ${source::source(1)}")))
+		);
+	}
+
+	/**
+	 * @param body The body of a connector
+	 * @return the mapping of the simple job of its <code>thing</code> monitor
+	 */
+	private Mapping mappingOfThing(final String body) throws IOException {
+		return ((SimpleMonitorJob) parse(body).getMonitors().get("thing")).getSimple().getMapping();
 	}
 
 	/**
@@ -1167,7 +1202,7 @@ class ContentTypeCheckTest {
 	}
 
 	@Test
-	void prepareInputNamesATextSourceOfTheJob() throws IOException {
+	void prepareInputNamesATextSource() throws IOException {
 		final String text = prepare("input: text", "script: '{ name = $1 }'");
 		assertEquals(List.of(), findings(text));
 		final SimpleMonitorJob job = (SimpleMonitorJob) parse(text).getMonitors().get("thing");
@@ -1190,11 +1225,29 @@ class ContentTypeCheckTest {
 			lines(findings(prepare("input: missing", "script: '{ name = $1 }'")))
 		);
 
-		// A reference is not a name: the connector does not parse
+		// A reference names any source: a source of the job, whose reference the parser completes
+		final String referenced = prepare("input: ${source::text}", "script: '{ name = $1 }'");
+		assertEquals(List.of(), findings(referenced));
+		assertEquals(THING + "text}", mappingOfThing(referenced).getPrepare().input());
 		assertEquals(
-			"monitors.thing.simple.mapping.prepare.input takes the name of a source of the job, not a reference (${source::...})",
-			assertThrows(IOException.class, () -> parse(prepare("input: ${source::text}", "script: '{ name = $1 }'")))
-				.getMessage()
+			Set.of("TABLE_FEEDS_TEXT monitors.thing.simple.mapping.prepare.input -> " + THING + "table}"),
+			lines(findings(prepare("input: ${source::table}", "script: '{ name = $1 }'")))
+		);
+
+		// A source of elsewhere
+		final String elsewhere = """
+			beforeAll:
+			  motd:
+			    type: commandLine
+			    commandLine: echo
+			""" + prepare("input: ${source::beforeAll.motd}", "script: '{ name = $1 }'");
+		assertEquals(List.of(), findings(elsewhere));
+		assertEquals("${source::beforeAll.motd}", mappingOfThing(elsewhere).getPrepare().input());
+
+		// A reference among other text is not a reference
+		assertEquals(
+			Set.of("NOT_A_REFERENCE monitors.thing.simple.mapping.prepare.input"),
+			lines(findings(prepare("input: see ${source::text}", "script: '{ name = $1 }'")))
 		);
 	}
 

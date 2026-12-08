@@ -410,6 +410,22 @@ class SimpleMappingTest {
 	}
 
 	@Test
+	void prepareInputOfAnotherJobThatDidNotAnswerIsAnUntrustedRun() {
+		// The simple job runs the source, which fails and goes on with an empty text
+		new SimpleStrategy(telemetryManager, STRATEGY_TIME, clientsExecutorMock, extensionManager).run();
+		new DiscoveryStrategy(telemetryManager, STRATEGY_TIME, clientsExecutorMock, extensionManager).run();
+
+		// The script ran on that text, and the run removes no monitor
+		final Monitor row1 = monitors("watched").get(CONNECTOR_ID + "_watched_row-1");
+		assertEquals("0", row1.getAttribute("lines"));
+		final Map<String, Long> untrustedRuns = telemetryManager.getHostProperties()
+			.getConnectorNamespace(CONNECTOR_ID)
+			.getUntrustedRuns();
+		assertEquals(STRATEGY_TIME, untrustedRuns.get("watched"));
+		assertNull(untrustedRuns.get("failing"));
+	}
+
+	@Test
 	void tableMappingWithEmptyKeysKeepsItsId() {
 		new SimpleStrategy(telemetryManager, STRATEGY_TIME, clientsExecutorMock, extensionManager).run();
 

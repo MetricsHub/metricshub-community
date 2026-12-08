@@ -211,6 +211,22 @@ monitors:
           id: = $1
         metrics:
           test.limit: = $2
+  # A script that reads a text of another job, which does not answer
+  watched:
+    discovery:
+      sources:
+        table:
+          type: snmpTable
+          oid: 1.3.6.1.1
+          selectColumns: "ID,1"
+      mapping:
+        forEachRowOf: table
+        prepare:
+          input: ${source::monitors.settings.simple.sources.failed}
+          script: "END { lines = NR }"
+        attributes:
+          id: = $1
+          lines: = lines
   # The same script on the rows of an incremental source, which only returns the entries added since its last poll
   events:
     discovery:

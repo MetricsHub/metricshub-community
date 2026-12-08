@@ -762,6 +762,19 @@ class MappingEvaluatorTest {
 			assertFalse(logs.contains(SECRET), logs);
 		}
 
+		// The script reads a source that failed, of another job or of beforeAll: as a source that reads it, it fails
+		final TelemetryManager telemetryManager = TelemetryManager.builder().build();
+		telemetryManager.getHostProperties()
+			.getConnectorNamespace(JOB_INFO.getConnectorId())
+			.addSourceResult(PREPARE_INPUT, SourceResult.failed("No answer"));
+		final Mapping readsFailed = prepareMapping("END { name = NR }", true, "name", "= name");
+		final MappingEvaluator[] failedInput = new MappingEvaluator[1];
+		final String failedInputLogs = logsOf(
+			() -> failedInput[0] = new MappingEvaluator(telemetryManager, new Connector(), readsFailed, JOB_INFO, 0L, null)
+		);
+		assertTrue(failedInput[0].hasFailedPrepare());
+		assertTrue(failedInputLogs.contains("the prepare script reads a source that failed"), failedInputLogs);
+
 		// The script fails the mapping also when no value is an expression
 		final MappingEvaluator legacyOnly = prepared("{ name = \n", text, "id", "$1");
 		assertTrue(legacyOnly.hasFailedPrepare());

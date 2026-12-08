@@ -49,7 +49,7 @@ class SourceKeyProcessorTest {
 	}
 
 	@Test
-	void testMappingNamesBecomeTheKeysOfTheSourcesOfTheJob() throws IOException {
+	void testMappingNamesAndReferencesBecomeTheKeysOfTheSources() throws IOException {
 		final JsonNode node = new ObjectMapper(new YAMLFactory()).readTree("""
 			monitors:
 			  disk:
@@ -78,6 +78,13 @@ class SourceKeyProcessorTest {
 			    simple:
 			      mapping:
 			        forEachRowOf: 1
+			  psu:
+			    simple:
+			      mapping:
+			        forEachRowOf: " ${source::beforeAll.rows} "
+			        prepare:
+			          input: ${source::monitors.disk.collect.sources.smart}
+			          script: "{ n++ }"
 			  cpu:
 			    simple:
 			      mapping:
@@ -104,6 +111,11 @@ class SourceKeyProcessorTest {
 
 		// A source named 1, which YAML reads as a number
 		assertEquals("${source::monitors.fan.simple.sources.1}", node.at("/monitors/fan/simple/mapping/source").asText());
+
+		// A reference names any source of the connector: it is the key
+		final JsonNode referenced = node.at("/monitors/psu/simple/mapping");
+		assertEquals("${source::beforeAll.rows}", referenced.get("source").asText());
+		assertEquals("${source::monitors.disk.collect.sources.smart}", referenced.at("/prepare/input").asText());
 
 		assertFalse(node.at("/monitors/cpu/simple/mapping").has("source"));
 	}
