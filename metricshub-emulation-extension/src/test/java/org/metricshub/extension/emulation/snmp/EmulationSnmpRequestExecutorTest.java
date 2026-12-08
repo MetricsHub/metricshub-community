@@ -81,7 +81,7 @@ class EmulationSnmpRequestExecutorTest {
 		writeWalkFile(tempDir, "device.walk", WALK_CONTENT);
 		final EmulationSnmpRequestExecutor executor = new EmulationSnmpRequestExecutor(tempDir.toString());
 
-		// OID not in walk file → OfflineSnmpClient throws, executor returns null
+		// OID not in walk file → EmulationSnmpClient throws (no-such-oid), executor returns null
 		final String result = executor.executeSNMPGet("1.3.6.1.99.99.99", SNMP_CONFIG, HOSTNAME, false, null);
 		assertNull(result);
 	}
@@ -140,6 +140,27 @@ class EmulationSnmpRequestExecutorTest {
 		assertTrue(result.contains("Linux server 5.4.0"));
 		assertTrue(result.contains("1.3.6.1.2.1.1.5.0"));
 		assertTrue(result.contains("test-host"));
+	}
+
+	// ---- Walk read once ----
+
+	@Test
+	void testWalkDirectoryReadOnce(@TempDir Path tempDir) throws Exception {
+		writeWalkFile(tempDir, "device.walk", WALK_CONTENT);
+		final EmulationSnmpRequestExecutor executor = new EmulationSnmpRequestExecutor(tempDir.toString());
+
+		assertEquals(
+			"Linux server 5.4.0",
+			executor.executeSNMPGet("1.3.6.1.2.1.1.1.0", SNMP_CONFIG, HOSTNAME, false, null)
+		);
+
+		// The walk read at the first request answers the next ones
+		Files.delete(tempDir.resolve("device.walk"));
+		assertEquals(
+			"Linux server 5.4.0",
+			executor.executeSNMPGet("1.3.6.1.2.1.1.1.0", SNMP_CONFIG, HOSTNAME, false, null)
+		);
+		assertEquals("1", executor.executeSNMPGet("1.3.6.1.2.1.2.2.1.1.1", SNMP_CONFIG, HOSTNAME, false, null));
 	}
 
 	// ---- Missing SNMP directory ----
