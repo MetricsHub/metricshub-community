@@ -14,10 +14,11 @@ connector:
       - type: deviceType
         keep: [ linux ]
 beforeAll:
-  # Incremental file source (LOG mode by default), read by the before_all_log and before_all_log_copy jobs
+  # Incremental readFile source, read by the before_all_log and before_all_log_copy jobs
   logLines:
-    type: file
-    paths: /var/log/before.log
+    type: readFile
+    path: /var/log/before.log
+    log: true
     computes:
     - type: toTable
   # Union of two inventories, read by the before_all_union job: partB had data in the previous run and fails
@@ -179,27 +180,27 @@ monitors:
         source: "${source::monitors.event_log.simple.sources.source(1)}"
         attributes:
           id: $1
-  # Guard: incremental file source (LOG mode by default)
+  # Guard: incremental readFile source
   log_file:
     simple:
       sources:
         source(1):
-          type: file
-          paths: /var/log/test.log
+          type: readFile
+          path: /var/log/test.log
+          log: true
           computes:
           - type: toTable
       mapping:
         source: "${source::monitors.log_file.simple.sources.source(1)}"
         attributes:
           id: $1
-  # Trusted simple job: a file source in FLAT mode is not incremental
+  # Trusted simple job: a readFile source without log is not incremental
   flat_file:
     simple:
       sources:
         source(1):
-          type: file
-          paths: /var/test.csv
-          mode: flat
+          type: readFile
+          path: /var/test.csv
           computes:
           - type: toTable
       mapping:

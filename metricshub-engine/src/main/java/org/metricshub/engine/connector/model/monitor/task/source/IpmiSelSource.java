@@ -104,6 +104,11 @@ public class IpmiSelSource extends Source {
 		return true;
 	}
 
+	@Override
+	public boolean isIncremental() {
+		return true;
+	}
+
 	public IpmiSelSource copy() {
 		return IpmiSelSource.builder()
 			.type(type)

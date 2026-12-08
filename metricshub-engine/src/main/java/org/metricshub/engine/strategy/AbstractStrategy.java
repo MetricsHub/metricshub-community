@@ -59,6 +59,7 @@ import org.metricshub.engine.client.ClientsExecutor;
 import org.metricshub.engine.common.JobInfo;
 import org.metricshub.engine.common.exception.SourceFailedException;
 import org.metricshub.engine.common.helpers.KnownMonitorType;
+import org.metricshub.engine.common.helpers.TextTableHelper;
 import org.metricshub.engine.common.helpers.ThreadHelper;
 import org.metricshub.engine.configuration.HostConfiguration;
 import org.metricshub.engine.connector.model.Connector;
@@ -67,17 +68,12 @@ import org.metricshub.engine.connector.model.identity.ConnectorIdentity;
 import org.metricshub.engine.connector.model.identity.criterion.Criterion;
 import org.metricshub.engine.connector.model.monitor.SimpleMonitorJob;
 import org.metricshub.engine.connector.model.monitor.StandardMonitorJob;
-import org.metricshub.engine.connector.model.monitor.task.source.EventLogSource;
-import org.metricshub.engine.connector.model.monitor.task.source.FileSource;
-import org.metricshub.engine.connector.model.monitor.task.source.FileSourceProcessingMode;
-import org.metricshub.engine.connector.model.monitor.task.source.IpmiSelSource;
 import org.metricshub.engine.connector.model.monitor.task.source.Source;
 import org.metricshub.engine.connector.model.monitor.task.source.compute.Compute;
 import org.metricshub.engine.extension.ExtensionManager;
 import org.metricshub.engine.strategy.detection.ConnectorSelection;
 import org.metricshub.engine.strategy.detection.ConnectorTestResult;
 import org.metricshub.engine.strategy.detection.CriterionTestResult;
-import org.metricshub.engine.strategy.source.ISourceProcessor;
 import org.metricshub.engine.strategy.source.SourceProcessor;
 import org.metricshub.engine.strategy.source.SourceResult;
 import org.metricshub.engine.strategy.source.SourceUpdaterProcessor;
@@ -91,6 +87,7 @@ import org.metricshub.engine.telemetry.MetricFactory;
 import org.metricshub.engine.telemetry.Monitor;
 import org.metricshub.engine.telemetry.RequestOutcome;
 import org.metricshub.engine.telemetry.TelemetryManager;
+import org.slf4j.event.Level;
 
 /**
  * Abstract class representing a strategy for handling connectors and their sources and computes.
@@ -119,11 +116,6 @@ public abstract class AbstractStrategy implements IStrategy {
 	private static final String REQUESTS_METRIC_FORMAT = "metricshub.host.requests{state=\"%s\", operation_type=\"%s\"}";
 	private static final String COMPUTE = "compute";
 	private static final String SOURCE = "source";
-
-	/**
-	 * Stateless proxy for full source table log lines (used for non-file sources and for file sources when detail logging is on).
-	 */
-	private static final SourceResultLoggingProxy DEFAULT_SOURCE_RESULT_LOGGING_PROXY = new DefaultSourceResultLoggingProxy();
 
 	/**
 	 * Format for string value like: <em>connector_connector-id</em>
@@ -266,15 +258,22 @@ public abstract class AbstractStrategy implements IStrategy {
 				.getConnectorNamespace(connectorId);
 			final SourceResult previousSourceResult = connectorNamespace.getSourceResult(sourceKey);
 			// The poll begins before its cursors are read: a late rollback of an older poll then leaves them alone
-			final long poll = isIncremental(source) ? connectorNamespace.beginPoll(sourceKey) : 0L;
-			final SourceCursors cursorsBefore = isIncremental(source) ? connectorNamespace.getSourceCursors(sourceKey) : null;
+			final boolean incremental = source.isIncremental();
+			final long poll = incremental ? connectorNamespace.beginPoll(sourceKey) : 0L;
+			final SourceCursors cursorsBefore = incremental ? connectorNamespace.getSourceCursors(sourceKey) : null;
 
 			// A source that reads a failed source fails as well. Otherwise, execute the source and retry it once when it
-			// fails or gives nothing while it gave data before: the last attempt is the result
+			// fails or gives nothing while it gave data before: the last attempt is the result. Never an incremental
+			// source: nothing new is not an error, and a retry would lose what the first attempt read
 			SourceResult sourceResult = failureOfReferences(source, connectorNamespace);
 			if (sourceResult == null) {
 				sourceResult = runSource(connectorId, attributes, source, namedSources);
-				if (sourceResult.isEmpty() && !isNullOrEmptySourceResult(previousSourceResult) && waitBeforeRetry(sourceKey)) {
+				if (
+					sourceResult.isEmpty() &&
+						!incremental &&
+						!isNullOrEmptySourceResult(previousSourceResult) &&
+						waitBeforeRetry(sourceKey)
+				) {
 					sourceResult = runSource(connectorId, attributes, source, namedSources);
 				}
 			}
@@ -311,28 +310,30 @@ public abstract class AbstractStrategy implements IStrategy {
 				throw stopJob(sources.subList(sourceIndex, sources.size()), sourceResult, jobInfo, cursorRollbacks);
 			}
 
-			// A failure is empty: with continueOnFailure, the source goes on with the empty result of its type
+			// A failure is empty: with continueOnFailure, the source goes on with the empty result of its type. Nothing new
+			// from an incremental source is a quiet poll, not worth a warning
 			if (sourceResult.isEmpty()) {
-				log.warn(
-					"Hostname {} - Source {} {} - Connector {} - Monitor {}. Continuing with an empty result.",
-					hostname,
-					sourceKey,
-					failed ? "failed: " + sourceResult.getError() : "is empty",
-					connectorId,
-					monitorType
-				);
+				log.atLevel(failed || !incremental ? Level.WARN : Level.DEBUG)
+					.log(
+						"Hostname {} - Source {} {} - Connector {} - Monitor {}. Continuing with an empty result.",
+						hostname,
+						sourceKey,
+						failed ? "failed: " + sourceResult.getError() : "is empty",
+						connectorId,
+						monitorType
+					);
 				sourceResult = emptyResult(source);
 			}
 
 			// log the source table
 			logSourceResult(
-				resolveSourceResultLoggingProxy(source),
 				SOURCE,
 				source.getClass().getSimpleName(),
 				sourceKey,
 				connectorId,
 				sourceResult,
-				hostname
+				hostname,
+				!source.isResultLoggedOnDemand() || isLogFileSourceDetails()
 			);
 
 			final List<Compute> computes = source.getComputes();
@@ -408,13 +409,13 @@ public abstract class AbstractStrategy implements IStrategy {
 
 				// log the updated source table
 				logSourceResult(
-					DEFAULT_SOURCE_RESULT_LOGGING_PROXY,
 					COMPUTE,
 					compute.getClass().getSimpleName(),
 					computeKey,
 					connectorId,
 					computeProcessor.getSourceResult(),
-					hostname
+					hostname,
+					true
 				);
 			}
 
@@ -511,19 +512,6 @@ public abstract class AbstractStrategy implements IStrategy {
 			}
 		}
 		return null;
-	}
-
-	/**
-	 * Whether the given source is incremental: an eventLog or ipmiSel source, or a file source in LOG mode.
-	 *
-	 * @param source The source to check
-	 * @return {@code true} if the source only returns the entries added since the previous poll
-	 */
-	protected static boolean isIncremental(final Source source) {
-		if (source instanceof FileSource fileSource) {
-			return fileSource.getMode() == FileSourceProcessingMode.LOG;
-		}
-		return source instanceof EventLogSource || source instanceof IpmiSelSource;
 	}
 
 	/**
@@ -863,40 +851,66 @@ public abstract class AbstractStrategy implements IStrategy {
 		final Source source,
 		final Map<String, Object> namedSources
 	) {
-		final ISourceProcessor sourceProcessor = SourceProcessor.builder()
-			.connectorId(connectorId)
-			.clientsExecutor(clientsExecutor)
-			.telemetryManager(telemetryManager)
-			.extensionManager(extensionManager)
-			.attributes(attributes)
-			.namedSources(namedSources)
-			.build();
-
-		final Supplier<SourceResult> executable = () -> source.accept(
-			SourceUpdaterProcessor.builder()
+		// The processor is closed once the source and all its entries ran
+		try (
+			SourceProcessor sourceProcessor = SourceProcessor.builder()
 				.connectorId(connectorId)
-				.sourceProcessor(sourceProcessor)
+				.clientsExecutor(clientsExecutor)
 				.telemetryManager(telemetryManager)
-				.attributes(attributes)
 				.extensionManager(extensionManager)
+				.attributes(attributes)
+				.strategyTime(strategyTime)
+				.namedSources(namedSources)
 				.build()
-		);
+		) {
+			final Supplier<SourceResult> executable = () -> {
+				beginPollTime(connectorId, source);
+				return source.accept(
+					SourceUpdaterProcessor.builder()
+						.connectorId(connectorId)
+						.sourceProcessor(sourceProcessor)
+						.telemetryManager(telemetryManager)
+						.attributes(attributes)
+						.extensionManager(extensionManager)
+						.build()
+				);
+			};
 
-		// Process the source to get a source table
-
-		final SourceResult result = source.isForceSerialization()
-			? ForceSerializationHelper.forceSerialization(
-				executable,
-				telemetryManager,
-				connectorId,
-				source,
-				SOURCE,
-				SourceResult.failed(
-					"Not executed: the force serialization lock is not available or an earlier request still runs on the device."
+			// Process the source to get a source table
+			final SourceResult result = source.isForceSerialization()
+				? ForceSerializationHelper.forceSerialization(
+					executable,
+					telemetryManager,
+					connectorId,
+					source,
+					SOURCE,
+					SourceResult.failed(
+						"Not executed: the force serialization lock is not available or an earlier request still runs on the device."
+					)
 				)
-			)
-			: executable.get();
-		return result != null ? result : SourceResult.failed("The source processor gave no result.");
+				: executable.get();
+			return result != null ? result : SourceResult.failed("The source processor gave no result.");
+		}
+	}
+
+	/**
+	 * Begins the poll time of an incremental source as it runs. Its cursors were read before, so that a rollback
+	 * restores it too, and only a source that runs polls: one skipped (a failed reference, the force serialization lock
+	 * not available) did not, and its first poll still starts at the end of the files. It counts even when the source
+	 * reads nothing (an executeForEachEntryOf without entry): a file found later was created after it, and is read from
+	 * its start. The source processor reads the same time: the one of this strategy when it runs outside
+	 * TelemetryManager.run (a connector tool).
+	 *
+	 * @param connectorId The identifier of the connector
+	 * @param source      The source that runs
+	 */
+	private void beginPollTime(final String connectorId, final Source source) {
+		final Long pollTime = telemetryManager.getStrategyTime() != null
+			? telemetryManager.getStrategyTime()
+			: strategyTime;
+		if (source.isIncremental() && pollTime != null) {
+			telemetryManager.getHostProperties().getConnectorNamespace(connectorId).beginPollAt(source.getKey(), pollTime);
+		}
 	}
 
 	/**
@@ -957,19 +971,6 @@ public abstract class AbstractStrategy implements IStrategy {
 		);
 	}
 
-	/**
-	 * Resolves the {@link SourceResultLoggingProxy} to use when logging a source result.
-	 *
-	 * @param source the executed source
-	 * @return the proxy (never null)
-	 */
-	private SourceResultLoggingProxy resolveSourceResultLoggingProxy(final Source source) {
-		if (source instanceof FileSource) {
-			return new FileSourceResultLoggingProxy(DEFAULT_SOURCE_RESULT_LOGGING_PROXY, isLogFileSourceDetails());
-		}
-		return DEFAULT_SOURCE_RESULT_LOGGING_PROXY;
-	}
-
 	private boolean isLogFileSourceDetails() {
 		final HostConfiguration hostConfiguration = telemetryManager.getHostConfiguration();
 		return hostConfiguration != null && hostConfiguration.isLogFileSourceDetails();
@@ -978,35 +979,68 @@ public abstract class AbstractStrategy implements IStrategy {
 	/**
 	 * Log the {@link SourceResult}.
 	 *
-	 * @param loggingProxy         formats the table for the log line
 	 * @param operationTag         the tag of the operation. E.g. source or compute
 	 * @param executionClassName   the source or the compute class name we want to log
 	 * @param executionKey         the key of the source or the compute we want to log
 	 * @param connectorId          the compiled file name of the connector (identifier)
-	 * @param sourceResult          the source's result we wish to log
+	 * @param sourceResult         the source's result we wish to log
 	 * @param hostname             the hostname of the source we wish to log
+	 * @param details              whether to log the text or the table of the result, or only the header
 	 */
 	static void logSourceResult(
-		final SourceResultLoggingProxy loggingProxy,
 		final String operationTag,
 		final String executionClassName,
 		final String executionKey,
 		final String connectorId,
 		final SourceResult sourceResult,
-		final String hostname
+		final String hostname,
+		final boolean details
 	) {
-		if (!log.isInfoEnabled()) {
-			return;
+		if (log.isInfoEnabled()) {
+			log.info(
+				"{}",
+				formatSourceResult(operationTag, executionClassName, executionKey, connectorId, sourceResult, hostname, details)
+			);
 		}
-		final String message = loggingProxy.formatForLog(
+	}
+
+	/**
+	 * Formats the log line of a {@link SourceResult}: a header, followed by the text or the table of the result.
+	 *
+	 * @param operationTag       the tag of the operation. E.g. source or compute
+	 * @param executionClassName the source or the compute class name
+	 * @param executionKey       the key of the source or the compute
+	 * @param connectorId        the identifier of the connector
+	 * @param sourceResult       the result
+	 * @param hostname           the hostname
+	 * @param details            whether to add the text or the table of the result after the header
+	 * @return the log line
+	 */
+	static String formatSourceResult(
+		final String operationTag,
+		final String executionClassName,
+		final String executionKey,
+		final String connectorId,
+		final SourceResult sourceResult,
+		final String hostname,
+		final boolean details
+	) {
+		final String header = String.format(
+			"Hostname %s - End of %s [%s %s] for connector [%s].\n",
+			hostname,
 			operationTag,
 			executionClassName,
 			executionKey,
-			connectorId,
-			sourceResult,
-			hostname
+			connectorId
 		);
-		log.info("{}", message);
+		if (!details) {
+			return header;
+		}
+		if (sourceResult.getContentType() == ContentType.TEXT) {
+			return header + "Raw result:\n" + sourceResult.getText() + "\n";
+		}
+		final List<List<String>> table = sourceResult.getTable();
+		return header + "Table result:\n" + (table.isEmpty() ? "<empty>" : TextTableHelper.generateTextTable(table)) + "\n";
 	}
 
 	@Override

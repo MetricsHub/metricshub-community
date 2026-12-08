@@ -109,6 +109,11 @@ public class EventLogSource extends Source {
 	}
 
 	@Override
+	public boolean isIncremental() {
+		return true;
+	}
+
+	@Override
 	public Source copy() {
 		return EventLogSource.builder()
 			.type(type)

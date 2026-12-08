@@ -1364,6 +1364,51 @@ class ContentTypeCheckTest {
 		);
 	}
 
+	/**
+	 * <code>listFiles</code> is a table that <code>executeForEachEntryOf</code> iterates, <code>readFile</code> a text
+	 * that a mapping reads only once converted (an awk with <code>output: table</code>).
+	 */
+	@Test
+	void listFilesIsATableReadFileIsAText() throws IOException {
+		final String files = """
+			monitors:
+			  thing:
+			    simple:
+			      sources:
+			        files:
+			          type: listFiles
+			          path: /var/log/*.log
+			        lines:
+			          type: readFile
+			          path: $1
+			          log: true
+			          executeForEachEntryOf:
+			            source: ${source::files}
+			""";
+		assertEquals(Set.of(), lines(findings(files + """
+			          computes:
+			          - type: awk
+			            script: "END { print NR }"
+			            output: table
+			      mapping:
+			        source: ${source::lines}
+			        attributes:
+			          id: $1
+			""")));
+		assertEquals(Set.of("TEXT_FEEDS_TABLE monitors.thing.simple.mapping"), lines(findings(files + """
+			      mapping:
+			        source: ${source::lines}
+			        attributes:
+			          id: $1
+			""")));
+		assertEquals(Set.of(), lines(findings(files + """
+			      mapping:
+			        source: ${source::files}
+			        attributes:
+			          id: $1
+			""")));
+	}
+
 	@Test
 	void aFailingCheckIsALoadError() {
 		final Connector connector = mock(Connector.class);

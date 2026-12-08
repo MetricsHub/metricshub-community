@@ -37,7 +37,7 @@ import java.util.regex.Pattern;
  * <p>
  * Examples: plain {@code 5} → {@code 5 * 1024 * 1024} bytes; {@code "5Mb"} → {@code 5 * 1024 * 1024};
  * {@code "1gb"} → {@code 1073741824}; {@code -1} or {@code "unlimited"} → {@code -1L}.
- * Can be used for any connector field that represents a size in bytes (e.g. {@code maxSizePerPoll}).
+ * Can be used for any connector field that represents a size in bytes (e.g. {@code maxSize}).
  */
 public class SizeDeserializer extends JsonDeserializer<Long> {
 

@@ -30,6 +30,11 @@ class BooleanDeserializerTest {
 			doReturn(null).when(yamlParser).getValueAsString();
 			assertFalse(DERSERIALIZER.deserialize(yamlParser, null));
 		}
+		{
+			// A connector variable left empty
+			doReturn(" ").when(yamlParser).getValueAsString();
+			assertFalse(DERSERIALIZER.deserialize(yamlParser, null));
+		}
 	}
 
 	@Test

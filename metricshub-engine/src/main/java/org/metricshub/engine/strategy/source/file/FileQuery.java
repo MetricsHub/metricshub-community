@@ -1,10 +1,10 @@
-package org.metricshub.extension.win;
+package org.metricshub.engine.strategy.source.file;
 
 /*-
  * ╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲
- * MetricsHub Win Extension Common
+ * MetricsHub Engine
  * ჻჻჻჻჻჻
- * Copyright 2023 - 2025 MetricsHub
+ * Copyright 2023 - 2026 MetricsHub
  * ჻჻჻჻჻჻
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU Affero General Public License as published by
@@ -21,22 +21,16 @@ package org.metricshub.extension.win;
  * ╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱
  */
 
-import java.util.Set;
-import org.metricshub.engine.common.exception.ClientException;
 import org.metricshub.engine.common.helpers.FileHelper.PathPattern;
-import org.metricshub.engine.connector.model.common.FileOperations;
 
 /**
- * {@link FileOperations} on a remote Windows host, plus the resolution of a file source's path
- * patterns. One instance serves a whole file source poll and is closed at its end.
+ * What {@link FileTransport#list} looks for: the regular files that match a path pattern.
+ *
+ * @param pattern       The path pattern; <code>*</code> and <code>?</code> match within one segment
+ * @param recursive     Whether the last segment is matched in the directories below too, without descending into
+ *                      links, junctions or reparse points
+ * @param maxDepth      With <code>recursive</code>, the depth of the deepest file, 1 being the files of the directory
+ *                      the last segment is matched in
+ * @param modifiedSince Only the files modified at or after this time, in seconds since the epoch; null for all
  */
-public interface WinFileOperations extends FileOperations {
-	/**
-	 * Resolve a path pattern into the absolute paths of the files matching it on the remote host.
-	 *
-	 * @param pattern the parsed path pattern; {@code *} and {@code ?} match within a single path segment
-	 * @return the absolute paths of the matching files, empty when nothing matches
-	 * @throws ClientException when the host cannot be queried
-	 */
-	Set<String> resolve(PathPattern pattern) throws ClientException;
-}
+public record FileQuery(PathPattern pattern, boolean recursive, int maxDepth, Long modifiedSince) {}

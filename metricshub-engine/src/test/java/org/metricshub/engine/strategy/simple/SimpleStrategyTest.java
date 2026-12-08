@@ -20,17 +20,25 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.Arrays;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -42,11 +50,14 @@ import org.metricshub.engine.common.helpers.MetricsHubConstants;
 import org.metricshub.engine.configuration.HostConfiguration;
 import org.metricshub.engine.connector.model.ConnectorStore;
 import org.metricshub.engine.connector.model.common.DeviceKind;
+import org.metricshub.engine.extension.IFileTransportExtension;
+import org.metricshub.engine.strategy.source.file.FileTransport;
+import org.metricshub.engine.strategy.source.file.ReadResult;
 import org.metricshub.engine.connector.model.identity.criterion.SnmpGetCriterion;
 import org.metricshub.engine.connector.model.identity.criterion.SnmpGetNextCriterion;
 import org.metricshub.engine.connector.model.monitor.SimpleMonitorJob;
 import org.metricshub.engine.connector.model.monitor.task.source.EventLogSource;
-import org.metricshub.engine.connector.model.monitor.task.source.FileSource;
+import org.metricshub.engine.connector.model.monitor.task.source.ReadFileSource;
 import org.metricshub.engine.connector.model.monitor.task.source.SnmpGetSource;
 import org.metricshub.engine.connector.model.monitor.task.source.SnmpTableSource;
 import org.metricshub.engine.connector.model.monitor.task.source.Source;
@@ -68,7 +79,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 @ExtendWith(MockitoExtension.class)
 class SimpleStrategyTest {
 
-	@Mock
+	@Mock(extraInterfaces = IFileTransportExtension.class)
 	private IProtocolExtension protocolExtensionMock;
 
 	private static final Path YAML_TEST_PATH = Paths.get("src", "test", "resources", "test-files", "strategy", "simple");
@@ -565,7 +576,7 @@ class SimpleStrategyTest {
 			.get("no_attributes");
 		noAttributesJob.getSimple().getMapping().setAttributes(null);
 
-		// The incremental file source of beforeAll, read by before_all_log and before_all_log_copy
+		// The incremental readFile source of beforeAll, read by before_all_log and before_all_log_copy
 		sourceResults.put("${source::beforeAll.logLines}", "new;1");
 
 		// null_source's source(2) answered during the previous run: now the extension returns null, a failure, so the
@@ -827,7 +838,7 @@ class SimpleStrategyTest {
 
 		// Lenient: the jobs of an interrupted strategy may never call the extension
 		lenient().doReturn(true).when(protocolExtensionMock).isValidConfiguration(snmpConfig);
-		lenient().doReturn(Set.of(SnmpTableSource.class, EventLogSource.class, FileSource.class))
+		lenient().doReturn(Set.of(SnmpTableSource.class, EventLogSource.class, ReadFileSource.class))
 			.when(protocolExtensionMock)
 			.getSupportedSources();
 		lenient().doAnswer(
@@ -835,6 +846,20 @@ class SimpleStrategyTest {
 				SourceResult.csvToTable(sourceResults.get(invocation.<Source>getArgument(0).getKey()), ";")
 			)
 		).when(protocolExtensionMock).processSource(any(Source.class), anyString(), any(TelemetryManager.class));
+		// The files of the host: each one contains "new;1"
+		final FileTransport fileTransport = mock(FileTransport.class);
+		lenient().doReturn(DeviceKind.LINUX).when(fileTransport).hostType();
+		try {
+			lenient().doAnswer(invocation -> {
+				final byte[] content = "new;1\n".getBytes(StandardCharsets.UTF_8);
+				final int offset = (int) Math.min(content.length, (long) invocation.getArgument(1));
+				final int end = Math.min(content.length, offset + (int) invocation.getArgument(2));
+				return Optional.of(new ReadResult(Arrays.copyOfRange(content, offset, end), content.length));
+			}).when(fileTransport).read(anyString(), anyLong(), anyInt());
+			lenient().doReturn(fileTransport).when((IFileTransportExtension) protocolExtensionMock).openFileTransport(any());
+		} catch (IOException e) {
+			throw new UncheckedIOException(e);
+		}
 
 		return TelemetryManager.builder()
 			.monitors(

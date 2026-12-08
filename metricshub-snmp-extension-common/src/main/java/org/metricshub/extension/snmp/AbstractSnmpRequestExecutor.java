@@ -83,7 +83,7 @@ public abstract class AbstractSnmpRequestExecutor {
 	/**
 	 * Messages of the plain {@link Exception} thrown by {@code SnmpClient} for an SNMPv2 noSuchObject,
 	 * noSuchInstance or endOfMibView value (Westhawk's {@code AsnObject.getRespTypeString()}): the agent answered
-	 * that there is no value. {@code (no-such-oid)} is what {@code OfflineSnmpClient} throws for an OID the recorded
+	 * that there is no value. {@code (no-such-oid)} is what the emulation client throws for an OID the recorded
 	 * walk has no value for.
 	 */
 	private static final Set<String> NO_SUCH_VALUE_TYPES = Set.of(

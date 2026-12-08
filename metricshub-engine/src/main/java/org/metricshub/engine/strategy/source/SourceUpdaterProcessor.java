@@ -36,6 +36,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.LockSupport;
 import java.util.function.BooleanSupplier;
@@ -58,7 +59,6 @@ import org.metricshub.engine.connector.model.common.IEntryConcatMethod;
 import org.metricshub.engine.connector.model.monitor.task.source.CommandLineSource;
 import org.metricshub.engine.connector.model.monitor.task.source.CopySource;
 import org.metricshub.engine.connector.model.monitor.task.source.EventLogSource;
-import org.metricshub.engine.connector.model.monitor.task.source.FileSource;
 import org.metricshub.engine.connector.model.monitor.task.source.HttpSource;
 import org.metricshub.engine.connector.model.monitor.task.source.InternalDbQuerySource;
 import org.metricshub.engine.connector.model.monitor.task.source.IpmiRawSource;
@@ -66,6 +66,8 @@ import org.metricshub.engine.connector.model.monitor.task.source.IpmiSelSource;
 import org.metricshub.engine.connector.model.monitor.task.source.IpmiSource;
 import org.metricshub.engine.connector.model.monitor.task.source.JawkSource;
 import org.metricshub.engine.connector.model.monitor.task.source.JmxSource;
+import org.metricshub.engine.connector.model.monitor.task.source.ListFilesSource;
+import org.metricshub.engine.connector.model.monitor.task.source.ReadFileSource;
 import org.metricshub.engine.connector.model.monitor.task.source.SnmpGetSource;
 import org.metricshub.engine.connector.model.monitor.task.source.SnmpTableSource;
 import org.metricshub.engine.connector.model.monitor.task.source.Source;
@@ -139,8 +141,13 @@ public class SourceUpdaterProcessor implements ISourceProcessor {
 	}
 
 	@Override
-	public SourceResult process(FileSource fileSource) {
-		return processSource(fileSource.copy());
+	public SourceResult process(final ListFilesSource listFilesSource) {
+		return processSource(listFilesSource.copy());
+	}
+
+	@Override
+	public SourceResult process(final ReadFileSource readFileSource) {
+		return processSource(readFileSource.copy());
 	}
 
 	@Override
@@ -745,6 +752,10 @@ public class SourceUpdaterProcessor implements ISourceProcessor {
 		} finally {
 			if (pool != null) {
 				pool.shutdownNow();
+				// The interrupted entries end before the source returns, so that what they store (the cursor of a log) is
+				// in the snapshot that a cancelled job rolls back
+				// ponytail: 5 s bound, an entry stuck in a call that ignores interrupts may still store after it
+				ThreadHelper.awaitTermination(pool, TimeUnit.SECONDS.toNanos(5));
 			}
 		}
 
@@ -838,7 +849,8 @@ public class SourceUpdaterProcessor implements ISourceProcessor {
 			if (currentResult.getContentType() == ContentType.TEXT) {
 				final String text = sourceResultToConcat.asText();
 				if (!text.isBlank()) {
-					joinStringValue(currentResult, text, "\n");
+					// One line feed between two entries: none after an entry that ends with one already (a file)
+					joinStringValue(currentResult, text, currentResult.getText().endsWith("\n") ? EMPTY : "\n");
 				}
 			} else {
 				final List<List<String>> rows = currentResult.getTable();
