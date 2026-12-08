@@ -386,8 +386,9 @@ public abstract class AbstractAllAtOnceStrategy extends AbstractStrategy {
 	/**
 	 * Whether the monitors of the given task come from an unreliable source: one of the task's sources, or a source
 	 * reached, directly or not, through the mapping source and the source references (another job, beforeAll), that is
-	 * incremental or did not answer the last time it ran. eventLog and file (LOG mode) sources only return the entries
-	 * added since the previous poll, and a source that did not answer may have dropped rows of a union or a join: in
+	 * incremental or did not answer the last time it ran. eventLog, ipmiSel and readFile (log: true)
+	 * sources only return the entries added since the previous poll, and a source that did not answer may have dropped
+	 * rows of a union or a join: in
 	 * both cases a missing row does not mean a missing entity.
 	 *
 	 * @param connector            The connector defining the task
@@ -412,7 +413,7 @@ public abstract class AbstractAllAtOnceStrategy extends AbstractStrategy {
 			if (!visited.add(source)) {
 				continue;
 			}
-			if (isIncremental(source) || unansweredSourceKeys.contains(source.getKey())) {
+			if (source.isIncremental() || unansweredSourceKeys.contains(source.getKey())) {
 				return true;
 			}
 			source.getReferences().forEach(reference -> addReferencedSources(reference, sourcesByKey, pending));

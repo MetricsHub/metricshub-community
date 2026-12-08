@@ -27,6 +27,7 @@ import com.fasterxml.jackson.databind.MapperFeature;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
+import java.io.IOException;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -39,24 +40,27 @@ import org.metricshub.engine.connector.model.common.DeviceKind;
 import org.metricshub.engine.connector.model.identity.criterion.CommandLineCriterion;
 import org.metricshub.engine.connector.model.identity.criterion.Criterion;
 import org.metricshub.engine.connector.model.monitor.task.source.CommandLineSource;
-import org.metricshub.engine.connector.model.monitor.task.source.FileSource;
+import org.metricshub.engine.connector.model.monitor.task.source.ListFilesSource;
+import org.metricshub.engine.connector.model.monitor.task.source.ReadFileSource;
 import org.metricshub.engine.connector.model.monitor.task.source.Source;
+import org.metricshub.engine.extension.IFileTransportExtension;
 import org.metricshub.engine.extension.IProtocolExtension;
 import org.metricshub.engine.strategy.detection.CriterionTestResult;
 import org.metricshub.engine.strategy.source.SourceResult;
+import org.metricshub.engine.strategy.source.file.FileTransport;
 import org.metricshub.engine.telemetry.RequestStats;
 import org.metricshub.engine.telemetry.TelemetryManager;
 import org.metricshub.engine.tool.ToolDefinition;
 import org.metricshub.engine.tool.ToolResult;
 import org.metricshub.engine.tool.ToolText;
-import org.metricshub.extension.oscommand.file.FileSourceProcessor;
+import org.metricshub.extension.oscommand.file.SftpFileTransport;
 
 /**
  * Provides an extension to handle SSH and OS command-based protocols for device monitoring. This extension
  * supports configuration validation, source and criterion processing, and protocol health checks.
  */
 @Slf4j
-public class OsCommandExtension implements IProtocolExtension {
+public class OsCommandExtension implements IProtocolExtension, IFileTransportExtension {
 
 	/**
 	 * Supported configuration types
@@ -115,14 +119,14 @@ public class OsCommandExtension implements IProtocolExtension {
 
 	@Override
 	public Set<Class<? extends Source>> getSupportedSources() {
-		return Set.of(CommandLineSource.class, FileSource.class);
+		return Set.of(CommandLineSource.class, ListFilesSource.class, ReadFileSource.class);
 	}
 
 	@Override
 	public Map<Class<? extends IConfiguration>, Set<Class<? extends Source>>> getConfigurationToSourceMapping() {
 		return Map.ofEntries(
-			Map.entry(SshConfiguration.class, Set.of(CommandLineSource.class, FileSource.class)),
-			Map.entry(OsCommandConfiguration.class, Set.of(CommandLineSource.class, FileSource.class))
+			Map.entry(SshConfiguration.class, Set.of(CommandLineSource.class, ListFilesSource.class, ReadFileSource.class)),
+			Map.entry(OsCommandConfiguration.class, Set.of(CommandLineSource.class))
 		);
 	}
 
@@ -180,12 +184,21 @@ public class OsCommandExtension implements IProtocolExtension {
 		return Optional.of(UP.equals(sshResult));
 	}
 
+	/**
+	 * Opens the files of the host over SFTP: one SSH connection, which the engine closes.
+	 */
+	@Override
+	public FileTransport openFileTransport(final TelemetryManager telemetryManager) throws IOException {
+		return SftpFileTransport.open(
+			OsCommandRequestExecutor.createSshClientInstance(telemetryManager.getHostname(List.of(SshConfiguration.class))),
+			telemetryManager
+		);
+	}
+
 	@Override
 	public SourceResult processSource(Source source, String connectorId, TelemetryManager telemetryManager) {
 		if (source instanceof CommandLineSource commandLineSource) {
 			return new CommandLineSourceProcessor(osCommandService).process(commandLineSource, connectorId, telemetryManager);
-		} else if (source instanceof FileSource fileSource) {
-			return new FileSourceProcessor().process(fileSource, connectorId, telemetryManager);
 		}
 		throw new IllegalArgumentException(
 			String.format(

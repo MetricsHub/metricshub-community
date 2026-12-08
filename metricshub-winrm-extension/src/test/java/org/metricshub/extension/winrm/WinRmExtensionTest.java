@@ -3,6 +3,7 @@ package org.metricshub.extension.winrm;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.metricshub.engine.common.helpers.KnownMonitorType.HOST;
@@ -16,7 +17,10 @@ import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doCallRealMethod;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.IntNode;
@@ -50,7 +54,8 @@ import org.metricshub.engine.connector.model.identity.criterion.WbemCriterion;
 import org.metricshub.engine.connector.model.identity.criterion.WmiCriterion;
 import org.metricshub.engine.connector.model.monitor.task.source.CommandLineSource;
 import org.metricshub.engine.connector.model.monitor.task.source.EventLogSource;
-import org.metricshub.engine.connector.model.monitor.task.source.FileSource;
+import org.metricshub.engine.connector.model.monitor.task.source.ListFilesSource;
+import org.metricshub.engine.connector.model.monitor.task.source.ReadFileSource;
 import org.metricshub.engine.connector.model.monitor.task.source.WbemSource;
 import org.metricshub.engine.connector.model.monitor.task.source.WmiSource;
 import org.metricshub.engine.strategy.detection.CriterionTestResult;
@@ -62,6 +67,7 @@ import org.metricshub.engine.telemetry.TelemetryManager;
 import org.metricshub.engine.tool.ToolTable;
 import org.metricshub.extension.win.WinCommandService;
 import org.metricshub.extension.win.detection.WmiDetectionService;
+import org.metricshub.winrm.WinRMClient;
 import org.metricshub.winrm.exceptions.WqlQuerySyntaxException;
 import org.metricshub.winrm.service.client.auth.AuthenticationEnum;
 import org.mockito.InjectMocks;
@@ -246,7 +252,13 @@ class WinRmExtensionTest {
 	@Test
 	void testGetSupportedSources() {
 		assertEquals(
-			Set.of(CommandLineSource.class, WmiSource.class, EventLogSource.class, FileSource.class),
+			Set.of(
+				CommandLineSource.class,
+				WmiSource.class,
+				EventLogSource.class,
+				ListFilesSource.class,
+				ReadFileSource.class
+			),
 			winRmExtension.getSupportedSources()
 		);
 	}
@@ -262,7 +274,10 @@ class WinRmExtensionTest {
 	@Test
 	void testGetConfigurationToSourceMapping() {
 		assertEquals(
-			Map.of(WinRmConfiguration.class, Set.of(WmiSource.class, EventLogSource.class, FileSource.class)),
+			Map.of(
+				WinRmConfiguration.class,
+				Set.of(WmiSource.class, EventLogSource.class, ListFilesSource.class, ReadFileSource.class)
+			),
 			winRmExtension.getConfigurationToSourceMapping()
 		);
 	}
@@ -444,6 +459,17 @@ class WinRmExtensionTest {
 				winRmExtension.processSource(wmiSource, CONNECTOR_ID, telemetryManager)
 			);
 		}
+	}
+
+	@Test
+	void testOpenFileTransport() throws Exception {
+		initWinRm();
+		final WinRmFileTransport transport = new WinRmFileTransport(mock(WinRMClient.class), HOST_NAME, null);
+		doReturn(transport).when(winRmRequestExecutorMock)
+			.openFileTransport(eq(HOST_NAME), any(WinRmConfiguration.class), any());
+
+		assertSame(transport, winRmExtension.openFileTransport(telemetryManager));
+		assertEquals(DeviceKind.WINDOWS, transport.hostType());
 	}
 
 	@Test

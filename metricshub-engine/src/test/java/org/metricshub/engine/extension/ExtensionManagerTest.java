@@ -2,20 +2,39 @@ package org.metricshub.engine.extension;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.withSettings;
 
+import java.io.IOException;
+import java.net.URL;
+import java.net.URLClassLoader;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.ServiceConfigurationError;
+import java.util.Set;
 import java.util.TreeMap;
 import org.junit.jupiter.api.Test;
+import org.metricshub.engine.configuration.HostConfiguration;
+import org.metricshub.engine.configuration.IConfiguration;
 import org.metricshub.engine.connector.model.RawConnector;
 import org.metricshub.engine.connector.model.RawConnectorStore;
+import org.metricshub.engine.connector.model.common.DeviceKind;
+import org.metricshub.engine.connector.model.monitor.task.source.ReadFileSource;
+import org.metricshub.engine.strategy.source.file.FileEntry;
+import org.metricshub.engine.strategy.source.file.FileQuery;
+import org.metricshub.engine.strategy.source.file.FileTransport;
+import org.metricshub.engine.strategy.source.file.ReadResult;
+import org.metricshub.engine.telemetry.TelemetryManager;
 import org.mockito.InOrder;
 
 class ExtensionManagerTest {
@@ -191,5 +210,78 @@ class ExtensionManagerTest {
 		final InOrder order = inOrder(dependency, dependent);
 		order.verify(dependent).onShutdown();
 		order.verify(dependency).onShutdown();
+	}
+
+	/**
+	 * A mock extension for the <code>readFile</code> source, valid for any configuration.
+	 */
+	private static IProtocolExtension readFileExtension(final Class<?>... extraInterfaces) {
+		final IProtocolExtension extension = extraInterfaces.length == 0
+			? mock(IProtocolExtension.class)
+			: mock(IProtocolExtension.class, withSettings().extraInterfaces(extraInterfaces));
+		when(extension.getIdentifier()).thenReturn("files");
+		when(extension.isValidConfiguration(any())).thenReturn(true);
+		when(extension.getSupportedSources()).thenReturn(Set.of(ReadFileSource.class));
+		return extension;
+	}
+
+	@Test
+	void testOpenFileTransportRunsTheTransportUnderTheClassLoaderOfItsExtension() throws IOException {
+		final ClassLoader[] contextClassLoader = new ClassLoader[1];
+		final FileTransport transport = new FileTransport() {
+			@Override
+			public DeviceKind hostType() {
+				contextClassLoader[0] = Thread.currentThread().getContextClassLoader();
+				return DeviceKind.LINUX;
+			}
+
+			@Override
+			public List<FileEntry> list(final FileQuery query) {
+				return List.of();
+			}
+
+			@Override
+			public Optional<ReadResult> read(final String path, final long offset, final int length) {
+				return Optional.empty();
+			}
+		};
+		final IProtocolExtension extension = readFileExtension(IFileTransportExtension.class);
+		when(((IFileTransportExtension) extension).openFileTransport(any())).thenReturn(transport);
+		final TelemetryManager telemetryManager = TelemetryManager.builder()
+			.hostConfiguration(
+				HostConfiguration.builder()
+					.hostname("host")
+					.configurations(Map.of(IConfiguration.class, mock(IConfiguration.class)))
+					.build()
+			)
+			.build();
+		final ReadFileSource source = new ReadFileSource();
+
+		final FileTransport opened = ExtensionManager.builder()
+			.withProtocolExtensions(List.of(extension))
+			.build()
+			.openFileTransport(source, telemetryManager)
+			.orElseThrow();
+
+		// Called later, from another context class loader: the call runs under the class loader of the transport
+		final Thread thread = Thread.currentThread();
+		final ClassLoader previous = thread.getContextClassLoader();
+		try (URLClassLoader other = new URLClassLoader(new URL[0], null)) {
+			thread.setContextClassLoader(other);
+			assertEquals(DeviceKind.LINUX, opened.hostType());
+			assertSame(other, thread.getContextClassLoader());
+		} finally {
+			thread.setContextClassLoader(previous);
+		}
+		assertSame(transport.getClass().getClassLoader(), contextClassLoader[0]);
+
+		// An extension that does not give access to the files of the host
+		assertTrue(
+			ExtensionManager.builder()
+				.withProtocolExtensions(List.of(readFileExtension()))
+				.build()
+				.openFileTransport(source, telemetryManager)
+				.isEmpty()
+		);
 	}
 }

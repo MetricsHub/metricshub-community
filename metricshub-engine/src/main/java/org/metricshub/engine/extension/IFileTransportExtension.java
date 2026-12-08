@@ -1,4 +1,4 @@
-package org.metricshub.engine.strategy.source;
+package org.metricshub.engine.extension;
 
 /*-
  * ╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲
@@ -21,27 +21,22 @@ package org.metricshub.engine.strategy.source;
  * ╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱
  */
 
-import lombok.Builder;
-import lombok.Data;
+import java.io.IOException;
+import org.metricshub.engine.strategy.source.file.FileTransport;
+import org.metricshub.engine.telemetry.TelemetryManager;
 
 /**
- * Result of processing a single file in LOG mode for a file source.
- * Used to return the newly read content, the updated read position (cursor), and the remaining
- * size quota for the current polling cycle.
+ * An extension that gives access to the files of a host, for the <code>listFiles</code> and <code>readFile</code>
+ * sources. The engine opens one transport per source, shared by its <code>executeForEachEntryOf</code> entries, and
+ * runs the sources itself.
  */
-@Data
-@Builder
-public class FileSourceProcessingResult {
-
-	/** The content read from the file since the last cursor position. May be null if no new content was read. */
-	String content;
-
-	/** The new cursor position (byte offset) after this read. Used to track the next read start for this file. */
-	long cursor;
-
+public interface IFileTransportExtension {
 	/**
-	 * The remaining size limit (in bytes) for this polling cycle after this read.
-	 * When the file source uses unlimited size per poll, this stays {@code -1}.
+	 * Opens the file access of the host.
+	 *
+	 * @param telemetryManager The telemetry manager, which gives the host and its configuration
+	 * @return The transport, which the caller closes
+	 * @throws IOException When the host cannot be reached or refuses the credentials
 	 */
-	long remainingSize;
+	FileTransport openFileTransport(TelemetryManager telemetryManager) throws IOException;
 }

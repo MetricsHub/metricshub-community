@@ -1,10 +1,10 @@
-package org.metricshub.engine.strategy;
+package org.metricshub.engine.strategy.source.file;
 
 /*-
  * ╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲
  * MetricsHub Engine
  * ჻჻჻჻჻჻
- * Copyright 2023 - 2025 MetricsHub
+ * Copyright 2023 - 2026 MetricsHub
  * ჻჻჻჻჻჻
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU Affero General Public License as published by
@@ -21,30 +21,10 @@ package org.metricshub.engine.strategy;
  * ╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱
  */
 
-import org.metricshub.engine.strategy.source.SourceResult;
-
-/**
- * Proxy that formats a {@link SourceResult} for logging.
- * Allows source-type-specific handling (e.g. FileSource: summary only; others: full table).
- */
-public interface SourceResultLoggingProxy {
-	/**
-	 * Produces the log message for this source table result.
-	 *
-	 * @param operationTag       e.g. "source" or "compute"
-	 * @param executionClassName e.g. "FileSource"
-	 * @param executionKey       source or compute key
-	 * @param connectorId        connector identifier
-	 * @param sourceResult        the result (may be large for file sources)
-	 * @param hostname           hostname
-	 * @return the message to log (never null)
-	 */
-	String formatForLog(
-		String operationTag,
-		String executionClassName,
-		String executionKey,
-		String connectorId,
-		SourceResult sourceResult,
-		String hostname
-	);
-}
+		/**
+		 * The bytes read by {@link FileTransport#read}.
+		 *
+		 * @param bytes The bytes read, fewer than requested at the end of the file
+		 * @param size  The size of the file when it was opened, in bytes (0 for procfs, read up to the requested length)
+		 */
+public record ReadResult(byte[] bytes, long size) {}

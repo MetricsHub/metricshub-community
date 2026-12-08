@@ -24,7 +24,6 @@ package org.metricshub.engine.strategy.source;
 import org.metricshub.engine.connector.model.monitor.task.source.CommandLineSource;
 import org.metricshub.engine.connector.model.monitor.task.source.CopySource;
 import org.metricshub.engine.connector.model.monitor.task.source.EventLogSource;
-import org.metricshub.engine.connector.model.monitor.task.source.FileSource;
 import org.metricshub.engine.connector.model.monitor.task.source.HttpSource;
 import org.metricshub.engine.connector.model.monitor.task.source.InternalDbQuerySource;
 import org.metricshub.engine.connector.model.monitor.task.source.IpmiRawSource;
@@ -32,6 +31,8 @@ import org.metricshub.engine.connector.model.monitor.task.source.IpmiSelSource;
 import org.metricshub.engine.connector.model.monitor.task.source.IpmiSource;
 import org.metricshub.engine.connector.model.monitor.task.source.JawkSource;
 import org.metricshub.engine.connector.model.monitor.task.source.JmxSource;
+import org.metricshub.engine.connector.model.monitor.task.source.ListFilesSource;
+import org.metricshub.engine.connector.model.monitor.task.source.ReadFileSource;
 import org.metricshub.engine.connector.model.monitor.task.source.SnmpGetSource;
 import org.metricshub.engine.connector.model.monitor.task.source.SnmpTableSource;
 import org.metricshub.engine.connector.model.monitor.task.source.SqlSource;
@@ -199,10 +200,18 @@ public interface ISourceProcessor {
 	SourceResult process(EventLogSource eventLogSource);
 
 	/**
-	 * Processes a FileSource and returns a SourceResult.
+	 * Processes a ListFilesSource and returns a SourceResult.
 	 *
-	 * @param fileSource The FileSource to process.
+	 * @param listFilesSource The ListFilesSource to process.
 	 * @return The SourceResult.
 	 */
-	SourceResult process(FileSource fileSource);
+	SourceResult process(ListFilesSource listFilesSource);
+
+	/**
+	 * Processes a ReadFileSource and returns a SourceResult.
+	 *
+	 * @param readFileSource The ReadFileSource to process.
+	 * @return The SourceResult.
+	 */
+	SourceResult process(ReadFileSource readFileSource);
 }
