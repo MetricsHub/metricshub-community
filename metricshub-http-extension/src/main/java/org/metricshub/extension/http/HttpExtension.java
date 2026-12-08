@@ -128,13 +128,19 @@ public class HttpExtension implements IProtocolExtension, IHttpRequestExtension 
 		log.info("Hostname {} - Performing {} protocol health check.", hostname, getIdentifier());
 		log.info("Hostname {} - Checking HTTP protocol status. Sending GET request to '/'.", hostname);
 
+		// Any HTTP answer, 401 included, means that the host is up: the check sends no credentials, so that a wrong
+		// password never adds refused logins on the device, which may lock the account
+		final HttpConfiguration anonymousConfiguration = (HttpConfiguration) httpConfiguration.copy();
+		anonymousConfiguration.setUsername(null);
+		anonymousConfiguration.setPassword(null);
+
 		// Execute HTTP test request
 		try {
 			// Create an Http request
 			final HttpRequest request = HttpRequest.builder()
 				.hostname(hostname)
 				.path("/")
-				.httpConfiguration(httpConfiguration)
+				.httpConfiguration(anonymousConfiguration)
 				.resultContent(ResultContent.ALL)
 				.build();
 

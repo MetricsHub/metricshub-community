@@ -38,6 +38,7 @@ import org.metricshub.engine.strategy.source.SourceResult;
 import org.metricshub.engine.telemetry.Monitor;
 import org.metricshub.engine.telemetry.TelemetryManager;
 import org.metricshub.extension.http.utils.HttpRequest;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -123,6 +124,29 @@ class HttpExtensionTest {
 
 		// Assert the result
 		assertTrue(result.get());
+	}
+
+	@Test
+	void testCheckProtocolSendsNoCredentials() {
+		initHttp();
+		final HttpConfiguration httpConfiguration = (HttpConfiguration) telemetryManager.getHostConfiguration()
+			.getConfigurations()
+			.get(HttpConfiguration.class);
+		httpConfiguration.setUsername("user");
+		httpConfiguration.setPassword("pass".toCharArray());
+
+		final ArgumentCaptor<HttpRequest> request = ArgumentCaptor.forClass(HttpRequest.class);
+		doReturn("success").when(httpRequestExecutorMock).executeHttp(request.capture(), anyBoolean(), any());
+
+		assertTrue(httpExtension.checkProtocol(telemetryManager).get());
+
+		final HttpConfiguration sent = request.getValue().getHttpConfiguration();
+		assertNull(sent.getUsername());
+		assertNull(sent.getPassword());
+		assertEquals(HOST_NAME, sent.getHostname());
+		// The resource configuration keeps its credentials, for the connector requests
+		assertEquals("user", httpConfiguration.getUsername());
+		assertEquals("pass", String.valueOf(httpConfiguration.getPassword()));
 	}
 
 	@Test
