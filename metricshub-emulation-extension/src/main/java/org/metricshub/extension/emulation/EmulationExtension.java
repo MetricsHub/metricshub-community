@@ -219,8 +219,8 @@ public class EmulationExtension implements IProtocolExtension, IHttpRequestExten
 	/**
 	 * Cache of SNMP executors keyed by emulation input directory.
 	 *
-	 * <p>Each executor internally creates {@code OfflineSnmpClient} instances from walk files; reusing executors
-	 * avoids repeatedly reparsing the same directory across source and criterion processing.</p>
+	 * <p>Each executor reads the walk files of its directory once; reusing executors avoids reparsing the same
+	 * directory across source and criterion processing.</p>
 	 */
 	private final Map<String, EmulationSnmpRequestExecutor> snmpRequestExecutorsByDirectory = new ConcurrentHashMap<>();
 
