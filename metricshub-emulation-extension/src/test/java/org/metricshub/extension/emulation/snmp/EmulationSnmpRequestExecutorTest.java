@@ -163,6 +163,34 @@ class EmulationSnmpRequestExecutorTest {
 		assertEquals("1", executor.executeSNMPGet("1.3.6.1.2.1.2.2.1.1.1", SNMP_CONFIG, HOSTNAME, false, null));
 	}
 
+	// ---- Padded and empty values ----
+
+	@Test
+	void testPaddedAndEmptyValues(@TempDir Path tempDir) throws Exception {
+		writeWalkFile(tempDir, "device.walk", """
+			1.3.6.1.4.1.343.1.1.1\tASN_OCTET_STR\tIntel            \n\
+			1.3.6.1.4.1.343.1.1.2\tASN_OCTET_STR\t\n\
+			1.3.6.1.4.1.343.1.2.1\tASN_OCTET_STR\tXeon CPU      \n\
+			1.3.6.1.4.1.343.1.2.2\tASN_OCTET_STR\tAtom CPU\n\
+			""");
+		final EmulationSnmpRequestExecutor executor = new EmulationSnmpRequestExecutor(tempDir.toString());
+
+		// A padded value loses its trailing spaces, a present but empty value is an empty string (not missing)
+		assertEquals("Intel", executor.executeSNMPGet("1.3.6.1.4.1.343.1.1.1", SNMP_CONFIG, HOSTNAME, false, null));
+		assertEquals("", executor.executeSNMPGet("1.3.6.1.4.1.343.1.1.2", SNMP_CONFIG, HOSTNAME, false, null));
+		assertEquals(
+			List.of(List.of("1", "Intel", "Xeon CPU"), List.of("2", "", "Atom CPU")),
+			executor.executeSNMPTable(
+				"1.3.6.1.4.1.343.1",
+				new String[] { "ID", "1", "2" },
+				SNMP_CONFIG,
+				HOSTNAME,
+				false,
+				null
+			)
+		);
+	}
+
 	// ---- Missing SNMP directory ----
 
 	@Test

@@ -36,8 +36,8 @@ import org.metricshub.snmp.client.ISnmpClient;
 
 /**
  * An {@link ISnmpClient} that answers from the {@code .walk} files of a directory, read once when it is created.
- * Each line of a walk file is {@code OID<TAB>TYPE<TAB>VALUE}, where the value may be empty. The client is read-only after its creation, so one
- * instance serves concurrent requests.
+ * Each line of a walk file is {@code OID<TAB>TYPE<TAB>VALUE}, where the value may be empty. The client is read-only
+ * after its creation, so one instance serves concurrent requests.
  */
 public final class EmulationSnmpClient implements ISnmpClient {
 
@@ -71,10 +71,11 @@ public final class EmulationSnmpClient implements ISnmpClient {
 				try (BufferedReader reader = Files.newBufferedReader(walkFile, StandardCharsets.UTF_8)) {
 					String line;
 					while ((line = reader.readLine()) != null) {
-						// The value is kept as is: it may be empty or end with spaces
+						// Split before trimming, so that an empty value keeps its record. The value loses its trailing
+						// spaces, as in the replays recorded with snmp-java's OfflineSnmpClient
 						final String[] parts = line.split("\t", 3);
 						if (parts.length == 3) {
-							oidValues.put(stripDot(parts[0].trim()), new SnmpValue(parts[1].trim(), parts[2]));
+							oidValues.put(stripDot(parts[0].trim()), new SnmpValue(parts[1].trim(), parts[2].stripTrailing()));
 						}
 					}
 				}
