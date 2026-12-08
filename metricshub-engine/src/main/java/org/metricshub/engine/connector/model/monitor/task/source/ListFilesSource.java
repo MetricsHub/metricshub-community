@@ -44,8 +44,6 @@ import org.metricshub.engine.connector.deserializer.custom.LinkedHashSetDeserial
 import org.metricshub.engine.connector.model.common.ExecuteForEachEntryOf;
 import org.metricshub.engine.connector.model.monitor.task.source.compute.Compute;
 import org.metricshub.engine.deserialization.TimeDeserializer;
-import org.metricshub.engine.strategy.source.ISourceProcessor;
-import org.metricshub.engine.strategy.source.SourceResult;
 
 /**
  * A source that lists the regular files matching path patterns, one row per file, sorted by path: path, name, size,
@@ -153,10 +151,5 @@ public class ListFilesSource extends Source {
 		addNonNull(stringJoiner, "- maxDepth=", maxDepth);
 		addNonNull(stringJoiner, "- modifiedSince=", modifiedSince);
 		return stringJoiner.toString();
-	}
-
-	@Override
-	public SourceResult accept(final ISourceProcessor sourceProcessor) {
-		return sourceProcessor.process(this);
 	}
 }

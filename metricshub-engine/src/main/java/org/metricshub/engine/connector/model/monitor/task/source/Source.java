@@ -49,8 +49,6 @@ import org.metricshub.engine.connector.model.common.ExecuteForEachEntryOf;
 import org.metricshub.engine.connector.model.common.IEntryConcatMethod;
 import org.metricshub.engine.connector.model.monitor.task.source.compute.Compute;
 import org.metricshub.engine.connector.parser.SourceKeyProcessor;
-import org.metricshub.engine.strategy.source.ISourceProcessor;
-import org.metricshub.engine.strategy.source.SourceResult;
 
 /**
  * An abstract class representing a data source in the MetricsHub engine.
@@ -220,14 +218,6 @@ public abstract class Source implements Serializable {
 	 * @param updater The updater function to modify the source.
 	 */
 	public abstract void update(UnaryOperator<String> updater);
-
-	/**
-	 * Accepts a source processor to perform processing on the source.
-	 *
-	 * @param sourceProcessor The source processor to accept.
-	 * @return A SourceResult representing the processed source.
-	 */
-	public abstract SourceResult accept(ISourceProcessor sourceProcessor);
 
 	@Override
 	public String toString() {

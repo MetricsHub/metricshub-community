@@ -865,15 +865,14 @@ public abstract class AbstractStrategy implements IStrategy {
 		) {
 			final Supplier<SourceResult> executable = () -> {
 				beginPollTime(connectorId, source);
-				return source.accept(
-					SourceUpdaterProcessor.builder()
-						.connectorId(connectorId)
-						.sourceProcessor(sourceProcessor)
-						.telemetryManager(telemetryManager)
-						.attributes(attributes)
-						.extensionManager(extensionManager)
-						.build()
-				);
+				return SourceUpdaterProcessor.builder()
+					.connectorId(connectorId)
+					.sourceProcessor(sourceProcessor)
+					.telemetryManager(telemetryManager)
+					.attributes(attributes)
+					.extensionManager(extensionManager)
+					.build()
+					.process(source);
 			};
 
 			// Process the source to get a source table

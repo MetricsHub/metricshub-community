@@ -289,7 +289,7 @@ public class MetricsHubExtensionForJawk extends AbstractExtension {
 	 * @throws IllegalStateException when the request failed and its <code>continueOnFailure</code> is not set
 	 */
 	public String executeSource(final Source source) {
-		final SourceResult sourceResult = source.accept(sourceProcessor);
+		final SourceResult sourceResult = sourceProcessor.process(source);
 
 		if (sourceResult != null && sourceResult.isFailed() && !source.isContinueOnFailure()) {
 			throw new IllegalStateException(sourceResult.getError());

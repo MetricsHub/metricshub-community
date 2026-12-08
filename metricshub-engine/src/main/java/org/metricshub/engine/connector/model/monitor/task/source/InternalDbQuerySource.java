@@ -45,8 +45,6 @@ import org.metricshub.engine.connector.deserializer.custom.SqlTableDeserializer;
 import org.metricshub.engine.connector.model.common.ExecuteForEachEntryOf;
 import org.metricshub.engine.connector.model.common.SqlTable;
 import org.metricshub.engine.connector.model.monitor.task.source.compute.Compute;
-import org.metricshub.engine.strategy.source.ISourceProcessor;
-import org.metricshub.engine.strategy.source.SourceResult;
 
 /**
  * Represents a source that performs a SQL operation.
@@ -139,10 +137,5 @@ public class InternalDbQuerySource extends Source {
 		addNonNull(stringJoiner, "- query=", query);
 
 		return stringJoiner.toString();
-	}
-
-	@Override
-	public SourceResult accept(final ISourceProcessor sourceProcessor) {
-		return sourceProcessor.process(this);
 	}
 }

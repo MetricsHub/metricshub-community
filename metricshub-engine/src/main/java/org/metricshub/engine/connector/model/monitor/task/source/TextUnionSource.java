@@ -42,8 +42,6 @@ import org.metricshub.engine.connector.deserializer.custom.TextsDeserializer;
 import org.metricshub.engine.connector.model.common.ContentType;
 import org.metricshub.engine.connector.model.common.ExecuteForEachEntryOf;
 import org.metricshub.engine.connector.model.monitor.task.source.compute.Compute;
-import org.metricshub.engine.strategy.source.ISourceProcessor;
-import org.metricshub.engine.strategy.source.SourceResult;
 
 /**
  * Represents a source that concatenates the texts of other sources: each non-empty member, its CRLF converted to LF,
@@ -122,10 +120,5 @@ public class TextUnionSource extends Source {
 		addNonNull(stringJoiner, "- texts=", texts);
 
 		return stringJoiner.toString();
-	}
-
-	@Override
-	public SourceResult accept(final ISourceProcessor sourceProcessor) {
-		return sourceProcessor.process(this);
 	}
 }
