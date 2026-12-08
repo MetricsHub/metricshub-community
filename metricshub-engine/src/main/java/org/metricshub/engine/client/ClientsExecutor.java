@@ -22,8 +22,6 @@ package org.metricshub.engine.client;
  */
 
 import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.BitSet;
 import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
@@ -52,7 +50,7 @@ import org.metricshub.xflat.exceptions.XFlatException;
 @NoArgsConstructor
 public class ClientsExecutor {
 
-	private static final long JSON_2_CSV_TIMEOUT = 60; //seconds
+	private static final long JSON_2_TABLE_TIMEOUT = 60; //seconds
 
 	/**
 	 * The length from which jflat reads a JSON document as a stream of events rather than as a tree: the same rows,
@@ -62,80 +60,7 @@ public class ClientsExecutor {
 	// makes jflat fall back to the tree, slower than the tree alone at every size; upgrade: skip events for such a property
 	public static final int JSON_EVENTS_MIN_LENGTH = 64 * 1024;
 
-	private static final int PRIVATE_USE_FIRST = 0xE000;
-	private static final int PRIVATE_USE_LAST = 0xF8FF;
-
 	private TelemetryManager telemetryManager;
-
-	/**
-	 * Execute JSON to CSV operation. A document of {@link #JSON_EVENTS_MIN_LENGTH} characters or more is read as a
-	 * stream of events, a smaller one as a tree: the CSV is the same.
-	 *
-	 * @param jsonSource    The JSON source string.
-	 * @param jsonEntryKey  The JSON entry key.
-	 * @param propertyList  The list of properties.
-	 * @param separator     The separator for CSV.
-	 * @param hostname      The hostname, for logging purpose.
-	 * @return The CSV representation of the JSON.
-	 * @throws TimeoutException       If the execution times out.
-	 * @throws ExecutionException     If an execution exception occurs.
-	 * @throws InterruptedException   If the execution is interrupted.
-	 */
-	public static String executeJson2Csv(
-		String jsonSource,
-		String jsonEntryKey,
-		List<String> propertyList,
-		String separator,
-		String hostname
-	) throws InterruptedException, ExecutionException, TimeoutException {
-		LoggingHelper.trace(
-			() -> log.trace(
-				"Executing JSON to CSV conversion:\n- Json-source:\n{}\n- Json-entry-key: {}\n" + // NOSONAR
-					"- Property-list: {}\n- Separator: {}\n",
-				jsonSource,
-				jsonEntryKey,
-				propertyList,
-				separator
-			)
-		);
-
-		final Callable<String> jflatToCSV = () -> {
-			try {
-				JFlat jsonFlat = new JFlat(jsonSource, jsonSource != null && jsonSource.length() >= JSON_EVENTS_MIN_LENGTH);
-
-				jsonFlat.parse();
-
-				// Get the CSV
-				return jsonFlat.toCSV(jsonEntryKey, propertyList.toArray(new String[0]), separator).toString();
-			} catch (IllegalArgumentException e) {
-				log.error(
-					"Hostname {} - Error detected in the arguments when translating the JSON structure into CSV.",
-					hostname
-				);
-			} catch (Exception e) {
-				log.warn("Hostname {} - Error detected when running jsonFlat parsing:\n{}", hostname, jsonSource);
-				log.debug("Hostname {} - Exception detected when running jsonFlat parsing: ", hostname, e);
-			}
-
-			return null;
-		};
-
-		String result = ThreadHelper.executeLocally(jflatToCSV, JSON_2_CSV_TIMEOUT);
-
-		LoggingHelper.trace(
-			() -> log.trace(
-				"Executed JSON to CSV conversion:\n- Json-source:\n{}\n- Json-entry-key: {}\n" + // NOSONAR
-					"- Property-list: {}\n- Separator: {}\n- Result:\n{}\n",
-				jsonSource,
-				jsonEntryKey,
-				propertyList,
-				separator,
-				result
-			)
-		);
-
-		return result;
-	}
 
 	/**
 	 * Execute JSON to table operation: one row per entry, the entry identifier then one cell per property, each
@@ -156,7 +81,9 @@ public class ClientsExecutor {
 
 	/**
 	 * Execute JSON to table operation: one row per entry, the entry identifier then one cell per property, each
-	 * value kept whole (line feeds and separators included, empty cells kept).
+	 * value kept whole (line feeds and separators included, empty cells kept). A document of
+	 * {@link #JSON_EVENTS_MIN_LENGTH} characters or more is read as a stream of events, a smaller one as a tree: the
+	 * rows are the same.
 	 *
 	 * @param jsonSource    The JSON source string.
 	 * @param jsonEntryKey  The JSON entry key.
@@ -173,60 +100,49 @@ public class ClientsExecutor {
 		List<String> propertyList,
 		String hostname
 	) throws InterruptedException, ExecutionException, TimeoutException {
-		// jflat only writes text: it ends each cell with the separator and each row with a line feed. A separator
-		// that no value can hold makes the cells exact.
-		// ponytail: private-use separator because jflat can only write text; the ceiling is a document holding all
-		// 6400 private-use characters (rejected). Upgrade: a jflat method emitting the rows, then drop this split.
-		final String separator = cellSeparatorAbsentFrom(jsonSource == null ? "" : jsonSource);
-		final String csv = executeJson2Csv(jsonSource, jsonEntryKey, propertyList, separator, hostname);
-		final List<List<String>> rows = new ArrayList<>();
-		if (csv == null) {
-			return rows;
-		}
-		final int width = propertyList.size() + 1;
-		final List<String> cells = Arrays.asList(csv.split(separator, -1));
-		for (int start = 0; start + width < cells.size(); start += width) {
-			final List<String> row = new ArrayList<>(cells.subList(start, start + width));
-			if (start > 0) {
-				// The line feed ending the previous row
-				row.set(0, row.get(0).substring(1));
-			}
-			rows.add(row);
-		}
-		return rows;
-	}
+		LoggingHelper.trace(
+			() -> log.trace(
+				"Executing JSON to table conversion:\n- Json-source:\n{}\n- Json-entry-key: {}\n- Property-list: {}\n", // NOSONAR
+				jsonSource,
+				jsonEntryKey,
+				propertyList
+			)
+		);
 
-	/**
-	 * A private-use character that a JSON document cannot decode to: neither the character nor its unicode escape
-	 * appears in the document.
-	 *
-	 * @param json The JSON document
-	 * @return the character, as a string that is also a literal regular expression
-	 */
-	static String cellSeparatorAbsentFrom(final String json) {
-		// One pass: mark each private-use character found raw or as a backslash-u escape (hex in any case)
-		final BitSet present = new BitSet();
-		final int length = json.length();
-		for (int i = 0; i < length; i++) {
-			final char c = json.charAt(i);
-			if (c >= PRIVATE_USE_FIRST && c <= PRIVATE_USE_LAST) {
-				present.set(c - PRIVATE_USE_FIRST);
-			} else if (c == '\\' && i + 5 < length && (json.charAt(i + 1) == 'u' || json.charAt(i + 1) == 'U')) {
-				try {
-					final int escaped = Integer.parseInt(json, i + 2, i + 6, 16);
-					if (escaped >= PRIVATE_USE_FIRST && escaped <= PRIVATE_USE_LAST) {
-						present.set(escaped - PRIVATE_USE_FIRST);
-					}
-				} catch (NumberFormatException e) {
-					// Not an escape
-				}
+		final Callable<List<List<String>>> jflatToTable = () -> {
+			try {
+				final JFlat jsonFlat = new JFlat(
+					jsonSource,
+					jsonSource != null && jsonSource.length() >= JSON_EVENTS_MIN_LENGTH
+				);
+				jsonFlat.parse();
+				return jsonFlat.toTable(jsonEntryKey, propertyList.toArray(new String[0]));
+			} catch (IllegalArgumentException e) {
+				log.error(
+					"Hostname {} - Error detected in the arguments when translating the JSON structure into a table.",
+					hostname
+				);
+			} catch (Exception e) {
+				log.warn("Hostname {} - Error detected when running jsonFlat parsing:\n{}", hostname, jsonSource);
+				log.debug("Hostname {} - Exception detected when running jsonFlat parsing: ", hostname, e);
 			}
-		}
-		final int free = PRIVATE_USE_FIRST + present.nextClearBit(0);
-		if (free > PRIVATE_USE_LAST) {
-			throw new IllegalArgumentException("The JSON document holds every private-use character");
-		}
-		return String.valueOf((char) free);
+			return new ArrayList<>();
+		};
+
+		final List<List<String>> result = ThreadHelper.executeLocally(jflatToTable, JSON_2_TABLE_TIMEOUT);
+
+		LoggingHelper.trace(
+			() -> log.trace(
+				"Executed JSON to table conversion:\n- Json-source:\n{}\n- Json-entry-key: {}\n" + // NOSONAR
+					"- Property-list: {}\n- Result:\n{}\n",
+				jsonSource,
+				jsonEntryKey,
+				propertyList,
+				result
+			)
+		);
+
+		return result;
 	}
 
 	/**
