@@ -76,12 +76,28 @@ class EmulationSnmpClientTest {
 	}
 
 	@Test
-	void testEmptyAndSpacedValuesAreKept(@TempDir Path tempDir) throws Exception {
-		Files.writeString(tempDir.resolve("device.walk"), "1.3.6.1.1\tOctetString\t\n1.3.6.1.2\tOctetString\tend \n");
+	void testEmptyValuesAreKept(@TempDir Path tempDir) throws Exception {
+		// A present but empty value, and a value of spaces only
+		Files.writeString(tempDir.resolve("device.walk"), "1.3.6.1.1\tOctetString\t\n1.3.6.1.2\tOctetString\t   \n");
 		final EmulationSnmpClient client = new EmulationSnmpClient(tempDir);
 
 		assertEquals("", client.get("1.3.6.1.1"));
-		assertEquals("end ", client.get("1.3.6.1.2"));
-		assertEquals("1.3.6.1.1\tOctetString\t\n1.3.6.1.2\tOctetString\tend \n", client.walk("1.3.6.1"));
+		assertEquals("", client.get("1.3.6.1.2"));
+		assertEquals("1.3.6.1.1\tOctetString\t\n1.3.6.1.2\tOctetString\t\n", client.walk("1.3.6.1"));
+		assertEquals("1.3.6.1.2\tOctetString\t", client.getNext("1.3.6.1.1"));
+	}
+
+	@Test
+	void testPaddedValuesLoseTrailingSpaces(@TempDir Path tempDir) throws Exception {
+		// Fixed-width strings, as recorded from the agents (IntelBaseBrd5, DellTL2000)
+		Files.writeString(
+			tempDir.resolve("device.walk"),
+			"1.3.6.1.1\tASN_OCTET_STR\tIntel            \n1.3.6.1.2\tASN_OCTET_STR\t  Xeon \t\n"
+		);
+		final EmulationSnmpClient client = new EmulationSnmpClient(tempDir);
+
+		assertEquals("Intel", client.get("1.3.6.1.1"));
+		assertEquals("  Xeon", client.get("1.3.6.1.2"));
+		assertEquals("1.3.6.1.1\tASN_OCTET_STR\tIntel\n1.3.6.1.2\tASN_OCTET_STR\t  Xeon\n", client.walk("1.3.6.1"));
 	}
 }
