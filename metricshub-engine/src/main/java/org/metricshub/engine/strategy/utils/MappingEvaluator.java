@@ -28,9 +28,8 @@ import io.jawk.ExitException;
 import io.jawk.backend.AVM;
 import io.jawk.backend.SandboxedAVM;
 import io.jawk.ext.GawkExtension;
-import io.jawk.ext.JawkExtension;
-import io.jawk.intermediate.UninitializedObject;
 import io.jawk.jrt.AwkNumberFormatException;
+import io.jawk.jrt.InputSource;
 import io.jawk.jrt.StreamInputSource;
 import io.jawk.util.AwkSettings;
 import java.io.ByteArrayInputStream;
@@ -38,13 +37,13 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
@@ -60,6 +59,7 @@ import org.metricshub.engine.awk.TableInputSource;
 import org.metricshub.engine.awk.UtilityExtensionForJawk;
 import org.metricshub.engine.common.JobInfo;
 import org.metricshub.engine.connector.model.Connector;
+import org.metricshub.engine.connector.model.common.ContentType;
 import org.metricshub.engine.connector.model.monitor.task.Mapping;
 import org.metricshub.engine.strategy.source.SourceResult;
 import org.metricshub.engine.telemetry.Monitor;
@@ -81,11 +81,12 @@ import org.metricshub.engine.telemetry.TelemetryManager;
  * the <code>prepare</code> script, which quotes connector code. A <code>${var::}</code> value written in that code is
  * part of it: it is replaced in the text before the code is compiled.
  * <p>
- * The <code>prepare</code> script of the mapping runs once, when the evaluator is built, on the text of its input: an
- * AWK program as lenient as an awk compute, with the same functions. The global variables and the arrays it leaves
- * are the ones the values start with. A scalar it names but never sets has no value, and neither has a value that
- * names it, even to assign it: the rule goes by the name, and the script sets a default in its <code>BEGIN</code>.
- * When the script fails, nothing is to be mapped: see {@link #hasFailedPrepare()}.
+ * The <code>prepare</code> script of the mapping runs once, when the evaluator is built, on that same AVM, before any
+ * value: the values read the global variables and the arrays it leaves, as they read what an earlier value assigned.
+ * Its input is a source, read as an awk source reads it: a table row by row, a text line by line. The script has the
+ * functions of an awk compute and, as it runs on the AVM of the values, their strict numbers and their names: one of
+ * its functions cannot have the name of a connector value that a value reads. When the script fails, nothing is to be
+ * mapped: see {@link #hasFailedPrepare()}.
  */
 @Slf4j
 public class MappingEvaluator {
@@ -126,8 +127,8 @@ public class MappingEvaluator {
 	 *                        sources
 	 * @param legacyMapping   The mapping as the legacy {@link MappingProcessor} must see it: the mapping itself when it
 	 *                        has no <code>=</code> value, else a copy without them
-	 * @param awk             Whether a value is {@link Kind#EVAL}: only then does the evaluator build an AVM and make
-	 *                        each row its record
+	 * @param awk             Whether a value is {@link Kind#EVAL}: only then does the evaluator make each row the
+	 *                        record of its AVM
 	 */
 	public record Compiled(
 		Map<Section, List<Map.Entry<String, MappingExpression>>> expressions,
@@ -180,16 +181,6 @@ public class MappingEvaluator {
 
 	private static final GawkExtension GAWK = new GawkExtension();
 
-	/**
-	 * The extensions of the utility engine, which compiles the prepare scripts
-	 */
-	private static final Map<String, JawkExtension> PREPARE_EXTENSIONS = Map.of(
-		UtilityExtensionForJawk.class.getName(),
-		UtilityExtensionForJawk.INSTANCE,
-		GawkExtension.class.getName(),
-		GAWK
-	);
-
 	private final JobInfo jobInfo;
 	private final Mapping legacyMapping;
 	private final Map<Section, List<Map.Entry<String, MappingExpression>>> expressions;
@@ -198,17 +189,6 @@ public class MappingEvaluator {
 	private final MappingExtensionForJawk extension;
 	private final Set<String> warned = new HashSet<>();
 	private AVM avm;
-
-	/**
-	 * The global variables that the prepare script left, by name: none without a script, or when it failed
-	 */
-	private Map<String, Object> prepared = Map.of();
-
-	/**
-	 * The scalars that the prepare script names and left without a value
-	 */
-	private final Set<String> unset = new HashSet<>();
-
 	private boolean failedPrepare;
 
 	/**
@@ -241,12 +221,7 @@ public class MappingEvaluator {
 		expressions = compiled.expressions();
 		legacyMapping = compiled.legacyMapping();
 		awk = compiled.awk();
-		compiled.referencedNames().forEach(name -> {
-			final Object value = AwkNames.value(name, connector.getConstants(), connector.getVariableValues(), namedSources);
-			if (value != null) {
-				injected.put(name, value);
-			}
-		});
+		inject(compiled.referencedNames(), connector, namedSources);
 
 		// No script, or a blank one: no prepare
 		final String written = mapping.getPrepare() == null ? null : mapping.getPrepare().script();
@@ -275,35 +250,40 @@ public class MappingEvaluator {
 			failPrepare("does not reference one embedded file of the connector");
 			return;
 		}
-		prepare(program, mapping.getPrepare().input(), telemetryManager, connector, namedSources);
+		// A connector value that the script names is the initial value of its variable, as for the values
+		inject(program.getGlobalVariableOffsetMap().keySet(), connector, namedSources);
+		prepare(program, mapping.getPrepare().input(), telemetryManager);
 	}
 
 	/**
-	 * Runs the prepare script on the text of its input and keeps the global variables it leaves, which the AVM of
-	 * the values starts with. The script runs on an AVM of its own, lenient as the one of an awk compute: the values
-	 * are evaluated with strict numbers.
+	 * Keeps the connector values of the names, which the AVM starts with.
 	 *
-	 * @param program          The script, compiled
-	 * @param inputKey         The key of the text source the script reads, <code>null</code> for none
-	 * @param telemetryManager The host, where the text of the input is stored
-	 * @param connector        The connector: its constants and connector variables
-	 * @param namedSources     The sources of this run of the job, by name, <code>null</code> for none
+	 * @param names        The global names of the values, or of the prepare script
+	 * @param connector    The connector: its constants and connector variables
+	 * @param namedSources The sources of this run of the job, by name, <code>null</code> for none
 	 */
-	private void prepare(
-		final AwkProgram program,
-		final String inputKey,
-		final TelemetryManager telemetryManager,
+	private void inject(
+		final Collection<String> names,
 		final Connector connector,
 		final Map<String, Object> namedSources
 	) {
-		// A connector value that the script names is the initial value of its variable
-		final AwkSettings settings = AwkExecutor.newAwkSettings(null);
-		for (final String name : program.getGlobalVariableOffsetMap().keySet()) {
+		for (final String name : names) {
 			final Object value = AwkNames.value(name, connector.getConstants(), connector.getVariableValues(), namedSources);
 			if (value != null) {
-				settings.putVariable(name, value);
+				injected.put(name, value);
 			}
 		}
+	}
+
+	/**
+	 * Runs the prepare script on its input, on the AVM of the values: the AVM keeps the global variables that the
+	 * script leaves, and the values read them.
+	 *
+	 * @param program          The script, compiled
+	 * @param inputKey         The key of the source the script reads, <code>null</code> for none
+	 * @param telemetryManager The host, where the result of the input is stored
+	 */
+	private void prepare(final AwkProgram program, final String inputKey, final TelemetryManager telemetryManager) {
 		final Optional<SourceResult> stored = inputKey == null
 			? Optional.empty()
 			: SourceResult.lookupSourceResult(inputKey, jobInfo.getConnectorId(), telemetryManager);
@@ -313,54 +293,27 @@ public class MappingEvaluator {
 			failPrepare("reads a source that failed");
 			return;
 		}
-		// The text as it is stored. No input, a source that stored nothing or a table: the empty text
-		final String input = stored.map(SourceResult::getText).orElse("");
+		final AVM runtime = avm();
+		// The source as it is stored, as an awk source reads its input: the rows of a table are the records, a text is
+		// read line by line. No input, or a source that stored nothing: no record
+		final InputSource input = stored.filter(result -> result.getContentType() == ContentType.TABLE).isPresent()
+			? new TableInputSource(stored.get().getTable())
+			: new StreamInputSource(
+				new ByteArrayInputStream(stored.map(SourceResult::getText).orElse("").getBytes(StandardCharsets.UTF_8)),
+				runtime,
+				runtime.getJrt()
+			);
 		// The AVM has no sink: what the script prints goes nowhere
-		try (AVM prepareAvm = new SandboxedAVM(settings, PREPARE_EXTENSIONS)) {
-			try {
-				prepareAvm.execute(
-					program,
-					new StreamInputSource(
-						new ByteArrayInputStream(input.getBytes(StandardCharsets.UTF_8)),
-						prepareAvm,
-						prepareAvm.getJrt()
-					)
-				);
-			} catch (ExitException e) {
-				// Jawk throws for exit and exit 0 too, which end a script normally
-				if (e.getCode() != 0) {
-					throw e;
-				}
-			}
-			prepared = prepareAvm.snapshotPersistentMemory();
+		try {
+			runtime.execute(program, input);
 		} catch (ExitException e) {
-			failPrepare("exited with code " + e.getCode());
-			return;
+			// Jawk throws for exit and exit 0 too, which end a script normally
+			if (e.getCode() != 0) {
+				failPrepare("exited with code " + e.getCode());
+			}
 		} catch (Exception e) {
 			failPrepare("failed with " + describe(e));
-			return;
 		}
-		// Never set is not the empty text: a scalar that the script names and left uninitialized (never assigned, or
-		// assigned a field that the line does not have) has no value. An array has no such state: a key it does not
-		// hold reads as the empty text
-		final Map<String, Boolean> arrays = program.getGlobalVariableAarrayMap();
-		prepared.forEach((name, value) -> {
-			if ((value == null || value instanceof UninitializedObject) && !Boolean.TRUE.equals(arrays.get(name))) {
-				unset.add(name);
-			}
-		});
-		// The program does not mark as an array a name that the script only gives to one of its functions: a value of
-		// the mapping that uses the name as an array tells that it is one
-		expressions.values()
-			.stream()
-			.flatMap(List::stream)
-			.map(entry -> entry.getValue().getExpression())
-			.filter(Objects::nonNull)
-			.forEach(expression -> expression.getGlobalVariableAarrayMap().forEach((name, array) -> {
-				if (Boolean.TRUE.equals(array)) {
-					unset.remove(name);
-				}
-			}));
 	}
 
 	/**
@@ -467,20 +420,6 @@ public class MappingEvaluator {
 				}
 				// falls through: the field of the record, which an earlier value of the row may have changed
 			case EVAL:
-				// Data, not a connector error: the line that sets the variable is not in the text this time. By the name:
-				// whether the value reads or assigns the variable is not looked at
-				if (!unset.isEmpty() && !Collections.disjoint(expression.getReferencedNames(), unset)) {
-					log.debug(
-						"Hostname {} - Connector {} - {} {} mapping: the {} value {} has no value: it names a variable that the prepare script did not set.",
-						jobInfo.getHostname(),
-						jobInfo.getConnectorId(),
-						jobInfo.getMonitorType(),
-						jobInfo.getJobName(),
-						section.yamlName,
-						key
-					);
-					return null;
-				}
 				extension.prepare(section == Section.METRICS ? monitor : null, key);
 				try {
 					text = MappingExpression.toText(avm.eval(expression.getExpression()));
@@ -500,7 +439,7 @@ public class MappingEvaluator {
 	}
 
 	/**
-	 * The AVM of the evaluator, built at the first row of a mapping that has an AWK value.
+	 * The AVM of the evaluator, built for the prepare script, or at the first row of a mapping that has an AWK value.
 	 */
 	private AVM avm() {
 		if (avm == null) {
@@ -508,13 +447,8 @@ public class MappingEvaluator {
 			// where putVariable() keeps the table as given
 			final AwkSettings settings = AwkExecutor.newAwkSettings(null);
 			settings.setStrictNumbers(true);
-			// What the prepare script left wins over the connector value of the same name, which was its initial value
-			// there: Jawk does not restore a global variable over a settings variable
-			injected.forEach((name, value) -> {
-				if (!prepared.containsKey(name)) {
-					settings.putVariable(name, value);
-				}
-			});
+			// A connector value is the initial value of its variable: what the prepare script or a value assigns stays
+			injected.forEach(settings::putVariable);
 			avm = new SandboxedAVM(
 				settings,
 				Map.of(
@@ -526,9 +460,6 @@ public class MappingEvaluator {
 					GAWK
 				)
 			);
-			if (!prepared.isEmpty()) {
-				avm.restorePersistentMemory(prepared);
-			}
 		}
 		return avm;
 	}
@@ -581,7 +512,7 @@ public class MappingEvaluator {
 	/**
 	 * Whether the evaluator built its AVM.
 	 *
-	 * @return <code>true</code> once an {@link Kind#EVAL} value was evaluated
+	 * @return <code>true</code> once the prepare script ran or an {@link Kind#EVAL} value was evaluated
 	 */
 	boolean hasAvm() {
 		return avm != null;

@@ -592,16 +592,12 @@ class MappingEvaluatorTest {
 	}
 
 	@Test
-	void prepareIsLenientWhileTheValuesAreStrict() throws Exception {
+	void prepareHasTheStrictNumbersOfTheValues() throws Exception {
+		final String text = "a 1\nb " + SECRET + "\nc 3\n";
+		// A counter and a sum start from nothing, as in any AWK script
 		final MappingEvaluator evaluator = prepared(
-			"""
-				BEGIN { zero += "N/A" }
-				{ total += $2; count++ }
-				END { label = "N/A" }
-				""",
-			"a 1\nb N/A\nc 3\n",
-			"zero",
-			"= zero",
+			"$2 ~ /^[0-9]+$/ { total += $2; count++ }\nEND { label = \"N/A\" }",
+			text,
 			"total",
 			"= total",
 			"mean",
@@ -612,91 +608,70 @@ class MappingEvaluatorTest {
 			"= label * 2"
 		);
 		final String logs = logsOf(
-			() -> assertEquals(
-				Map.of("zero", "0", "total", "4", "mean", "1.33333333333333", "label", "N/A"),
-				attributesOf(evaluator)
-			)
+			() -> assertEquals(Map.of("total", "4", "mean", "2", "label", "N/A"), attributesOf(evaluator))
 		);
 		assertFalse(evaluator.hasFailedPrepare());
 		assertEquals(0, warnings(logs), logs);
+
+		// The script runs on the AVM of the values: arithmetic on a text that is not a number fails it, where it leaves a
+		// value without a value
+		final MappingEvaluator[] failed = new MappingEvaluator[1];
+		final String failedLogs = logsOf(() -> failed[0] = prepared("{ total += $2 }", text, "total", "= total"));
+		assertTrue(failed[0].hasFailedPrepare());
+		assertEquals(1, warnings(failedLogs), failedLogs);
+		assertTrue(failedLogs.contains("the prepare script failed with AwkNumberFormatException"), failedLogs);
+		assertFalse(failedLogs.contains(SECRET), failedLogs);
 	}
 
 	@Test
-	void scalarThatPrepareNeverSetsHasNoValue() throws Exception {
-		final Mapping mapping = Mapping.builder()
-			.prepare(new Mapping.Prepare(PREPARE_INPUT, """
-				/^Name:/ { name = $2 }
-				/^Sensor ID: / { id = $3 }
-				/^Comment:/ { comment = "" }
-				/^Key / { keys[$2] = 1 }
-				/^Cpu:/ { parse($0, cpu) }
-				function parse(line, out) { split(line, out, ":") }
-				"""))
-			.attributes(
-				section(
-					"id",
-					"= id",
-					"name",
-					"= name",
-					"both",
-					"= name \"-\" id",
-					"assigned",
-					"= (id = id)",
-					"comment",
-					"= comment",
-					"key",
-					"= keys[\"x\"]",
-					"model",
-					"= cpu[2]",
-					"other",
-					"= neverNamed",
-					"cell",
-					"= $1"
-				)
-			)
-			.conditionalCollection(section("k", "= id"))
-			.build();
-		// No Sensor ID line, and a Name line without a value: neither id nor name is set, and a value that names one of
-		// them has no value, the one that assigns it included (a default is set in the script). The comment is set to the
-		// empty text, an array has no state of its own (also the one that the script only gives to its function, which
-		// the value subscripts), and a name that the script does not use is an AWK variable like any other
-		final MappingEvaluator evaluator = prepared(mapping, "Name:\nComment:\n" + SECRET + "\n", new Connector(), null);
-		final String logs = logsOf(() -> {
-			assertEquals(
-				Map.of("comment", "", "key", "", "model", "", "other", "", "cell", "c"),
-				attributesOf(evaluator, "c")
-			);
-			assertEquals(Map.of("k", ""), evaluator.evaluate(Section.CONDITIONAL_COLLECTION, Monitor.builder().build()));
-		});
-		assertFalse(evaluator.hasFailedPrepare());
-		// Data, not a connector error: DEBUG
-		assertEquals(0, warnings(logs), logs);
-		assertTrue(logs.contains("the attributes value id has no value"), logs);
-		assertFalse(logs.contains(SECRET), logs);
-
-		// With its line, the value is there
-		final MappingEvaluator complete = prepared(mapping, "Name: cpu0\nSensor ID: 42\nCpu:x86\n", new Connector(), null);
+	void scalarThatPrepareNeverSetsIsTheEmptyText() {
+		final Mapping mapping = prepareMapping("""
+			BEGIN { errors = 0 }
+			/^Name: / { name = $2 }
+			/^Sensor ID: / { id = $3 }
+			/^[0-9]+ error/ { errors = $1 }
+			""", true, "id", "= id", "both", "= name \"-\" id", "errors", "= errors", "double", "= id * 2");
+		// No Sensor ID line: id is an AWK variable that was never assigned, the empty text, and not a number. A default is
+		// set in BEGIN
 		assertEquals(
-			Map.of(
-				"id",
-				"42",
-				"name",
-				"cpu0",
-				"both",
-				"cpu0-42",
-				"assigned",
-				"42",
-				"key",
-				"",
-				"model",
-				"x86",
-				"other",
-				"",
-				"cell",
-				"c"
-			),
-			attributesOf(complete, "c")
+			Map.of("id", "", "both", "cpu0-", "errors", "0"),
+			attributesOf(prepared(mapping, "Name: cpu0\n", new Connector(), null))
 		);
+		assertEquals(
+			Map.of("id", "42", "both", "cpu0-42", "errors", "3", "double", "84"),
+			attributesOf(prepared(mapping, "Name: cpu0\nSensor ID: 42\n3 errors\n", new Connector(), null))
+		);
+	}
+
+	@Test
+	void prepareReadsATableRowByRow() {
+		final TelemetryManager telemetryManager = TelemetryManager.builder().build();
+		telemetryManager.getHostProperties()
+			.getConnectorNamespace(JOB_INFO.getConnectorId())
+			.addSourceResult(
+				PREPARE_INPUT,
+				SourceResult.ofTable(List.of(List.of("d1", "40 C; ok"), List.of("d2", "45"), List.of("d3")))
+			);
+		// The cells are the fields, whatever they hold: nothing is joined and split again
+		final MappingEvaluator evaluator = new MappingEvaluator(
+			telemetryManager,
+			new Connector(),
+			prepareMapping(
+				"{ temp[$1] = $2; fields = fields NF }\nEND { rows = NR }",
+				true,
+				"temperature",
+				"= temp[$1]",
+				"fields",
+				"= fields",
+				"rows",
+				"= rows"
+			),
+			JOB_INFO,
+			0L,
+			null
+		);
+		assertFalse(evaluator.hasFailedPrepare());
+		assertEquals(Map.of("temperature", "40 C; ok", "fields", "221", "rows", "3"), attributesOf(evaluator, "d1"));
 	}
 
 	@Test
@@ -780,7 +755,8 @@ class MappingEvaluatorTest {
 		assertTrue(legacyOnly.hasFailedPrepare());
 		assertFalse(legacyOnly.hasAvm());
 
-		// exit and exit 0 end the script: what it set before is kept, its END rules run
+		// exit and exit 0 end the script: what it set before is kept, its END rules run, and what it did not set is an
+		// AWK variable that was never assigned
 		for (final String exit : List.of("exit", "exit 0")) {
 			final MappingEvaluator evaluator = prepared(
 				"/^Name: / { name = $2; " + exit + " }\n/^Other: / { other = $2 }\nEND { ended = 1 }",
@@ -793,7 +769,7 @@ class MappingEvaluatorTest {
 				"= ended"
 			);
 			assertFalse(evaluator.hasFailedPrepare(), exit);
-			assertEquals(Map.of("name", "a", "ended", "1"), attributesOf(evaluator), exit);
+			assertEquals(Map.of("name", "a", "other", "", "ended", "1"), attributesOf(evaluator), exit);
 		}
 
 		// No script, or a blank one: no prepare
@@ -863,7 +839,7 @@ class MappingEvaluatorTest {
 			attributesOf(evaluator)
 		);
 
-		// An input that stored nothing is the empty text
+		// An input that stored nothing gives no line
 		final MappingEvaluator nothingStored = prepared("END { read = NR }", null, "read", "= read");
 		assertFalse(nothingStored.hasFailedPrepare());
 		assertEquals(Map.of("read", "0"), attributesOf(nothingStored));

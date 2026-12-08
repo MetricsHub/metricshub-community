@@ -1214,7 +1214,7 @@ class ContentTypeCheckTest {
 	}
 
 	@Test
-	void prepareInputReferencesATextSource() throws IOException {
+	void prepareInputReferencesASource() throws IOException {
 		// A source of the job, whose reference the parser completes
 		final String text = prepare("input: ${source::text}", "script: '{ name = $1 }'");
 		assertEquals(List.of(), findings(text));
@@ -1225,13 +1225,8 @@ class ContentTypeCheckTest {
 		// No input: the script reads nothing
 		assertEquals(List.of(), findings(prepare("script: 'BEGIN { name = 1 }'")));
 
-		final List<ContentTypeFinding> table = findings(prepare("input: ${source::table}", "script: '{ name = $1 }'"));
-		assertEquals(
-			Set.of("TABLE_FEEDS_TEXT monitors.thing.simple.mapping.prepare.input -> " + THING + "table}"),
-			lines(table)
-		);
-		assertEquals("TEXT", table.get(0).expected());
-		assertEquals("TABLE", table.get(0).actual());
+		// A table, read row by row, as an awk source reads it
+		assertEquals(List.of(), findings(prepare("input: ${source::table}", "script: '{ name = $1 }'")));
 
 		assertEquals(
 			Set.of("UNRESOLVED_REFERENCE monitors.thing.simple.mapping.prepare.input -> " + THING + "missing}"),

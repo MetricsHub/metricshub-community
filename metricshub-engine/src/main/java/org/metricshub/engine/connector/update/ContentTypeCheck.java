@@ -82,8 +82,7 @@ import org.metricshub.engine.strategy.source.SourceUpdaterProcessor;
  * <li>{@link Rule#TEXT_FEEDS_TABLE}: a text read by a <code>tableJoin</code>, a <code>tableUnion</code> member, a
  * mapping, a tool with columns, a compute that works on columns, an <code>internalDbQuery</code> table, an
  * <code>executeForEachEntryOf</code> or an awk variable;</li>
- * <li>{@link Rule#TABLE_FEEDS_TEXT}: a table read by a text compute, a <code>textUnion</code> member or the
- * <code>prepare</code> of a mapping;</li>
+ * <li>{@link Rule#TABLE_FEEDS_TEXT}: a table read by a text compute or a <code>textUnion</code> member;</li>
  * <li>{@link Rule#TABLE_UNION_OF_TEXTS} (once per union) and {@link Rule#MIXED_UNION} (once per union, plus each text
  * member);</li>
  * <li>{@link Rule#STRING_LITERAL_ROWS}: a string in <code>tables</code>, <code>leftTable</code> or
@@ -114,9 +113,9 @@ import org.metricshub.engine.strategy.source.SourceUpdaterProcessor;
  * A mapping reads the table of the source that <code>forEachRowOf</code> references, one monitor instance per row;
  * without it, the mapping is simple: it is evaluated once, on a row without any cell. <code>type</code> and
  * <code>source</code> are the legacy spelling. The table of a mapping is
- * a table ({@link Rule#TEXT_FEEDS_TABLE}), the input of its <code>prepare</code> is a text
- * ({@link Rule#TABLE_FEEDS_TEXT}), and its <code>prepare</code> script, like its <code>=</code> values, is AWK that
- * the check does not read.
+ * a table ({@link Rule#TEXT_FEEDS_TABLE}), the input of its <code>prepare</code> is a text or a table, as the input
+ * of an awk source, and its <code>prepare</code> script, like its <code>=</code> values, is AWK that the check does
+ * not read.
  * <p>
  * The check also records the static types the engine reads at run time: what each <code>copy</code> produces
  * ({@link CopySource#getOutputContentType()}) and whether a tool returns a text (the <code>textResult</code> of a
@@ -571,15 +570,9 @@ public class ContentTypeCheck {
 					if (type == ContentType.TEXT) {
 						add(mappingSource, location, Rule.TEXT_FEEDS_TABLE, TABLE, TEXT);
 					}
-				} else if (type == ContentType.TABLE) {
-					// The mapping interpolates a text in its values, and its prepare script reads a text
-					add(
-						mappingSource,
-						where + " -> " + reference,
-						PREPARE_INPUT.equals(field) ? Rule.TABLE_FEEDS_TEXT : Rule.TABLE_INTERPOLATED,
-						TEXT,
-						TABLE
-					);
+				} else if (type == ContentType.TABLE && !PREPARE_INPUT.equals(field)) {
+					// The mapping interpolates a text in its values. Its prepare script reads a text or a table
+					add(mappingSource, where + " -> " + reference, Rule.TABLE_INTERPOLATED, TEXT, TABLE);
 				}
 			}
 		});

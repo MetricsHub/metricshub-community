@@ -50,7 +50,7 @@ public record ContentTypeFinding(
 	public enum Rule {
 		/** A text feeds a table consumer: a join, a union member, a mapping, a tool with columns, a column compute. */
 		TEXT_FEEDS_TABLE("write a toTable, or output: table on an awk or snmpGet source"),
-		/** A table feeds a text consumer: a text compute, a <code>textUnion</code> member, the prepare of a mapping. */
+		/** A table feeds a text consumer: a text compute, a <code>textUnion</code> member. */
 		TABLE_FEEDS_TEXT("write a toText"),
 		/** A <code>tableUnion</code> whose members are all texts. */
 		TABLE_UNION_OF_TEXTS("use textUnion"),
