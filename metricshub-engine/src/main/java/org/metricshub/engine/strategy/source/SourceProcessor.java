@@ -68,11 +68,9 @@ import org.metricshub.engine.connector.model.monitor.task.source.WmiSource;
 import org.metricshub.engine.extension.ExtensionManager;
 import org.metricshub.engine.extension.HttpResult;
 import org.metricshub.engine.extension.ICompositeSourceScriptExtension;
-import org.metricshub.engine.extension.IFileTransportExtension;
 import org.metricshub.engine.extension.IHttpRequestExtension;
 import org.metricshub.engine.extension.IProtocolExtension;
 import org.metricshub.engine.extension.ISourceComputationExtension;
-import org.metricshub.engine.extension.TcclClassLoaderDecorator;
 import org.metricshub.engine.strategy.source.file.FileSourceRunner;
 import org.metricshub.engine.strategy.source.file.FileTransport;
 import org.metricshub.engine.strategy.source.file.LocalFileTransport;
@@ -640,8 +638,8 @@ public class SourceProcessor implements ISourceProcessor, AutoCloseable {
 	}
 
 	/**
-	 * Lists files: the files of the collector itself on localhost, whatever the protocols of the host, else through
-	 * the file transport of the host's protocol.
+	 * Lists files: the files of the collector itself on localhost, whatever the protocols of the host (except an
+	 * emulation), else through the file transport of the host's protocol.
 	 *
 	 * @param listFilesSource {@link ListFilesSource} source instance
 	 * @return {@link SourceResult} instance
@@ -649,7 +647,7 @@ public class SourceProcessor implements ISourceProcessor, AutoCloseable {
 	@WithSpan("Source ListFiles Exec")
 	@Override
 	public SourceResult process(@SpanAttribute("source.definition") final ListFilesSource listFilesSource) {
-		return runOnFileTransport(
+		return processSourceThroughFileTransport(
 			listFilesSource,
 			transport -> FileSourceRunner.listFiles(
 				listFilesSource,
@@ -662,8 +660,8 @@ public class SourceProcessor implements ISourceProcessor, AutoCloseable {
 	}
 
 	/**
-	 * Reads a file: a file of the collector itself on localhost, whatever the protocols of the host, else through the
-	 * file transport of the host's protocol.
+	 * Reads a file: a file of the collector itself on localhost, whatever the protocols of the host (except an
+	 * emulation), else through the file transport of the host's protocol.
 	 *
 	 * @param readFileSource {@link ReadFileSource} source instance
 	 * @return {@link SourceResult} instance
@@ -672,7 +670,7 @@ public class SourceProcessor implements ISourceProcessor, AutoCloseable {
 	@Override
 	public SourceResult process(@SpanAttribute("source.definition") final ReadFileSource readFileSource) {
 		final ConnectorNamespace namespace = telemetryManager.getHostProperties().getConnectorNamespace(connectorId);
-		final SourceResult result = runOnFileTransport(
+		final SourceResult result = processSourceThroughFileTransport(
 			readFileSource,
 			transport -> FileSourceRunner.readFile(
 				readFileSource,
@@ -690,14 +688,21 @@ public class SourceProcessor implements ISourceProcessor, AutoCloseable {
 	}
 
 	/**
-	 * Runs a <code>listFiles</code> or <code>readFile</code> source on the file transport of the host: the local file
-	 * system on localhost, the shared transport of the host's protocol otherwise.
+	 * Processes a <code>listFiles</code> or <code>readFile</code> source like {@link #processSourceThroughExtension}
+	 * processes the other sources, except that the extension only gives access to the files ({@link FileTransport})
+	 * and the engine runs the source, with the same semantics on every protocol. On localhost, the engine reads the
+	 * files of the collector itself, whatever the protocols of the host, unless an emulation stands in for it (see
+	 * {@link #readsLocalFiles()}). Otherwise, the transport of the extension is
+	 * opened once and shared by the <code>executeForEachEntryOf</code> entries of the source.
 	 *
 	 * @param source The source
 	 * @param run    Runs the source on a transport
 	 * @return the result of the source, a failure when the host has no file transport or cannot be reached
 	 */
-	private SourceResult runOnFileTransport(final Source source, final Function<FileTransport, SourceResult> run) {
+	private SourceResult processSourceThroughFileTransport(
+		final Source source,
+		final Function<FileTransport, SourceResult> run
+	) {
 		if (ThreadHelper.isCancelled()) {
 			return SourceResult.failed("Not executed: the job was interrupted.");
 		}
@@ -738,20 +743,7 @@ public class SourceProcessor implements ISourceProcessor, AutoCloseable {
 	 */
 	private synchronized FileTransport remoteFileTransport(final Source source) throws IOException {
 		if (fileTransport == null) {
-			final Optional<IFileTransportExtension> extension = extensionManager.findSourceExtension(source, telemetryManager)
-				.filter(IFileTransportExtension.class::isInstance)
-				.map(IFileTransportExtension.class::cast);
-			if (extension.isEmpty()) {
-				return null;
-			}
-			final FileTransport transport = extension.get().openFileTransport(telemetryManager);
-			// The transport outlives openFileTransport(), so the SPI proxy of the extension does not cover its methods:
-			// wrap it too, so that the code of the extension always runs under its own context class loader
-			fileTransport = TcclClassLoaderDecorator.wrap(
-				FileTransport.class,
-				transport,
-				transport.getClass().getClassLoader()
-			);
+			fileTransport = extensionManager.openFileTransport(source, telemetryManager).orElse(null);
 		}
 		return fileTransport;
 	}

@@ -22,6 +22,7 @@ package org.metricshub.engine.extension;
  */
 
 import com.fasterxml.jackson.databind.JsonNode;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -46,6 +47,7 @@ import org.metricshub.engine.connector.model.RawConnectorStore;
 import org.metricshub.engine.connector.model.common.DeviceKind;
 import org.metricshub.engine.connector.model.identity.criterion.Criterion;
 import org.metricshub.engine.connector.model.monitor.task.source.Source;
+import org.metricshub.engine.strategy.source.file.FileTransport;
 import org.metricshub.engine.telemetry.TelemetryManager;
 
 /**
@@ -303,6 +305,32 @@ public class ExtensionManager {
 			.toList();
 
 		return filterWithBusinessLogic(telemetryManager, sourceExtensions);
+	}
+
+	/**
+	 * Opens the file transport of the extension that gives access to the files of the host, for a
+	 * <code>listFiles</code> or <code>readFile</code> source: the extension found as for any source, when it is an
+	 * {@link IFileTransportExtension}. The transport outlives this call, so the SPI proxy of the extension does not
+	 * cover its methods: it is wrapped too, so that the code of the extension always runs under its own context class
+	 * loader.
+	 *
+	 * @param source           The source, which selects the extension
+	 * @param telemetryManager The telemetry manager, which gives the host and its configurations
+	 * @return the transport, which the caller closes, or empty when no extension gives access to the files of the host
+	 * @throws IOException When the host cannot be reached or refuses the credentials
+	 */
+	public Optional<FileTransport> openFileTransport(final Source source, final TelemetryManager telemetryManager)
+		throws IOException {
+		final Optional<IFileTransportExtension> extension = findSourceExtension(source, telemetryManager).filter(
+			IFileTransportExtension.class::isInstance
+		).map(IFileTransportExtension.class::cast);
+		if (extension.isEmpty()) {
+			return Optional.empty();
+		}
+		final FileTransport transport = extension.get().openFileTransport(telemetryManager);
+		return Optional.of(
+			TcclClassLoaderDecorator.wrap(FileTransport.class, transport, transport.getClass().getClassLoader())
+		);
 	}
 
 	/**
