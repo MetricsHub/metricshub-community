@@ -96,6 +96,20 @@ class ConnectorParserTest {
 			yaml.readTree("monitors: { disk: { discovery: { mapping: { forEachRowOf: '${source::disks}', source: x } } } }")
 		).at("/monitors/disk/discovery/mapping");
 		assertTrue(mapping.has("source") && mapping.has("forEachRowOf"));
+
+		// Outside a mapping they are names like any other: a source named source does not remove one named forEachRowOf
+		final JsonNode sources = ExtendsProcessor.merge(
+			yaml.readTree(
+				"monitors: { disk: { discovery: { sources: { forEachRowOf: { type: http }, source: { type: http } } } } }"
+			),
+			yaml.readTree(
+				"monitors: { disk: { discovery: { sources: { forEachRowOf: { path: /a }, source: { path: /b } } } } }"
+			)
+		).at("/monitors/disk/discovery/sources");
+		assertEquals("http", sources.at("/forEachRowOf/type").asText());
+		assertEquals("/a", sources.at("/forEachRowOf/path").asText());
+		assertEquals("http", sources.at("/source/type").asText());
+		assertEquals("/b", sources.at("/source/path").asText());
 	}
 
 	@Test
