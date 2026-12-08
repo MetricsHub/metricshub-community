@@ -46,9 +46,8 @@ import java.util.Set;
  *    E.g. <strong>${source::monitors.system.collect.sources.source_1}</strong>.
  *   </li>
  *   <li>
- *    Mapping nodes: the mapping of such a monitor job names sources: a source of its job by its name, any source
- *    by its reference. The key of the source that <code>forEachRowOf</code> names becomes the <code>source</code> of
- *    the mapping, and the key of the source that <code>prepare.input</code> names replaces it.
+ *    Mapping nodes: the source reference that the mapping of such a monitor job writes in <code>forEachRowOf</code>
+ *    becomes the <code>source</code> of the mapping.
  *   </li>
  *   <li>
  *    Tool nodes: Adds a "key" to each source node under "tools" based on the tool name and the source name.
@@ -112,9 +111,8 @@ public class SourceKeyProcessor extends AbstractNodeProcessor {
 							monitorJobType
 						);
 						setSourceKeys(monitorJobEntry.getValue().get("sources"), keyFormat);
-						setMappingKeys(
+						setMappingSource(
 							monitorJobEntry.getValue().get("mapping"),
-							keyFormat,
 							String.format("monitors.%s.%s.mapping", monitorName, monitorJobType)
 						);
 					}
@@ -160,45 +158,22 @@ public class SourceKeyProcessor extends AbstractNodeProcessor {
 	}
 
 	/**
-	 * Replaces the sources that the mapping of a job reads with their keys: <code>forEachRowOf</code> gives the
-	 * <code>source</code> of the mapping (and stays as written), <code>prepare.input</code> becomes the key. Each is the
-	 * name of a source of the job, or the reference (<code>${source::...}</code>) of any source of the connector. A
-	 * name that is no source of the job gives a key that matches no source.
+	 * Sets the <code>source</code> of the mapping of a job from its <code>forEachRowOf</code>, which stays as written: a
+	 * source reference (<code>${source::...}</code>), which the {@link ReferenceResolverProcessor} has completed. The
+	 * load check refuses anything else, as it does in a legacy <code>source</code>.
 	 *
 	 * @param mappingNode The mapping of the job, possibly {@code null}
-	 * @param keyFormat   The format of the key of a source of the job, with one {@code %s} for the source name
 	 * @param location    Where the mapping is, e.g. <code>monitors.cpu.discovery.mapping</code>
 	 * @throws IOException when the mapping sets both <code>forEachRowOf</code> and <code>source</code>
 	 */
-	private static void setMappingKeys(final JsonNode mappingNode, final String keyFormat, final String location)
-		throws IOException {
-		if (!(mappingNode instanceof ObjectNode mapping)) {
+	private static void setMappingSource(final JsonNode mappingNode, final String location) throws IOException {
+		if (!(mappingNode instanceof ObjectNode mapping) || !mapping.hasNonNull("forEachRowOf")) {
 			return;
 		}
-		if (mapping.hasNonNull("forEachRowOf")) {
-			if (mapping.hasNonNull("source")) {
-				throw new IOException(
-					String.format("%s sets both forEachRowOf and source: write forEachRowOf alone", location)
-				);
-			}
-			mapping.put("source", sourceKey(mapping.get("forEachRowOf"), keyFormat));
+		if (mapping.hasNonNull("source")) {
+			throw new IOException(String.format("%s sets both forEachRowOf and source: write forEachRowOf alone", location));
 		}
-		if (mapping.get("prepare") instanceof ObjectNode prepare && prepare.hasNonNull("input")) {
-			prepare.put("input", sourceKey(prepare.get("input"), keyFormat));
-		}
-	}
-
-	/**
-	 * @param node      The node that names a source: the name of a source of the job, or a reference
-	 *                  (<code>${source::...}</code>), which the {@link ReferenceResolverProcessor} has completed
-	 * @param keyFormat The format of the key of a source of the job, with one {@code %s} for the source name
-	 * @return the key of the source, trimmed: of the named source of the job, or the reference as it is, for the load
-	 *         check to tell whether it is exactly one. A source may be named 1, which YAML reads as a number: its text
-	 *         is the name
-	 */
-	private static String sourceKey(final JsonNode node, final String keyFormat) {
-		final String written = node.asText().trim();
-		return written.contains("${source::") ? written : String.format(keyFormat, written);
+		mapping.set("source", mapping.get("forEachRowOf"));
 	}
 
 	/**

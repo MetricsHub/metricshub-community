@@ -49,42 +49,20 @@ class SourceKeyProcessorTest {
 	}
 
 	@Test
-	void testMappingNamesAndReferencesBecomeTheKeysOfTheSources() throws IOException {
+	void testForEachRowOfBecomesTheSourceOfTheMapping() throws IOException {
 		final JsonNode node = new ObjectMapper(new YAMLFactory()).readTree("""
 			monitors:
 			  disk:
 			    discovery:
-			      sources:
-			        source(1):
-			          type: http
 			      mapping:
-			        forEachRowOf: " source(1) "
+			        forEachRowOf: ${source::beforeAll.rows}
 			        source: ~
-			    collect:
-			      sources:
-			        smart:
-			          type: http
-			      mapping:
 			        prepare:
-			          input: " smart "
-			          script: "{ errors[$1] = $2 }"
+			          input: ${source::monitors.disk.collect.sources.smart}
 			  memory:
 			    simple:
 			      mapping:
 			        forEachRowOf: modules
-			        prepare:
-			          script: "{ n++ }"
-			  fan:
-			    simple:
-			      mapping:
-			        forEachRowOf: 1
-			  psu:
-			    simple:
-			      mapping:
-			        forEachRowOf: " ${source::beforeAll.rows} "
-			        prepare:
-			          input: ${source::monitors.disk.collect.sources.smart}
-			          script: "{ n++ }"
 			  cpu:
 			    simple:
 			      mapping:
@@ -94,28 +72,14 @@ class SourceKeyProcessorTest {
 
 		new SourceKeyProcessor().process(node);
 
-		// forEachRowOf stays as written, the source of the mapping is the key of that source of the job
+		// forEachRowOf stays as written, and is the source of the mapping. The input of prepare is as written too
 		final JsonNode discovery = node.at("/monitors/disk/discovery/mapping");
-		assertEquals(" source(1) ", discovery.get("forEachRowOf").asText());
-		assertEquals("${source::monitors.disk.discovery.sources.source(1)}", discovery.get("source").asText());
+		assertEquals("${source::beforeAll.rows}", discovery.get("forEachRowOf").asText());
+		assertEquals("${source::beforeAll.rows}", discovery.get("source").asText());
+		assertEquals("${source::monitors.disk.collect.sources.smart}", discovery.at("/prepare/input").asText());
 
-		final JsonNode prepare = node.at("/monitors/disk/collect/mapping/prepare");
-		assertEquals("${source::monitors.disk.collect.sources.smart}", prepare.get("input").asText());
-		assertEquals("{ errors[$1] = $2 }", prepare.get("script").asText());
-		assertFalse(node.at("/monitors/disk/collect/mapping").has("source"));
-
-		// A name that is no source of the job gives a key all the same: the load check finds no such source
-		final JsonNode simple = node.at("/monitors/memory/simple/mapping");
-		assertEquals("${source::monitors.memory.simple.sources.modules}", simple.get("source").asText());
-		assertFalse(simple.get("prepare").has("input"));
-
-		// A source named 1, which YAML reads as a number
-		assertEquals("${source::monitors.fan.simple.sources.1}", node.at("/monitors/fan/simple/mapping/source").asText());
-
-		// A reference names any source of the connector: it is the key
-		final JsonNode referenced = node.at("/monitors/psu/simple/mapping");
-		assertEquals("${source::beforeAll.rows}", referenced.get("source").asText());
-		assertEquals("${source::monitors.disk.collect.sources.smart}", referenced.at("/prepare/input").asText());
+		// A name is no reference, and does not become one: the load check refuses it
+		assertEquals("modules", node.at("/monitors/memory/simple/mapping/source").asText());
 
 		assertFalse(node.at("/monitors/cpu/simple/mapping").has("source"));
 	}
@@ -130,7 +94,7 @@ class SourceKeyProcessorTest {
 			        rows:
 			          type: http
 			      mapping:
-			        forEachRowOf: rows
+			        forEachRowOf: ${source::monitors.disk.discovery.sources.rows}
 			        source: ${source::monitors.disk.discovery.sources.rows}
 			""");
 

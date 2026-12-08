@@ -75,12 +75,12 @@ class ConnectorParserTest {
 	void testExtendsReplacesTheOtherSpellingOfTheMappingTable() throws IOException {
 		final ObjectMapper yaml = JsonHelper.buildYamlMapper();
 		final String legacy = "monitors: { disk: { discovery: { mapping: { source: '${source::disks}', attributes: { id: $1 } } } } }";
-		final String named = "monitors: { disk: { discovery: { mapping: { forEachRowOf: disks } } } }";
+		final String named = "monitors: { disk: { discovery: { mapping: { forEachRowOf: '${source::disks}' } } } }";
 
 		// The extended connector writes source, the connector that extends it writes forEachRowOf
 		JsonNode mapping = ExtendsProcessor.merge(yaml.readTree(legacy), yaml.readTree(named))
 			.at("/monitors/disk/discovery/mapping");
-		assertEquals("disks", mapping.get("forEachRowOf").asText());
+		assertEquals("${source::disks}", mapping.get("forEachRowOf").asText());
 		assertFalse(mapping.has("source"));
 		assertEquals("$1", mapping.at("/attributes/id").asText());
 
@@ -93,7 +93,7 @@ class ConnectorParserTest {
 		// A connector that writes both keeps both: its mapping is refused later
 		mapping = ExtendsProcessor.merge(
 			yaml.readTree(legacy),
-			yaml.readTree("monitors: { disk: { discovery: { mapping: { forEachRowOf: disks, source: x } } } }")
+			yaml.readTree("monitors: { disk: { discovery: { mapping: { forEachRowOf: '${source::disks}', source: x } } } }")
 		).at("/monitors/disk/discovery/mapping");
 		assertTrue(mapping.has("source") && mapping.has("forEachRowOf"));
 	}

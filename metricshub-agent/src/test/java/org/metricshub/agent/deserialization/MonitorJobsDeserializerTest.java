@@ -166,7 +166,7 @@ class MonitorJobsDeserializerTest {
 			        computes:
 			        - type: toTable
 			    mapping:
-			      forEachRowOf: instances
+			      forEachRowOf: ${source::instances}
 			      attributes:
 			        id: = $1
 			  collect:
@@ -177,7 +177,7 @@ class MonitorJobsDeserializerTest {
 			        url: https://localhost/api/health
 			    mapping:
 			      prepare:
-			        input: health
+			        input: ${source::health}
 			        script: '{ state = $1 }'
 			      metrics:
 			        grafana.db.state: = state
@@ -190,7 +190,7 @@ class MonitorJobsDeserializerTest {
 
 		// The mapping of the discovery reads the rows of a source of its job
 		final Mapping discovery = job.getDiscovery().getMapping();
-		assertEquals("instances", discovery.getForEachRowOf());
+		assertEquals("${source::monitors.grafana.discovery.sources.instances}", discovery.getForEachRowOf());
 		assertEquals("${source::monitors.grafana.discovery.sources.instances}", discovery.getSource());
 		assertFalse(discovery.isSimple());
 		assertFalse(job.isSingleton());

@@ -126,7 +126,7 @@ monitors:
           oid: 1.3.6.1.1
           selectColumns: "ID,1"
       mapping:
-        forEachRowOf: source(1)
+        forEachRowOf: ${source::source(1)}
         attributes:
           id: = $1
     collect:
@@ -148,7 +148,7 @@ monitors:
           oid: 1.3.6.1.1
           selectColumns: "ID,1"
       mapping:
-        forEachRowOf: table
+        forEachRowOf: ${source::table}
         attributes:
           id: = $1
     collect:
@@ -159,7 +159,7 @@ monitors:
           commandLine: sensor ${attribute::id}
       mapping:
         prepare:
-          input: details
+          input: ${source::details}
           script: |
             BEGIN { errors = 0; runs++ }
             /^Temperature: / { temperature = $2 }
@@ -182,9 +182,9 @@ monitors:
           type: commandLine
           commandLine: temperatures
       mapping:
-        forEachRowOf: table
+        forEachRowOf: ${source::table}
         prepare:
-          input: temperatures
+          input: ${source::temperatures}
           script: ${file::temperatures.awk}
         attributes:
           id: = $1
@@ -203,9 +203,9 @@ monitors:
           type: commandLine
           commandLine: state
       mapping:
-        forEachRowOf: table
+        forEachRowOf: ${source::table}
         prepare:
-          input: state
+          input: ${source::state}
           script: "/^Broken/ { exit 3 }"
         attributes:
           id: = $1
@@ -220,7 +220,7 @@ monitors:
           oid: 1.3.6.1.1
           selectColumns: "ID,1"
       mapping:
-        forEachRowOf: table
+        forEachRowOf: ${source::table}
         prepare:
           input: ${source::monitors.settings.simple.sources.failed}
           script: "END { lines = NR }"
@@ -238,9 +238,9 @@ monitors:
           type: commandLine
           commandLine: state
       mapping:
-        forEachRowOf: log
+        forEachRowOf: ${source::log}
         prepare:
-          input: state
+          input: ${source::state}
           script: "/^Broken/ { exit 3 }"
         attributes:
           id: = $1

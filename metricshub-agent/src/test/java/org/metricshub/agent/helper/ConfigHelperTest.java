@@ -867,11 +867,14 @@ class ConfigHelperTest {
 							.mapping(Mapping.builder().source("${source::monitors.disk.discovery.sources.disks}").build())
 							.build()
 					)
-					// forEachRowOf, whose key the parser set as the source
+					// forEachRowOf, which the parser set as the source
 					.collect(
 						MultiInstanceCollect.builder()
 							.mapping(
-								Mapping.builder().forEachRowOf("stats").source("${source::monitors.disk.collect.sources.stats}").build()
+								Mapping.builder()
+									.forEachRowOf("${source::monitors.disk.collect.sources.stats}")
+									.source("${source::monitors.disk.collect.sources.stats}")
+									.build()
 							)
 							.build()
 					)
@@ -891,8 +894,7 @@ class ConfigHelperTest {
 		assertEquals(
 			Optional.of(
 				"Configuration - 2 mappings of the monitors of the resources set type or source, which are deprecated: " +
-					"write forEachRowOf instead of source (a source of the job by its name alone: forEachRowOf: <source name>), " +
-					"and no type. " +
+					"write forEachRowOf instead of source, and no type. " +
 					"First: resources.web-1.monitors.cpu.simple.mapping."
 			),
 			ConfigHelper.legacyMappingTables(agentConfig)

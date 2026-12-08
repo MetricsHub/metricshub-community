@@ -88,16 +88,15 @@ import org.metricshub.engine.strategy.source.SourceUpdaterProcessor;
  * member);</li>
  * <li>{@link Rule#STRING_LITERAL_ROWS}: a string in <code>tables</code>, <code>leftTable</code> or
  * <code>rightTable</code> that is not exactly one source reference;</li>
- * <li>{@link Rule#NOT_A_REFERENCE}: anything but exactly one source reference in the table of a mapping (the key of
- * the source its <code>forEachRowOf</code> names, or its legacy <code>source</code>), in the input of its
+ * <li>{@link Rule#NOT_A_REFERENCE}: anything but exactly one source reference in the table of a mapping (its
+ * <code>forEachRowOf</code>, or its legacy <code>source</code>), in the input of its
  * <code>prepare</code>, in the <code>source</code> of a tool result, of an <code>executeForEachEntryOf</code> or of
  * an <code>internalDbQuery</code> table, or in the <code>from</code> of a <code>copy</code>;</li>
  * <li>{@link Rule#TABLE_INTERPOLATED}: a table referenced in a field the engine interpolates: the fields a source or
  * a compute updates ({@link Source#update}, {@link Compute#update}, <code>authenticationToken</code> included) unless
  * the source reads its references as sources, and the values of a mapping;</li>
  * <li>{@link Rule#UNRESOLVED_REFERENCE}: a reference, anywhere in a source, a mapping or a tool result, to a source
- * the connector does not have, and a <code>forEachRowOf</code> whose name the parser did not turn into the key of a
- * source;</li>
+ * the connector does not have, and a <code>forEachRowOf</code> that the parser did not read;</li>
  * <li>{@link Rule#DEPRECATED_SYNTAX}: the <code>json2Csv</code> type, the ignored <code>json2Table</code>
  * <code>parsingMode</code>, the removed <code>json2Table</code> <code>separator</code>, awk <code>input</code>, awk
  * source <code>inputFormat</code>, and the removed awk <code>keep</code>, <code>exclude</code>,
@@ -112,9 +111,9 @@ import org.metricshub.engine.strategy.source.SourceUpdaterProcessor;
  * <li>{@link Rule#KEYS_WITH_SIMPLE_MAPPING}: <code>keys</code> written on a job whose monitors a simple mapping
  * creates: its one instance has no key attribute.</li>
  * </ul>
- * A mapping reads the table of the source that <code>forEachRowOf</code> names (a source of its job by its name, any
- * source by its reference), one monitor instance per row; without it, the mapping is simple: it is evaluated once, on
- * a row without any cell. <code>type</code> and <code>source</code> are the legacy spelling. The table of a mapping is
+ * A mapping reads the table of the source that <code>forEachRowOf</code> references, one monitor instance per row;
+ * without it, the mapping is simple: it is evaluated once, on a row without any cell. <code>type</code> and
+ * <code>source</code> are the legacy spelling. The table of a mapping is
  * a table ({@link Rule#TEXT_FEEDS_TABLE}), the input of its <code>prepare</code> is a text
  * ({@link Rule#TABLE_FEEDS_TEXT}), and its <code>prepare</code> script, like its <code>=</code> values, is AWK that
  * the check does not read.
@@ -522,14 +521,15 @@ public class ContentTypeCheck {
 		}
 		final Mapping mapping = task.getMapping();
 		final String location = job + ".mapping";
-		// The table the mapping reads: forEachRowOf names it and the parser set its key as the source, or the source is
-		// written (legacy). A finding about that table is where the connector wrote it.
+		// The table the mapping reads: the parser set the source from forEachRowOf, or the source is written (legacy).
+		// A finding about that table is where the connector wrote it.
 		final String tableLocation = location + (mapping.getForEachRowOf() != null ? ".forEachRowOf" : ".source");
 		// The finding does not name a literal source: it is a value of the connector
 		checkReference(NONE, tableLocation, mapping.getSource());
-		// The parser sets the source from forEachRowOf. Without it, the parser did not read the name (forEachRowOf,
-		// mapping or the job is written in another letter case) and the mapping would have no table to read
-		if (mapping.getForEachRowOf() != null && mapping.getSource() == null) {
+		// The parser sets the source from forEachRowOf. Another source: the parser did not read forEachRowOf (it,
+		// mapping or the job is written in another letter case) and the mapping would read no table, or that of a
+		// legacy source written next to it
+		if (mapping.getForEachRowOf() != null && !mapping.getForEachRowOf().equals(mapping.getSource())) {
 			add(NONE, tableLocation, Rule.UNRESOLVED_REFERENCE, EXISTING_SOURCE, NONE);
 		}
 		final String mappingSource = isReference(mapping.getSource()) ? mapping.getSource().trim() : NONE;
@@ -546,7 +546,7 @@ public class ContentTypeCheck {
 		}
 		// The expressions (= ...) are compiled now, at load, not when a job first evaluates them
 		mapping.getCompiled();
-		// forEachRowOf is not walked: the source holds its key
+		// forEachRowOf is not walked: the source holds it
 		walk(toTree(mapping, "forEachRowOf"), "", (field, value) -> {
 			// The prepare script is AWK, as the expressions are
 			if ("prepare.script".equals(field)) {

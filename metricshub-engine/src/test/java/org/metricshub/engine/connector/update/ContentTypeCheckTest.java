@@ -987,7 +987,7 @@ class ContentTypeCheckTest {
 				          selectColumns: "1,2"
 				      mapping:
 				        type: simple
-				        forEachRowOf: table
+				        forEachRowOf: ${source::table}
 				  typed:
 				    simple:
 				      sources:
@@ -997,7 +997,7 @@ class ContentTypeCheckTest {
 				          selectColumns: "1,2"
 				      mapping:
 				        type: table
-				        forEachRowOf: table
+				        forEachRowOf: ${source::table}
 				        attributes:
 				          id: $1
 				  sourced:
@@ -1041,7 +1041,7 @@ class ContentTypeCheckTest {
 	}
 
 	/**
-	 * A job whose mapping names the given source in <code>forEachRowOf</code>.
+	 * A job whose mapping writes the given text in <code>forEachRowOf</code>.
 	 */
 	private static String forEachRowOf(final String name) {
 		return """
@@ -1065,31 +1065,31 @@ class ContentTypeCheckTest {
 	}
 
 	@Test
-	void forEachRowOfNamesATableSource() throws IOException {
-		assertEquals(List.of(), findings(forEachRowOf("source(1)")));
-		final SimpleMonitorJob job = (SimpleMonitorJob) parse(forEachRowOf("source(1)")).getMonitors().get("thing");
-		assertEquals("source(1)", job.getSimple().getMapping().getForEachRowOf());
+	void forEachRowOfReferencesATableSource() throws IOException {
+		// A source of the job, whose reference the parser completes
+		final String table = forEachRowOf("${source::source(1)}");
+		assertEquals(List.of(), findings(table));
+		final SimpleMonitorJob job = (SimpleMonitorJob) parse(table).getMonitors().get("thing");
+		assertEquals(THING + "source(1)}", job.getSimple().getMapping().getForEachRowOf());
 		assertEquals(THING + "source(1)}", job.getSimple().getMapping().getSource());
 		assertFalse(job.isSingleton());
 
 		// A text source
-		final List<ContentTypeFinding> text = findings(forEachRowOf("text"));
+		final List<ContentTypeFinding> text = findings(forEachRowOf("${source::text}"));
 		assertEquals(Set.of("TEXT_FEEDS_TABLE monitors.thing.simple.mapping"), lines(text));
 		assertEquals(THING + "text}", text.get(0).sourceKey());
 
-		// No source of the job: an unknown name, a source of another job
+		// A source the job does not have
 		assertEquals(
 			Set.of("UNRESOLVED_REFERENCE monitors.thing.simple.mapping.forEachRowOf -> " + THING + "missing}"),
-			lines(findings(forEachRowOf("missing")))
-		);
-		assertEquals(
-			Set.of("UNRESOLVED_REFERENCE monitors.thing.simple.mapping.forEachRowOf -> " + THING + "beforeAll.rows}"),
-			lines(findings(forEachRowOf("beforeAll.rows")))
+			lines(findings(forEachRowOf("${source::missing}")))
 		);
 
-		// A reference names any source: a source of the job, whose reference the parser completes
-		assertEquals(List.of(), findings(forEachRowOf("${source::source(1)}")));
-		assertEquals(THING + "source(1)}", mappingOfThing(forEachRowOf("${source::source(1)}")).getSource());
+		// The name of a source is not its reference, here as anywhere but in an expression
+		assertEquals(
+			Set.of("NOT_A_REFERENCE monitors.thing.simple.mapping.forEachRowOf"),
+			lines(findings(forEachRowOf("source(1)")))
+		);
 
 		// A source of elsewhere
 		final String elsewhere = """
@@ -1130,14 +1130,26 @@ class ContentTypeCheckTest {
 	}
 
 	/**
-	 * The parser reads <code>forEachRowOf</code> as written, where the deserializer ignores the letter case: a name
-	 * that the parser did not turn into the key of a source leaves the mapping without a table.
+	 * The parser reads <code>forEachRowOf</code> as written, where the deserializer ignores the letter case: a
+	 * <code>forEachRowOf</code> that the parser did not read leaves the mapping without a table.
 	 */
 	@Test
 	void forEachRowOfInAnotherLetterCaseIsRefused() throws IOException {
 		assertEquals(
 			Set.of("UNRESOLVED_REFERENCE monitors.thing.simple.mapping.forEachRowOf"),
-			lines(findings(forEachRowOf("source(1)").replace("forEachRowOf:", "foreachrowof:")))
+			lines(findings(forEachRowOf("${source::source(1)}").replace("forEachRowOf:", "foreachrowof:")))
+		);
+		// Nor does a legacy source next to it make it read: the mapping would read that source instead
+		assertEquals(
+			Set.of("UNRESOLVED_REFERENCE monitors.thing.simple.mapping.forEachRowOf"),
+			lines(
+				findings(
+					forEachRowOf("${source::missing}").replace(
+						"forEachRowOf:",
+						"source: ${source::source(1)}\n        foreachrowof:"
+					)
+				)
+			)
 		);
 	}
 
@@ -1202,8 +1214,9 @@ class ContentTypeCheckTest {
 	}
 
 	@Test
-	void prepareInputNamesATextSource() throws IOException {
-		final String text = prepare("input: text", "script: '{ name = $1 }'");
+	void prepareInputReferencesATextSource() throws IOException {
+		// A source of the job, whose reference the parser completes
+		final String text = prepare("input: ${source::text}", "script: '{ name = $1 }'");
 		assertEquals(List.of(), findings(text));
 		final SimpleMonitorJob job = (SimpleMonitorJob) parse(text).getMonitors().get("thing");
 		assertEquals(new Mapping.Prepare(THING + "text}", "{ name = $1 }"), job.getSimple().getMapping().getPrepare());
@@ -1212,7 +1225,7 @@ class ContentTypeCheckTest {
 		// No input: the script reads nothing
 		assertEquals(List.of(), findings(prepare("script: 'BEGIN { name = 1 }'")));
 
-		final List<ContentTypeFinding> table = findings(prepare("input: table", "script: '{ name = $1 }'"));
+		final List<ContentTypeFinding> table = findings(prepare("input: ${source::table}", "script: '{ name = $1 }'"));
 		assertEquals(
 			Set.of("TABLE_FEEDS_TEXT monitors.thing.simple.mapping.prepare.input -> " + THING + "table}"),
 			lines(table)
@@ -1222,16 +1235,13 @@ class ContentTypeCheckTest {
 
 		assertEquals(
 			Set.of("UNRESOLVED_REFERENCE monitors.thing.simple.mapping.prepare.input -> " + THING + "missing}"),
-			lines(findings(prepare("input: missing", "script: '{ name = $1 }'")))
+			lines(findings(prepare("input: ${source::missing}", "script: '{ name = $1 }'")))
 		);
 
-		// A reference names any source: a source of the job, whose reference the parser completes
-		final String referenced = prepare("input: ${source::text}", "script: '{ name = $1 }'");
-		assertEquals(List.of(), findings(referenced));
-		assertEquals(THING + "text}", mappingOfThing(referenced).getPrepare().input());
+		// The name of a source is not its reference
 		assertEquals(
-			Set.of("TABLE_FEEDS_TEXT monitors.thing.simple.mapping.prepare.input -> " + THING + "table}"),
-			lines(findings(prepare("input: ${source::table}", "script: '{ name = $1 }'")))
+			Set.of("NOT_A_REFERENCE monitors.thing.simple.mapping.prepare.input"),
+			lines(findings(prepare("input: text", "script: '{ name = $1 }'")))
 		);
 
 		// A source of elsewhere
@@ -1259,7 +1269,9 @@ class ContentTypeCheckTest {
 	void prepareScriptIsNotRead() throws IOException {
 		assertEquals(
 			List.of(),
-			findings(prepare("input: text", "script: '{ name = $2; other = \"${source::missing} ${source::table} $0\" }'"))
+			findings(
+				prepare("input: ${source::text}", "script: '{ name = $2; other = \"${source::missing} ${source::table} $0\" }'")
+			)
 		);
 	}
 
@@ -1280,7 +1292,7 @@ class ContentTypeCheckTest {
 			          oid: 1.3
 			          selectColumns: "1,2"
 			      mapping:
-			        forEachRowOf: table
+			        forEachRowOf: ${source::table}
 			        attributes:
 			          id: = $1
 			    collect:
@@ -1291,7 +1303,7 @@ class ContentTypeCheckTest {
 			          commandLine: echo
 			      mapping:
 			        prepare:
-			          input: text
+			          input: ${source::text}
 			          script: '{ count = $1 }'
 			        metrics:
 			          rows.count: = count
@@ -1309,7 +1321,7 @@ class ContentTypeCheckTest {
 			          oid: 1.3
 			          selectColumns: "1,2"
 			      mapping:
-			        forEachRowOf: table
+			        forEachRowOf: ${source::table}
 			        metrics:
 			          one.count: = $2
 			""";

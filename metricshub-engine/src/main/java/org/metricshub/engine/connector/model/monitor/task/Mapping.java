@@ -70,8 +70,7 @@ public class Mapping implements Serializable {
 	/**
 	 * What a mapping runs before its values.
 	 *
-	 * @param input  A text source: a source of the job by its name, or any source by its reference
-	 *               (<code>${source::...}</code>). Once the connector is parsed, the key of that source.
+	 * @param input  The reference of a text source (<code>${source::...}</code>)
 	 * @param script An AWK program, written in the mapping or in an embedded file (<code>${file::...}</code>), run on
 	 *               that text before the values of the mapping are evaluated: the values read the variables and the
 	 *               arrays it leaves
@@ -91,9 +90,8 @@ public class Mapping implements Serializable {
 	private String source;
 
 	/**
-	 * A table source, as written: a source of the job by its name, or any source by its reference
-	 * (<code>${source::...}</code>). The mapping is evaluated on each of its rows, one monitor instance (or one update)
-	 * per row.
+	 * The reference of a table source (<code>${source::...}</code>). The mapping is evaluated on each of its rows, one
+	 * monitor instance (or one update) per row.
 	 */
 	private String forEachRowOf;
 

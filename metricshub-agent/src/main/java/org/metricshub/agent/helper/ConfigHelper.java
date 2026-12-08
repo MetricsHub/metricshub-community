@@ -474,8 +474,7 @@ public class ConfigHelper {
 			? Optional.empty()
 			: Optional.of(
 				("Configuration - %d mappings of the monitors of the resources set type or source, which are deprecated: " +
-					"write forEachRowOf instead of source (a source of the job by its name alone: forEachRowOf: <source name>), " +
-					"and no type. " +
+					"write forEachRowOf instead of source, and no type. " +
 					"First: %s.").formatted(locations.size(), locations.get(0))
 			);
 	}
