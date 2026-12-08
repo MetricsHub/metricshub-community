@@ -56,43 +56,27 @@ import org.metricshub.engine.connector.model.common.ContentType;
 import org.metricshub.engine.connector.model.common.CustomConcatMethod;
 import org.metricshub.engine.connector.model.common.EntryConcatMethod;
 import org.metricshub.engine.connector.model.common.IEntryConcatMethod;
-import org.metricshub.engine.connector.model.monitor.task.source.CommandLineSource;
 import org.metricshub.engine.connector.model.monitor.task.source.CopySource;
-import org.metricshub.engine.connector.model.monitor.task.source.EventLogSource;
 import org.metricshub.engine.connector.model.monitor.task.source.HttpSource;
-import org.metricshub.engine.connector.model.monitor.task.source.InternalDbQuerySource;
-import org.metricshub.engine.connector.model.monitor.task.source.IpmiRawSource;
-import org.metricshub.engine.connector.model.monitor.task.source.IpmiSelSource;
-import org.metricshub.engine.connector.model.monitor.task.source.IpmiSource;
 import org.metricshub.engine.connector.model.monitor.task.source.JawkSource;
-import org.metricshub.engine.connector.model.monitor.task.source.JmxSource;
-import org.metricshub.engine.connector.model.monitor.task.source.ListFilesSource;
-import org.metricshub.engine.connector.model.monitor.task.source.ReadFileSource;
-import org.metricshub.engine.connector.model.monitor.task.source.SnmpGetSource;
-import org.metricshub.engine.connector.model.monitor.task.source.SnmpTableSource;
 import org.metricshub.engine.connector.model.monitor.task.source.Source;
-import org.metricshub.engine.connector.model.monitor.task.source.SqlSource;
-import org.metricshub.engine.connector.model.monitor.task.source.StaticSource;
 import org.metricshub.engine.connector.model.monitor.task.source.TableJoinSource;
 import org.metricshub.engine.connector.model.monitor.task.source.TableUnionSource;
 import org.metricshub.engine.connector.model.monitor.task.source.TextUnionSource;
-import org.metricshub.engine.connector.model.monitor.task.source.WbemSource;
-import org.metricshub.engine.connector.model.monitor.task.source.WmiSource;
 import org.metricshub.engine.extension.ExtensionManager;
 import org.metricshub.engine.strategy.utils.PslUtils;
 import org.metricshub.engine.telemetry.TelemetryManager;
 
 /**
- * The {@code SourceUpdaterProcessor} class is responsible for processing various source types, including HTTP, IPMI,
- * OS command, SNMP, static, table join, table union, WMI, and SNMP table sources. It performs operations such as
- * replacing attribute references, updating source references, and extracting HTTP authentication tokens.
+ * Prepares a copy of a source and runs it with the {@link SourceProcessor}: it replaces the attribute, protocol and
+ * source references, extracts the HTTP authentication token, and runs the source for each entry of another.
  */
 @Data
 @AllArgsConstructor
 @NoArgsConstructor
 @Builder
 @Slf4j
-public class SourceUpdaterProcessor implements ISourceProcessor {
+public class SourceUpdaterProcessor {
 
 	/**
 	 * The optional {@code esc(TYPE)::} prefix of a reference, as on the credential macros: the value is escaped
@@ -116,133 +100,30 @@ public class SourceUpdaterProcessor implements ISourceProcessor {
 
 	private static final Pattern PROTOCOL_PATTERN = Pattern.compile("\\$\\{protocol::(.*?)\\}", Pattern.CASE_INSENSITIVE);
 
-	private ISourceProcessor sourceProcessor;
+	private SourceProcessor sourceProcessor;
 	private TelemetryManager telemetryManager;
 	private String connectorId;
 	private Map<String, String> attributes;
 	private ExtensionManager extensionManager;
 
-	@Override
-	public SourceResult process(final HttpSource httpSource) {
+	/**
+	 * Resolves the references of a copy of the source, then runs it with the {@link SourceProcessor}.
+	 *
+	 * @param source The source of the connector, left as it is
+	 * @return the result of the source
+	 */
+	public SourceResult process(final Source source) {
 		// Very important! otherwise we will overlap in multi-host mode
-		final var copy = httpSource.copy();
+		final Source copy = source.copy();
 
 		// Replace HTTP Authentication token
-		copy.setAuthenticationToken(
-			extractHttpTokenFromSource(copy.getKey(), copy.getAuthenticationToken(), "authenticationToken")
-		);
+		if (copy instanceof HttpSource httpCopy) {
+			httpCopy.setAuthenticationToken(
+				extractHttpTokenFromSource(httpCopy.getKey(), httpCopy.getAuthenticationToken(), "authenticationToken")
+			);
+		}
 
 		return processSource(copy);
-	}
-
-	@Override
-	public SourceResult process(EventLogSource eventLogSource) {
-		return processSource(eventLogSource.copy());
-	}
-
-	@Override
-	public SourceResult process(final ListFilesSource listFilesSource) {
-		return processSource(listFilesSource.copy());
-	}
-
-	@Override
-	public SourceResult process(final ReadFileSource readFileSource) {
-		return processSource(readFileSource.copy());
-	}
-
-	@Override
-	public SourceResult process(JmxSource jmxSource) {
-		return processSource(jmxSource.copy());
-	}
-
-	@Override
-	public SourceResult process(final CopySource copySource) {
-		return processSource(copySource.copy());
-	}
-
-	@Override
-	public SourceResult process(final IpmiSource ipmiSource) {
-		return processSource(ipmiSource.copy());
-	}
-
-	@Override
-	public SourceResult process(final IpmiSelSource ipmiSelSource) {
-		return processSource(ipmiSelSource.copy());
-	}
-
-	@Override
-	public SourceResult process(final IpmiRawSource ipmiRawSource) {
-		return processSource(ipmiRawSource.copy());
-	}
-
-	@Override
-	public SourceResult process(final CommandLineSource commandLineSource) {
-		return processSource(commandLineSource.copy());
-	}
-
-	@Override
-	public SourceResult process(final SnmpGetSource snmpGetSource) {
-		return processSource(snmpGetSource.copy());
-	}
-
-	@Override
-	public SourceResult process(final SnmpTableSource snmpTableSource) {
-		return processSource(snmpTableSource.copy());
-	}
-
-	@Override
-	public SourceResult process(final StaticSource staticSource) {
-		return processSource(staticSource.copy());
-	}
-
-	@Override
-	public SourceResult process(final TableJoinSource tableJoinSource) {
-		return processSource(tableJoinSource.copy());
-	}
-
-	@Override
-	public SourceResult process(final TableUnionSource tableUnionSource) {
-		return processSource(tableUnionSource.copy());
-	}
-
-	@Override
-	public SourceResult process(final TextUnionSource textUnionSource) {
-		return processSource(textUnionSource.copy());
-	}
-
-	@Override
-	public SourceResult process(final WbemSource wbemSource) {
-		return processSource(wbemSource.copy());
-	}
-
-	@Override
-	public SourceResult process(final InternalDbQuerySource internalDbQuery) {
-		return processSource(internalDbQuery.copy());
-	}
-
-	@Override
-	public SourceResult process(final JawkSource jawkSource) {
-		return processSource(jawkSource.copy());
-	}
-
-	/**
-	 * This method processes {@link WmiSource} source
-	 * @param wmiSource {@link WmiSource} instance
-	 * @return {@link SourceResult} instance
-	 */
-	@Override
-	public SourceResult process(final WmiSource wmiSource) {
-		return processSource(wmiSource.copy());
-	}
-
-	/**
-	 * This method processes {@link SqlSource} source
-	 * @param sqlSource {@link SqlSource} instance
-	 * @return {@link SourceResult} instance
-	 */
-	@Override
-	public SourceResult process(final SqlSource sqlSource) {
-		return processSource(sqlSource.copy());
 	}
 
 	/**
@@ -267,7 +148,7 @@ public class SourceUpdaterProcessor implements ISourceProcessor {
 
 		copy.update(value -> value == null ? value : value.replace("$$", "$"));
 
-		return copy.accept(sourceProcessor);
+		return sourceProcessor.process(copy);
 	}
 
 	/**
@@ -468,7 +349,7 @@ public class SourceUpdaterProcessor implements ISourceProcessor {
 	 */
 	String replaceSourceReference(final String value, final Source source) {
 		// Source shouldn't be replaced when it is an instance of TableJoinSource, TableUnionSource and ReferenceSource
-		// All these sources need the reference to perform the job correctly. See SourceVisitor implementation.
+		// All these sources need the reference to perform the job correctly. See SourceProcessor.
 		if (value == null || isSourceWithProtectedReferences(source)) {
 			return value;
 		}
@@ -678,7 +559,7 @@ public class SourceUpdaterProcessor implements ISourceProcessor {
 						if (cancelled.getAsBoolean() || entryFailed.get()) {
 							return SourceResult.empty();
 						}
-						final SourceResult entryResult = copy.accept(sourceProcessor);
+						final SourceResult entryResult = sourceProcessor.process(copy);
 						if (entryResult.isFailed() && !source.isContinueOnFailure()) {
 							entryFailed.set(true);
 						}
@@ -695,7 +576,7 @@ public class SourceUpdaterProcessor implements ISourceProcessor {
 					continue;
 				}
 
-				failure = concatEntryResult(source, result, row, copy.accept(sourceProcessor));
+				failure = concatEntryResult(source, result, row, sourceProcessor.process(copy));
 				if (failure != null) {
 					return failure;
 				}
@@ -744,7 +625,7 @@ public class SourceUpdaterProcessor implements ISourceProcessor {
 			);
 			return SourceResult.empty();
 		} catch (ExecutionException e) {
-			// Source.accept throws no checked exception: rethrow what the sequential run would have thrown
+			// SourceProcessor.process throws no checked exception: rethrow what the sequential run would have thrown
 			if (e.getCause() instanceof Error error) {
 				throw error;
 			}
