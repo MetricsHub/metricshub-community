@@ -1547,4 +1547,45 @@ class AbstractStrategyTest {
 		assertEquals("", namespace.getSourceResult("${source::lines}").getText());
 		assertEquals(new PollTimes(STRATEGY_TIME, null, STRATEGY_TIME), namespace.getPollTimes().get("${source::lines}"));
 	}
+
+	@Test
+	void testFormatSourceResultLogsTheContentOfAFileOnDemandOnly() {
+		assertTrue(new ReadFileSource().isResultLoggedOnDemand());
+		assertFalse(new ListFilesSource().isResultLoggedOnDemand());
+		assertFalse(new HttpSource().isResultLoggedOnDemand());
+
+		final String header = "Hostname host - End of source [ReadFileSource key] for connector [connector].\n";
+		final SourceResult text = SourceResult.ofText("secret line");
+		assertEquals(
+			header,
+			AbstractStrategy.formatSourceResult("source", "ReadFileSource", "key", "connector", text, "host", false)
+		);
+		assertEquals(
+			header + "Raw result:\nsecret line\n",
+			AbstractStrategy.formatSourceResult("source", "ReadFileSource", "key", "connector", text, "host", true)
+		);
+		final String table = AbstractStrategy.formatSourceResult(
+			"source",
+			"ReadFileSource",
+			"key",
+			"connector",
+			SourceResult.ofTable(List.of(List.of("cell"))),
+			"host",
+			true
+		);
+		assertTrue(table.startsWith(header + "Table result:\n"));
+		assertTrue(table.contains("cell"));
+		assertEquals(
+			header + "Table result:\n<empty>\n",
+			AbstractStrategy.formatSourceResult(
+				"source",
+				"ReadFileSource",
+				"key",
+				"connector",
+				SourceResult.empty(),
+				"host",
+				true
+			)
+		);
+	}
 }

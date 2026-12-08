@@ -745,7 +745,8 @@ public class SourceProcessor implements ISourceProcessor, AutoCloseable {
 				return null;
 			}
 			final FileTransport transport = extension.get().openFileTransport(telemetryManager);
-			// The libraries of the extension look up their services through the thread context class loader
+			// The transport outlives openFileTransport(), so the SPI proxy of the extension does not cover its methods:
+			// wrap it too, so that the code of the extension always runs under its own context class loader
 			fileTransport = TcclClassLoaderDecorator.wrap(
 				FileTransport.class,
 				transport,

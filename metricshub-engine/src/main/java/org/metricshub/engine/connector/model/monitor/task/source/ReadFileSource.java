@@ -170,6 +170,14 @@ public class ReadFileSource extends Source {
 		return log;
 	}
 
+	/**
+	 * @return {@code true}: the content of a file is logged only with <code>logFileSourceDetails</code>
+	 */
+	@Override
+	public boolean isResultLoggedOnDemand() {
+		return true;
+	}
+
 	@Override
 	public SourceResult accept(final ISourceProcessor sourceProcessor) {
 		return sourceProcessor.process(this);

@@ -59,6 +59,7 @@ import org.metricshub.engine.client.ClientsExecutor;
 import org.metricshub.engine.common.JobInfo;
 import org.metricshub.engine.common.exception.SourceFailedException;
 import org.metricshub.engine.common.helpers.KnownMonitorType;
+import org.metricshub.engine.common.helpers.TextTableHelper;
 import org.metricshub.engine.common.helpers.ThreadHelper;
 import org.metricshub.engine.configuration.HostConfiguration;
 import org.metricshub.engine.connector.model.Connector;
@@ -67,7 +68,6 @@ import org.metricshub.engine.connector.model.identity.ConnectorIdentity;
 import org.metricshub.engine.connector.model.identity.criterion.Criterion;
 import org.metricshub.engine.connector.model.monitor.SimpleMonitorJob;
 import org.metricshub.engine.connector.model.monitor.StandardMonitorJob;
-import org.metricshub.engine.connector.model.monitor.task.source.ReadFileSource;
 import org.metricshub.engine.connector.model.monitor.task.source.Source;
 import org.metricshub.engine.connector.model.monitor.task.source.compute.Compute;
 import org.metricshub.engine.extension.ExtensionManager;
@@ -116,11 +116,6 @@ public abstract class AbstractStrategy implements IStrategy {
 	private static final String REQUESTS_METRIC_FORMAT = "metricshub.host.requests{state=\"%s\", operation_type=\"%s\"}";
 	private static final String COMPUTE = "compute";
 	private static final String SOURCE = "source";
-
-	/**
-	 * Stateless proxy for full source table log lines (used for non-file sources and for file sources when detail logging is on).
-	 */
-	private static final SourceResultLoggingProxy DEFAULT_SOURCE_RESULT_LOGGING_PROXY = new DefaultSourceResultLoggingProxy();
 
 	/**
 	 * Format for string value like: <em>connector_connector-id</em>
@@ -332,13 +327,13 @@ public abstract class AbstractStrategy implements IStrategy {
 
 			// log the source table
 			logSourceResult(
-				resolveSourceResultLoggingProxy(source),
 				SOURCE,
 				source.getClass().getSimpleName(),
 				sourceKey,
 				connectorId,
 				sourceResult,
-				hostname
+				hostname,
+				!source.isResultLoggedOnDemand() || isLogFileSourceDetails()
 			);
 
 			final List<Compute> computes = source.getComputes();
@@ -414,13 +409,13 @@ public abstract class AbstractStrategy implements IStrategy {
 
 				// log the updated source table
 				logSourceResult(
-					DEFAULT_SOURCE_RESULT_LOGGING_PROXY,
 					COMPUTE,
 					compute.getClass().getSimpleName(),
 					computeKey,
 					connectorId,
 					computeProcessor.getSourceResult(),
-					hostname
+					hostname,
+					true
 				);
 			}
 
@@ -976,19 +971,6 @@ public abstract class AbstractStrategy implements IStrategy {
 		);
 	}
 
-	/**
-	 * Resolves the {@link SourceResultLoggingProxy} to use when logging a source result.
-	 *
-	 * @param source the executed source
-	 * @return the proxy (never null)
-	 */
-	private SourceResultLoggingProxy resolveSourceResultLoggingProxy(final Source source) {
-		if (source instanceof ReadFileSource) {
-			return new FileSourceResultLoggingProxy(DEFAULT_SOURCE_RESULT_LOGGING_PROXY, isLogFileSourceDetails());
-		}
-		return DEFAULT_SOURCE_RESULT_LOGGING_PROXY;
-	}
-
 	private boolean isLogFileSourceDetails() {
 		final HostConfiguration hostConfiguration = telemetryManager.getHostConfiguration();
 		return hostConfiguration != null && hostConfiguration.isLogFileSourceDetails();
@@ -997,35 +979,68 @@ public abstract class AbstractStrategy implements IStrategy {
 	/**
 	 * Log the {@link SourceResult}.
 	 *
-	 * @param loggingProxy         formats the table for the log line
 	 * @param operationTag         the tag of the operation. E.g. source or compute
 	 * @param executionClassName   the source or the compute class name we want to log
 	 * @param executionKey         the key of the source or the compute we want to log
 	 * @param connectorId          the compiled file name of the connector (identifier)
-	 * @param sourceResult          the source's result we wish to log
+	 * @param sourceResult         the source's result we wish to log
 	 * @param hostname             the hostname of the source we wish to log
+	 * @param details              whether to log the text or the table of the result, or only the header
 	 */
 	static void logSourceResult(
-		final SourceResultLoggingProxy loggingProxy,
 		final String operationTag,
 		final String executionClassName,
 		final String executionKey,
 		final String connectorId,
 		final SourceResult sourceResult,
-		final String hostname
+		final String hostname,
+		final boolean details
 	) {
-		if (!log.isInfoEnabled()) {
-			return;
+		if (log.isInfoEnabled()) {
+			log.info(
+				"{}",
+				formatSourceResult(operationTag, executionClassName, executionKey, connectorId, sourceResult, hostname, details)
+			);
 		}
-		final String message = loggingProxy.formatForLog(
+	}
+
+	/**
+	 * Formats the log line of a {@link SourceResult}: a header, followed by the text or the table of the result.
+	 *
+	 * @param operationTag       the tag of the operation. E.g. source or compute
+	 * @param executionClassName the source or the compute class name
+	 * @param executionKey       the key of the source or the compute
+	 * @param connectorId        the identifier of the connector
+	 * @param sourceResult       the result
+	 * @param hostname           the hostname
+	 * @param details            whether to add the text or the table of the result after the header
+	 * @return the log line
+	 */
+	static String formatSourceResult(
+		final String operationTag,
+		final String executionClassName,
+		final String executionKey,
+		final String connectorId,
+		final SourceResult sourceResult,
+		final String hostname,
+		final boolean details
+	) {
+		final String header = String.format(
+			"Hostname %s - End of %s [%s %s] for connector [%s].\n",
+			hostname,
 			operationTag,
 			executionClassName,
 			executionKey,
-			connectorId,
-			sourceResult,
-			hostname
+			connectorId
 		);
-		log.info("{}", message);
+		if (!details) {
+			return header;
+		}
+		if (sourceResult.getContentType() == ContentType.TEXT) {
+			return header + "Raw result:\n" + sourceResult.getText() + "\n";
+		}
+		final List<List<String>> table = sourceResult.getTable();
+		return header + "Table result:\n" + (table.isEmpty() ? "<empty>" : TextTableHelper.generateTextTable(table)) + "\n";
 	}
 
 	@Override

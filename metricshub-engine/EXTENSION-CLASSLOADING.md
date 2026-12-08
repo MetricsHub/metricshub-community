@@ -123,3 +123,9 @@ sequenceDiagram
 
 The save/restore is stack-disciplined, so nested engine -> extension -> engine -> extension calls
 (e.g. composite source scripts) each see their own loader.
+
+An extension object that the engine keeps after the SPI call returned it is not covered by the SPI proxy: its
+methods run later, outside that call. When those methods run the libraries of the extension (connections,
+requests), the engine wraps the object with `TcclClassLoaderDecorator` where it obtains it. Today this is the
+`FileTransport` of `IFileTransportExtension.openFileTransport()`, in `SourceProcessor`. Plain data objects, such as
+the `IConfiguration` of `buildConfiguration()`, are not wrapped.
