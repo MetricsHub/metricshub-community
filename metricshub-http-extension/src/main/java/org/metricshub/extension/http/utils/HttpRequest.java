@@ -68,6 +68,12 @@ public class HttpRequest {
 	private String authenticationToken;
 
 	/**
+	 * Whether this is the request of the protocol health check, which sends no credentials: a 401 is then the answer of
+	 * a host that asks for them, not a refused request.
+	 */
+	private boolean healthCheck;
+
+	/**
 	 * Builder for creating instances of {@code HttpRequest}.
 	 */
 	public static class HttpRequestBuilder {

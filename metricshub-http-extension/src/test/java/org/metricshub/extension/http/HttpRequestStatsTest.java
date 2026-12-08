@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.ArgumentMatchers.startsWith;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
@@ -295,10 +296,44 @@ class HttpRequestStatsTest {
 	@Test
 	void testHealthCheckErrorStatusIsUpAndCountsFailed() throws IOException {
 		final HttpRequestExecutor executor = spy(new HttpRequestExecutor());
-		stubSend(doReturn(response(401, "unauthorized")), executor);
+		stubSend(doReturn(response(404, "not found")), executor);
 		final TelemetryManager telemetryManager = resource(HttpConfiguration.builder().build());
 
 		assertEquals(Optional.of(true), new HttpExtension(executor).checkProtocol(telemetryManager));
+		assertCounts(telemetryManager, 0, 0, 1);
+	}
+
+	@Test
+	void testHealthCheckUnauthorizedIsUpAndCountsCompleted() throws IOException {
+		final HttpRequestExecutor executor = spy(new HttpRequestExecutor());
+		stubSend(doReturn(response(401, "unauthorized")), executor);
+		final TelemetryManager telemetryManager = resource(
+			HttpConfiguration.builder().username("user").password("pass".toCharArray()).build()
+		);
+
+		// The check sends no credentials: the 401 of a host that asks for them is its answer
+		assertEquals(Optional.of(true), new HttpExtension(executor).checkProtocol(telemetryManager));
+		assertCounts(telemetryManager, 1, 0, 0);
+		verify(executor).send(anyString(), anyString(), isNull(), isNull(), any(), any(), anyInt());
+	}
+
+	@Test
+	void testSourceUnauthorizedCountsFailed() throws IOException {
+		final HttpRequestExecutor executor = spy(new HttpRequestExecutor());
+		stubSend(doReturn(response(401, "unauthorized")), executor);
+		final TelemetryManager telemetryManager = resource(
+			HttpConfiguration.builder().username("user").password("pass".toCharArray()).build()
+		);
+		final HttpRequest request = HttpRequest.builder()
+			.hostname(RESOURCE_HOSTNAME)
+			.path("/")
+			.httpConfiguration(
+				(HttpConfiguration) telemetryManager.getHostConfiguration().getConfigurations().get(HttpConfiguration.class)
+			)
+			.build();
+
+		// A request that sends the credentials is refused by a 401
+		assertEquals("", executor.executeHttp(request, true, telemetryManager));
 		assertCounts(telemetryManager, 0, 0, 1);
 	}
 

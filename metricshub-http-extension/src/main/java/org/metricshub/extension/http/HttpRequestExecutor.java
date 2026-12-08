@@ -22,6 +22,7 @@ package org.metricshub.extension.http;
  */
 
 import static java.net.HttpURLConnection.HTTP_BAD_REQUEST;
+import static java.net.HttpURLConnection.HTTP_UNAUTHORIZED;
 import static org.metricshub.engine.common.helpers.MetricsHubConstants.EMPTY;
 import static org.springframework.util.Assert.notNull;
 
@@ -318,7 +319,8 @@ public class HttpRequestExecutor {
 					protocol,
 					fullUrl,
 					retriedResponse,
-					telemetryManager.getRequestStats()
+					telemetryManager.getRequestStats(),
+					httpRequest.isHealthCheck()
 				)
 			);
 
@@ -380,6 +382,7 @@ public class HttpRequestExecutor {
 	 * @param retriedResponse        Receives the response of a request that is retried
 	 * @param requestStats           The request counters of the monitored resource, which receive the outcome of the
 	 *                               attempt
+	 * @param healthCheck            Whether this is the request of the protocol health check
 	 * @return The response
 	 * @throws UncheckedIOException When the attempt got no response
 	 */
@@ -400,7 +403,8 @@ public class HttpRequestExecutor {
 		final String protocol,
 		final String fullUrl,
 		final AtomicReference<HttpResult> retriedResponse,
-		final RequestStats requestStats
+		final RequestStats requestStats,
+		final boolean healthCheck
 	) {
 		// The response of a previous attempt is not the response of this one
 		retriedResponse.set(null);
@@ -416,7 +420,8 @@ public class HttpRequestExecutor {
 				headerContent,
 				bodyContent,
 				httpConfiguration.getTimeout().intValue(),
-				requestStats
+				requestStats,
+				healthCheck
 			);
 
 			// Compute the response time
@@ -425,8 +430,10 @@ public class HttpRequestExecutor {
 			final int statusCode = httpResponse.getStatusCode();
 			final HttpResult result = new HttpResult(statusCode, httpResponse.getHeader(), httpResponse.getBody());
 
-			// The request returned an error
-			if (statusCode >= HTTP_BAD_REQUEST) {
+			// The request returned an error. The 401 of a host that asks the health check for credentials is its answer
+			if (isChallengedHealthCheck(statusCode, healthCheck)) {
+				log.debug("Hostname {} - The host asks for credentials: {} {}: {}.", hostname, method, fullUrl, statusCode);
+			} else if (statusCode >= HTTP_BAD_REQUEST) {
 				log.warn("Hostname {} - Bad response for HTTP request {} {}: {}.", hostname, method, fullUrl, statusCode);
 
 				// Retry the request when receiving the following HTTP statuses
@@ -494,6 +501,7 @@ public class HttpRequestExecutor {
 	 * @param bodyContent   The body as a plain text.
 	 * @param timeout       The timeout of the request.
 	 * @param requestStats  The request counters of the monitored resource, which receive the outcome of the attempt.
+	 * @param healthCheck   Whether this is the request of the protocol health check.
 	 * @return The {@link HttpResponse} returned by the server.
 	 * @throws IOException If a reading or writing operation fails, an {@link InterruptedIOException} when the caller
 	 *                     is interrupted.
@@ -506,7 +514,8 @@ public class HttpRequestExecutor {
 		Map<String, String> headerContent,
 		String bodyContent,
 		int timeout,
-		final RequestStats requestStats
+		final RequestStats requestStats,
+		final boolean healthCheck
 	) throws IOException {
 		// A thread already interrupted (an expired deadline of its job) sends nothing and counts nothing:
 		// HttpURLConnection connects and sends without looking at the interrupt
@@ -529,7 +538,11 @@ public class HttpRequestExecutor {
 			requestStats.record(OPERATION_TYPE, RequestOutcome.FAILED);
 			throw e;
 		}
-		requestStats.record(OPERATION_TYPE, outcomeOf(httpResponse.getStatusCode()));
+		final int statusCode = httpResponse.getStatusCode();
+		requestStats.record(
+			OPERATION_TYPE,
+			isChallengedHealthCheck(statusCode, healthCheck) ? RequestOutcome.COMPLETED : outcomeOf(statusCode)
+		);
 		return httpResponse;
 	}
 
@@ -618,6 +631,18 @@ public class HttpRequestExecutor {
 			timeout,
 			null
 		);
+	}
+
+	/**
+	 * Whether the server answered the health check with a 401: the check sends no credentials, so a 401 is the answer of
+	 * a host that asks for them, which completes the check.
+	 *
+	 * @param statusCode  The status of the response.
+	 * @param healthCheck Whether this is the request of the protocol health check.
+	 * @return {@code true} for the 401 of a health check
+	 */
+	private static boolean isChallengedHealthCheck(final int statusCode, final boolean healthCheck) {
+		return healthCheck && statusCode == HTTP_UNAUTHORIZED;
 	}
 
 	/**

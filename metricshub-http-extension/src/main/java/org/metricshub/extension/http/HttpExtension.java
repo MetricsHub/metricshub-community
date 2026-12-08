@@ -142,6 +142,7 @@ public class HttpExtension implements IProtocolExtension, IHttpRequestExtension 
 				.path("/")
 				.httpConfiguration(anonymousConfiguration)
 				.resultContent(ResultContent.ALL)
+				.healthCheck(true)
 				.build();
 
 			// Execute Http test request
