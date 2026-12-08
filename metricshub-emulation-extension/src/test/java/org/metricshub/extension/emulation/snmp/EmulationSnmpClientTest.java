@@ -74,4 +74,14 @@ class EmulationSnmpClientTest {
 		assertEquals("10", client.get(".1.3.6.1.10.1"));
 		assertEquals("(no-such-oid)", assertThrows(Exception.class, () -> client.get("1.3.6.1.3")).getMessage());
 	}
+
+	@Test
+	void testEmptyAndSpacedValuesAreKept(@TempDir Path tempDir) throws Exception {
+		Files.writeString(tempDir.resolve("device.walk"), "1.3.6.1.1\tOctetString\t\n1.3.6.1.2\tOctetString\tend \n");
+		final EmulationSnmpClient client = new EmulationSnmpClient(tempDir);
+
+		assertEquals("", client.get("1.3.6.1.1"));
+		assertEquals("end ", client.get("1.3.6.1.2"));
+		assertEquals("1.3.6.1.1\tOctetString\t\n1.3.6.1.2\tOctetString\tend \n", client.walk("1.3.6.1"));
+	}
 }
