@@ -435,7 +435,7 @@ public class SourceResult {
 
 	/**
 	 * Find the table a mapping reads, one monitor instance per row: the table of the mapping source, or, for a
-	 * {@link Mapping.Type#SIMPLE} mapping, a table of exactly one row without any cell.
+	 * simple mapping ({@link Mapping#isSimple()}), a table of exactly one row without any cell.
 	 *
 	 * @param mapping          The mapping
 	 * @param connectorId      The connector identifier used to retrieve {@link SourceResult} from the connector namespace.
@@ -447,7 +447,7 @@ public class SourceResult {
 		final String connectorId,
 		final TelemetryManager telemetryManager
 	) {
-		if (mapping.getType() == Mapping.Type.SIMPLE) {
+		if (mapping.isSimple()) {
 			return Optional.of(ofTable(List.of(List.of())));
 		}
 		return lookupSourceResult(mapping.getSource(), connectorId, telemetryManager);

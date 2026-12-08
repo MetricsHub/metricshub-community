@@ -818,7 +818,7 @@ public abstract class AbstractStrategy implements IStrategy {
 	 *
 	 * @param cursorRollbacks The rollbacks of the cursors of the incremental sources the job polled
 	 */
-	private static void rollBackCursors(final List<Runnable> cursorRollbacks) {
+	protected static void rollBackCursors(final List<Runnable> cursorRollbacks) {
 		cursorRollbacks.forEach(Runnable::run);
 		cursorRollbacks.clear();
 	}

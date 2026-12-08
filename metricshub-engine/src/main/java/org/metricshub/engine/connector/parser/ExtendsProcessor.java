@@ -171,6 +171,10 @@ public class ExtendsProcessor extends AbstractNodeProcessor {
 	 *   <li>Arrays of objects are appended from <code>updateNode</code> to <code>mainNode</code>.</li>
 	 *   <li>Arrays of simple values from <code>updateNode</code> erase the ones in <code>mainNode</code>.</li>
 	 *   <li><code>updateNode</code> object values overwrite <code>mainNode</code> object values.<li>
+	 *   <li>
+	 *     <code>forEachRowOf</code> and the legacy <code>source</code> are two spellings of the table of a mapping: the
+	 *     one that <code>updateNode</code> writes removes the other one from <code>mainNode</code>.
+	 *   </li>
 	 * </ol>
 	 *
 	 * @param mainNode   The main JSON node to merge into.
@@ -178,6 +182,16 @@ public class ExtendsProcessor extends AbstractNodeProcessor {
 	 * @return The merged JSON node.
 	 */
 	public static JsonNode merge(JsonNode mainNode, JsonNode updateNode) {
+		// A connector that extends another one names the table of an inherited mapping with either spelling: the
+		// merged mapping must not hold both. forEachRowOf is a field of a mapping only, so nothing else is removed
+		if (mainNode instanceof ObjectNode main) {
+			if (updateNode.hasNonNull("forEachRowOf")) {
+				main.remove("source");
+			}
+			if (updateNode.hasNonNull("source")) {
+				main.remove("forEachRowOf");
+			}
+		}
 		final Iterator<String> fieldNames = updateNode.fieldNames();
 		while (fieldNames.hasNext()) {
 			String fieldName = fieldNames.next();

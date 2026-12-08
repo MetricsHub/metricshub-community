@@ -413,6 +413,81 @@ public class ConfigHelper {
 	 * @return the count of legacy values and the first one, with the expression to write; empty when there is none
 	 */
 	public static Optional<String> legacyMappingValues(final AgentConfig agentConfig) {
+		int count = 0;
+		String first = null;
+		for (final Entry<String, Mapping> located : resourceMappings(agentConfig).entrySet()) {
+			final Mapping mapping = located.getValue();
+			final Map<String, Map<String, String>> sections = new LinkedHashMap<>();
+			sections.put("attributes", mapping.getAttributes());
+			sections.put("metrics", mapping.getMetrics());
+			sections.put("conditionalCollection", mapping.getConditionalCollection());
+			sections.put("legacyTextParameters", mapping.getLegacyTextParameters());
+			for (final Entry<String, Map<String, String>> section : sections.entrySet()) {
+				if (section.getValue() == null) {
+					continue;
+				}
+				for (final Entry<String, String> value : section.getValue().entrySet()) {
+					final String expression = MappingExpression.fromLegacy(value.getValue());
+					if (Objects.equals(expression, value.getValue())) {
+						continue;
+					}
+					count++;
+					if (first == null) {
+						first = "%s.%s.%s: %s".formatted(
+							located.getKey(),
+							section.getKey(),
+							value.getKey(),
+							expression == null ? "rewrite it by hand" : "write " + expression
+						);
+					}
+				}
+			}
+		}
+		return count == 0
+			? Optional.empty()
+			: Optional.of(
+				("Configuration - %d mapping values of the monitors of the resources use the legacy syntax, which the next " +
+					"version refuses: write each of them as an = expression (see the upgrade notes). First: %s.").formatted(
+						count,
+						first
+					)
+			);
+	}
+
+	/**
+	 * The warning for the mappings of the <code>monitors:</code> of the resources that write the deprecated
+	 * <code>type</code> or <code>source</code>: a mapping that reads a table names it with <code>forEachRowOf</code>.
+	 *
+	 * @param agentConfig The configuration of the agent
+	 * @return the count of such mappings and the first one, with what to write; empty when there is none
+	 */
+	public static Optional<String> legacyMappingTables(final AgentConfig agentConfig) {
+		final List<String> locations = resourceMappings(agentConfig).entrySet()
+			.stream()
+			.filter(
+				located -> located.getValue().getType() != null ||
+					(located.getValue().getSource() != null && located.getValue().getForEachRowOf() == null)
+			)
+			.map(Entry::getKey)
+			.toList();
+		return locations.isEmpty()
+			? Optional.empty()
+			: Optional.of(
+				("Configuration - %d mappings of the monitors of the resources set type or source, which are deprecated: " +
+					"write forEachRowOf: <source name> (the name of a source of the job) instead of source, and no type. " +
+					"First: %s.").formatted(locations.size(), locations.get(0))
+			);
+	}
+
+	/**
+	 * The mappings of the <code>monitors:</code> of the resources, each one once: several hosts of one resource share
+	 * its connector.
+	 *
+	 * @param agentConfig The configuration of the agent
+	 * @return each mapping by its location (<code>resources.web.monitors.service.simple.mapping</code>), in the order
+	 *         of the locations of the resources, the monitors and the jobs
+	 */
+	private static Map<String, Mapping> resourceMappings(final AgentConfig agentConfig) {
 		final Map<String, ResourceConfig> resources = new TreeMap<>();
 		agentConfig.getResources().forEach((key, resource) -> resources.put("resources." + key, resource));
 		agentConfig.getResourceGroups()
@@ -421,10 +496,8 @@ public class ConfigHelper {
 					.forEach((key, resource) -> resources.put("resourceGroups." + group + ".resources." + key, resource))
 			);
 
-		// Several hosts of one resource share its connector
 		final Set<Connector> seen = Collections.newSetFromMap(new IdentityHashMap<>());
-		int count = 0;
-		String first = null;
+		final Map<String, Mapping> mappings = new LinkedHashMap<>();
 		for (final Entry<String, ResourceConfig> resource : resources.entrySet()) {
 			final Connector connector = resource.getValue().getConnector();
 			if (connector == null || connector.getMonitors() == null || !seen.add(connector)) {
@@ -439,49 +512,16 @@ public class ConfigHelper {
 					tasks.put("simple", job.getSimple());
 				}
 				for (final Entry<String, AbstractMonitorTask> task : tasks.entrySet()) {
-					final Mapping mapping = task.getValue() == null ? null : task.getValue().getMapping();
-					if (mapping == null) {
-						continue;
-					}
-					final Map<String, Map<String, String>> sections = new LinkedHashMap<>();
-					sections.put("attributes", mapping.getAttributes());
-					sections.put("metrics", mapping.getMetrics());
-					sections.put("conditionalCollection", mapping.getConditionalCollection());
-					sections.put("legacyTextParameters", mapping.getLegacyTextParameters());
-					for (final Entry<String, Map<String, String>> section : sections.entrySet()) {
-						if (section.getValue() == null) {
-							continue;
-						}
-						for (final Entry<String, String> value : section.getValue().entrySet()) {
-							final String expression = MappingExpression.fromLegacy(value.getValue());
-							if (Objects.equals(expression, value.getValue())) {
-								continue;
-							}
-							count++;
-							if (first == null) {
-								first = "%s.monitors.%s.%s.mapping.%s.%s: %s".formatted(
-									resource.getKey(),
-									monitor.getKey(),
-									task.getKey(),
-									section.getKey(),
-									value.getKey(),
-									expression == null ? "rewrite it by hand" : "write " + expression
-								);
-							}
-						}
+					if (task.getValue() != null && task.getValue().getMapping() != null) {
+						mappings.put(
+							"%s.monitors.%s.%s.mapping".formatted(resource.getKey(), monitor.getKey(), task.getKey()),
+							task.getValue().getMapping()
+						);
 					}
 				}
 			}
 		}
-		return count == 0
-			? Optional.empty()
-			: Optional.of(
-				("Configuration - %d mapping values of the monitors of the resources use the legacy syntax, which the next " +
-					"version refuses: write each of them as an = expression (see the upgrade notes). First: %s.").formatted(
-						count,
-						first
-					)
-			);
+		return mappings;
 	}
 
 	/**

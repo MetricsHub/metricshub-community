@@ -34,7 +34,7 @@ import java.util.Set;
  * adding a "key" field to the source nodes. It is designed to work within a chain of node processors,
  * handling specific node transformations related to source keys.
  *
- * <br>The processor handles two specific parts of the node structure:
+ * <br>The processor handles these parts of the node structure:
  * <ul>
  *   <li>
  *    Pre-nodes: Adds a "key" to each source node under "beforeAll" or "afterAll" based on the source name.
@@ -44,6 +44,15 @@ import java.util.Set;
  *    Monitor nodes: For specified monitor job types ("discovery", "collect", "simple"), adds a "key" to
  *    each source node under "monitors" based on the monitor name, job type, and source name.
  *    E.g. <strong>${source::monitors.system.collect.sources.source_1}</strong>.
+ *   </li>
+ *   <li>
+ *    Mapping nodes: the mapping of such a monitor job names sources of its job. The key of the source that
+ *    <code>forEachRowOf</code> names becomes the <code>source</code> of the mapping, and the key of the source that
+ *    <code>prepare.input</code> names replaces that name.
+ *   </li>
+ *   <li>
+ *    Tool nodes: Adds a "key" to each source node under "tools" based on the tool name and the source name.
+ *    E.g. <strong>${source::tools.myTool.sources.source_1}</strong>. A tool name that contains a dot is rejected.
  *   </li>
  * </ul>
  *
@@ -91,20 +100,26 @@ public class SourceKeyProcessor extends AbstractNodeProcessor {
 		// Make sure the node is available
 		if (monitorsNode != null && !monitorsNode.isNull()) {
 			// Traverse the monitors until the source nodes and set the key of each source node
-			monitorsNode.properties().forEach((Entry<String, JsonNode> monitorEntry) -> {
+			for (final Entry<String, JsonNode> monitorEntry : monitorsNode.properties()) {
 				final String monitorName = monitorEntry.getKey();
-				final JsonNode monitorJobsNode = monitorEntry.getValue();
-				monitorJobsNode.properties().forEach((Entry<String, JsonNode> monitorJobEntry) -> {
+				for (final Entry<String, JsonNode> monitorJobEntry : monitorEntry.getValue().properties()) {
 					final String monitorJobType = monitorJobEntry.getKey();
 					// Make sure the node is a monitor job node (discovery, collect, simple)
 					if (MONITOR_JOB_TYPES.contains(monitorJobType)) {
-						setSourceKeys(
-							monitorJobEntry.getValue().get("sources"),
-							String.format("${source::monitors.%s.%s.sources.%%s}", monitorName, monitorJobType)
+						final String keyFormat = String.format(
+							"${source::monitors.%s.%s.sources.%%s}",
+							monitorName,
+							monitorJobType
+						);
+						setSourceKeys(monitorJobEntry.getValue().get("sources"), keyFormat);
+						setMappingKeys(
+							monitorJobEntry.getValue().get("mapping"),
+							keyFormat,
+							String.format("monitors.%s.%s.mapping", monitorName, monitorJobType)
 						);
 					}
-				});
-			});
+				}
+			}
 		}
 
 		// Tool nodes: ${source::tools.<tool>.sources.<source>}
@@ -142,6 +157,54 @@ public class SourceKeyProcessor extends AbstractNodeProcessor {
 					new TextNode(String.format(keyFormat, sourceEntry.getKey()))
 				)
 			);
+	}
+
+	/**
+	 * Replaces the names of the sources of the job that its mapping reads with their keys: <code>forEachRowOf</code>
+	 * gives the <code>source</code> of the mapping (and stays as written), <code>prepare.input</code> becomes the key.
+	 * A name that is no source of the job gives a key that matches no source.
+	 *
+	 * @param mappingNode The mapping of the job, possibly {@code null}
+	 * @param keyFormat   The format of the key of a source of the job, with one {@code %s} for the source name
+	 * @param location    Where the mapping is, e.g. <code>monitors.cpu.discovery.mapping</code>
+	 * @throws IOException when the mapping sets both <code>forEachRowOf</code> and <code>source</code>, or when
+	 *                     <code>forEachRowOf</code> or <code>prepare.input</code> holds a reference instead of a name
+	 */
+	private static void setMappingKeys(final JsonNode mappingNode, final String keyFormat, final String location)
+		throws IOException {
+		if (!(mappingNode instanceof ObjectNode mapping)) {
+			return;
+		}
+		if (mapping.hasNonNull("forEachRowOf")) {
+			if (mapping.hasNonNull("source")) {
+				throw new IOException(
+					String.format("%s sets both forEachRowOf and source: write forEachRowOf alone", location)
+				);
+			}
+			mapping.put(
+				"source",
+				String.format(keyFormat, sourceName(mapping.get("forEachRowOf"), location + ".forEachRowOf"))
+			);
+		}
+		if (mapping.get("prepare") instanceof ObjectNode prepare && prepare.hasNonNull("input")) {
+			prepare.put("input", String.format(keyFormat, sourceName(prepare.get("input"), location + ".prepare.input")));
+		}
+	}
+
+	/**
+	 * @param node     The node that names a source of the job
+	 * @param location Where it is, e.g. <code>monitors.cpu.discovery.mapping.forEachRowOf</code>
+	 * @return the name, trimmed. A source may be named 1, which YAML reads as a number: its text is the name
+	 * @throws IOException when the node holds a source reference instead of a name
+	 */
+	private static String sourceName(final JsonNode node, final String location) throws IOException {
+		final String name = node.asText().trim();
+		if (name.contains("${source::")) {
+			throw new IOException(
+				String.format("%s takes the name of a source of the job, not a reference (${source::...})", location)
+			);
+		}
+		return name;
 	}
 
 	/**

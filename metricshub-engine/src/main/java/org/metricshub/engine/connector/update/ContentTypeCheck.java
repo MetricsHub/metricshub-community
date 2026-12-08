@@ -39,14 +39,12 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.TreeSet;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.UnaryOperator;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
-import java.util.stream.Stream;
 import lombok.extern.slf4j.Slf4j;
 import org.metricshub.engine.awk.MappingExpression;
 import org.metricshub.engine.common.helpers.JsonHelper;
@@ -84,34 +82,42 @@ import org.metricshub.engine.strategy.source.SourceUpdaterProcessor;
  * <li>{@link Rule#TEXT_FEEDS_TABLE}: a text read by a <code>tableJoin</code>, a <code>tableUnion</code> member, a
  * mapping, a tool with columns, a compute that works on columns, an <code>internalDbQuery</code> table, an
  * <code>executeForEachEntryOf</code> or an awk variable;</li>
- * <li>{@link Rule#TABLE_FEEDS_TEXT}: a table read by a text compute or a <code>textUnion</code> member;</li>
+ * <li>{@link Rule#TABLE_FEEDS_TEXT}: a table read by a text compute, a <code>textUnion</code> member or the
+ * <code>prepare</code> of a mapping;</li>
  * <li>{@link Rule#TABLE_UNION_OF_TEXTS} (once per union) and {@link Rule#MIXED_UNION} (once per union, plus each text
  * member);</li>
  * <li>{@link Rule#STRING_LITERAL_ROWS}: a string in <code>tables</code>, <code>leftTable</code> or
  * <code>rightTable</code> that is not exactly one source reference;</li>
- * <li>{@link Rule#NOT_A_REFERENCE}: anything but exactly one source reference in the <code>source</code> of a
- * mapping, of a tool result, of an <code>executeForEachEntryOf</code> or of an <code>internalDbQuery</code> table, or
- * in the <code>from</code> of a <code>copy</code>;</li>
+ * <li>{@link Rule#NOT_A_REFERENCE}: anything but exactly one source reference in the table of a mapping (the key of
+ * the source its <code>forEachRowOf</code> names, or its legacy <code>source</code>), in the input of its
+ * <code>prepare</code>, in the <code>source</code> of a tool result, of an <code>executeForEachEntryOf</code> or of
+ * an <code>internalDbQuery</code> table, or in the <code>from</code> of a <code>copy</code>;</li>
  * <li>{@link Rule#TABLE_INTERPOLATED}: a table referenced in a field the engine interpolates: the fields a source or
  * a compute updates ({@link Source#update}, {@link Compute#update}, <code>authenticationToken</code> included) unless
- * the source reads its references as sources, and the mapping fields but its <code>source</code>;</li>
+ * the source reads its references as sources, and the values of a mapping;</li>
  * <li>{@link Rule#UNRESOLVED_REFERENCE}: a reference, anywhere in a source, a mapping or a tool result, to a source
- * the connector does not have;</li>
+ * the connector does not have, and a <code>forEachRowOf</code> whose name the parser did not turn into the key of a
+ * source;</li>
  * <li>{@link Rule#DEPRECATED_SYNTAX}: the <code>json2Csv</code> type, the ignored <code>json2Table</code>
  * <code>parsingMode</code>, the removed <code>json2Table</code> <code>separator</code>, awk <code>input</code>, awk
  * source <code>inputFormat</code>, and the removed awk <code>keep</code>, <code>exclude</code>,
  * <code>separators</code>, <code>selectColumns</code> and awk source
  * <code>separators</code>;</li>
- * <li>{@link Rule#TABLE_MAPPING_WITHOUT_SOURCE}: a mapping of the default type <code>table</code> without a
- * <code>source</code>;</li>
- * <li>{@link Rule#SOURCE_IN_SIMPLE_MAPPING}: a <code>type: simple</code> mapping with a <code>source</code>;</li>
- * <li>{@link Rule#COLUMN_IN_SIMPLE_MAPPING}: a column (<code>$1</code>) in a value of a simple mapping, which gives
- * exactly one monitor instance whose values are constants and references to text sources;</li>
- * <li>{@link Rule#MIXED_MAPPING_TYPES}: a monitor job whose mappings (discovery, collect) do not all have the same
- * type: a simple mapping makes the monitor type a singleton for the connector;</li>
- * <li>{@link Rule#KEYS_WITH_SIMPLE_MAPPING}: <code>keys</code> written on a job with a simple mapping, whose one
- * instance has no key attribute.</li>
+ * <li>{@link Rule#TABLE_MAPPING_WITHOUT_SOURCE}: a legacy <code>type: table</code> mapping without
+ * <code>forEachRowOf</code> nor <code>source</code>;</li>
+ * <li>{@link Rule#SOURCE_IN_SIMPLE_MAPPING}: a legacy <code>type: simple</code> mapping with a
+ * <code>forEachRowOf</code> or a <code>source</code>;</li>
+ * <li>{@link Rule#COLUMN_IN_SIMPLE_MAPPING}: a column (<code>$1</code>) in a legacy value of a simple mapping, whose
+ * row has no cell;</li>
+ * <li>{@link Rule#KEYS_WITH_SIMPLE_MAPPING}: <code>keys</code> written on a job whose monitors a simple mapping
+ * creates: its one instance has no key attribute.</li>
  * </ul>
+ * A mapping reads the table of the source of its job that <code>forEachRowOf</code> names, one monitor instance per
+ * row; without it, the mapping is simple: it is evaluated once, on a row without any cell. <code>type</code> and
+ * <code>source</code> are the legacy spelling. The table of a mapping is a table ({@link Rule#TEXT_FEEDS_TABLE}), the
+ * input of its <code>prepare</code> is a text ({@link Rule#TABLE_FEEDS_TEXT}), and its <code>prepare</code> script,
+ * like its <code>=</code> values, is AWK that the check does not read.
+ * <p>
  * The check also records the static types the engine reads at run time: what each <code>copy</code> produces
  * ({@link CopySource#getOutputContentType()}) and whether a tool returns a text (the <code>textResult</code> of a
  * {@link ConnectorTool}).
@@ -134,6 +140,7 @@ public class ContentTypeCheck {
 	private static final String EXISTING_SOURCE = "an existing source";
 	private static final String NONE = "none";
 	private static final String SCRIPT_SELECTS = "lines and columns selected by the script";
+	private static final String PREPARE_INPUT = "prepare.input";
 
 	/**
 	 * A column anywhere in a value, <code>$0</code> included (a function argument, an awk expression), not escaped as
@@ -231,10 +238,10 @@ public class ContentTypeCheck {
 				if (job instanceof StandardMonitorJob standard) {
 					checkMapping("monitors." + name + ".discovery", standard.getDiscovery());
 					checkMapping("monitors." + name + ".collect", standard.getCollect());
-					checkMappingTypes("monitors." + name, standard, standard.getDiscovery(), standard.getCollect());
+					checkKeys("monitors." + name, standard);
 				} else if (job instanceof SimpleMonitorJob simple) {
 					checkMapping("monitors." + name + ".simple", simple.getSimple());
-					checkMappingTypes("monitors." + name, simple, simple.getSimple());
+					checkKeys("monitors." + name, simple);
 				}
 			});
 		}
@@ -492,25 +499,13 @@ public class ContentTypeCheck {
 	}
 
 	/**
-	 * A simple mapping makes the monitor type a singleton for the connector: every mapping of the job has its type, and
-	 * the job writes no keys, since the one instance has no key attribute.
+	 * A simple mapping that creates the monitors makes the monitor type a singleton for the connector: the job writes
+	 * no keys, since the one instance has no key attribute.
 	 *
 	 * @param location Where the job is, e.g. <code>monitors.cpu</code>
 	 * @param job      The job
-	 * @param tasks    Its tasks, any of them null
 	 */
-	private void checkMappingTypes(
-		final String location,
-		final AbstractMonitorJob job,
-		final AbstractMonitorTask... tasks
-	) {
-		final Set<Mapping.Type> mappingTypes = Stream.of(tasks)
-			.filter(task -> task != null && task.getMapping() != null)
-			.map(task -> task.getMapping().getType())
-			.collect(Collectors.toCollection(TreeSet::new));
-		if (mappingTypes.size() > 1) {
-			add(NONE, location, Rule.MIXED_MAPPING_TYPES, "one mapping type", mappingTypes.toString());
-		}
+	private void checkKeys(final String location, final AbstractMonitorJob job) {
 		if (job.isSingleton() && job.getWrittenKeys() != null) {
 			add(NONE, location + ".keys", Rule.KEYS_WITH_SIMPLE_MAPPING, NONE, job.getWrittenKeys().toString());
 		}
@@ -524,46 +519,66 @@ public class ContentTypeCheck {
 		if (task == null || task.getMapping() == null) {
 			return;
 		}
+		final Mapping mapping = task.getMapping();
 		final String location = job + ".mapping";
+		// The table the mapping reads: forEachRowOf names it and the parser set its key as the source, or the source is
+		// written (legacy). A finding about that table is where the connector wrote it.
+		final String tableLocation = location + (mapping.getForEachRowOf() != null ? ".forEachRowOf" : ".source");
 		// The finding does not name a literal source: it is a value of the connector
-		checkReference(NONE, location + ".source", task.getMapping().getSource());
-		final String mappingSource = isReference(task.getMapping().getSource())
-			? task.getMapping().getSource().trim()
-			: NONE;
-		// A table mapping reads a source, one instance per row; a simple mapping reads none, exactly one instance
-		final boolean simple = task.getMapping().getType() == Mapping.Type.SIMPLE;
-		if (simple && task.getMapping().getSource() != null) {
-			add(NONE, location + ".source", Rule.SOURCE_IN_SIMPLE_MAPPING, NONE, "a source");
-		} else if (!simple && task.getMapping().getSource() == null) {
+		checkReference(NONE, tableLocation, mapping.getSource());
+		// The parser sets the source from forEachRowOf. Without it, the parser did not read the name (forEachRowOf,
+		// mapping or the job is written in another letter case) and the mapping would have no table to read
+		if (mapping.getForEachRowOf() != null && mapping.getSource() == null) {
+			add(NONE, tableLocation, Rule.UNRESOLVED_REFERENCE, EXISTING_SOURCE, NONE);
+		}
+		final String mappingSource = isReference(mapping.getSource()) ? mapping.getSource().trim() : NONE;
+		// A mapping that reads a table gives one instance per row; a simple mapping reads none and is evaluated once.
+		// The legacy type, when written, only confirms it.
+		final boolean simple = mapping.isSimple();
+		if (mapping.getType() == Mapping.Type.SIMPLE && !simple) {
+			add(NONE, tableLocation, Rule.SOURCE_IN_SIMPLE_MAPPING, NONE, "a source");
+		} else if (mapping.getType() == Mapping.Type.TABLE && simple) {
 			add(NONE, location, Rule.TABLE_MAPPING_WITHOUT_SOURCE, "a source", NONE);
 		}
+		if (mapping.getPrepare() != null) {
+			checkReference(NONE, location + "." + PREPARE_INPUT, mapping.getPrepare().input());
+		}
 		// The expressions (= ...) are compiled now, at load, not when a job first evaluates them
-		task.getMapping().getCompiled();
-		walk(toTree(task.getMapping()), "", (field, value) -> {
-			// An expression is AWK: no reference, and a "$1" may be in a string literal
-			if (isSectionField(field) && MappingExpression.isExpression(value)) {
+		mapping.getCompiled();
+		// forEachRowOf is a name: its key is the source
+		walk(toTree(mapping, "forEachRowOf"), "", (field, value) -> {
+			// The prepare script is AWK, as the expressions are
+			if ("prepare.script".equals(field)) {
 				return;
 			}
-			// What the mapping reads as a column: $0 too, anywhere
-			if (simple && readsColumn(value)) {
-				add(NONE, location + "." + field, Rule.COLUMN_IN_SIMPLE_MAPPING, "a constant or a text source", "a column");
+			if (isSectionField(field)) {
+				// An expression is AWK: no reference, and a "$1" may be in a string literal
+				if (MappingExpression.isExpression(value)) {
+					return;
+				}
+				// What the mapping reads as a column: $0 too, anywhere
+				if (simple && readsColumn(value)) {
+					add(NONE, location + "." + field, Rule.COLUMN_IN_SIMPLE_MAPPING, "a constant or a text source", "a column");
+				}
 			}
+			final String where = "source".equals(field) ? tableLocation : location + "." + field;
 			for (final String reference : references(value)) {
 				final ContentType type = typeOf(reference);
 				if (type == null) {
-					add(
-						mappingSource,
-						location + "." + field + " -> " + reference,
-						Rule.UNRESOLVED_REFERENCE,
-						EXISTING_SOURCE,
-						NONE
-					);
+					add(mappingSource, where + " -> " + reference, Rule.UNRESOLVED_REFERENCE, EXISTING_SOURCE, NONE);
 				} else if ("source".equals(field)) {
 					if (type == ContentType.TEXT) {
 						add(mappingSource, location, Rule.TEXT_FEEDS_TABLE, TABLE, TEXT);
 					}
 				} else if (type == ContentType.TABLE) {
-					add(mappingSource, location + "." + field + " -> " + reference, Rule.TABLE_INTERPOLATED, TEXT, TABLE);
+					// The mapping interpolates a text in its values, and its prepare script reads a text
+					add(
+						mappingSource,
+						where + " -> " + reference,
+						PREPARE_INPUT.equals(field) ? Rule.TABLE_FEEDS_TEXT : Rule.TABLE_INTERPOLATED,
+						TEXT,
+						TABLE
+					);
 				}
 			}
 		});

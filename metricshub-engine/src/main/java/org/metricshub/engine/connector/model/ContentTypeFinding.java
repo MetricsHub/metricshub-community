@@ -50,7 +50,7 @@ public record ContentTypeFinding(
 	public enum Rule {
 		/** A text feeds a table consumer: a join, a union member, a mapping, a tool with columns, a column compute. */
 		TEXT_FEEDS_TABLE("write a toTable, or output: table on an awk or snmpGet source"),
-		/** A table feeds a text consumer: a text compute, a <code>textUnion</code> member. */
+		/** A table feeds a text consumer: a text compute, a <code>textUnion</code> member, the prepare of a mapping. */
 		TABLE_FEEDS_TEXT("write a toText"),
 		/** A <code>tableUnion</code> whose members are all texts. */
 		TABLE_UNION_OF_TEXTS("use textUnion"),
@@ -78,16 +78,20 @@ public record ContentTypeFinding(
 		COLUMN_ON_TEXT("remove the column, or write a toTable before"),
 		/** No <code>column</code> on an append, prepend, replace or substring that is fed a table. */
 		NO_COLUMN_ON_TABLE("set the column, or write a toText before"),
-		/** A mapping of the default type <code>table</code> without a <code>source</code>. */
-		TABLE_MAPPING_WITHOUT_SOURCE("set the source, or write type: simple"),
-		/** A <code>source</code> in a <code>type: simple</code> mapping, which reads no table. */
-		SOURCE_IN_SIMPLE_MAPPING("remove the source, or the type: simple"),
-		/** A column (<code>$1</code>) in a value of a simple mapping: it has no row. */
-		COLUMN_IN_SIMPLE_MAPPING("write a table mapping with a source, or reference a text source"),
-		/** A monitor job whose mappings do not all have the same type. */
-		MIXED_MAPPING_TYPES("give every mapping of the job the same type"),
-		/** <code>keys</code> on a job with a simple mapping: its one instance has no key attribute. */
-		KEYS_WITH_SIMPLE_MAPPING("remove the keys");
+		/** A legacy <code>type: table</code> mapping without <code>forEachRowOf</code> nor <code>source</code>. */
+		TABLE_MAPPING_WITHOUT_SOURCE("write forEachRowOf, or remove the type"),
+		/** A <code>forEachRowOf</code> or a <code>source</code> in a legacy <code>type: simple</code> mapping. */
+		SOURCE_IN_SIMPLE_MAPPING("remove the type"),
+		/**
+		 * A column (<code>$1</code>) in a legacy value of a simple mapping (no <code>forEachRowOf</code>, no
+		 * <code>source</code>): its row has no cell. A value written as an <code>=</code> expression is not read.
+		 */
+		COLUMN_IN_SIMPLE_MAPPING("write forEachRowOf, or reference a text source"),
+		/**
+		 * <code>keys</code> on a job whose monitors a simple mapping (no <code>forEachRowOf</code>, no
+		 * <code>source</code>) creates: its one instance has no key attribute.
+		 */
+		KEYS_WITH_SIMPLE_MAPPING("remove the keys, or write forEachRowOf");
 
 		private final String hint;
 
@@ -104,14 +108,15 @@ public record ContentTypeFinding(
 	}
 
 	/**
-	 * How to comply: the hint of the rule, and for a text read as the source of a mapping, also the simple mapping
-	 * (#342), which reads a text in its values.
+	 * How to comply: the hint of the rule, and for a text read as the table of a mapping, also the simple mapping
+	 * (#342), written with neither <code>forEachRowOf</code> nor the legacy <code>source</code>, which reads a text in
+	 * its values.
 	 *
 	 * @return constant text
 	 */
 	public String hint() {
 		return rule == Rule.TEXT_FEEDS_TABLE && location.endsWith(".mapping")
-			? "write a toTable, output: table on an awk or snmpGet source, or type: simple"
+			? "write a toTable, output: table on an awk or snmpGet source, or neither forEachRowOf nor source"
 			: rule.hint();
 	}
 

@@ -29,9 +29,7 @@ import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
-import java.util.stream.Stream;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 import org.metricshub.engine.connector.deserializer.custom.NonBlankInLinkedHashSetDeserializer;
@@ -88,14 +86,11 @@ public class AbstractMonitorJob implements MonitorJob {
 	}
 
 	/**
-	 * @param tasks The tasks of the job, any of them null
-	 * @return whether a task of the job has a {@link Mapping.Type#SIMPLE} mapping
+	 * @param task The task that creates the monitors of the job, possibly null
+	 * @return whether that task has a simple mapping ({@link Mapping#isSimple()})
 	 */
-	protected static boolean hasSimpleMapping(final AbstractMonitorTask... tasks) {
-		return Stream.of(tasks)
-			.filter(Objects::nonNull)
-			.map(AbstractMonitorTask::getMapping)
-			.anyMatch(mapping -> mapping != null && mapping.getType() == Mapping.Type.SIMPLE);
+	protected static boolean hasSimpleMapping(final AbstractMonitorTask task) {
+		return task != null && task.getMapping() != null && task.getMapping().isSimple();
 	}
 
 	/**

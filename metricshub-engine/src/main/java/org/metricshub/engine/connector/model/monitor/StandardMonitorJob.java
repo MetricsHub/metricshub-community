@@ -73,8 +73,13 @@ public class StandardMonitorJob extends AbstractMonitorJob {
 	 */
 	private AbstractCollect collect;
 
+	/**
+	 * The discovery mapping creates the monitors, so it alone decides. A simple collect mapping on a discovery per row
+	 * is evaluated once per monitor in a mono-instance collect; in a multi-instance collect it is evaluated once, for
+	 * the one monitor that its key attributes designate, none when it gives no key attribute.
+	 */
 	@Override
 	public boolean isSingleton() {
-		return hasSimpleMapping(discovery, collect);
+		return hasSimpleMapping(discovery);
 	}
 }

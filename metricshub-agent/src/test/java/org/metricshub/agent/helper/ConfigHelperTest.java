@@ -35,7 +35,10 @@ import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 import org.metricshub.engine.connector.model.monitor.task.Simple;
 import org.metricshub.engine.connector.model.monitor.task.Mapping;
+import org.metricshub.engine.connector.model.monitor.task.Discovery;
+import org.metricshub.engine.connector.model.monitor.task.MultiInstanceCollect;
 import org.metricshub.engine.connector.model.monitor.SimpleMonitorJob;
+import org.metricshub.engine.connector.model.monitor.StandardMonitorJob;
 import org.metricshub.agent.config.ResourceGroupConfig;
 import org.metricshub.agent.config.ResourceConfig;
 import org.metricshub.agent.config.AgentConfig;
@@ -837,6 +840,61 @@ class ConfigHelperTest {
 					"resourceGroups.paris.resources.web.monitors.service.simple.mapping.attributes.id: write = $1."
 			),
 			ConfigHelper.legacyMappingValues(agentConfig)
+		);
+
+		// This mapping writes neither type nor source
+		assertEquals(Optional.empty(), ConfigHelper.legacyMappingTables(agentConfig));
+	}
+
+	@Test
+	void legacyMappingTables() {
+		final AgentConfig agentConfig = new AgentConfig();
+		assertEquals(Optional.empty(), ConfigHelper.legacyMappingTables(agentConfig));
+
+		final Connector connector = new Connector();
+		connector.setMonitors(
+			Map.of(
+				// a written type
+				"cpu",
+				SimpleMonitorJob.simpleBuilder()
+					.simple(Simple.builder().mapping(Mapping.builder().type(Mapping.Type.SIMPLE).build()).build())
+					.build(),
+				"disk",
+				StandardMonitorJob.standardBuilder()
+					// a written source
+					.discovery(
+						Discovery.builder()
+							.mapping(Mapping.builder().source("${source::monitors.disk.discovery.sources.disks}").build())
+							.build()
+					)
+					// forEachRowOf, whose key the parser set as the source
+					.collect(
+						MultiInstanceCollect.builder()
+							.mapping(
+								Mapping.builder().forEachRowOf("stats").source("${source::monitors.disk.collect.sources.stats}").build()
+							)
+							.build()
+					)
+					.build(),
+				// neither
+				"memory",
+				SimpleMonitorJob.simpleBuilder().simple(Simple.builder().mapping(Mapping.builder().build()).build()).build()
+			)
+		);
+		// two resources share one connector: its mappings count once
+		final ResourceConfig shared = new ResourceConfig();
+		shared.setConnector(connector);
+		agentConfig.getResources().put("web-1", shared);
+		agentConfig.getResources().put("web-2", shared);
+		agentConfig.getResources().put("plain", new ResourceConfig());
+
+		assertEquals(
+			Optional.of(
+				"Configuration - 2 mappings of the monitors of the resources set type or source, which are deprecated: " +
+					"write forEachRowOf: <source name> (the name of a source of the job) instead of source, and no type. " +
+					"First: resources.web-1.monitors.cpu.simple.mapping."
+			),
+			ConfigHelper.legacyMappingTables(agentConfig)
 		);
 	}
 }

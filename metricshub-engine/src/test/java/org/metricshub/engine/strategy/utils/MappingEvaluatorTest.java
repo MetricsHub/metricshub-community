@@ -32,6 +32,7 @@ import org.metricshub.engine.awk.UtilityExtensionForJawk;
 import org.metricshub.engine.common.JobInfo;
 import org.metricshub.engine.connector.model.Connector;
 import org.metricshub.engine.connector.model.monitor.task.Mapping;
+import org.metricshub.engine.strategy.source.SourceResult;
 import org.metricshub.engine.strategy.utils.MappingEvaluator.Section;
 import org.metricshub.engine.telemetry.MetricFactory;
 import org.metricshub.engine.telemetry.Monitor;
@@ -150,6 +151,27 @@ class MappingEvaluatorTest {
 
 		final Mapping texts = Mapping.builder().source("${source::s}").attributes(section("id", "$1")).build();
 		assertSame(texts, evaluator(texts).getLegacyMapping());
+
+		// The copy reads the same table and prepares the same way as the mapping
+		final Mapping rows = Mapping.builder()
+			.type(Mapping.Type.TABLE)
+			.forEachRowOf("s")
+			.source("${source::s}")
+			.prepare(new Mapping.Prepare("${source::t}", "{ n++ }"))
+			.attributes(section("id", "$1", "name", "= $2"))
+			.build();
+		final Mapping rowsLegacy = evaluator(rows).getLegacyMapping();
+		assertEquals(Map.of("id", "$1"), rowsLegacy.getAttributes());
+		rowsLegacy.setAttributes(rows.getAttributes());
+		assertEquals(rows, rowsLegacy);
+
+		// A mapping that reads no table is simple, and so is its copy
+		assertTrue(mapping.isSimple());
+		assertTrue(legacy.isSimple());
+		assertFalse(rows.isSimple());
+		assertFalse(rowsLegacy.isSimple());
+		assertFalse(Mapping.builder().forEachRowOf("s").build().isSimple());
+		assertFalse(texts.isSimple());
 	}
 
 	@Test
@@ -484,5 +506,333 @@ class MappingEvaluatorTest {
 			)
 		);
 		assertEquals(2, warnings(awkLogs), awkLogs);
+	}
+
+	private static final String PREPARE_INPUT = "${source::monitors.disk.discovery.sources.text}";
+
+	/**
+	 * A mapping that prepares with the script, on the text source of its job when <code>withInput</code>.
+	 */
+	private static Mapping prepareMapping(final String script, final boolean withInput, final String... attributes) {
+		return Mapping.builder()
+			.prepare(new Mapping.Prepare(withInput ? PREPARE_INPUT : null, script))
+			.attributes(section(attributes))
+			.build();
+	}
+
+	/**
+	 * The evaluator of a mapping, on a host where the text source of the job stored the text (nothing for
+	 * <code>null</code>).
+	 */
+	private static MappingEvaluator prepared(
+		final Mapping mapping,
+		final String text,
+		final Connector connector,
+		final Map<String, Object> namedSources
+	) {
+		final TelemetryManager telemetryManager = TelemetryManager.builder().build();
+		if (text != null) {
+			telemetryManager.getHostProperties()
+				.getConnectorNamespace(JOB_INFO.getConnectorId())
+				.addSourceResult(PREPARE_INPUT, SourceResult.ofText(text));
+		}
+		return new MappingEvaluator(telemetryManager, connector, mapping, JOB_INFO, 0L, namedSources);
+	}
+
+	private static MappingEvaluator prepared(final String script, final String text, final String... attributes) {
+		return prepared(prepareMapping(script, true, attributes), text, new Connector(), null);
+	}
+
+	@Test
+	void prepareScalarsAndArraysFeedTheValues() {
+		final MappingEvaluator evaluator = prepared(
+			"""
+				BEGIN { errors = 0 }
+				/^Name: / { name = $2 }
+				/^Temp / { temp[$2] = $3 }
+				/^[0-9]+ error/ { errors = $1 }
+				END { lines = NR }
+				""",
+			"Name: array0\nTemp d1 40\nTemp d2 45\n3 errors found\n",
+			"id",
+			"= $1",
+			"array",
+			"= name",
+			"errors",
+			"= errors + 0",
+			"lines",
+			"= lines",
+			"temperature",
+			"= temp[$1]"
+		);
+		assertFalse(evaluator.hasFailedPrepare());
+		// The script ran once, when the evaluator was built: each row reads what it left
+		assertEquals(
+			Map.of("id", "d1", "array", "array0", "errors", "3", "lines", "4", "temperature", "40"),
+			attributesOf(evaluator, "d1")
+		);
+		assertEquals(
+			Map.of("id", "d2", "array", "array0", "errors", "3", "lines", "4", "temperature", "45"),
+			attributesOf(evaluator, "d2")
+		);
+		// A key that the array does not hold is the empty text
+		assertEquals(
+			Map.of("id", "d3", "array", "array0", "errors", "3", "lines", "4", "temperature", ""),
+			attributesOf(evaluator, "d3")
+		);
+
+		// The functions of an awk compute (join, toupper, gensub) work in prepare
+		final MappingEvaluator functions = prepared(
+			"/^Name: / { name = join(\"-\", toupper($2), gensub(/a/, \"b\", \"g\", $2)) }",
+			"Name: aaa\n",
+			"name",
+			"= name"
+		);
+		assertEquals(Map.of("name", "AAA-bbb"), attributesOf(functions));
+	}
+
+	@Test
+	void prepareIsLenientWhileTheValuesAreStrict() throws Exception {
+		final MappingEvaluator evaluator = prepared(
+			"""
+				BEGIN { zero += "N/A" }
+				{ total += $2; count++ }
+				END { label = "N/A" }
+				""",
+			"a 1\nb N/A\nc 3\n",
+			"zero",
+			"= zero",
+			"total",
+			"= total",
+			"mean",
+			"= total / count",
+			"label",
+			"= label",
+			"double",
+			"= label * 2"
+		);
+		final String logs = logsOf(
+			() -> assertEquals(
+				Map.of("zero", "0", "total", "4", "mean", "1.33333333333333", "label", "N/A"),
+				attributesOf(evaluator)
+			)
+		);
+		assertFalse(evaluator.hasFailedPrepare());
+		assertEquals(0, warnings(logs), logs);
+	}
+
+	@Test
+	void scalarThatPrepareNeverSetsHasNoValue() throws Exception {
+		final Mapping mapping = Mapping.builder()
+			.prepare(new Mapping.Prepare(PREPARE_INPUT, """
+				/^Name:/ { name = $2 }
+				/^Sensor ID: / { id = $3 }
+				/^Comment:/ { comment = "" }
+				/^Key / { keys[$2] = 1 }
+				/^Cpu:/ { parse($0, cpu) }
+				function parse(line, out) { split(line, out, ":") }
+				"""))
+			.attributes(
+				section(
+					"id",
+					"= id",
+					"name",
+					"= name",
+					"both",
+					"= name \"-\" id",
+					"comment",
+					"= comment",
+					"key",
+					"= keys[\"x\"]",
+					"model",
+					"= cpu[2]",
+					"other",
+					"= neverNamed",
+					"cell",
+					"= $1"
+				)
+			)
+			.conditionalCollection(section("k", "= id"))
+			.build();
+		// No Sensor ID line, and a Name line without a value: neither id nor name is set. The comment is set to the
+		// empty text, an array has no state of its own (also the one that the script only gives to its function, which
+		// the value subscripts), and a name that the script does not use is an AWK variable like any other
+		final MappingEvaluator evaluator = prepared(mapping, "Name:\nComment:\n" + SECRET + "\n", new Connector(), null);
+		final String logs = logsOf(() -> {
+			assertEquals(
+				Map.of("comment", "", "key", "", "model", "", "other", "", "cell", "c"),
+				attributesOf(evaluator, "c")
+			);
+			assertEquals(Map.of("k", ""), evaluator.evaluate(Section.CONDITIONAL_COLLECTION, Monitor.builder().build()));
+		});
+		assertFalse(evaluator.hasFailedPrepare());
+		// Data, not a connector error: DEBUG
+		assertEquals(0, warnings(logs), logs);
+		assertTrue(logs.contains("the attributes value id has no value"), logs);
+		assertFalse(logs.contains(SECRET), logs);
+
+		// With its line, the value is there
+		final MappingEvaluator complete = prepared(mapping, "Name: cpu0\nSensor ID: 42\nCpu:x86\n", new Connector(), null);
+		assertEquals(
+			Map.of("id", "42", "name", "cpu0", "both", "cpu0-42", "key", "", "model", "x86", "other", "", "cell", "c"),
+			attributesOf(complete, "c")
+		);
+	}
+
+	@Test
+	void prepareWinsOverAConstantOfTheSameName() {
+		final Connector connector = connector(Map.of("MODEL", "fromConstant", "VENDOR", "Acme"), Map.of("scale", "2"));
+		final Mapping mapping = prepareMapping("""
+			BEGIN { seen = MODEL; vendor = VENDOR; scale = scale * 10 }
+			/^Model: / { MODEL = $2 }
+			""", true, "model", "= MODEL", "seen", "= seen", "vendor", "= vendor \"/\" VENDOR", "scale", "= scale + 0");
+		// The constant is the initial value of the variable in the script; what the script leaves is what the values read
+		assertEquals(
+			Map.of("model", "fromPrepare", "seen", "fromConstant", "vendor", "Acme/Acme", "scale", "20"),
+			attributesOf(prepared(mapping, "Model: fromPrepare\n", connector, null))
+		);
+		// A constant that the script only reads, or does not assign this time, is still there
+		assertEquals(
+			Map.of("model", "fromConstant", "seen", "fromConstant", "vendor", "Acme/Acme", "scale", "20"),
+			attributesOf(prepared(mapping, "Nothing\n", connector, null))
+		);
+		// Also when the only rule that names it does not run
+		final Mapping named = prepareMapping(
+			"/^Model: / { seen = VENDOR; MODEL = $2 }",
+			true,
+			"model",
+			"= MODEL",
+			"vendor",
+			"= VENDOR"
+		);
+		assertEquals(
+			Map.of("model", "fromConstant", "vendor", "Acme"),
+			attributesOf(prepared(named, "Nothing\n", connector, null))
+		);
+	}
+
+	@Test
+	void failedPrepareMapsNothing() throws Exception {
+		final String text = "Name: " + SECRET + "\n";
+		final Map<String, String> failures = Map.of(
+			// does not compile
+			"/^Name: / { name = \n",
+			"does not compile",
+			// the sandbox, at compile time too
+			"/^Name: / { getline line < \"/etc/passwd\" }",
+			"does not compile",
+			// a mapping function is not a function of an awk compute
+			"/^Name: / { name = megaBit2Bit($2) }",
+			"does not compile",
+			// throws
+			"/^Name: / { name = $2 }\nEND { if (match(name, \"(\")) x = 1 }",
+			"failed with AwkRuntimeException",
+			"/^Name: / { name = $2; exit 3 }",
+			"exited with code 3",
+			// an embedded file that the connector does not have
+			"${file::7}",
+			"does not reference one embedded file of the connector"
+		);
+		for (final Map.Entry<String, String> failure : failures.entrySet()) {
+			final MappingEvaluator[] evaluator = new MappingEvaluator[1];
+			final String logs = logsOf(() -> evaluator[0] = prepared(failure.getKey(), text, "name", "= name"));
+			assertTrue(evaluator[0].hasFailedPrepare(), failure.getKey());
+			assertEquals(1, warnings(logs), logs);
+			assertTrue(logs.contains("the prepare script " + failure.getValue()), logs);
+			assertFalse(logs.contains(SECRET), logs);
+		}
+
+		// The script fails the mapping also when no value is an expression
+		final MappingEvaluator legacyOnly = prepared("{ name = \n", text, "id", "$1");
+		assertTrue(legacyOnly.hasFailedPrepare());
+		assertFalse(legacyOnly.hasAvm());
+
+		// exit and exit 0 end the script: what it set before is kept, its END rules run
+		for (final String exit : List.of("exit", "exit 0")) {
+			final MappingEvaluator evaluator = prepared(
+				"/^Name: / { name = $2; " + exit + " }\n/^Other: / { other = $2 }\nEND { ended = 1 }",
+				"Name: a\nOther: b\n",
+				"name",
+				"= name",
+				"other",
+				"= other",
+				"ended",
+				"= ended"
+			);
+			assertFalse(evaluator.hasFailedPrepare(), exit);
+			assertEquals(Map.of("name", "a", "ended", "1"), attributesOf(evaluator), exit);
+		}
+
+		// No script, or a blank one: no prepare
+		for (final String script : Arrays.asList(null, "", " \n")) {
+			final MappingEvaluator evaluator = prepared(script, text, "name", "= name \"\"");
+			assertFalse(evaluator.hasFailedPrepare());
+			assertEquals(Map.of("name", ""), attributesOf(evaluator));
+		}
+	}
+
+	@Test
+	void whatPreparePrintsGoesNowhere() throws Exception {
+		final PrintStream previousOut = System.out;
+		final ByteArrayOutputStream out = new ByteArrayOutputStream();
+		System.setOut(new PrintStream(out, true, UTF_8));
+		final String logs;
+		try {
+			logs = logsOf(() -> {
+				final MappingEvaluator evaluator = prepared(
+					"{ print \"LEAK \" $0 }\nEND { printf \"LEAKF %s\\n\", NR; lines = NR }",
+					SECRET + "\n" + SECRET + "\n",
+					"lines",
+					"= lines"
+				);
+				assertFalse(evaluator.hasFailedPrepare());
+				assertEquals(Map.of("lines", "2"), attributesOf(evaluator));
+			});
+		} finally {
+			System.setOut(previousOut);
+		}
+		assertEquals("", out.toString(UTF_8));
+		assertFalse(logs.contains("LEAK"), logs);
+		assertFalse(logs.contains(SECRET), logs);
+	}
+
+	@Test
+	void sourcesOfTheRunAreVariablesOfPrepare() {
+		final Map<String, Object> namedSources = Map.of(
+			"model",
+			"X1\nline 2",
+			"speeds",
+			List.of(List.of("eth0", "1000"), List.of("eth1", "10000"))
+		);
+		// No input: the script has its BEGIN and END rules, and no line
+		final MappingEvaluator evaluator = prepared(
+			prepareMapping(
+				"BEGIN { n = split(model, lines, \"\\n\"); first = lines[1]; speed = speeds[1][1] }\nEND { read = NR }",
+				false,
+				"first",
+				"= first",
+				"n",
+				"= n",
+				"speed",
+				"= speed",
+				"read",
+				"= read",
+				"model",
+				"= model"
+			),
+			null,
+			new Connector(),
+			namedSources
+		);
+		assertFalse(evaluator.hasFailedPrepare());
+		assertEquals(
+			Map.of("first", "X1", "n", "2", "speed", "10000", "read", "0", "model", "X1\nline 2"),
+			attributesOf(evaluator)
+		);
+
+		// An input that stored nothing is the empty text
+		final MappingEvaluator nothingStored = prepared("END { read = NR }", null, "read", "= read");
+		assertFalse(nothingStored.hasFailedPrepare());
+		assertEquals(Map.of("read", "0"), attributesOf(nothingStored));
 	}
 }

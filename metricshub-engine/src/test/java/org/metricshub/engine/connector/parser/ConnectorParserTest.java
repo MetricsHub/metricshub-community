@@ -1,10 +1,13 @@
 package org.metricshub.engine.connector.parser;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -14,6 +17,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
+import org.metricshub.engine.common.helpers.JsonHelper;
 import org.metricshub.engine.connector.model.Connector;
 import org.metricshub.engine.connector.model.monitor.MonitorJob;
 import org.metricshub.engine.connector.model.monitor.SimpleMonitorJob;
@@ -65,6 +69,33 @@ class ConnectorParserTest {
 	@Test
 	void testExtendsManagementOverwriteArraysSimpleValuesOneExtends() throws IOException {
 		new ConnectorParserExtendsManagement("overwriteArraysSimpleValuesOneExtends").test();
+	}
+
+	@Test
+	void testExtendsReplacesTheOtherSpellingOfTheMappingTable() throws IOException {
+		final ObjectMapper yaml = JsonHelper.buildYamlMapper();
+		final String legacy = "monitors: { disk: { discovery: { mapping: { source: '${source::disks}', attributes: { id: $1 } } } } }";
+		final String named = "monitors: { disk: { discovery: { mapping: { forEachRowOf: disks } } } }";
+
+		// The extended connector writes source, the connector that extends it writes forEachRowOf
+		JsonNode mapping = ExtendsProcessor.merge(yaml.readTree(legacy), yaml.readTree(named))
+			.at("/monitors/disk/discovery/mapping");
+		assertEquals("disks", mapping.get("forEachRowOf").asText());
+		assertFalse(mapping.has("source"));
+		assertEquals("$1", mapping.at("/attributes/id").asText());
+
+		// And the reverse
+		mapping = ExtendsProcessor.merge(yaml.readTree(named), yaml.readTree(legacy))
+			.at("/monitors/disk/discovery/mapping");
+		assertEquals("${source::disks}", mapping.get("source").asText());
+		assertFalse(mapping.has("forEachRowOf"));
+
+		// A connector that writes both keeps both: its mapping is refused later
+		mapping = ExtendsProcessor.merge(
+			yaml.readTree(legacy),
+			yaml.readTree("monitors: { disk: { discovery: { mapping: { forEachRowOf: disks, source: x } } } }")
+		).at("/monitors/disk/discovery/mapping");
+		assertTrue(mapping.has("source") && mapping.has("forEachRowOf"));
 	}
 
 	@Test
