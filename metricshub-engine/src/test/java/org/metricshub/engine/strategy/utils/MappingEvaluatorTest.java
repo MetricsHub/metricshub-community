@@ -640,6 +640,8 @@ class MappingEvaluatorTest {
 					"= name",
 					"both",
 					"= name \"-\" id",
+					"assigned",
+					"= (id = id)",
 					"comment",
 					"= comment",
 					"key",
@@ -654,7 +656,8 @@ class MappingEvaluatorTest {
 			)
 			.conditionalCollection(section("k", "= id"))
 			.build();
-		// No Sensor ID line, and a Name line without a value: neither id nor name is set. The comment is set to the
+		// No Sensor ID line, and a Name line without a value: neither id nor name is set, and a value that names one of
+		// them has no value, the one that assigns it included (a default is set in the script). The comment is set to the
 		// empty text, an array has no state of its own (also the one that the script only gives to its function, which
 		// the value subscripts), and a name that the script does not use is an AWK variable like any other
 		final MappingEvaluator evaluator = prepared(mapping, "Name:\nComment:\n" + SECRET + "\n", new Connector(), null);
@@ -674,7 +677,24 @@ class MappingEvaluatorTest {
 		// With its line, the value is there
 		final MappingEvaluator complete = prepared(mapping, "Name: cpu0\nSensor ID: 42\nCpu:x86\n", new Connector(), null);
 		assertEquals(
-			Map.of("id", "42", "name", "cpu0", "both", "cpu0-42", "key", "", "model", "x86", "other", "", "cell", "c"),
+			Map.of(
+				"id",
+				"42",
+				"name",
+				"cpu0",
+				"both",
+				"cpu0-42",
+				"assigned",
+				"42",
+				"key",
+				"",
+				"model",
+				"x86",
+				"other",
+				"",
+				"cell",
+				"c"
+			),
 			attributesOf(complete, "c")
 		);
 	}

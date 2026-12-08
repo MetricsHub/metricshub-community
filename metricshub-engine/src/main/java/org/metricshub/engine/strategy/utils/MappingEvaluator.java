@@ -83,7 +83,8 @@ import org.metricshub.engine.telemetry.TelemetryManager;
  * The <code>prepare</code> script of the mapping runs once, when the evaluator is built, on the text of its input: an
  * AWK program as lenient as an awk compute, with the same functions. The global variables and the arrays it leaves
  * are the ones the values start with. A scalar it names but never sets has no value, and neither has a value that
- * reads it. When the script fails, nothing is to be mapped: see {@link #hasFailedPrepare()}.
+ * names it, even to assign it: the rule goes by the name, and the script sets a default in its <code>BEGIN</code>.
+ * When the script fails, nothing is to be mapped: see {@link #hasFailedPrepare()}.
  */
 @Slf4j
 public class MappingEvaluator {
@@ -460,10 +461,11 @@ public class MappingEvaluator {
 				}
 				// falls through: the field of the record, which an earlier value of the row may have changed
 			case EVAL:
-				// Data, not a connector error: the line that sets the variable is not in the text this time
+				// Data, not a connector error: the line that sets the variable is not in the text this time. By the name:
+				// whether the value reads or assigns the variable is not looked at
 				if (!unset.isEmpty() && !Collections.disjoint(expression.getReferencedNames(), unset)) {
 					log.debug(
-						"Hostname {} - Connector {} - {} {} mapping: the {} value {} has no value: it reads a variable that the prepare script did not set.",
+						"Hostname {} - Connector {} - {} {} mapping: the {} value {} has no value: it names a variable that the prepare script did not set.",
 						jobInfo.getHostname(),
 						jobInfo.getConnectorId(),
 						jobInfo.getMonitorType(),
