@@ -62,6 +62,7 @@ COMMON_ARGS=(
   --add-launcher metricshub-encrypt=metricshub-encrypt.properties
   --add-launcher apikey=metricshub-apikey.properties
   --add-launcher encrypt=metricshub-encrypt.properties
+  --add-launcher enroll=metricshub-enroll.properties
   --add-launcher httpcli=metricshub-httpcli.properties
   --add-launcher ipmicli=metricshub-ipmicli.properties
   --add-launcher jawk=metricshub-jawk.properties
