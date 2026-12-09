@@ -1,6 +1,7 @@
 package org.metricshub.agent.deserialization;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -38,6 +39,7 @@ import org.metricshub.engine.connector.model.common.HttpMethod;
 import org.metricshub.engine.connector.model.common.ResultContent;
 import org.metricshub.engine.connector.model.monitor.MonitorJob;
 import org.metricshub.engine.connector.model.monitor.SimpleMonitorJob;
+import org.metricshub.engine.connector.model.monitor.StandardMonitorJob;
 import org.metricshub.engine.connector.model.monitor.task.Mapping;
 import org.metricshub.engine.connector.model.monitor.task.Simple;
 import org.metricshub.engine.connector.model.monitor.task.source.CopySource;
@@ -150,5 +152,55 @@ class MonitorJobsDeserializerTest {
 			() -> new MonitorJobsDeserializer().deserialize(yamlParserMock, null)
 		);
 		assertTrue(error.getMessage().contains("TEXT_FEEDS_TABLE " + GRAFANA_HEALTH_SOURCE_REF), error.getMessage());
+	}
+
+	@Test
+	void testDeserializeForEachRowOfAndPrepare() throws IOException {
+		doReturn(ConfigHelper.newObjectMapper().readTree("""
+			grafana:
+			  discovery:
+			    sources:
+			      instances:
+			        type: http
+			        url: https://localhost/api/instances
+			        computes:
+			        - type: toTable
+			    mapping:
+			      forEachRowOf: ${source::instances}
+			      attributes:
+			        id: = $1
+			  collect:
+			    type: monoInstance
+			    sources:
+			      health:
+			        type: http
+			        url: https://localhost/api/health
+			    mapping:
+			      prepare:
+			        input: ${source::health}
+			        script: '{ state = $1 }'
+			      metrics:
+			        grafana.db.state: = state
+			""")).when(yamlParserMock).readValueAs(JsonNode.class);
+		doReturn(jsonReadContext).when(yamlParserMock).getParsingContext();
+		doReturn(ResourceConfig.builder().build()).when(jsonReadContext).getCurrentValue();
+
+		final StandardMonitorJob job = (StandardMonitorJob) new MonitorJobsDeserializer().deserialize(yamlParserMock, null)
+			.get(GRAFANA_MONITOR_JOB_KEY);
+
+		// The mapping of the discovery reads the rows of a source of its job
+		final Mapping discovery = job.getDiscovery().getMapping();
+		assertEquals("${source::monitors.grafana.discovery.sources.instances}", discovery.getForEachRowOf());
+		assertEquals("${source::monitors.grafana.discovery.sources.instances}", discovery.getSource());
+		assertFalse(discovery.isSimple());
+		assertFalse(job.isSingleton());
+
+		// The mapping of the collect is simple, and prepares on a text source of its job
+		final Mapping collect = job.getCollect().getMapping();
+		assertTrue(collect.isSimple());
+		assertEquals(
+			new Mapping.Prepare("${source::monitors.grafana.collect.sources.health}", "{ state = $1 }"),
+			collect.getPrepare()
+		);
 	}
 }

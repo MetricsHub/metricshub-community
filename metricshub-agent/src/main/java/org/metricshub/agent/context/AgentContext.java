@@ -198,6 +198,9 @@ public class AgentContext implements AutoCloseable {
 		// The legacy mapping syntax is deprecated in the monitors: of the resources (#1684)
 		ConfigHelper.legacyMappingValues(agentConfig).ifPresent(log::warn);
 
+		// So are the type and the source of their mappings: forEachRowOf names the table a mapping reads (#1699)
+		ConfigHelper.legacyMappingTables(agentConfig).ifPresent(log::warn);
+
 		// Normalizes the agent configuration, configurations from parent will be set in children configuration
 		// to ease data retrieval in the scheduler
 		ConfigHelper.normalizeAgentConfiguration(agentConfig);

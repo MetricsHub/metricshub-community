@@ -304,7 +304,15 @@ public class CollectStrategy extends AbstractStrategy {
 							cursorRollbacks
 						);
 						if (!skipMappingIfInterrupted(cursorRollbacks, currentConnector.getCompiledFilename(), hostname)) {
-							processMonitors(monitorType, collect.getMapping(), currentConnector, hostname, singleton, namedSources);
+							processMonitors(
+								monitorType,
+								collect.getMapping(),
+								currentConnector,
+								hostname,
+								singleton,
+								namedSources,
+								cursorRollbacks
+							);
 						}
 					} catch (SourceFailedException e) {
 						// The metrics are left unset for this cycle
@@ -334,7 +342,8 @@ public class CollectStrategy extends AbstractStrategy {
 							currentConnector,
 							hostname,
 							monitorJobKeys,
-							namedSources
+							namedSources,
+							cursorRollbacks
 						);
 					}
 				} catch (SourceFailedException e) {
@@ -362,7 +371,15 @@ public class CollectStrategy extends AbstractStrategy {
 									cursorRollbacks
 								);
 								if (!skipMappingIfInterrupted(cursorRollbacks, currentConnector.getCompiledFilename(), hostname)) {
-									processMonitors(monitorType, collect.getMapping(), currentConnector, hostname, monitor, namedSources);
+									processMonitors(
+										monitorType,
+										collect.getMapping(),
+										currentConnector,
+										hostname,
+										monitor,
+										namedSources,
+										cursorRollbacks
+									);
 								}
 							} catch (SourceFailedException e) {
 								// The metrics of this monitor are left unset for this cycle
@@ -385,6 +402,7 @@ public class CollectStrategy extends AbstractStrategy {
 	 * @param hostname    The host name we currently monitor
 	 * @param keys        {@link Set} of attribute keys used to find the monitor to collect
 	 * @param namedSources The sources of this run of the job, by name
+	 * @param cursorRollbacks The rollbacks of the cursors of the incremental sources the job polled
 	 */
 	private void processMonitors(
 		final String monitorType,
@@ -392,9 +410,10 @@ public class CollectStrategy extends AbstractStrategy {
 		final Connector connector,
 		final String hostname,
 		final Set<String> keys,
-		final Map<String, Object> namedSources
+		final Map<String, Object> namedSources,
+		final List<Runnable> cursorRollbacks
 	) {
-		processMonitors(monitorType, mapping, connector, hostname, Optional.empty(), keys, namedSources);
+		processMonitors(monitorType, mapping, connector, hostname, Optional.empty(), keys, namedSources, cursorRollbacks);
 	}
 
 	/**
@@ -406,6 +425,7 @@ public class CollectStrategy extends AbstractStrategy {
 	 * @param hostname    The host name we currently monitor
 	 * @param monitor     {@link Monitor} instance collect (mono instance)
 	 * @param namedSources The sources of this run of the job, by name
+	 * @param cursorRollbacks The rollbacks of the cursors of the incremental sources the job polled
 	 */
 	private void processMonitors(
 		final String monitorType,
@@ -413,9 +433,19 @@ public class CollectStrategy extends AbstractStrategy {
 		final Connector connector,
 		final String hostname,
 		final Monitor monitor,
-		final Map<String, Object> namedSources
+		final Map<String, Object> namedSources,
+		final List<Runnable> cursorRollbacks
 	) {
-		processMonitors(monitorType, mapping, connector, hostname, Optional.of(monitor), null, namedSources);
+		processMonitors(
+			monitorType,
+			mapping,
+			connector,
+			hostname,
+			Optional.of(monitor),
+			null,
+			namedSources,
+			cursorRollbacks
+		);
 	}
 
 	/**
@@ -430,6 +460,7 @@ public class CollectStrategy extends AbstractStrategy {
 	 * @param attributeKeys  null in case of mono-instance processing  otherwise a {@link Set} of attribute keys
 	 *                       used to find the monitor to collect in multi-instance mode
 	 * @param namedSources    The sources of this run of the job, by name
+	 * @param cursorRollbacks The rollbacks of the cursors of the incremental sources the job polled
 	 */
 	private void processMonitors(
 		final String monitorType,
@@ -438,7 +469,8 @@ public class CollectStrategy extends AbstractStrategy {
 		final String hostname,
 		final Optional<Monitor> maybeMonitor,
 		final Set<String> attributeKeys,
-		final Map<String, Object> namedSources
+		final Map<String, Object> namedSources,
+		final List<Runnable> cursorRollbacks
 	) {
 		if (mapping == null) {
 			return;
@@ -448,7 +480,7 @@ public class CollectStrategy extends AbstractStrategy {
 
 		final String mappingSource = mapping.getSource();
 
-		// A simple mapping gives one row without any cell, read for its singleton
+		// A simple mapping gives one row without any cell: it is evaluated once
 		final Optional<SourceResult> maybeSourceResult = SourceResult.lookupMappingTable(
 			mapping,
 			connectorId,
@@ -507,6 +539,13 @@ public class CollectStrategy extends AbstractStrategy {
 			strategyTime,
 			namedSources
 		);
+
+		// A prepare script that failed is like a source that failed: the metrics are left unset for this cycle, and
+		// the incremental sources will return the entries of this poll again
+		if (evaluator.hasFailedPrepare()) {
+			rollBackCursors(cursorRollbacks);
+			return;
+		}
 
 		// Loop over the source table rows
 		for (int i = 0; i < rowCountLimit; i++) {

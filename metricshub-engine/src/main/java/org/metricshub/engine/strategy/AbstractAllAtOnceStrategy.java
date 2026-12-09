@@ -364,7 +364,8 @@ public abstract class AbstractAllAtOnceStrategy extends AbstractStrategy {
 					hostname,
 					monitorJob,
 					isDiscovery,
-					namedSources
+					namedSources,
+					cursorRollbacks
 				);
 		} catch (SourceFailedException e) {
 			// A job stopped by a failed source maps nothing: its monitors are kept as they are, see untrustedRuns
@@ -385,11 +386,10 @@ public abstract class AbstractAllAtOnceStrategy extends AbstractStrategy {
 
 	/**
 	 * Whether the monitors of the given task come from an unreliable source: one of the task's sources, or a source
-	 * reached, directly or not, through the mapping source and the source references (another job, beforeAll), that is
-	 * incremental or did not answer the last time it ran. eventLog, ipmiSel and readFile (log: true)
-	 * sources only return the entries added since the previous poll, and a source that did not answer may have dropped
-	 * rows of a union or a join: in
-	 * both cases a missing row does not mean a missing entity.
+	 * reached, directly or not, through the mapping source, the input of its prepare script and the source references
+	 * (another job, beforeAll), that is incremental or did not answer the last time it ran. eventLog, ipmiSel and
+	 * readFile (log: true) sources only return the entries added since the previous poll, and a source that did not
+	 * answer may have dropped rows of a union or a join: in both cases a missing row does not mean a missing entity.
 	 *
 	 * @param connector            The connector defining the task
 	 * @param monitorTask          The monitor task defining the sources and the mapping
@@ -405,6 +405,9 @@ public abstract class AbstractAllAtOnceStrategy extends AbstractStrategy {
 		final Deque<Source> pending = new ArrayDeque<>(monitorTask.getSources().values());
 		if (monitorTask.getMapping() != null) {
 			addReferencedSources(monitorTask.getMapping().getSource(), sourcesByKey, pending);
+			if (monitorTask.getMapping().getPrepare() != null) {
+				addReferencedSources(monitorTask.getMapping().getPrepare().input(), sourcesByKey, pending);
+			}
 		}
 
 		final Set<Source> visited = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -480,6 +483,7 @@ public abstract class AbstractAllAtOnceStrategy extends AbstractStrategy {
 	 * @param monitorJob  The monitor job defining the discovery or simple task
 	 * @param isDiscovery Whether the task is a discovery, in which case the collected metrics are flagged for a collect time reset
 	 * @param namedSources The sources of this run of the job, by name
+	 * @param cursorRollbacks The rollbacks of the cursors of the incremental sources the job polled
 	 * @return {@code true} if at least one monitor was created or updated
 	 */
 	private boolean processSameTypeMonitors(
@@ -489,7 +493,8 @@ public abstract class AbstractAllAtOnceStrategy extends AbstractStrategy {
 		final String hostname,
 		final MonitorJob monitorJob,
 		final boolean isDiscovery,
-		final Map<String, Object> namedSources
+		final Map<String, Object> namedSources,
+		final List<Runnable> cursorRollbacks
 	) {
 		final String connectorId = connector.getCompiledFilename();
 
@@ -560,6 +565,17 @@ public abstract class AbstractAllAtOnceStrategy extends AbstractStrategy {
 			strategyTime,
 			namedSources
 		);
+
+		// A prepare script that failed is like a source that failed: nothing is mapped, the incremental sources will
+		// return the entries of this poll again, and the monitors are kept as they are, see untrustedRuns
+		if (evaluator.hasFailedPrepare()) {
+			rollBackCursors(cursorRollbacks);
+			telemetryManager.getHostProperties()
+				.getConnectorNamespace(connectorId)
+				.getUntrustedRuns()
+				.put(monitorType, strategyTime);
+			return false;
+		}
 
 		int mappedMonitors = 0;
 		for (int i = 0; i < table.size(); i++) {

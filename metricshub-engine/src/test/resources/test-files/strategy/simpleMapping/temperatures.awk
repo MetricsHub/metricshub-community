@@ -1,0 +1,1 @@
+{ temperature[$1] = $2 }

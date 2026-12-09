@@ -171,6 +171,11 @@ public class ExtendsProcessor extends AbstractNodeProcessor {
 	 *   <li>Arrays of objects are appended from <code>updateNode</code> to <code>mainNode</code>.</li>
 	 *   <li>Arrays of simple values from <code>updateNode</code> erase the ones in <code>mainNode</code>.</li>
 	 *   <li><code>updateNode</code> object values overwrite <code>mainNode</code> object values.<li>
+	 *   <li>
+	 *     <code>forEachRowOf</code> and the legacy <code>source</code> are two spellings of the table of a mapping: the
+	 *     one that a <code>mapping</code> of <code>updateNode</code> writes removes the other one from the same
+	 *     <code>mapping</code> of <code>mainNode</code>.
+	 *   </li>
 	 * </ol>
 	 *
 	 * @param mainNode   The main JSON node to merge into.
@@ -187,7 +192,18 @@ public class ExtendsProcessor extends AbstractNodeProcessor {
 				mergeJsonArray(updateNode, fieldName, jsonNode);
 			} else if (jsonNode != null && jsonNode.isObject()) {
 				// both JSON nodes are objects, merge them
-				merge(jsonNode, updateNode.get(fieldName));
+				final JsonNode update = updateNode.get(fieldName);
+				// A connector that extends another one names the table of an inherited mapping with either spelling: the
+				// merged mapping must not hold both. Only in a mapping: elsewhere they are names (a source, an attribute)
+				if ("mapping".equals(fieldName)) {
+					if (update.hasNonNull("forEachRowOf")) {
+						((ObjectNode) jsonNode).remove("source");
+					}
+					if (update.hasNonNull("source")) {
+						((ObjectNode) jsonNode).remove("forEachRowOf");
+					}
+				}
+				merge(jsonNode, update);
 			} else {
 				if (mainNode instanceof ObjectNode objectNode) {
 					// overwrite field
