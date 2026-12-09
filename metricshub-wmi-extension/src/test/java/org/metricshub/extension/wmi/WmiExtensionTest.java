@@ -46,7 +46,6 @@ import org.metricshub.engine.connector.model.identity.criterion.WbemCriterion;
 import org.metricshub.engine.connector.model.identity.criterion.WmiCriterion;
 import org.metricshub.engine.connector.model.monitor.task.source.CommandLineSource;
 import org.metricshub.engine.connector.model.monitor.task.source.EventLogSource;
-import org.metricshub.engine.connector.model.monitor.task.source.FileSource;
 import org.metricshub.engine.connector.model.monitor.task.source.WbemSource;
 import org.metricshub.engine.connector.model.monitor.task.source.WmiSource;
 import org.metricshub.engine.strategy.detection.CriterionTestResult;
@@ -239,7 +238,7 @@ class WmiExtensionTest {
 	@Test
 	void testGetSupportedSources() {
 		assertEquals(
-			Set.of(CommandLineSource.class, WmiSource.class, EventLogSource.class, FileSource.class),
+			Set.of(CommandLineSource.class, WmiSource.class, EventLogSource.class),
 			wmiExtension.getSupportedSources()
 		);
 	}
@@ -255,7 +254,7 @@ class WmiExtensionTest {
 	@Test
 	void testGetConfigurationToSourceMapping() {
 		assertEquals(
-			Map.of(WmiConfiguration.class, Set.of(WmiSource.class, EventLogSource.class, FileSource.class)),
+			Map.of(WmiConfiguration.class, Set.of(WmiSource.class, EventLogSource.class)),
 			wmiExtension.getConfigurationToSourceMapping()
 		);
 	}

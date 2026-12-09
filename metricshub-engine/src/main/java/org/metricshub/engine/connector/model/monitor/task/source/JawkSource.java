@@ -48,8 +48,6 @@ import org.metricshub.engine.connector.deserializer.custom.AwkVariablesDeseriali
 import org.metricshub.engine.connector.model.common.ContentType;
 import org.metricshub.engine.connector.model.common.ExecuteForEachEntryOf;
 import org.metricshub.engine.connector.model.monitor.task.source.compute.Compute;
-import org.metricshub.engine.strategy.source.ISourceProcessor;
-import org.metricshub.engine.strategy.source.SourceResult;
 
 /**
  * Represents a source that executes an jawk script to retrieve data.
@@ -215,11 +213,6 @@ public class JawkSource extends Source {
 		input = updater.apply(input);
 		// The variables are deliberately not updated here: every reference they hold, source references included,
 		// is resolved in one pass by AwkVariableHelper just before the script runs
-	}
-
-	@Override
-	public SourceResult accept(ISourceProcessor sourceProcessor) {
-		return sourceProcessor.process(this);
 	}
 
 	/**

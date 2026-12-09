@@ -41,8 +41,6 @@ import lombok.NonNull;
 import org.metricshub.engine.connector.deserializer.custom.NonBlankDeserializer;
 import org.metricshub.engine.connector.model.common.ExecuteForEachEntryOf;
 import org.metricshub.engine.connector.model.monitor.task.source.compute.Compute;
-import org.metricshub.engine.strategy.source.ISourceProcessor;
-import org.metricshub.engine.strategy.source.SourceResult;
 
 /**
  * Represents a source task for SNMP-based tables.
@@ -123,10 +121,5 @@ public class SnmpTableSource extends SnmpSource {
 	public void update(UnaryOperator<String> updater) {
 		super.update(updater);
 		selectColumns = updater.apply(selectColumns);
-	}
-
-	@Override
-	public SourceResult accept(final ISourceProcessor sourceProcessor) {
-		return sourceProcessor.process(this);
 	}
 }

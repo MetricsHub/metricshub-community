@@ -2,11 +2,14 @@ package org.metricshub.engine.telemetry;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
+import org.metricshub.engine.strategy.source.file.FileCursor;
 import org.metricshub.engine.telemetry.ConnectorNamespace.SourceCursors;
 
 /**
@@ -17,47 +20,151 @@ class ConnectorNamespaceCursorRollbackTest {
 
 	private static final String KEY = "${source::events}";
 
+	/**
+	 * @return a readFile cursor at the given offset
+	 */
+	private static FileCursor cursor(final long offset) {
+		return new FileCursor(offset, "", "UTF-8", 1, offset, null);
+	}
+
+	/**
+	 * A cursor that a poll placed at the end of its file.
+	 */
+	private static FileCursor atEnd(final long offset) {
+		return new FileCursor(offset, "", "UTF-8", 1, offset, null, true);
+	}
+
+	@Test
+	void carriesOverTheCursorsOfEveryIncrementalSource() {
+		final ConnectorNamespace previous = new ConnectorNamespace();
+		previous.setEventLogCursor(KEY, 10);
+		previous.setSourceCursor(KEY, "sel-10");
+		previous.getFileCursors(KEY).put("a.log", cursor(100));
+		previous.beginPoll(KEY);
+		previous.beginPollAt(KEY, 1000L);
+
+		final ConnectorNamespace next = new ConnectorNamespace();
+		next.carryOverSourceCursors(previous);
+
+		assertEquals(10, next.getEventLogCursor(KEY));
+		assertEquals("sel-10", next.getSourceCursor(KEY));
+		assertEquals(Map.of("a.log", cursor(100)), next.getFileCursors(KEY));
+		// The next poll is not a first poll
+		assertEquals(new PollTimes(1000L, 1000L, 2000L), next.beginPollAt(KEY, 2000L));
+	}
+
+	@Test
+	void keepsTheFilesStartedAtTheirEnd() {
+		// The first poll failed to read a.log
+		final ConnectorNamespace namespace = new ConnectorNamespace();
+		namespace.getFilesToStartAtEnd(KEY).add("a.log");
+		final long poll = namespace.beginPoll(KEY);
+		final SourceCursors before = namespace.getSourceCursors(KEY);
+
+		// This poll reads a.log at last, starting at its end, fails to read b.log, and reads c.log from its start
+		namespace.getFilesToStartAtEnd(KEY).remove("a.log");
+		namespace.getFileCursors(KEY).put("a.log", atEnd(100));
+		namespace.getFilesToStartAtEnd(KEY).add("b.log");
+		namespace.getFileCursors(KEY).put("c.log", cursor(30));
+		final SourceCursors after = namespace.getSourceCursors(KEY);
+
+		namespace.rollBackSourceCursors(KEY, poll, before, after);
+
+		// The poll returned no line of a.log and b.log: they stay where it left them; the lines of c.log come again
+		assertEquals(Map.of("a.log", atEnd(100)), namespace.getFileCursors(KEY));
+		assertEquals(Set.of("b.log"), namespace.getFilesToStartAtEnd(KEY));
+	}
+
+	@Test
+	void aPollOfThePreviousNamespaceRolledBackAfterTheCarryOverRollsBackTheNextOne() {
+		// The reload comes while a poll of the previous namespace runs, and its job is then cancelled
+		final ConnectorNamespace previous = new ConnectorNamespace();
+		previous.getFileCursors(KEY).put("a.log", cursor(100));
+		previous.beginPoll(KEY);
+		previous.beginPollAt(KEY, 1000L);
+		final long poll = previous.beginPoll(KEY);
+		final SourceCursors before = previous.getSourceCursors(KEY);
+		previous.beginPollAt(KEY, 2000L);
+		previous.getFileCursors(KEY).put("a.log", cursor(200));
+		previous.getFileCursors(KEY).put("b.log", cursor(50));
+		final SourceCursors after = previous.getSourceCursors(KEY);
+
+		final ConnectorNamespace next = new ConnectorNamespace();
+		next.carryOverSourceCursors(previous);
+		previous.rollBackSourceCursors(KEY, poll, before, after);
+
+		// The next poll reads a.log again from where it was, and b.log anew
+		assertEquals(Map.of("a.log", cursor(100)), next.getFileCursors(KEY));
+	}
+
+	@Test
+	void aFirstPollRolledBackKeepsTheFilesItStartedAtTheirEnd() {
+		// A carried-over cursor, then two instances of the same first poll, each with its own file
+		final ConnectorNamespace namespace = new ConnectorNamespace();
+		namespace.getFileCursors(KEY).put("carried.log", cursor(10));
+		namespace.beginPoll(KEY);
+		namespace.beginPollAt(KEY, 1000L);
+		namespace.getFileCursors(KEY).put("a.log", atEnd(100));
+		final long poll = namespace.beginPoll(KEY);
+		final SourceCursors before = namespace.getSourceCursors(KEY);
+		namespace.beginPollAt(KEY, 1000L);
+		namespace.getFileCursors(KEY).put("carried.log", cursor(20));
+		namespace.getFileCursors(KEY).put("b.log", atEnd(200));
+		namespace.getFilesToStartAtEnd(KEY).add("c.log");
+
+		// The job of the second instance fails
+		namespace.rollBackSourceCursors(KEY, poll, before, namespace.getSourceCursors(KEY));
+
+		// The lines it read come again, and the files it started at their end stay there
+		assertEquals(
+			Map.of("carried.log", cursor(10), "a.log", atEnd(100), "b.log", atEnd(200)),
+			namespace.getFileCursors(KEY)
+		);
+		assertEquals(Set.of("c.log"), namespace.getFilesToStartAtEnd(KEY));
+		assertEquals(new PollTimes(1000L, null, 1000L), namespace.getPollTimes().get(KEY));
+	}
+
 	@Test
 	void rollsBackTheCursorsThePollMoved() {
 		final ConnectorNamespace namespace = new ConnectorNamespace();
 		namespace.setEventLogCursor(KEY, 10);
-		namespace.getFileSourceCursors(KEY).put("a.log", 100L);
+		namespace.getFileCursors(KEY).put("a.log", cursor(100));
 		final long poll = namespace.beginPoll(KEY);
 		final SourceCursors before = namespace.getSourceCursors(KEY);
 
 		// The poll moves every cursor, and polls a new file
 		namespace.setEventLogCursor(KEY, 20);
 		namespace.setSourceCursor(KEY, "sel-20");
-		namespace.getFileSourceCursors(KEY).put("a.log", 200L);
-		namespace.getFileSourceCursors(KEY).put("b.log", 50L);
+		namespace.getFileCursors(KEY).put("a.log", cursor(200));
+		namespace.getFileCursors(KEY).put("b.log", cursor(50));
 		final SourceCursors after = namespace.getSourceCursors(KEY);
 
 		namespace.rollBackSourceCursors(KEY, poll, before, after);
 
 		assertEquals(10, namespace.getEventLogCursor(KEY));
 		assertNull(namespace.getSourceCursor(KEY));
-		assertEquals(Map.of("a.log", 100L), namespace.getFileSourceCursors(KEY));
+		assertEquals(Map.of("a.log", cursor(100)), namespace.getFileCursors(KEY));
 	}
 
 	@Test
 	void leavesTheCursorsAnotherRunMoved() {
 		final ConnectorNamespace namespace = new ConnectorNamespace();
 		namespace.setEventLogCursor(KEY, 10);
-		namespace.getFileSourceCursors(KEY).put("a.log", 100L);
+		namespace.getFileCursors(KEY).put("a.log", cursor(100));
 		final long poll = namespace.beginPoll(KEY);
 		final SourceCursors before = namespace.getSourceCursors(KEY);
 		namespace.setEventLogCursor(KEY, 20);
-		namespace.getFileSourceCursors(KEY).put("a.log", 200L);
+		namespace.getFileCursors(KEY).put("a.log", cursor(200));
 		final SourceCursors after = namespace.getSourceCursors(KEY);
 
 		// Another run moved the cursors before the rollback: its entries were mapped, its cursors stay
 		namespace.setEventLogCursor(KEY, 30);
-		namespace.getFileSourceCursors(KEY).put("a.log", 300L);
+		namespace.getFileCursors(KEY).put("a.log", cursor(300));
 
 		namespace.rollBackSourceCursors(KEY, poll, before, after);
 
 		assertEquals(30, namespace.getEventLogCursor(KEY));
-		assertEquals(Map.of("a.log", 300L), namespace.getFileSourceCursors(KEY));
+		assertEquals(Map.of("a.log", cursor(300)), namespace.getFileCursors(KEY));
 	}
 
 	@Test

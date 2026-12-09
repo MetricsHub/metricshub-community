@@ -37,9 +37,12 @@ import org.metricshub.agent.opentelemetry.MetricsExporter;
 import org.metricshub.agent.opentelemetry.client.NoopClient;
 import org.metricshub.configuration.YamlConfigurationProvider;
 import org.metricshub.engine.extension.ExtensionManager;
+import org.metricshub.engine.strategy.source.file.FileCursor;
+import org.metricshub.engine.telemetry.ConnectorNamespace;
 import org.metricshub.engine.telemetry.TelemetryManager;
 import org.metricshub.extension.http.HttpConfiguration;
 import org.metricshub.extension.http.HttpExtension;
+import org.metricshub.extension.ipmi.IpmiConfiguration;
 
 class ReloadServiceTest {
 
@@ -287,6 +290,18 @@ class ReloadServiceTest {
 
 		assertEquals("storage", hostTypeBefore, "Initial host type should be 'storage'");
 
+		// A readFile cursor of the modified resource, to carry over
+		final FileCursor cursor = new FileCursor(10, "", "UTF-8", 1, 10, null);
+		final ConnectorNamespace previousNamespace = defaultTelemetryManagers.get(TOP_LEVEL_VIRTUAL_RESOURCE_GROUP_KEY)
+			.get("top-level-server-2")
+			.getHostProperties()
+			.getConnectorNamespace("connector");
+		previousNamespace.getFileCursors("source").put("/var/log/app.log", cursor);
+		final TelemetryManager reloadedTelemetryManager = newContext.getTaskSchedulingService()
+			.getTelemetryManagers()
+			.get(TOP_LEVEL_VIRTUAL_RESOURCE_GROUP_KEY)
+			.get("top-level-server-2");
+
 		// Prepare ReloadService
 		final ReloadService reloadService = ReloadService.builder()
 			.withRunningAgentContext(defaultContext)
@@ -298,6 +313,23 @@ class ReloadServiceTest {
 			TOP_LEVEL_VIRTUAL_RESOURCE_GROUP_KEY,
 			defaultTopLevelResources,
 			newTopLevelResources
+		);
+		assertEquals(
+			cursor,
+			reloadedTelemetryManager.getHostProperties()
+				.getConnectorNamespace("connector")
+				.getFileCursors("source")
+				.get("/var/log/app.log")
+		);
+		// Shared: a poll of the previous manager still running moves the cursors the new one reads
+		final FileCursor moved = new FileCursor(20, "", "UTF-8", 2, 20, null);
+		previousNamespace.getFileCursors("source").put("/var/log/app.log", moved);
+		assertEquals(
+			moved,
+			reloadedTelemetryManager.getHostProperties()
+				.getConnectorNamespace("connector")
+				.getFileCursors("source")
+				.get("/var/log/app.log")
 		);
 
 		final Map<String, Map<String, ResourceConfig>> groupToSchedule = reloadService.compareResourceGroups(
@@ -337,6 +369,47 @@ class ReloadServiceTest {
 		assertTrue(defaultSchedules.containsKey(getScheduleResourceName("paris", "paris-server-2")));
 
 		shutdownAgents(reloadService);
+	}
+
+	@Test
+	void testCarryOverSourceCursors_protocolHostnameChanged_shouldNotCarryOver() throws IOException {
+		TestHelper.configureGlobalLogger();
+		final AgentContext defaultContext = loadAgentContext("default-config");
+		final AgentContext newContext = loadAgentContext("updated-host-config");
+		final TelemetryManager previous = defaultContext.getTaskSchedulingService()
+			.getTelemetryManagers()
+			.get(TOP_LEVEL_VIRTUAL_RESOURCE_GROUP_KEY)
+			.get("top-level-server-2");
+		final TelemetryManager next = newContext.getTaskSchedulingService()
+			.getTelemetryManagers()
+			.get(TOP_LEVEL_VIRTUAL_RESOURCE_GROUP_KEY)
+			.get("top-level-server-2");
+		previous.getHostProperties().getConnectorNamespace("connector").setSourceCursor("source", "sel-10");
+
+		// The resource keeps its hostname, but its HTTP protocol now reaches another host
+		((HttpConfiguration) next.getHostConfiguration().getConfigurations().get(HttpConfiguration.class)).setHostname(
+			"other-host"
+		);
+
+		final ReloadService reloadService = ReloadService.builder()
+			.withRunningAgentContext(defaultContext)
+			.withReloadedAgentContext(newContext)
+			.build();
+		reloadService.carryOverSourceCursors(TOP_LEVEL_VIRTUAL_RESOURCE_GROUP_KEY, "top-level-server-2");
+		assertNull(next.getHostProperties().getConnectorNamespace("connector").getSourceCursor("source"));
+
+		// The same hostnames, but a protocol added: a source may now use it, and reach another host
+		((HttpConfiguration) next.getHostConfiguration().getConfigurations().get(HttpConfiguration.class)).setHostname(
+			null
+		);
+		next.getHostConfiguration().getConfigurations().put(IpmiConfiguration.class, new IpmiConfiguration());
+		reloadService.carryOverSourceCursors(TOP_LEVEL_VIRTUAL_RESOURCE_GROUP_KEY, "top-level-server-2");
+		assertNull(next.getHostProperties().getConnectorNamespace("connector").getSourceCursor("source"));
+
+		// The same hosts and protocols: the cursor is carried over
+		next.getHostConfiguration().getConfigurations().remove(IpmiConfiguration.class);
+		reloadService.carryOverSourceCursors(TOP_LEVEL_VIRTUAL_RESOURCE_GROUP_KEY, "top-level-server-2");
+		assertEquals("sel-10", next.getHostProperties().getConnectorNamespace("connector").getSourceCursor("source"));
 	}
 
 	@Test

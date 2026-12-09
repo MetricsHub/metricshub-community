@@ -41,8 +41,6 @@ import org.metricshub.engine.connector.deserializer.custom.EventLogLevelSetDeser
 import org.metricshub.engine.connector.deserializer.custom.LinkedHashSetDeserializer;
 import org.metricshub.engine.connector.model.common.ExecuteForEachEntryOf;
 import org.metricshub.engine.connector.model.monitor.task.source.compute.Compute;
-import org.metricshub.engine.strategy.source.ISourceProcessor;
-import org.metricshub.engine.strategy.source.SourceResult;
 
 /**
  * Represents a source that retrieves data from Windows Event Logs.
@@ -109,6 +107,11 @@ public class EventLogSource extends Source {
 	}
 
 	@Override
+	public boolean isIncremental() {
+		return true;
+	}
+
+	@Override
 	public Source copy() {
 		return EventLogSource.builder()
 			.type(type)
@@ -145,10 +148,5 @@ public class EventLogSource extends Source {
 		addNonNull(stringJoiner, "- maxEventsPerPoll=", maxEventsPerPoll);
 
 		return stringJoiner.toString();
-	}
-
-	@Override
-	public SourceResult accept(ISourceProcessor sourceProcessor) {
-		return sourceProcessor.process(this);
 	}
 }

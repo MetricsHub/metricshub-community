@@ -3,8 +3,7 @@
 Detailed behavior and configuration notes for MetricsHub Community.
 
 - [MCP Server](#mcp-server)
-- [File log capture](#file-log-capture)
-- [File source over SSH](#file-source-over-ssh)
+- [listFiles and readFile sources](#listfiles-and-readfile-sources)
 - [OS Command and SSH health checks](#os-command-and-ssh-health-checks)
 - [Job timeout](#job-timeout)
 - [Protocol requests counter](#protocol-requests-counter)
@@ -56,22 +55,22 @@ The other tools (`ListHosts`, `PingHost`, `GetMetricsFromCacheForHost`...) still
   { "errorMessage": "No monitor of type [volumes] on this host. Monitor types present: fan, host, physical_disk, volume." }
   ```
 
-## File log capture
+## listFiles and readFile sources
 
-When a file source uses wildcards or multiple paths, LOG mode includes an empty
-`<<<LOG:file="...">>>` / `<<<END_LOG>>>` block for each accessible file on its first
-poll and on subsequent polls with no new content. The first poll initializes the
-cursor without reading existing content. A single literal path retains its
-content-only output format.
+The `listFiles` and `readFile` sources access the files of a resource without any connector command:
 
-## File source over SSH
+- On the machine running MetricsHub (localhost), MetricsHub reads its own files, whatever the protocols configured.
+- Over SSH, through the SFTP subsystem of the SSH server (`Subsystem sftp` in `sshd_config`, enabled by default).
+- Over WinRM, through the WinRM channel.
 
-On a remote host reached over SSH, a file source resolves its `paths` and reads the files through the
-SFTP subsystem of the SSH server (`Subsystem sftp` in `sshd_config`, enabled by default); no command is
-run on the host. `*` and `?` match within a single path segment, symbolic links are followed, and only
-regular files are returned. On Linux and UNIX, names are case-sensitive and a wildcard in a directory
-segment does not match hidden (dot-prefixed) directories, as in a shell glob. On Windows (OpenSSH), names
-are case-insensitive.
+WMI alone gives no access to files. `*` and `?` match within a single path segment, and only regular files are
+returned. On Linux and UNIX, names are case-sensitive and a wildcard in a directory segment does not match hidden
+(dot-prefixed) directories, as in a shell glob. On Windows, names are case-insensitive. With `log: true`, `readFile`
+returns only the lines added since its previous poll. The `readOnly` column is the DOS attribute on Windows, and on
+Linux and UNIX means that the file has no write permission bit for anyone.
+
+A source opens one SSH or WinRM connection, shared by all its `executeForEachEntryOf` entries and closed once they are
+done. Over WinRM, the requests of parallel entries (`maxParallel`) run one at a time on that connection.
 
 ## OS Command and SSH health checks
 

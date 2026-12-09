@@ -31,6 +31,7 @@ import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonSetter;
 import com.fasterxml.jackson.annotation.JsonSubTypes;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
+import com.fasterxml.jackson.databind.annotation.JsonTypeResolver;
 import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -41,19 +42,19 @@ import java.util.StringJoiner;
 import java.util.function.UnaryOperator;
 import lombok.Data;
 import lombok.NoArgsConstructor;
+import org.metricshub.engine.connector.deserializer.custom.SourceTypeResolverBuilder;
 import org.metricshub.engine.connector.model.common.ContentType;
 import org.metricshub.engine.connector.model.common.EntryConcatMethod;
 import org.metricshub.engine.connector.model.common.ExecuteForEachEntryOf;
 import org.metricshub.engine.connector.model.common.IEntryConcatMethod;
 import org.metricshub.engine.connector.model.monitor.task.source.compute.Compute;
 import org.metricshub.engine.connector.parser.SourceKeyProcessor;
-import org.metricshub.engine.strategy.source.ISourceProcessor;
-import org.metricshub.engine.strategy.source.SourceResult;
 
 /**
  * An abstract class representing a data source in the MetricsHub engine.
  */
 @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, include = JsonTypeInfo.As.PROPERTY, property = "type", visible = true)
+@JsonTypeResolver(SourceTypeResolverBuilder.class)
 @JsonSubTypes(
 	{
 		@JsonSubTypes.Type(value = CopySource.class, name = "copy"),
@@ -75,7 +76,8 @@ import org.metricshub.engine.strategy.source.SourceResult;
 		@JsonSubTypes.Type(value = SqlSource.class, name = "sql"),
 		@JsonSubTypes.Type(value = JmxSource.class, name = "jmx"),
 		@JsonSubTypes.Type(value = EventLogSource.class, name = "eventLog"),
-		@JsonSubTypes.Type(value = FileSource.class, name = "file") }
+		@JsonSubTypes.Type(value = ListFilesSource.class, name = "listFiles"),
+		@JsonSubTypes.Type(value = ReadFileSource.class, name = "readFile") }
 )
 @Data
 @NoArgsConstructor
@@ -153,7 +155,8 @@ public abstract class Source implements Serializable {
 
 	/**
 	 * The content type this source produces, before its computes run: text for <code>http</code>, <code>file</code>,
-	 * <code>ipmi</code>, <code>commandLine</code>, <code>textUnion</code>, and the <code>snmpGet</code> and
+	 * <code>readFile</code>, <code>ipmi</code>, <code>commandLine</code>, <code>textUnion</code>, and the
+	 * <code>snmpGet</code> and
 	 * <code>awk</code> sources without <code>output: table</code>, a table for every other source
 	 * (<code>ipmiRaw</code> included: its result is one row holding the request and the response).
 	 * A static property of the class, except the <code>output</code> field of <code>snmpGet</code> and
@@ -164,6 +167,29 @@ public abstract class Source implements Serializable {
 	@JsonIgnore
 	public ContentType getOutputContentType() {
 		return ContentType.TABLE;
+	}
+
+	/**
+	 * Whether this source is incremental: each poll only returns the entries added since the previous one, from a
+	 * cursor kept in the connector namespace. Such a source is never retried, and its cursors roll back with a job whose
+	 * mapping is skipped.
+	 *
+	 * @return {@code true} for an incremental source
+	 */
+	@JsonIgnore
+	public boolean isIncremental() {
+		return false;
+	}
+
+	/**
+	 * Whether the result of this source is written in the logs only when the host enables
+	 * <code>logFileSourceDetails</code>, such as the content of a file. Otherwise only its header is logged.
+	 *
+	 * @return {@code true} when the result is logged on demand only
+	 */
+	@JsonIgnore
+	public boolean isResultLoggedOnDemand() {
+		return false;
 	}
 
 	/**
@@ -192,14 +218,6 @@ public abstract class Source implements Serializable {
 	 * @param updater The updater function to modify the source.
 	 */
 	public abstract void update(UnaryOperator<String> updater);
-
-	/**
-	 * Accepts a source processor to perform processing on the source.
-	 *
-	 * @param sourceProcessor The source processor to accept.
-	 * @return A SourceResult representing the processed source.
-	 */
-	public abstract SourceResult accept(ISourceProcessor sourceProcessor);
 
 	@Override
 	public String toString() {

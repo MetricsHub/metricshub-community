@@ -25,38 +25,59 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.metricshub.engine.telemetry.RequestOutcome;
 import org.metricshub.engine.telemetry.RequestStats;
 import org.metricshub.extension.snmp.AbstractSnmpRequestExecutor;
 import org.metricshub.extension.snmp.ISnmpConfiguration;
 import org.metricshub.snmp.client.ISnmpClient;
-import org.metricshub.snmp.client.OfflineSnmpClient;
 
 /**
- * An SNMP request executor that creates an {@link OfflineSnmpClient} backed by
- * {@code .walk} files located directly in the configured emulation input directory.
- * This enables file-based SNMP emulation without making real network calls.
+ * An SNMP request executor that answers from the {@code .walk} files located directly in the configured emulation
+ * input directory, through an {@link EmulationSnmpClient}. This enables file-based SNMP emulation without making real
+ * network calls.
  *
  * <p>The walk files are the standard SNMP walk dump format produced by
  * {@code snmpcli} and {@code snmpv3cli}, where each line contains:
  * <pre>
- * OID\tTYPE\tVALUE
+ * OID	TYPE	VALUE
  * </pre>
  *
- * <p>The executor reads the emulation input directory from its constructor and
- * ignores the provided {@link ISnmpConfiguration} for client creation, since the
- * offline client reads responses directly from the walk files.
+ * <p>The directory is read at the first request, and its client serves all the requests of the executor. The provided
+ * {@link ISnmpConfiguration} is ignored, since the responses are read from the walk files.
  */
-@Slf4j
 @RequiredArgsConstructor
 public class EmulationSnmpRequestExecutor extends AbstractSnmpRequestExecutor {
 
 	private final String emulationInputDirectory;
 
+	/**
+	 * The client of the walk files, read at the first request.
+	 */
+	private volatile EmulationSnmpClient snmpClient;
+
 	@Override
 	protected ISnmpClient createSnmpClient(final ISnmpConfiguration configuration, final String hostname)
 		throws IOException {
+		EmulationSnmpClient client = snmpClient;
+		if (client == null) {
+			synchronized (this) {
+				client = snmpClient;
+				if (client == null) {
+					client = readWalkDirectory();
+					snmpClient = client;
+				}
+			}
+		}
+		return client;
+	}
+
+	/**
+	 * Reads the walk files of the emulation input directory.
+	 *
+	 * @return The client of the walk files.
+	 * @throws IOException If the directory is not configured, does not exist or cannot be read.
+	 */
+	private EmulationSnmpClient readWalkDirectory() throws IOException {
 		if (emulationInputDirectory == null || emulationInputDirectory.isBlank()) {
 			throw new IOException("Emulation input directory is not configured.");
 		}
@@ -67,7 +88,7 @@ public class EmulationSnmpRequestExecutor extends AbstractSnmpRequestExecutor {
 			throw new IOException("SNMP emulation directory not found: " + snmpDir);
 		}
 
-		return new OfflineSnmpClient(snmpDir);
+		return new EmulationSnmpClient(snmpDir);
 	}
 
 	/**

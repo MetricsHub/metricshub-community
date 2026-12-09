@@ -1,0 +1,18 @@
+connector:
+  detection:
+    appliesTo: Linux
+
+beforeAll:
+  list:
+    type: listFiles
+    path: /var/log/app/*.log, /opt/app/logs/*.log
+    recursive: "true"
+    maxDepth: 3
+    modifiedSince: 2d
+  defaults:
+    type: listFiles
+    path:
+    - /var/log/*.log
+    recursive: ""
+    maxDepth: ""
+    modifiedSince: ""

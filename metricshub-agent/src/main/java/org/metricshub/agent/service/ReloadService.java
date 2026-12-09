@@ -27,6 +27,7 @@ import static org.metricshub.agent.service.scheduling.ResourceScheduling.METRICS
 
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -42,6 +43,7 @@ import org.metricshub.agent.config.AgentConfig;
 import org.metricshub.agent.config.ResourceConfig;
 import org.metricshub.agent.config.ResourceGroupConfig;
 import org.metricshub.agent.context.AgentContext;
+import org.metricshub.engine.configuration.IConfiguration;
 import org.metricshub.engine.telemetry.TelemetryManager;
 
 /**
@@ -267,6 +269,8 @@ public class ReloadService {
 					// Update the resource configuration
 					runningResources.put(resourceKey, newResource);
 
+					carryOverSourceCursors(resourceGroupKey, resourceKey);
+
 					// Stop the resource schedule and delete its Telemetry Manager
 					removeResourceFromTaskSchedulingService(
 						resourceGroupKey,
@@ -280,6 +284,78 @@ public class ReloadService {
 			}
 		}
 		return resourcesToSchedule;
+	}
+
+	/**
+	 * Carries the cursors of the incremental sources (eventLog, ipmiSel, readFile with <code>log: true</code>) of a
+	 * modified resource over to its new {@link TelemetryManager} when it still polls the same hosts: the new one would
+	 * start at the end of each log, losing the entries added since the last poll. A cursor never moves to another host
+	 * (the hostname of the resource or of a protocol changed, or a protocol was added or removed, which may change the
+	 * protocol a source uses): it would read that host's whole log as new entries.
+	 *
+	 * @param resourceGroupKey the key of the resource group of the resource
+	 * @param resourceKey      the key of the modified resource
+	 */
+	void carryOverSourceCursors(final String resourceGroupKey, final String resourceKey) {
+		final TelemetryManager previous = findTelemetryManager(runningAgentContext, resourceGroupKey, resourceKey);
+		final TelemetryManager next = findTelemetryManager(reloadedAgentContext, resourceGroupKey, resourceKey);
+		if (previous == null || next == null || !sameHosts(previous, next)) {
+			return;
+		}
+		previous.getHostProperties()
+			.getConnectorNamespaces()
+			.forEach(
+				(connectorId, namespace) -> next.getHostProperties()
+					.getConnectorNamespace(connectorId)
+					.carryOverSourceCursors(namespace)
+			);
+	}
+
+	/**
+	 * Whether two telemetry managers of a resource poll the same hosts: the same hostname, the same protocols, and the
+	 * same hostname for each of them. A protocol added or removed may move a source to another protocol, and so to
+	 * another host (a file source then reads through WinRM instead of SSH, for one).
+	 *
+	 * @param previous the telemetry manager before the reload
+	 * @param next     the telemetry manager after the reload
+	 * @return {@code true} when no source would reach another host
+	 */
+	private static boolean sameHosts(final TelemetryManager previous, final TelemetryManager next) {
+		return Objects.equals(previous.getHostname(), next.getHostname()) && hosts(previous).equals(hosts(next));
+	}
+
+	/**
+	 * The hostname of each protocol of a telemetry manager (its hostname when the protocol has none).
+	 *
+	 * @param telemetryManager the telemetry manager
+	 * @return the hostnames by protocol
+	 */
+	private static Map<Class<? extends IConfiguration>, String> hosts(final TelemetryManager telemetryManager) {
+		// A HashMap: a hostname may be null
+		final Map<Class<? extends IConfiguration>, String> hosts = new HashMap<>();
+		telemetryManager.getHostConfiguration()
+			.getConfigurations()
+			.keySet()
+			.forEach(type -> hosts.put(type, telemetryManager.getHostname(List.of(type))));
+		return hosts;
+	}
+
+	/**
+	 * The telemetry manager of a resource in the given agent context.
+	 *
+	 * @return the telemetry manager, null if none
+	 */
+	private static TelemetryManager findTelemetryManager(
+		final AgentContext agentContext,
+		final String resourceGroupKey,
+		final String resourceKey
+	) {
+		return Optional.ofNullable(agentContext)
+			.map(AgentContext::getTaskSchedulingService)
+			.map(service -> service.getTelemetryManagers())
+			.map(groups -> groups.get(resourceGroupKey))
+			.map(resources -> resources.get(resourceKey))
+			.orElse(null);
 	}
 
 	/**

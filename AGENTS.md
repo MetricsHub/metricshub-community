@@ -31,6 +31,8 @@ When working on specific modules, **always run build commands from that module�
 When making or reviewing changes **you must never skip these steps**, even partially.
 Each step **depends** on the previous one.
 
+Run the whole sequence from the repository root **once, on the last commit, before it is pushed to GitHub**, never before each commit: the full build takes about 20 minutes. While working and for the commits in between, run these steps on the changed modules only (`mvn -pl <module>`).
+
 **ALWAYS perform these actions, in this exact order:**
 
 1. 🧹 **Code Formatting**
@@ -114,9 +116,9 @@ Each step **depends** on the previous one.
 
 ---
 
-## 🧾 Summary: Mandatory Pre-Commit Checklist
+## 🧾 Summary: Mandatory Pre-Push Checklist
 
-Before committing or submitting changes, the agent **must** execute all of the following in order:
+Before pushing changes to GitHub, the agent **must** execute all of the following in order, from the repository root, once, on the last commit:
 
 ```bash
 mvn formatter:format
@@ -128,7 +130,9 @@ mvn verify
 ✅ All tests and checks must pass.
 ✅ Checkstyle and license validation must report **0 issues.**
 ✅ Documentation and web code (if applicable) must be up to date.
-✅ Only then, commit and propose changes.
+✅ Only then, push and propose changes.
+
+A commit that is not pushed needs only these checks on the modules it changes.
 
 ---
 
@@ -199,4 +203,4 @@ When you (the AI agent) **propose a change or submit a pull request**, your outp
 * A short summary of affected modules and test results
 * Mention of any documentation or frontend updates
 
-Only after all that, commit or submit.
+Only after all that, push or submit.
