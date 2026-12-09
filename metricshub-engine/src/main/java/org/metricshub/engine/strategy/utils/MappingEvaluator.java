@@ -84,9 +84,10 @@ import org.metricshub.engine.telemetry.TelemetryManager;
  * The <code>prepare</code> script of the mapping runs once, when the evaluator is built, on that same AVM, before any
  * value: the values read the global variables and the arrays it leaves, as they read what an earlier value assigned.
  * Its input is a source, read as an awk source reads it: a table row by row, a text line by line. The script has the
- * functions of an awk compute and, as it runs on the AVM of the values, their strict numbers and their names: one of
- * its functions cannot have the name of a connector value that a value reads. When the script fails, nothing is to be
- * mapped: see {@link #hasFailedPrepare()}.
+ * functions and the lenient numbers of an awk compute: it reads what a device wrote, where a text that is not a
+ * number is 0, and the values are strict again once it has run. As it runs on the AVM of the values, it has their
+ * names: one of its functions cannot have the name of a connector value that a value reads. When the script fails,
+ * nothing is to be mapped: see {@link #hasFailedPrepare()}.
  */
 @Slf4j
 public class MappingEvaluator {
@@ -303,6 +304,9 @@ public class MappingEvaluator {
 				runtime,
 				runtime.getJrt()
 			);
+		// The script reads what a device wrote, as an awk source does: its numbers are lenient, a text that is not a
+		// number is 0. The values are strict again
+		runtime.setStrictNumbers(false);
 		// The AVM has no sink: what the script prints goes nowhere
 		try {
 			runtime.execute(program, input);
@@ -313,6 +317,8 @@ public class MappingEvaluator {
 			}
 		} catch (Exception e) {
 			failPrepare("failed with " + describe(e));
+		} finally {
+			runtime.setStrictNumbers(true);
 		}
 	}
 

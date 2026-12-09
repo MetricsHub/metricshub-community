@@ -592,11 +592,12 @@ class MappingEvaluatorTest {
 	}
 
 	@Test
-	void prepareHasTheStrictNumbersOfTheValues() throws Exception {
+	void prepareIsLenientWhileTheValuesAreStrict() throws Exception {
 		final String text = "a 1\nb " + SECRET + "\nc 3\n";
-		// A counter and a sum start from nothing, as in any AWK script
+		// The script reads what a device wrote: a text that is not a number is 0, as in an awk source, and so are a
+		// variable never assigned and a field the line does not have
 		final MappingEvaluator evaluator = prepared(
-			"$2 ~ /^[0-9]+$/ { total += $2; count++ }\nEND { label = \"N/A\" }",
+			"{ total += $2; count += ($2 == $2 + 0) + $9 + never }\nEND { label = \"N/A\" }",
 			text,
 			"total",
 			"= total",
@@ -610,17 +611,10 @@ class MappingEvaluatorTest {
 		final String logs = logsOf(
 			() -> assertEquals(Map.of("total", "4", "mean", "2", "label", "N/A"), attributesOf(evaluator))
 		);
+		// The values are strict again: "= label * 2" has no value, where the script would have computed 0
 		assertFalse(evaluator.hasFailedPrepare());
 		assertEquals(0, warnings(logs), logs);
-
-		// The script runs on the AVM of the values: arithmetic on a text that is not a number fails it, where it leaves a
-		// value without a value
-		final MappingEvaluator[] failed = new MappingEvaluator[1];
-		final String failedLogs = logsOf(() -> failed[0] = prepared("{ total += $2 }", text, "total", "= total"));
-		assertTrue(failed[0].hasFailedPrepare());
-		assertEquals(1, warnings(failedLogs), failedLogs);
-		assertTrue(failedLogs.contains("the prepare script failed with AwkNumberFormatException"), failedLogs);
-		assertFalse(failedLogs.contains(SECRET), failedLogs);
+		assertFalse(logs.contains(SECRET), logs);
 	}
 
 	@Test

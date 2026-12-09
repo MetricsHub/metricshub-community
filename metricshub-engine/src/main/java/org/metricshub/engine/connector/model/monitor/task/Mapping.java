@@ -73,8 +73,8 @@ public class Mapping implements Serializable {
 	 * @param input  The reference of a source (<code>${source::...}</code>): a text, read line by line, or a table,
 	 *               read row by row
 	 * @param script An AWK program, written in the mapping or in an embedded file (<code>${file::...}</code>), run on
-	 *               that input before the values of the mapping are evaluated, with their strict numbers: the values
-	 *               read the variables and the arrays it leaves
+	 *               that input before the values of the mapping are evaluated, with the lenient numbers of an awk
+	 *               source: the values read the variables and the arrays it leaves
 	 */
 	public record Prepare(String input, String script) implements Serializable {}
 
