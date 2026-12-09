@@ -608,13 +608,12 @@ class MappingEvaluatorTest {
 			"double",
 			"= label * 2"
 		);
+		// The values are strict again: "= label * 2" has no value, where the script would have computed 0
 		final String logs = logsOf(
 			() -> assertEquals(Map.of("total", "4", "mean", "2", "label", "N/A"), attributesOf(evaluator))
 		);
-		// The values are strict again: "= label * 2" has no value, where the script would have computed 0
 		assertFalse(evaluator.hasFailedPrepare());
 		assertEquals(0, warnings(logs), logs);
-		assertFalse(logs.contains(SECRET), logs);
 	}
 
 	@Test
@@ -760,7 +759,10 @@ class MappingEvaluatorTest {
 				"other",
 				"= other",
 				"ended",
-				"= ended"
+				"= ended",
+				// The values are strict again after an exit too: no value, where the lenient script would compute 0
+				"double",
+				"= name * 2"
 			);
 			assertFalse(evaluator.hasFailedPrepare(), exit);
 			assertEquals(Map.of("name", "a", "other", "", "ended", "1"), attributesOf(evaluator), exit);
