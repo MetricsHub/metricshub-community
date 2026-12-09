@@ -676,6 +676,19 @@ class ContentTypeCheckTest {
 			            computes:
 			            - type: keepColumns
 			              columnNumbers: "1"
+			        text:
+			          type: commandLine
+			          commandLine: echo
+			        copied:
+			          type: copy
+			          from: ${source::text}
+			          executeForEachEntryOf:
+			            source: ${source::rows}
+			            computes:
+			            - type: toTable
+			          computes:
+			          - type: keepColumns
+			            columnNumbers: "1"
 			      mapping:
 			        source: ${source::perEntry}
 			        attributes:
@@ -689,7 +702,10 @@ class ContentTypeCheckTest {
 			lines(findings(body))
 		);
 
-		final Map<String, Source> sources = ((SimpleMonitorJob) parse(body).getMonitors().get("thing")).getSimple()
+		// Checked, as the agent does: the check types the copies
+		final Connector connector = parse(body);
+		ContentTypeCheck.check(connector, "Test");
+		final Map<String, Source> sources = ((SimpleMonitorJob) connector.getMonitors().get("thing")).getSimple()
 			.getSources();
 		final Source perEntry = sources.get("perEntry");
 		assertEquals(ContentType.TABLE, perEntry.getResultContentType());
@@ -706,6 +722,10 @@ class ContentTypeCheckTest {
 		assertEquals(ContentType.TEXT, perEntry.getResultContentType());
 		// A table compute ends the chain of an entry, whatever it read
 		assertEquals(ContentType.TABLE, sources.get("wrongEntry").getResultContentType());
+		// An entry of a copy is what its origin produces: the text that the toTable of the entries reads (no finding)
+		final Source copied = sources.get("copied");
+		assertEquals(ContentType.TEXT, copied.getOutputContentType());
+		assertEquals(ContentType.TABLE, copied.getResultContentType());
 	}
 
 	@Test
