@@ -41,8 +41,6 @@ import lombok.NonNull;
 import org.metricshub.engine.connector.deserializer.custom.TablesDeserializer;
 import org.metricshub.engine.connector.model.common.ExecuteForEachEntryOf;
 import org.metricshub.engine.connector.model.monitor.task.source.compute.Compute;
-import org.metricshub.engine.strategy.source.ISourceProcessor;
-import org.metricshub.engine.strategy.source.SourceResult;
 
 /**
  * Represents a source that performs a union operation on multiple tables.
@@ -118,10 +116,5 @@ public class TableUnionSource extends Source {
 		addNonNull(stringJoiner, "- tables=", tables);
 
 		return stringJoiner.toString();
-	}
-
-	@Override
-	public SourceResult accept(final ISourceProcessor sourceProcessor) {
-		return sourceProcessor.process(this);
 	}
 }

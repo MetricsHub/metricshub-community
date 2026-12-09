@@ -41,8 +41,6 @@ import org.metricshub.engine.connector.deserializer.custom.SizeDeserializer;
 import org.metricshub.engine.connector.model.common.ContentType;
 import org.metricshub.engine.connector.model.common.ExecuteForEachEntryOf;
 import org.metricshub.engine.connector.model.monitor.task.source.compute.Compute;
-import org.metricshub.engine.strategy.source.ISourceProcessor;
-import org.metricshub.engine.strategy.source.SourceResult;
 
 /**
  * A source that reads the text of one file: the whole file (at most its last {@link #maxSize} bytes), or with
@@ -176,10 +174,5 @@ public class ReadFileSource extends Source {
 	@Override
 	public boolean isResultLoggedOnDemand() {
 		return true;
-	}
-
-	@Override
-	public SourceResult accept(final ISourceProcessor sourceProcessor) {
-		return sourceProcessor.process(this);
 	}
 }

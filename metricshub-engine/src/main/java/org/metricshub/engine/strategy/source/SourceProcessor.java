@@ -43,28 +43,17 @@ import org.metricshub.engine.common.helpers.TextTableHelper;
 import org.metricshub.engine.common.helpers.ThreadHelper;
 import org.metricshub.engine.configuration.IConfiguration;
 import org.metricshub.engine.connector.model.common.ContentType;
-import org.metricshub.engine.connector.model.monitor.task.source.CommandLineSource;
 import org.metricshub.engine.connector.model.monitor.task.source.CopySource;
-import org.metricshub.engine.connector.model.monitor.task.source.EventLogSource;
 import org.metricshub.engine.connector.model.monitor.task.source.HttpSource;
 import org.metricshub.engine.connector.model.monitor.task.source.InternalDbQuerySource;
-import org.metricshub.engine.connector.model.monitor.task.source.IpmiRawSource;
-import org.metricshub.engine.connector.model.monitor.task.source.IpmiSelSource;
-import org.metricshub.engine.connector.model.monitor.task.source.IpmiSource;
 import org.metricshub.engine.connector.model.monitor.task.source.JawkSource;
-import org.metricshub.engine.connector.model.monitor.task.source.JmxSource;
 import org.metricshub.engine.connector.model.monitor.task.source.ListFilesSource;
 import org.metricshub.engine.connector.model.monitor.task.source.ReadFileSource;
-import org.metricshub.engine.connector.model.monitor.task.source.SnmpGetSource;
-import org.metricshub.engine.connector.model.monitor.task.source.SnmpTableSource;
 import org.metricshub.engine.connector.model.monitor.task.source.Source;
-import org.metricshub.engine.connector.model.monitor.task.source.SqlSource;
 import org.metricshub.engine.connector.model.monitor.task.source.StaticSource;
 import org.metricshub.engine.connector.model.monitor.task.source.TableJoinSource;
 import org.metricshub.engine.connector.model.monitor.task.source.TableUnionSource;
 import org.metricshub.engine.connector.model.monitor.task.source.TextUnionSource;
-import org.metricshub.engine.connector.model.monitor.task.source.WbemSource;
-import org.metricshub.engine.connector.model.monitor.task.source.WmiSource;
 import org.metricshub.engine.extension.ExtensionManager;
 import org.metricshub.engine.extension.HttpResult;
 import org.metricshub.engine.extension.ICompositeSourceScriptExtension;
@@ -78,15 +67,15 @@ import org.metricshub.engine.telemetry.ConnectorNamespace;
 import org.metricshub.engine.telemetry.TelemetryManager;
 
 /**
- * The {@code SourceProcessor} class is responsible for processing various types of monitor sources.
- * It implements the {@link ISourceProcessor} interface and provides methods for executing source-related tasks.
+ * Runs a monitor source: the engine runs its own sources (copy, static, tableJoin, tableUnion, textUnion,
+ * listFiles, readFile), and the extensions run the others.
  */
 @Data
 @AllArgsConstructor
 @NoArgsConstructor
 @Builder
 @Slf4j
-public class SourceProcessor implements ISourceProcessor, AutoCloseable {
+public class SourceProcessor implements AutoCloseable {
 
 	private TelemetryManager telemetryManager;
 	private String connectorId;
@@ -116,18 +105,45 @@ public class SourceProcessor implements ISourceProcessor, AutoCloseable {
 	 */
 	private Map<String, Object> namedSources;
 
-	@WithSpan("Source Copy Exec")
-	@Override
-	public SourceResult process(@SpanAttribute("source.definition") final CopySource copySource) {
-		final String hostname = telemetryManager.getHostname();
+	/**
+	 * Runs a source: the engine runs its own sources, the extension that supports the source runs the others.
+	 *
+	 * @param source The source, with its references resolved
+	 * @return the result of the source, a failure when no extension runs it
+	 */
+	public SourceResult process(final Source source) {
+		return process(source.getClass().getSimpleName(), source);
+	}
 
-		if (copySource == null) {
-			log.error(
-				"Hostname {} - CopySource cannot be null, the CopySource operation will return an empty result.",
-				hostname
-			);
-			return SourceResult.empty();
-		}
+	/**
+	 * Runs a source in the span of a source execution.
+	 *
+	 * @param type   The type of the source, an attribute of the span
+	 * @param source The source
+	 * @return the result of the source
+	 */
+	@WithSpan("Source Exec")
+	private SourceResult process(
+		@SpanAttribute("source.type") final String type,
+		@SpanAttribute("source.definition") final Source source
+	) {
+		return switch (source) {
+			case CopySource copySource -> processCopy(copySource);
+			case StaticSource staticSource -> processStatic(staticSource);
+			case TableJoinSource tableJoinSource -> processTableJoin(tableJoinSource);
+			case TableUnionSource tableUnionSource -> processTableUnion(tableUnionSource);
+			case TextUnionSource textUnionSource -> processTextUnion(textUnionSource);
+			case ListFilesSource listFilesSource -> processListFiles(listFilesSource);
+			case ReadFileSource readFileSource -> processReadFile(readFileSource);
+			case InternalDbQuerySource internalDbQuerySource ->
+				processSourceComputationThroughExtension(internalDbQuerySource);
+			case JawkSource jawkSource -> processCompositeSourceScriptThroughExtension(jawkSource);
+			default -> processSourceThroughExtension(source);
+		};
+	}
+
+	private SourceResult processCopy(final CopySource copySource) {
+		final String hostname = telemetryManager.getHostname();
 
 		final String copyFrom = copySource.getFrom();
 
@@ -160,15 +176,9 @@ public class SourceProcessor implements ISourceProcessor, AutoCloseable {
 		return sourceResult;
 	}
 
-	@WithSpan("Source HTTP Exec")
-	@Override
-	public SourceResult process(@SpanAttribute("source.definition") final HttpSource httpSource) {
-		return processSourceThroughExtension(httpSource);
-	}
-
 	/**
 	 * Executes the HTTP request of a source and gives the response itself, with its status code, where
-	 * {@link #process(HttpSource)} gives the text the source asks for.
+	 * {@link #process(Source)} gives the text the source asks for.
 	 *
 	 * @param httpSource The request.
 	 * @return The response, <code>null</code> when the request got none or when no extension executes it.
@@ -252,50 +262,12 @@ public class SourceProcessor implements ISourceProcessor, AutoCloseable {
 			.orElseGet(() -> noExtension(source));
 	}
 
-	@WithSpan("Source IPMI Exec")
-	@Override
-	public SourceResult process(@SpanAttribute("source.definition") final IpmiSource ipmiSource) {
-		return processSourceThroughExtension(ipmiSource);
-	}
-
-	@WithSpan("Source IPMI SEL Exec")
-	@Override
-	public SourceResult process(@SpanAttribute("source.definition") final IpmiSelSource ipmiSelSource) {
-		return processSourceThroughExtension(ipmiSelSource);
-	}
-
-	@WithSpan("Source IPMI Raw Exec")
-	@Override
-	public SourceResult process(@SpanAttribute("source.definition") final IpmiRawSource ipmiRawSource) {
-		return processSourceThroughExtension(ipmiRawSource);
-	}
-
-	@WithSpan("Source OS Command Exec")
-	@Override
-	public SourceResult process(@SpanAttribute("source.definition") final CommandLineSource commandLineSource) {
-		return processSourceThroughExtension(commandLineSource);
-	}
-
-	@WithSpan("Source SNMP Get Exec")
-	@Override
-	public SourceResult process(@SpanAttribute("source.definition") final SnmpGetSource snmpGetSource) {
-		return processSourceThroughExtension(snmpGetSource);
-	}
-
-	@WithSpan("Source SNMP Table Exec")
-	@Override
-	public SourceResult process(@SpanAttribute("source.definition") final SnmpTableSource snmpTableSource) {
-		return processSourceThroughExtension(snmpTableSource);
-	}
-
-	@WithSpan("Source Static Exec")
-	@Override
-	public SourceResult process(@SpanAttribute("source.definition") final StaticSource staticSource) {
+	private SourceResult processStatic(final StaticSource staticSource) {
 		final String hostname = telemetryManager.getHostname();
 
-		if (staticSource == null || staticSource.getValue() == null) {
+		if (staticSource.getValue() == null) {
 			log.error(
-				"Hostname {} - Static Source cannot be null, the StaticSource operation will return an empty result.",
+				"Hostname {} - The value of a Static Source cannot be null, the StaticSource operation will return an empty result.",
 				hostname
 			);
 			return SourceResult.empty();
@@ -312,18 +284,8 @@ public class SourceProcessor implements ISourceProcessor, AutoCloseable {
 		);
 	}
 
-	@WithSpan("Source TableJoin Exec")
-	@Override
-	public SourceResult process(@SpanAttribute("source.definition") final TableJoinSource tableJoinSource) {
+	private SourceResult processTableJoin(final TableJoinSource tableJoinSource) {
 		final String hostname = telemetryManager.getHostname();
-
-		if (tableJoinSource == null) {
-			log.error(
-				"Hostname {} - Table Join Source cannot be null, the Table Join will return an empty result.",
-				hostname
-			);
-			return SourceResult.empty();
-		}
 
 		final Object left = tableJoinSource.getLeftTableRows() != null
 			? tableJoinSource.getLeftTableRows()
@@ -444,18 +406,8 @@ public class SourceProcessor implements ISourceProcessor, AutoCloseable {
 		);
 	}
 
-	@WithSpan("Source TableUnion Exec")
-	@Override
-	public SourceResult process(@SpanAttribute("source.definition") final TableUnionSource tableUnionSource) {
+	private SourceResult processTableUnion(final TableUnionSource tableUnionSource) {
 		final String hostname = telemetryManager.getHostname();
-
-		if (tableUnionSource == null) {
-			log.warn(
-				"Hostname {} - Table Union Source cannot be null, the Table Union operation will return an empty result.",
-				hostname
-			);
-			return SourceResult.empty();
-		}
 
 		final List<Object> unionTables = tableUnionSource.getTables();
 		if (unionTables == null) {
@@ -483,12 +435,10 @@ public class SourceProcessor implements ISourceProcessor, AutoCloseable {
 		);
 	}
 
-	@WithSpan("Source TextUnion Exec")
-	@Override
-	public SourceResult process(@SpanAttribute("source.definition") final TextUnionSource textUnionSource) {
-		if (textUnionSource == null || textUnionSource.getTexts() == null) {
+	private SourceResult processTextUnion(final TextUnionSource textUnionSource) {
+		if (textUnionSource.getTexts() == null) {
 			log.debug(
-				"Hostname {} - Text Union Source or its texts cannot be null, the Text Union will return an empty text.",
+				"Hostname {} - The texts of a Text Union Source cannot be null, the Text Union will return an empty text.",
 				telemetryManager.getHostname()
 			);
 			return SourceResult.ofText(null);
@@ -523,29 +473,6 @@ public class SourceProcessor implements ISourceProcessor, AutoCloseable {
 			text.append(memberText);
 		});
 		return text.toString();
-	}
-
-	/**
-	 * This method processes {@link WbemSource} instance
-	 * @param wbemSource {@link WbemSource} instance
-	 * @return {@link SourceResult} instance
-	 */
-
-	@WithSpan("Source WBEM HTTP Exec")
-	@Override
-	public SourceResult process(@SpanAttribute("source.definition") final WbemSource wbemSource) {
-		return processSourceThroughExtension(wbemSource);
-	}
-
-	/**
-	 * This method processes {@link WmiSource} source
-	 * @param wmiSource {@link WmiSource} source instance
-	 * @return {@link SourceResult} instance
-	 */
-	@WithSpan("Source WMI Exec")
-	@Override
-	public SourceResult process(@SpanAttribute("source.definition") final WmiSource wmiSource) {
-		return processSourceThroughExtension(wmiSource);
 	}
 
 	/**
@@ -590,53 +517,6 @@ public class SourceProcessor implements ISourceProcessor, AutoCloseable {
 		);
 	}
 
-	@WithSpan("Source InternalDbQuerySource Exec")
-	@Override
-	public SourceResult process(@SpanAttribute("source.definition") final InternalDbQuerySource internalDbQuery) {
-		return processSourceComputationThroughExtension(internalDbQuery);
-	}
-
-	@WithSpan("Source JawkSource Exec")
-	@Override
-	public SourceResult process(@SpanAttribute("source.definition") final JawkSource jawkSource) {
-		return processCompositeSourceScriptThroughExtension(jawkSource);
-	}
-
-	/**
-	 * This method processes {@link SqlSource} source
-	 * @param sqlSource {@link SqlSource} source instance
-	 * @return {@link SourceResult} instance
-	 */
-	@WithSpan("Source SQL Exec")
-	@Override
-	public SourceResult process(@SpanAttribute("source.definition") final SqlSource sqlSource) {
-		return processSourceThroughExtension(sqlSource);
-	}
-
-	/**
-	 * This method processes {@link JmxSource} source
-	 *
-	 * @param jmxSource {@link JmxSource} source instance
-	 * @return {@link SourceResult} instance
-	 */
-	@WithSpan("Source JmxSource Exec")
-	@Override
-	public SourceResult process(@SpanAttribute("source.definition") JmxSource jmxSource) {
-		return processSourceThroughExtension(jmxSource);
-	}
-
-	/**
-	 * This method processes {@link EventLogSource} source
-	 *
-	 * @param eventLogSource {@link EventLogSource} source instance
-	 * @return {@link SourceResult} instance
-	 */
-	@WithSpan("Source EventLogSource Exec")
-	@Override
-	public SourceResult process(@SpanAttribute("source.definition") EventLogSource eventLogSource) {
-		return processSourceThroughExtension(eventLogSource);
-	}
-
 	/**
 	 * Lists files: the files of the collector itself on localhost, whatever the protocols of the host (except an
 	 * emulation), else through the file transport of the host's protocol.
@@ -644,9 +524,7 @@ public class SourceProcessor implements ISourceProcessor, AutoCloseable {
 	 * @param listFilesSource {@link ListFilesSource} source instance
 	 * @return {@link SourceResult} instance
 	 */
-	@WithSpan("Source ListFiles Exec")
-	@Override
-	public SourceResult process(@SpanAttribute("source.definition") final ListFilesSource listFilesSource) {
+	private SourceResult processListFiles(final ListFilesSource listFilesSource) {
 		return processSourceThroughFileTransport(
 			listFilesSource,
 			transport -> FileSourceRunner.listFiles(
@@ -666,9 +544,7 @@ public class SourceProcessor implements ISourceProcessor, AutoCloseable {
 	 * @param readFileSource {@link ReadFileSource} source instance
 	 * @return {@link SourceResult} instance
 	 */
-	@WithSpan("Source ReadFile Exec")
-	@Override
-	public SourceResult process(@SpanAttribute("source.definition") final ReadFileSource readFileSource) {
+	private SourceResult processReadFile(final ReadFileSource readFileSource) {
 		final ConnectorNamespace namespace = telemetryManager.getHostProperties().getConnectorNamespace(connectorId);
 		final SourceResult result = processSourceThroughFileTransport(
 			readFileSource,

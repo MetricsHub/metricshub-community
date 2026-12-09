@@ -38,8 +38,6 @@ import lombok.EqualsAndHashCode;
 import lombok.NoArgsConstructor;
 import org.metricshub.engine.connector.model.common.ExecuteForEachEntryOf;
 import org.metricshub.engine.connector.model.monitor.task.source.compute.Compute;
-import org.metricshub.engine.strategy.source.ISourceProcessor;
-import org.metricshub.engine.strategy.source.SourceResult;
 
 /**
  * A source that returns the System Event Log (SEL) entries a BMC added since the previous poll, over IPMI.
@@ -132,10 +130,5 @@ public class IpmiSelSource extends Source {
 		stringJoiner.add(super.toString());
 		addNonNull(stringJoiner, "- maxEventsPerPoll=", maxEventsPerPoll);
 		return stringJoiner.toString();
-	}
-
-	@Override
-	public SourceResult accept(final ISourceProcessor sourceProcessor) {
-		return sourceProcessor.process(this);
 	}
 }

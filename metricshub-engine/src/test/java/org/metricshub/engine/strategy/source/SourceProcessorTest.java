@@ -693,7 +693,6 @@ class SourceProcessorTest {
 			sourceProcessor.process(TextUnionSource.builder().texts(List.of(lines, emptyTable, missing, table)).build())
 		);
 		assertEquals(SourceResult.ofText(""), sourceProcessor.process(TextUnionSource.builder().texts(List.of()).build()));
-		assertEquals(SourceResult.ofText(""), sourceProcessor.process((TextUnionSource) null));
 	}
 
 	/**
@@ -768,9 +767,7 @@ class SourceProcessorTest {
 			.connectorId(MY_CONNECTOR_1_NAME)
 			.build();
 
-		CopySource copySource = null;
-		assertEquals(SourceResult.empty(), sourceProcessor.process(copySource));
-		copySource = new CopySource();
+		CopySource copySource = new CopySource();
 		assertEquals(SourceResult.empty(), sourceProcessor.process(copySource));
 
 		copySource = CopySource.builder().from("").build();
@@ -815,9 +812,7 @@ class SourceProcessorTest {
 			.clientsExecutor(clientsExecutorMock)
 			.build();
 
-		StaticSource staticSource = null;
-		assertEquals(SourceResult.empty(), sourceProcessor.process(staticSource));
-		staticSource = new StaticSource();
+		StaticSource staticSource = new StaticSource();
 		assertEquals(SourceResult.empty(), sourceProcessor.process(staticSource));
 
 		List<List<String>> expectedTable = Arrays.asList(Arrays.asList(LOWERCASE_A1));

@@ -43,8 +43,6 @@ import org.metricshub.engine.connector.deserializer.custom.PositiveIntegerDeseri
 import org.metricshub.engine.connector.deserializer.custom.TableLiteralDeserializer;
 import org.metricshub.engine.connector.model.common.ExecuteForEachEntryOf;
 import org.metricshub.engine.connector.model.monitor.task.source.compute.Compute;
-import org.metricshub.engine.strategy.source.ISourceProcessor;
-import org.metricshub.engine.strategy.source.SourceResult;
 
 /**
  * Represents a source that performs a join operation on two tables.
@@ -273,10 +271,5 @@ public class TableJoinSource extends Source {
 		return rows.stream()
 			.map(row -> ((List<?>) row).stream().map(String.class::cast).collect(Collectors.toCollection(ArrayList::new)))
 			.collect(Collectors.toCollection(ArrayList::new));
-	}
-
-	@Override
-	public SourceResult accept(final ISourceProcessor sourceProcessor) {
-		return sourceProcessor.process(this);
 	}
 }
