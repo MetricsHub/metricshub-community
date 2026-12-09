@@ -40,6 +40,22 @@ On both transports, a connector tool (`<connector>_<tool>`) or a protocol tool (
 
 The other tools (`ListHosts`, `PingHost`, `GetMetricsFromCacheForHost`...) still answer with their JSON.
 
+### Metrics of some monitor types only
+
+`CollectMetricsForHost` and `GetMetricsFromCacheForHost` take an optional `monitorTypes` argument: the monitor types to return. The other types are left out before the answer is built, so a large host (for example one with hundreds of volumes) answers with only what was asked for.
+
+```json
+{ "hostname": ["stor01"], "monitorTypes": ["fan", "temperature"] }
+```
+
+- A type is named as it appears in the answer (`host`, `cpu`, `disk_controller`, `fan`...), and matched exactly: `Fan` does not match `fan`.
+- Without `monitorTypes`, or with an empty list, every monitor type is returned, as before.
+- A type the host does not have is ignored. When none of the types asked for is on the host, the answer for that host is an error naming the types it has:
+
+  ```json
+  { "errorMessage": "No monitor of type [volumes] on this host. Monitor types present: fan, host, physical_disk, volume." }
+  ```
+
 ## File log capture
 
 When a file source uses wildcards or multiple paths, LOG mode includes an empty
