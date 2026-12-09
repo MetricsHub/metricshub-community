@@ -56,18 +56,6 @@ public class OtelCollectorConfig {
 
 	protected static final List<String> DEFAULT_COMMAND_LINE = buildDefaultCommandLine();
 	protected static final String DEFAULT_WORKING_DIR = ConfigHelper.getSubPath(OTEL_DIRECTORY_NAME).toString();
-	protected static final Map<String, String> DEFAULT_ENVIRONMENT;
-
-	static {
-		DEFAULT_ENVIRONMENT = new HashMap<>();
-		if (LocalOsHandler.isWindows()) {
-			// When the application starts as Windows Service, the process may fail with this error:
-			// 'The service process could not connect to the service controller'.
-			// In this case the NO_WINDOWS_SERVICE environment variable needs be set to `1` to force the collector
-			// to be started as if it were running in an interactive terminal, without attempting to run as a Windows service.
-			DEFAULT_ENVIRONMENT.put("NO_WINDOWS_SERVICE", "1");
-		}
-	}
 
 	/**
 	 * Default executable output ID for the OpenTelemetry Collector.
@@ -80,7 +68,7 @@ public class OtelCollectorConfig {
 
 	@Default
 	@JsonSetter(nulls = SKIP)
-	private Map<String, String> environment = DEFAULT_ENVIRONMENT;
+	private Map<String, String> environment = new HashMap<>();
 
 	@Default
 	@JsonSetter(nulls = SKIP)
