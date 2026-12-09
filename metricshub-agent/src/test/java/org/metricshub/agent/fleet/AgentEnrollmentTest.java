@@ -261,6 +261,37 @@ class AgentEnrollmentTest {
 	}
 
 	@Test
+	void testResumesWithoutTheKey() throws IOException {
+		new AgentCredentialStore(directory).beginAttempt(
+			UUID.randomUUID().toString(),
+			"proof".getBytes(StandardCharsets.US_ASCII)
+		);
+		recoverScript.add(identity());
+
+		final AgentEnrollment.Outcome outcome = run(issuer, null, BUDGET);
+
+		assertEquals(AgentEnrollment.ENROLLED, outcome.exitCode(), outcome.line());
+	}
+
+	@Test
+	@Timeout(9)
+	void testStalledCentralEndsWithTheBudget() {
+		server.removeContext("/v1/agents/enroll");
+		server.createContext("/v1/agents/enroll", exchange -> {
+			try {
+				Thread.sleep(10_000);
+			} catch (InterruptedException e) {
+				Thread.currentThread().interrupt();
+			}
+			exchange.close();
+		});
+
+		final AgentEnrollment.Outcome outcome = run(issuer, KEY, Duration.ofSeconds(1));
+
+		assertEquals(AgentEnrollment.UNREACHABLE, outcome.exitCode(), outcome.line());
+	}
+
+	@Test
 	void testAbandonsAStaleAttempt() throws IOException {
 		final String attemptId = UUID.randomUUID().toString();
 		new AgentCredentialStore(directory).beginAttempt(attemptId, "proof".getBytes(StandardCharsets.US_ASCII));

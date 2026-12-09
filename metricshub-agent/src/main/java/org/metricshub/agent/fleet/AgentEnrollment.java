@@ -47,6 +47,12 @@ import java.util.Objects;
 import java.util.Random;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import lombok.extern.slf4j.Slf4j;
@@ -91,6 +97,7 @@ public class AgentEnrollment {
 	static final Duration MAX_BACKOFF = Duration.ofMinutes(5);
 	private static final Duration COMMAND_MAX_BACKOFF = Duration.ofSeconds(30);
 	private static final Duration TOKEN_POLL = Duration.ofSeconds(1);
+	private static final Duration GRACE = Duration.ofSeconds(5);
 	private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(30);
 	private static final ObjectMapper JSON = new ObjectMapper();
 	private static final SecureRandom SECURE_RANDOM = new SecureRandom();
@@ -206,7 +213,8 @@ public class AgentEnrollment {
 	}
 
 	/**
-	 * {@link #run(String, String, Path, Map, Duration)} for the given current user (tests).
+	 * {@link #run(String, String, Path, Map, Duration)} for the given current user (tests). A request that stalls
+	 * never holds the outcome past the budget, plus a grace that lets the command's own verdict come first.
 	 */
 	static Outcome run(
 		final String issuerUrl,
@@ -217,6 +225,41 @@ public class AgentEnrollment {
 		final Duration budget
 	) {
 		final long deadline = System.nanoTime() + budget.toNanos();
+		final ExecutorService executor = Executors.newSingleThreadExecutor(runnable -> {
+			final Thread thread = new Thread(runnable, "metricshub-enroll");
+			thread.setDaemon(true);
+			return thread;
+		});
+		final Future<Outcome> outcome = executor.submit(
+			() -> attempt(issuerUrl, enrollmentKey, securityDir, user, description, deadline)
+		);
+		try {
+			return outcome.get(budget.plus(GRACE).toNanos(), TimeUnit.NANOSECONDS);
+		} catch (TimeoutException e) {
+			// The stores are crash-safe: an attempt cut here is resumed by the next run
+			outcome.cancel(true);
+			return unreachable(
+				AgentStatus.CENTRAL_UNREACHABLE,
+				"MetricsHub Central did not answer within " + budget.plus(GRACE).toSeconds() + " s"
+			);
+		} catch (ExecutionException e) {
+			return error(e.getCause().getClass().getSimpleName());
+		} catch (InterruptedException e) {
+			Thread.currentThread().interrupt();
+			return error("interrupted.");
+		} finally {
+			executor.shutdown();
+		}
+	}
+
+	private static Outcome attempt(
+		final String issuerUrl,
+		final String enrollmentKey,
+		final Path securityDir,
+		final String user,
+		final Map<String, String> description,
+		final long deadline
+	) {
 		if (issuerUrl == null || issuerUrl.isBlank()) {
 			return error("--issuer-url or METRICSHUB_ISSUER_URL is required.");
 		}
@@ -244,10 +287,12 @@ public class AgentEnrollment {
 			if (identity.status() == Status.READY) {
 				return alreadyEnrolled(store, identity.agentUid(), issuer, deadline);
 			}
-			if (enrollmentKey == null || enrollmentKey.isBlank()) {
+			final boolean hasKey = enrollmentKey != null && !enrollmentKey.isBlank();
+			// An interrupted attempt is resumed with its recovery proof: the key is needed for a new one only
+			if (!hasKey && identity.status() == Status.ABSENT) {
 				return error("METRICSHUB_ENROLLMENT_KEY is required: this agent is not enrolled yet. " + NEW_COMMAND);
 			}
-			if (!enrollmentKey.trim().matches("[!-~]+")) {
+			if (hasKey && !enrollmentKey.trim().matches("[!-~]+")) {
 				// Never quoted: it is a secret
 				return error(
 					"METRICSHUB_ENROLLMENT_KEY is not a valid key: it may only hold printable characters, without spaces."
