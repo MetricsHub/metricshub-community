@@ -71,6 +71,8 @@ import org.metricshub.engine.connector.model.monitor.task.source.TableUnionSourc
 import org.metricshub.engine.connector.model.monitor.task.source.TextUnionSource;
 import org.metricshub.engine.connector.model.monitor.task.source.WbemSource;
 import org.metricshub.engine.connector.model.monitor.task.source.WmiSource;
+import org.metricshub.engine.connector.model.monitor.task.source.compute.Awk;
+import org.metricshub.engine.connector.model.monitor.task.source.compute.DuplicateColumn;
 import org.metricshub.engine.extension.ExtensionManager;
 import org.metricshub.engine.extension.IProtocolExtension;
 import org.metricshub.engine.extension.TestConfiguration;
@@ -775,6 +777,107 @@ class SourceUpdaterProcessorTest {
 		);
 		assertEquals(1, maxConcurrent.get());
 		assertEquals("result-a\nresult-b\nresult-c\nresult-d", result.getText());
+	}
+
+	/**
+	 * An awk compute of the entries that counts the lines of each entry, and prints the entry with its count.
+	 */
+	private static ExecuteForEachEntryOf countLinesOfEachEntry(final Integer maxParallel) {
+		return ExecuteForEachEntryOf.builder()
+			.source(ENCLOSURE_COLLECT_SOURCE_1)
+			.maxParallel(maxParallel)
+			.computes(
+				List.of(
+					Awk.builder()
+						.script("$0 == \"fail\" { exit 2 } { n++ } END { print entry, n + 0 }")
+						.variables(Map.of("entry", "$1"))
+						.output(ContentType.TABLE)
+						.build()
+				)
+			)
+			.build();
+	}
+
+	/**
+	 * The lines of the entries "a" (2 lines), "b" (none), "c" (1 line) and "d" (3 lines).
+	 */
+	private static final Answer<SourceResult> LINES_OF_EACH_ENTRY = invocation -> switch (invocation
+		.<HttpSource>getArgument(0)
+		.getPath()) {
+		case "a" -> SourceResult.ofText("x\ny");
+		case "b" -> SourceResult.ofText("");
+		case "c" -> SourceResult.ofText("z");
+		default -> SourceResult.ofText("x\ny\nz");
+	};
+
+	@Test
+	void testProcessExecuteForEachEntryComputesRunOnEachEntryBeforeTheConcatenation() {
+		// The awk compute of the entries ends in a table: the list concatenation keeps it
+		final SourceResult expected = SourceResult.ofTable(
+			List.of(List.of("a", "2"), List.of("b", "0"), List.of("c", "1"), List.of("d", "3"))
+		);
+		assertEquals(expected, runForEachEntry(countLinesOfEachEntry(null), false, false, LINES_OF_EACH_ENTRY));
+		assertEquals(expected, runForEachEntry(countLinesOfEachEntry(4), false, false, LINES_OF_EACH_ENTRY));
+	}
+
+	@Test
+	void testProcessExecuteForEachEntryComputeThatFailsAnEntry() {
+		final Answer<SourceResult> failB = invocation -> "b".equals(invocation.<HttpSource>getArgument(0).getPath())
+			? SourceResult.ofText("fail")
+			: LINES_OF_EACH_ENTRY.answer(invocation);
+
+		// The compute fails the entry, which fails the source
+		final SourceResult failed = runForEachEntry(countLinesOfEachEntry(null), false, false, failB);
+		assertTrue(failed.isFailed());
+		assertTrue(failed.getError().startsWith("Entry [b]: Awk compute:"), failed.getError());
+
+		// Unless the source continues on failure: the entry is skipped
+		final SourceResult skipped = runForEachEntry(countLinesOfEachEntry(2), false, false, true, failB);
+		assertEquals(List.of(List.of("a", "2"), List.of("c", "1"), List.of("d", "3")), skipped.getTable());
+		assertTrue(skipped.isPartial());
+
+		// A variable reading a column that the entry does not have fails the entry
+		final ExecuteForEachEntryOf secondColumn = countLinesOfEachEntry(null);
+		((Awk) secondColumn.getComputes().get(0)).setVariables(Map.of("entry", "$2"));
+		final SourceResult noColumn = runForEachEntry(secondColumn, false, false, LINES_OF_EACH_ENTRY);
+		assertEquals(
+			SourceResult.failed(
+				"Entry [a]: Compute 0 of executeForEachEntryOf: a variable reads a column that entry [a] does not have."
+			),
+			noColumn
+		);
+	}
+
+	@Test
+	void testWithEntryColumns() {
+		final Map<String, Object> variables = new LinkedHashMap<>();
+		variables.put("file", "$1");
+		variables.put("escaped", "$$2 costs $2");
+		variables.put("list", List.of("$2", "x"));
+		variables.put("map", Map.of("k", "$1"));
+		variables.put("number", 3);
+		final Awk awk = Awk.builder().script("{ print $1 }").variables(variables).build();
+
+		final Awk entry = (Awk) SourceUpdaterProcessor.withEntryColumns(awk, List.of("a", "b"));
+
+		final Map<String, Object> expected = new LinkedHashMap<>();
+		expected.put("file", "a");
+		expected.put("escaped", "$2 costs b");
+		expected.put("list", List.of("b", "x"));
+		expected.put("map", Map.of("k", "a"));
+		expected.put("number", 3);
+		assertEquals(expected, entry.getVariables());
+		// The script is code: never substituted. The compute of the source is left as it is, for the next entries
+		assertEquals("{ print $1 }", entry.getScript());
+		assertEquals("$1", awk.getVariables().get("file"));
+
+		// The $n of the other computes are columns of the table they compute, and an awk without variables has nothing
+		final DuplicateColumn duplicateColumn = DuplicateColumn.builder().column(1).build();
+		assertTrue(duplicateColumn == SourceUpdaterProcessor.withEntryColumns(duplicateColumn, List.of("a")));
+		final Awk noVariables = Awk.builder().script("{ print $1 }").build();
+		assertTrue(noVariables == SourceUpdaterProcessor.withEntryColumns(noVariables, List.of("a")));
+
+		assertThrows(IndexOutOfBoundsException.class, () -> SourceUpdaterProcessor.withEntryColumns(awk, List.of("a")));
 	}
 
 	@Test

@@ -28,6 +28,7 @@ import static org.metricshub.engine.common.helpers.MetricsHubConstants.SOURCE_RE
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -49,6 +50,7 @@ import lombok.NoArgsConstructor;
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 import org.metricshub.engine.awk.AwkNames;
+import org.metricshub.engine.client.ClientsExecutor;
 import org.metricshub.engine.common.helpers.EscapeType;
 import org.metricshub.engine.common.helpers.ProtocolPropertyReferenceHelper;
 import org.metricshub.engine.common.helpers.ThreadHelper;
@@ -78,7 +80,11 @@ import org.metricshub.engine.connector.model.monitor.task.source.TableUnionSourc
 import org.metricshub.engine.connector.model.monitor.task.source.TextUnionSource;
 import org.metricshub.engine.connector.model.monitor.task.source.WbemSource;
 import org.metricshub.engine.connector.model.monitor.task.source.WmiSource;
+import org.metricshub.engine.connector.model.monitor.task.source.compute.Awk;
+import org.metricshub.engine.connector.model.monitor.task.source.compute.Compute;
 import org.metricshub.engine.extension.ExtensionManager;
+import org.metricshub.engine.strategy.source.compute.ComputeProcessor;
+import org.metricshub.engine.strategy.source.compute.ComputeUpdaterProcessor;
 import org.metricshub.engine.strategy.utils.PslUtils;
 import org.metricshub.engine.telemetry.TelemetryManager;
 
@@ -121,6 +127,35 @@ public class SourceUpdaterProcessor implements ISourceProcessor {
 	private String connectorId;
 	private Map<String, String> attributes;
 	private ExtensionManager extensionManager;
+
+	/**
+	 * The executor of the computes of the entries, see {@link Source#getEntryComputes()}.
+	 */
+	private ClientsExecutor clientsExecutor;
+
+	/**
+	 * The sources of the run recorded before this one, by AWK name, for the awk computes of the entries.
+	 */
+	private Map<String, Object> namedSources;
+
+	/**
+	 * Creates a processor whose entry computes have no clients executor and see no earlier source of the run.
+	 *
+	 * @param sourceProcessor   The processor that runs the source
+	 * @param telemetryManager  The telemetry manager of the host
+	 * @param connectorId       The connector
+	 * @param attributes        The attributes of the monitor
+	 * @param extensionManager  The extension manager
+	 */
+	public SourceUpdaterProcessor(
+		final ISourceProcessor sourceProcessor,
+		final TelemetryManager telemetryManager,
+		final String connectorId,
+		final Map<String, String> attributes,
+		final ExtensionManager extensionManager
+	) {
+		this(sourceProcessor, telemetryManager, connectorId, attributes, extensionManager, null, null);
+	}
 
 	@Override
 	public SourceResult process(final HttpSource httpSource) {
@@ -678,7 +713,7 @@ public class SourceUpdaterProcessor implements ISourceProcessor {
 						if (cancelled.getAsBoolean() || entryFailed.get()) {
 							return SourceResult.empty();
 						}
-						final SourceResult entryResult = copy.accept(sourceProcessor);
+						final SourceResult entryResult = runEntry(source, copy, row);
 						if (entryResult.isFailed() && !source.isContinueOnFailure()) {
 							entryFailed.set(true);
 						}
@@ -695,7 +730,7 @@ public class SourceUpdaterProcessor implements ISourceProcessor {
 					continue;
 				}
 
-				failure = concatEntryResult(source, result, row, copy.accept(sourceProcessor));
+				failure = concatEntryResult(source, result, row, runEntry(source, copy, row));
 				if (failure != null) {
 					return failure;
 				}
@@ -760,6 +795,117 @@ public class SourceUpdaterProcessor implements ISourceProcessor {
 		}
 
 		return result;
+	}
+
+	/**
+	 * Runs one entry of a source run for each entry of another, then the computes of the entry on its result, before
+	 * the results are concatenated. The columns of the entry reach the awk computes through their variables.
+	 *
+	 * @param source The source, holding the computes of the entries
+	 * @param copy   The copy of the source for this entry, its fields substituted with the columns of the entry
+	 * @param row    The entry
+	 * @return the result of the entry, failed when the entry or one of its computes fails
+	 */
+	private SourceResult runEntry(final Source source, final Source copy, final List<String> row) {
+		final SourceResult entryResult = copy.accept(sourceProcessor);
+		final List<Compute> computes = source.getEntryComputes();
+		if (computes.isEmpty() || entryResult.isFailed()) {
+			return entryResult;
+		}
+
+		final String hostname = telemetryManager.getHostname();
+		// The key of the source in the keys of these computes: "<source> -> executeForEachEntryOf -> computes[0]"
+		final String entryKey = source.getKey() + " -> executeForEachEntryOf";
+		final ComputeProcessor computeProcessor = ComputeProcessor.builder()
+			.sourceKey(entryKey)
+			.sourceResult(entryResult)
+			.connectorId(connectorId)
+			.hostname(hostname)
+			.clientsExecutor(clientsExecutor)
+			.telemetryManager(telemetryManager)
+			.attributes(attributes)
+			.namedSources(namedSources)
+			.build();
+		final ComputeUpdaterProcessor computeUpdaterProcessor = ComputeUpdaterProcessor.builder()
+			.computeProcessor(computeProcessor)
+			.attributes(attributes)
+			.connectorId(connectorId)
+			.telemetryManager(telemetryManager)
+			.build();
+
+		for (int index = 0; index < computes.size(); index++) {
+			final Compute compute;
+			try {
+				compute = withEntryColumns(computes.get(index), row);
+			} catch (IndexOutOfBoundsException | NumberFormatException e) {
+				return SourceResult.failed(
+					"Compute %d of executeForEachEntryOf: a variable reads a column that entry %s does not have.".formatted(
+						index,
+						row
+					)
+				);
+			}
+			computeProcessor.setIndex(index);
+			compute.accept(computeUpdaterProcessor);
+			final SourceResult computed = computeProcessor.getSourceResult();
+			log.debug(
+				"Hostname {} - End of compute [{} -> computes[{}]] for entry {} - Connector {}: {}.",
+				hostname,
+				entryKey,
+				index,
+				row,
+				connectorId,
+				computed.isFailed() ? "failed: " + computed.getError() : computed.getContentType()
+			);
+			if (computed.isFailed()) {
+				return computed;
+			}
+		}
+		return computeProcessor.getSourceResult();
+	}
+
+	/**
+	 * The compute of an entry, with <code>$1</code>, <code>$2</code>, ... replaced by the columns of the entry in the
+	 * variables of an awk compute (<code>$$</code> gives <code>$</code>), as in the fields of the source. Its script
+	 * is code, and the <code>$n</code> of the other computes are columns of the table they compute: neither is
+	 * substituted.
+	 *
+	 * @param compute The compute of the entry
+	 * @param row     The entry
+	 * @return the compute to run, a copy when its variables changed
+	 */
+	static Compute withEntryColumns(final Compute compute, final List<String> row) {
+		if (!(compute instanceof Awk awk) || awk.getVariables() == null || awk.getVariables().isEmpty()) {
+			return compute;
+		}
+		final Map<String, Object> variables = new LinkedHashMap<>();
+		awk.getVariables().forEach((name, value) -> variables.put(name, replaceDynamicEntryIn(value, row)));
+		final Awk copy = awk.copy();
+		copy.setVariables(variables);
+		return copy;
+	}
+
+	/**
+	 * Replaces the columns of the entry in a variable value, and in every value nested in it when it is a list or a
+	 * map.
+	 *
+	 * @param value The value: a text, a {@link List}, a {@link Map}, or another scalar left as it is
+	 * @param row   The entry
+	 * @return the value with the columns of the entry
+	 */
+	private static Object replaceDynamicEntryIn(final Object value, final List<String> row) {
+		if (value instanceof String text) {
+			return replaceDynamicEntry(text, row);
+		}
+		if (value instanceof List<?> list) {
+			return list.stream().map(item -> replaceDynamicEntryIn(item, row)).toList();
+		}
+		if (value instanceof Map<?, ?> map) {
+			final Map<Object, Object> replaced = new LinkedHashMap<>();
+			map.forEach((key, item) -> replaced.put(key, replaceDynamicEntryIn(item, row)));
+			return replaced;
+		}
+		return value;
 	}
 
 	/**

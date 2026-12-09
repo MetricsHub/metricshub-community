@@ -3,6 +3,7 @@ package org.metricshub.engine.connector.update;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -10,6 +11,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
@@ -23,6 +25,11 @@ import org.metricshub.engine.connector.model.ContentTypeFinding;
 import org.metricshub.engine.connector.model.ContentTypeFinding.Rule;
 import org.metricshub.engine.connector.model.IntermediateConnector;
 import org.metricshub.engine.connector.model.RawConnector;
+import org.metricshub.engine.connector.model.common.ContentType;
+import org.metricshub.engine.connector.model.common.EntryConcatMethod;
+import org.metricshub.engine.connector.model.common.ExecuteForEachEntryOf;
+import org.metricshub.engine.connector.model.monitor.SimpleMonitorJob;
+import org.metricshub.engine.connector.model.monitor.task.source.Source;
 import org.metricshub.engine.connector.parser.ConnectorParser;
 
 /**
@@ -624,6 +631,81 @@ class ContentTypeCheckTest {
 				          id: $1
 				"""))
 		);
+	}
+
+	/**
+	 * The computes of the entries read what the source produces for one entry, and the computes of the source read what
+	 * the computes of an entry end in, concatenated as a list.
+	 */
+	@Test
+	void entryComputes() throws IOException {
+		final String body = """
+			monitors:
+			  thing:
+			    simple:
+			      sources:
+			        rows:
+			          type: snmpTable
+			          oid: 1.3
+			          selectColumns: "1"
+			        other:
+			          type: snmpTable
+			          oid: 1.4
+			          selectColumns: "1"
+			        perEntry:
+			          type: commandLine
+			          commandLine: cat $1
+			          executeForEachEntryOf:
+			            source: ${source::rows}
+			            computes:
+			            - type: awk
+			              output: table
+			              variables:
+			                entry: $1
+			                other: ${source::other}
+			                missing: ${source::missing}
+			              script: "{ print entry }"
+			          computes:
+			          - type: keepColumns
+			            columnNumbers: "1"
+			        wrongEntry:
+			          type: commandLine
+			          commandLine: cat $1
+			          executeForEachEntryOf:
+			            source: ${source::rows}
+			            computes:
+			            - type: keepColumns
+			              columnNumbers: "1"
+			      mapping:
+			        source: ${source::perEntry}
+			        attributes:
+			          id: $1
+			""";
+		assertEquals(
+			Set.of(
+				"UNRESOLVED_REFERENCE executeForEachEntryOf.computes[0].variables.missing -> " + THING + "missing}",
+				"TEXT_FEEDS_TABLE executeForEachEntryOf keepColumns #0"
+			),
+			lines(findings(body))
+		);
+
+		final Map<String, Source> sources = ((SimpleMonitorJob) parse(body).getMonitors().get("thing")).getSimple()
+			.getSources();
+		final Source perEntry = sources.get("perEntry");
+		assertEquals(ContentType.TABLE, perEntry.getResultContentType());
+		// A source the computes of the entries read runs before
+		assertTrue(perEntry.getReferences().contains(THING + "other}"), perEntry.getReferences().toString());
+		// The other concatenations give a text, whatever the computes of the entries end in
+		perEntry.setExecuteForEachEntryOf(
+			ExecuteForEachEntryOf.builder()
+				.source(perEntry.getExecuteForEachEntryOf())
+				.concatMethod(EntryConcatMethod.JSON_ARRAY)
+				.computes(perEntry.getEntryComputes())
+				.build()
+		);
+		assertEquals(ContentType.TEXT, perEntry.getResultContentType());
+		// A table compute ends the chain of an entry, whatever it read
+		assertEquals(ContentType.TABLE, sources.get("wrongEntry").getResultContentType());
 	}
 
 	@Test

@@ -872,6 +872,8 @@ public abstract class AbstractStrategy implements IStrategy {
 						.telemetryManager(telemetryManager)
 						.attributes(attributes)
 						.extensionManager(extensionManager)
+						.clientsExecutor(clientsExecutor)
+						.namedSources(namedSources)
 						.build()
 				);
 			};
