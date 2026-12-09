@@ -87,7 +87,7 @@ import org.mockito.stubbing.Answer;
 class SourceUpdaterProcessorTest {
 
 	@Mock
-	private ISourceProcessor sourceProcessor;
+	private SourceProcessor sourceProcessor;
 
 	@Mock
 	private IProtocolExtension protocolExtensionMock;

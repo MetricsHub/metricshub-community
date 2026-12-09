@@ -61,7 +61,7 @@ class SourceResultReadRulesTest {
 	private static final String ENTRIES_REF = "${source::monitors.enclosure.discovery.sources.entries}";
 
 	@Mock
-	private ISourceProcessor sourceProcessor;
+	private SourceProcessor sourceProcessor;
 
 	@Mock
 	private ExtensionManager extensionManager;

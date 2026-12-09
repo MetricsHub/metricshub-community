@@ -39,7 +39,6 @@ import org.metricshub.engine.connector.model.monitor.task.source.Source;
 import org.metricshub.engine.extension.ExtensionManager;
 import org.metricshub.engine.extension.IProtocolExtension;
 import org.metricshub.engine.extension.TestConfiguration;
-import org.metricshub.engine.strategy.source.ISourceProcessor;
 import org.metricshub.engine.strategy.source.SourceProcessor;
 import org.metricshub.engine.strategy.source.SourceResult;
 import org.metricshub.engine.telemetry.ConnectorNamespace;
@@ -239,7 +238,7 @@ class ForceSerializationHelperTest {
 		doReturn(EXPECTED_SOURCE_RESULT).when(protocolExtensionMock)
 			.processSource(eq(snmpTableSource), anyString(), any(TelemetryManager.class));
 
-		final ISourceProcessor processor = SourceProcessor.builder()
+		final SourceProcessor processor = SourceProcessor.builder()
 			.connectorId(CONNECTOR_ID)
 			.clientsExecutor(clientsExecutor)
 			.telemetryManager(telemetryManager)
@@ -249,7 +248,7 @@ class ForceSerializationHelperTest {
 		assertEquals(
 			EXPECTED_SOURCE_RESULT,
 			ForceSerializationHelper.forceSerialization(
-				() -> snmpTableSource.accept(processor),
+				() -> processor.process(snmpTableSource),
 				telemetryManager,
 				CONNECTOR_ID,
 				snmpTableSource,
@@ -290,7 +289,7 @@ class ForceSerializationHelperTest {
 		doReturn(EXPECTED_SOURCE_RESULT).when(protocolExtensionMock)
 			.processSource(eq(snmpTableSource), anyString(), any(TelemetryManager.class));
 
-		final ISourceProcessor processor = SourceProcessor.builder()
+		final SourceProcessor processor = SourceProcessor.builder()
 			.connectorId(CONNECTOR_ID)
 			.clientsExecutor(clientsExecutor)
 			.telemetryManager(telemetryManager)
@@ -300,7 +299,7 @@ class ForceSerializationHelperTest {
 		final ExecutorService threadsPool = Executors.newFixedThreadPool(2);
 
 		final Callable<SourceResult> callable1 = () -> ForceSerializationHelper.forceSerialization(
-			() -> snmpTableSource.accept(processor),
+			() -> processor.process(snmpTableSource),
 			telemetryManager,
 			CONNECTOR_ID,
 			snmpTableSource,
@@ -309,7 +308,7 @@ class ForceSerializationHelperTest {
 		);
 
 		final Callable<SourceResult> callable2 = () -> ForceSerializationHelper.forceSerialization(
-			() -> snmpTableSource.accept(processor),
+			() -> processor.process(snmpTableSource),
 			telemetryManager,
 			CONNECTOR_ID,
 			snmpTableSource,
