@@ -26,6 +26,7 @@ import org.metricshub.engine.configuration.HostConfiguration;
 import org.metricshub.engine.connector.model.ConnectorStore;
 import org.metricshub.engine.connector.model.common.DeviceKind;
 import org.metricshub.engine.connector.model.monitor.task.source.CommandLineSource;
+import org.metricshub.engine.connector.model.monitor.task.source.EventLogSource;
 import org.metricshub.engine.connector.model.monitor.task.source.SnmpTableSource;
 import org.metricshub.engine.extension.ExtensionManager;
 import org.metricshub.engine.extension.IProtocolExtension;
@@ -35,6 +36,7 @@ import org.metricshub.engine.strategy.collect.PrepareCollectStrategy;
 import org.metricshub.engine.strategy.discovery.DiscoveryStrategy;
 import org.metricshub.engine.strategy.simple.SimpleStrategy;
 import org.metricshub.engine.strategy.source.SourceResult;
+import org.metricshub.engine.telemetry.ConnectorNamespace;
 import org.metricshub.engine.telemetry.Monitor;
 import org.metricshub.engine.telemetry.TelemetryManager;
 import org.metricshub.engine.telemetry.metric.NumberMetric;
@@ -42,8 +44,9 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 /**
- * The simple mapping (<code>type: simple</code>): exactly one monitor instance of its type for the connector, without
- * key attribute, whose values are constants and references to text sources, in the simple, discovery and collect jobs.
+ * The simple mapping (no <code>forEachRowOf</code>, or the legacy <code>type: simple</code>): exactly one monitor
+ * instance of its type for the connector, without key attribute, whose values are constants and references to text
+ * sources, in the simple, discovery and collect jobs.
  */
 @ExtendWith(MockitoExtension.class)
 class SimpleMappingTest {
@@ -60,7 +63,22 @@ class SimpleMappingTest {
 	/**
 	 * The texts the mocked command lines return. Any other command line fails.
 	 */
-	private final Map<String, String> texts = new HashMap<>(Map.of("vendor", "Acme\n", "limit", "42"));
+	private final Map<String, String> texts = new HashMap<>(
+		Map.of(
+			"vendor",
+			"Acme\n",
+			"limit",
+			"42",
+			"sensor row-1",
+			"Temperature: 41\n2 errors found\n",
+			"sensor row-2",
+			"3 errors found\n",
+			"temperatures",
+			"row-1 40\nrow-3 50\n",
+			"state",
+			"Running\n"
+		)
+	);
 
 	private TelemetryManager telemetryManager;
 	private ExtensionManager extensionManager;
@@ -69,13 +87,21 @@ class SimpleMappingTest {
 	void setUp() {
 		final TestConfiguration configuration = TestConfiguration.builder().build();
 		lenient().doReturn(true).when(protocolExtensionMock).isValidConfiguration(configuration);
-		lenient().doReturn(Set.of(CommandLineSource.class, SnmpTableSource.class))
+		lenient().doReturn(Set.of(CommandLineSource.class, SnmpTableSource.class, EventLogSource.class))
 			.when(protocolExtensionMock)
 			.getSupportedSources();
 		lenient().doAnswer(invocation -> {
 			if (invocation.getArgument(0) instanceof CommandLineSource commandLine) {
 				final String text = texts.get(commandLine.getCommandLine());
 				return text == null ? SourceResult.failed("No such command") : SourceResult.ofText(text);
+			}
+			// Each poll of an incremental source moves its cursor by one
+			if (invocation.getArgument(0) instanceof EventLogSource eventLog) {
+				final ConnectorNamespace namespace = telemetryManager.getHostProperties().getConnectorNamespace(CONNECTOR_ID);
+				namespace.setSourceCursor(
+					eventLog.getKey(),
+					namespace.getSourceCursor(eventLog.getKey()) instanceof Integer cursor ? cursor + 1 : 1
+				);
 			}
 			return SourceResult.ofTable(SourceResult.csvToTable("row-1;10\nrow-2;20", ";"));
 		}).when(protocolExtensionMock).processSource(any(), anyString(), any(TelemetryManager.class));
@@ -259,6 +285,144 @@ class SimpleMappingTest {
 			assertEquals(42.0, metric(monitors(type).get(CONNECTOR_ID + "_" + type), "test.limit"));
 			assertNull(metric(stale.get(type), "test.limit"));
 		}
+	}
+
+	@Test
+	void discoveryPerRowWithASimpleCollectIsNotASingleton() {
+		new DiscoveryStrategy(telemetryManager, STRATEGY_TIME, clientsExecutorMock, extensionManager).run();
+
+		// The discovery mapping creates the monitors: one per row of the source that forEachRowOf names
+		final Set<String> ids = Set.of(CONNECTOR_ID + "_perRow_row-1", CONNECTOR_ID + "_perRow_row-2");
+		assertEquals(ids, monitors("perRow").keySet());
+
+		new CollectStrategy(telemetryManager, STRATEGY_TIME, clientsExecutorMock, extensionManager).run();
+
+		// The simple mapping of the collect is evaluated once per monitor
+		assertEquals(ids, monitors("perRow").keySet());
+		for (final Monitor monitor : monitors("perRow").values()) {
+			assertEquals(Set.of(MONITOR_ATTRIBUTE_ID), monitor.getIdentifyingAttributeKeys());
+			assertEquals(42.0, metric(monitor, "test.limit"));
+		}
+	}
+
+	@Test
+	void monoInstanceCollectPreparesOnTheTextOfEachMonitor() {
+		new DiscoveryStrategy(telemetryManager, STRATEGY_TIME, clientsExecutorMock, extensionManager).run();
+
+		final Monitor row1 = monitors("sensors").get(CONNECTOR_ID + "_sensors_row-1");
+		final Monitor row2 = monitors("sensors").get(CONNECTOR_ID + "_sensors_row-2");
+		assertEquals(2, monitors("sensors").size());
+
+		new CollectStrategy(telemetryManager, STRATEGY_TIME, clientsExecutorMock, extensionManager).run();
+
+		// The script ran once for each monitor, on the text of that monitor: nothing of the first is left for the second
+		assertEquals(Set.of(MONITOR_ATTRIBUTE_ID), row1.getIdentifyingAttributeKeys());
+		assertEquals(41.0, metric(row1, "test.temperature"));
+		assertEquals(2.0, metric(row1, "test.errors"));
+		assertEquals(1.0, metric(row1, "test.runs"));
+		// The text of the second monitor has no Temperature line: the variable is not set, the metric has no value
+		assertNull(metric(row2, "test.temperature"));
+		assertEquals(3.0, metric(row2, "test.errors"));
+		assertEquals(1.0, metric(row2, "test.runs"));
+
+		// A script that fails maps nothing for its monitor, and the other monitor is collected
+		texts.put("sensor row-1", "Temperature: 43\nBroken\n");
+		texts.put("sensor row-2", "Temperature: 44\n");
+		final long nextTime = STRATEGY_TIME + 60_000;
+		new PrepareCollectStrategy(telemetryManager, nextTime, clientsExecutorMock, extensionManager).run();
+		new CollectStrategy(telemetryManager, nextTime, clientsExecutorMock, extensionManager).run();
+
+		assertEquals(STRATEGY_TIME, row1.getMetric("test.errors", NumberMetric.class).getCollectTime());
+		assertEquals(STRATEGY_TIME, row1.getMetric("test.temperature", NumberMetric.class).getCollectTime());
+		// Neither is a value that does not read the script
+		assertEquals(STRATEGY_TIME, row1.getMetric("test.count", NumberMetric.class).getCollectTime());
+		assertEquals(44.0, metric(row2, "test.temperature"));
+		assertEquals(0.0, metric(row2, "test.errors"));
+		assertEquals(nextTime, row2.getMetric("test.errors", NumberMetric.class).getCollectTime());
+		assertEquals(nextTime, row2.getMetric("test.count", NumberMetric.class).getCollectTime());
+	}
+
+	@Test
+	void forEachRowOfIsJoinedWithAnArrayOfPrepare() {
+		new SimpleStrategy(telemetryManager, STRATEGY_TIME, clientsExecutorMock, extensionManager).run();
+
+		assertEquals(Set.of(CONNECTOR_ID + "_joined_row-1", CONNECTOR_ID + "_joined_row-2"), monitors("joined").keySet());
+		final Monitor row1 = monitors("joined").get(CONNECTOR_ID + "_joined_row-1");
+		final Monitor row2 = monitors("joined").get(CONNECTOR_ID + "_joined_row-2");
+		assertEquals(10.0, metric(row1, "test.limit"));
+		assertEquals(40.0, metric(row1, "test.temperature"));
+		// The text has no line for the second row: the array gives the empty text, the metric is not collected
+		assertEquals(20.0, metric(row2, "test.limit"));
+		assertNull(metric(row2, "test.temperature"));
+	}
+
+	@Test
+	void failedPrepareKeepsTheMonitorsAndMapsNothing() {
+		new DiscoveryStrategy(telemetryManager, STRATEGY_TIME, clientsExecutorMock, extensionManager).run();
+
+		final Set<String> ids = Set.of(CONNECTOR_ID + "_failing_row-1", CONNECTOR_ID + "_failing_row-2");
+		assertEquals(ids, monitors("failing").keySet());
+		final Monitor row1 = monitors("failing").get(CONNECTOR_ID + "_failing_row-1");
+		assertEquals(10.0, metric(row1, "test.limit"));
+		final Map<String, Long> untrustedRuns = telemetryManager.getHostProperties()
+			.getConnectorNamespace(CONNECTOR_ID)
+			.getUntrustedRuns();
+		assertNull(untrustedRuns.get("failing"));
+
+		// The script exits with a code: as when a source fails, no monitor is created, updated or removed
+		texts.put("state", "Broken\n");
+		final long nextTime = STRATEGY_TIME + 60_000;
+		new PrepareCollectStrategy(telemetryManager, nextTime, clientsExecutorMock, extensionManager).run();
+		new DiscoveryStrategy(telemetryManager, nextTime, clientsExecutorMock, extensionManager).run();
+
+		assertEquals(ids, monitors("failing").keySet());
+		assertSame(row1, monitors("failing").get(CONNECTOR_ID + "_failing_row-1"));
+		assertEquals(STRATEGY_TIME, row1.getDiscoveryTime());
+		assertEquals(nextTime, untrustedRuns.get("failing"));
+		// The other jobs of the connector ran
+		assertEquals(nextTime, monitors("sensors").get(CONNECTOR_ID + "_sensors_row-1").getDiscoveryTime());
+		assertNull(untrustedRuns.get("sensors"));
+
+		// The script runs again at the next discovery
+		texts.put("state", "Running\n");
+		final long lastTime = nextTime + 60_000;
+		new PrepareCollectStrategy(telemetryManager, lastTime, clientsExecutorMock, extensionManager).run();
+		new DiscoveryStrategy(telemetryManager, lastTime, clientsExecutorMock, extensionManager).run();
+
+		assertEquals(ids, monitors("failing").keySet());
+		assertEquals(lastTime, row1.getDiscoveryTime());
+	}
+
+	@Test
+	void failedPrepareRollsBackTheCursorOfAnIncrementalSource() {
+		final String log = "${source::monitors.events.discovery.sources.log}";
+		final ConnectorNamespace namespace = telemetryManager.getHostProperties().getConnectorNamespace(CONNECTOR_ID);
+
+		// The entries of the first poll are mapped: the cursor stays after them
+		new DiscoveryStrategy(telemetryManager, STRATEGY_TIME, clientsExecutorMock, extensionManager).run();
+		assertEquals(2, monitors("events").size());
+		assertEquals(1, namespace.getSourceCursor(log));
+
+		// The script exits with a code: the entries of the second poll are not mapped, the next poll returns them again
+		texts.put("state", "Broken\n");
+		new DiscoveryStrategy(telemetryManager, STRATEGY_TIME + 60_000, clientsExecutorMock, extensionManager).run();
+		assertEquals(1, namespace.getSourceCursor(log));
+	}
+
+	@Test
+	void prepareInputOfAnotherJobThatDidNotAnswerIsAnUntrustedRun() {
+		// The simple job runs the source, which fails and goes on with an empty text
+		new SimpleStrategy(telemetryManager, STRATEGY_TIME, clientsExecutorMock, extensionManager).run();
+		new DiscoveryStrategy(telemetryManager, STRATEGY_TIME, clientsExecutorMock, extensionManager).run();
+
+		// The script ran on that text, and the run removes no monitor
+		final Monitor row1 = monitors("watched").get(CONNECTOR_ID + "_watched_row-1");
+		assertEquals("0", row1.getAttribute("lines"));
+		final Map<String, Long> untrustedRuns = telemetryManager.getHostProperties()
+			.getConnectorNamespace(CONNECTOR_ID)
+			.getUntrustedRuns();
+		assertEquals(STRATEGY_TIME, untrustedRuns.get("watched"));
+		assertNull(untrustedRuns.get("failing"));
 	}
 
 	@Test

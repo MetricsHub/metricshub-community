@@ -53,31 +53,53 @@ public class Mapping implements Serializable {
 	private static final long serialVersionUID = 1L;
 
 	/**
-	 * The type of a mapping, read from <code>type</code> in YAML.
+	 * The type of a mapping, read from <code>type</code> in YAML. Legacy, kept for one release: a mapping that reads a
+	 * table is written with <code>forEachRowOf</code>, any other mapping is simple.
 	 */
 	public enum Type {
-		/** The default: one monitor instance per row of the table that the mapping <code>source</code> references. */
+		/** One monitor instance per row of the table that the mapping reads. */
 		TABLE,
 		/**
-		 * No <code>source</code>: exactly one monitor instance of the monitor type for the connector (a singleton), whose
-		 * values are constants and references to text sources. It has no key attribute: the engine identifies it by the
-		 * connector and the monitor type, and its attributes (<code>id</code> included) are plain attributes.
+		 * No table: the mapping is evaluated once. In the mapping that creates the monitors, it gives exactly one monitor
+		 * instance of the monitor type for the connector (a singleton), which has no key attribute: the engine identifies
+		 * it by the connector and the monitor type, and its attributes (<code>id</code> included) are plain attributes.
 		 */
 		SIMPLE
 	}
 
 	/**
-	 * The type of the mapping, {@link Type#TABLE} by default.
+	 * What a mapping runs before its values.
+	 *
+	 * @param input  The reference of a source (<code>${source::...}</code>): a text, read line by line, or a table,
+	 *               read row by row
+	 * @param script An AWK program, written in the mapping or in an embedded file (<code>${file::...}</code>), run on
+	 *               that input before the values of the mapping are evaluated, with the lenient numbers of an awk
+	 *               source: the values read the variables and the arrays it leaves
 	 */
-	@Default
-	@JsonSetter(nulls = SKIP)
-	private Type type = Type.TABLE;
+	public record Prepare(String input, String script) implements Serializable {}
 
 	/**
-	 * The reference of the table source a {@link Type#TABLE} mapping reads, one monitor instance per row. A
-	 * {@link Type#SIMPLE} mapping has none.
+	 * The type of the mapping as written, <code>null</code> when it is not. Legacy, kept for one release: it only
+	 * confirms what {@link #isSimple()} says.
+	 */
+	private Type type;
+
+	/**
+	 * The reference of the table source that the mapping reads, one monitor instance per row: written as such (legacy),
+	 * or set from {@link #forEachRowOf} when the connector is parsed.
 	 */
 	private String source;
+
+	/**
+	 * The reference of a table source (<code>${source::...}</code>). The mapping is evaluated on each of its rows, one
+	 * monitor instance (or one update) per row.
+	 */
+	private String forEachRowOf;
+
+	/**
+	 * What the mapping runs before its values, <code>null</code> for none.
+	 */
+	private Prepare prepare;
 
 	/**
 	 * A case-insensitive map of attributes associated with the source.
@@ -131,5 +153,15 @@ public class Mapping implements Serializable {
 			compiled = MappingEvaluator.Compiled.of(this);
 		}
 		return compiled;
+	}
+
+	/**
+	 * Whether the mapping reads no table. A simple mapping is evaluated once, on a row without any cell.
+	 *
+	 * @return <code>true</code> without <code>source</code> and without <code>forEachRowOf</code>
+	 */
+	@JsonIgnore
+	public boolean isSimple() {
+		return source == null && forEachRowOf == null;
 	}
 }

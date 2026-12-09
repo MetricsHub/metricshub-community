@@ -47,9 +47,10 @@ public interface MonitorJob extends Serializable {
 	Set<String> getKeys();
 
 	/**
-	 * Whether the job maps exactly one monitor instance of its type for the connector: its mappings are
-	 * {@link org.metricshub.engine.connector.model.monitor.task.Mapping.Type#SIMPLE} mappings. The engine identifies
-	 * that instance by the connector and the monitor type, with no key attribute.
+	 * Whether the job maps exactly one monitor instance of its type for the connector: the mapping that creates its
+	 * monitors (<code>discovery</code>, or <code>simple</code>) is simple
+	 * ({@link org.metricshub.engine.connector.model.monitor.task.Mapping#isSimple()}), it reads no table. The engine
+	 * identifies that instance by the connector and the monitor type, with no key attribute.
 	 * @return true for a singleton
 	 */
 	@JsonIgnore

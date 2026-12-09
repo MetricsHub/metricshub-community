@@ -1,6 +1,7 @@
 package org.metricshub.engine.connector.parser;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -45,5 +46,63 @@ class SourceKeyProcessorTest {
 		final IOException exception = assertThrows(IOException.class, () -> new SourceKeyProcessor().process(node));
 
 		assertTrue(exception.getMessage().contains("disk.list"), exception.getMessage());
+	}
+
+	@Test
+	void testForEachRowOfBecomesTheSourceOfTheMapping() throws IOException {
+		final JsonNode node = new ObjectMapper(new YAMLFactory()).readTree("""
+			monitors:
+			  disk:
+			    discovery:
+			      mapping:
+			        forEachRowOf: ${source::beforeAll.rows}
+			        source: ~
+			        prepare:
+			          input: ${source::monitors.disk.collect.sources.smart}
+			  memory:
+			    simple:
+			      mapping:
+			        forEachRowOf: modules
+			  cpu:
+			    simple:
+			      mapping:
+			        attributes:
+			          id: cpu
+			""");
+
+		new SourceKeyProcessor().process(node);
+
+		// forEachRowOf stays as written, and is the source of the mapping. The input of prepare is as written too
+		final JsonNode discovery = node.at("/monitors/disk/discovery/mapping");
+		assertEquals("${source::beforeAll.rows}", discovery.get("forEachRowOf").asText());
+		assertEquals("${source::beforeAll.rows}", discovery.get("source").asText());
+		assertEquals("${source::monitors.disk.collect.sources.smart}", discovery.at("/prepare/input").asText());
+
+		// A name is no reference, and does not become one: the load check refuses it
+		assertEquals("modules", node.at("/monitors/memory/simple/mapping/source").asText());
+
+		assertFalse(node.at("/monitors/cpu/simple/mapping").has("source"));
+	}
+
+	@Test
+	void testRejectsForEachRowOfWithSource() throws IOException {
+		final JsonNode node = new ObjectMapper(new YAMLFactory()).readTree("""
+			monitors:
+			  disk:
+			    discovery:
+			      sources:
+			        rows:
+			          type: http
+			      mapping:
+			        forEachRowOf: ${source::monitors.disk.discovery.sources.rows}
+			        source: ${source::monitors.disk.discovery.sources.rows}
+			""");
+
+		final IOException exception = assertThrows(IOException.class, () -> new SourceKeyProcessor().process(node));
+
+		assertEquals(
+			"monitors.disk.discovery.mapping sets both forEachRowOf and source: write forEachRowOf alone",
+			exception.getMessage()
+		);
 	}
 }
