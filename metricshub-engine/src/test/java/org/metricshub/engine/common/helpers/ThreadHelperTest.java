@@ -147,12 +147,14 @@ class ThreadHelperTest {
 		final AtomicLong elapsed = new AtomicLong();
 		final AtomicBoolean interruptedException = new AtomicBoolean();
 		final AtomicBoolean flagKept = new AtomicBoolean();
+		final Thread caller = Thread.currentThread();
 		try {
-			interruptMeAfter(100);
 			final long start = System.nanoTime();
 			ThreadHelper.trackingAbandonedRequests(sink, () -> {
 				try {
 					return ThreadHelper.executeInterruptibly(() -> {
+						// Interrupted once the request started: a timer could beat the start on a loaded host
+						caller.interrupt();
 						awaitSwallowingInterrupts(release);
 						return "late";
 					});
@@ -205,11 +207,13 @@ class ThreadHelperTest {
 		final CountDownLatch release = new CountDownLatch(1);
 		final List<ExecutorService> sink = new CopyOnWriteArrayList<>();
 		final AtomicBoolean started = new AtomicBoolean(true);
+		final Thread caller = Thread.currentThread();
 		try {
-			interruptMeAfter(100);
 			ThreadHelper.trackingAbandonedRequests(sink, () -> {
 				try {
 					return ThreadHelper.execute(() -> {
+						// Interrupted once the request started: a timer could beat the start on a loaded host
+						caller.interrupt();
 						awaitSwallowingInterrupts(release);
 						return "late";
 					}, 30);
@@ -313,10 +317,11 @@ class ThreadHelperTest {
 
 		// A request interrupted while it runs did start
 		final CountDownLatch release = new CountDownLatch(1);
-		interruptMeAfter(100);
+		final Thread caller = Thread.currentThread();
 		final InterruptedException started = assertThrows(
 			InterruptedException.class,
 			() -> ThreadHelper.executeInterruptibly(() -> {
+				caller.interrupt();
 				awaitSwallowingInterrupts(release);
 				return "sent";
 			})
