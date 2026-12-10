@@ -28,7 +28,7 @@ import static org.metricshub.engine.common.helpers.MetricsHubConstants.SOURCE_RE
 
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.LinkedHashMap;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -64,7 +64,6 @@ import org.metricshub.engine.connector.model.monitor.task.source.Source;
 import org.metricshub.engine.connector.model.monitor.task.source.TableJoinSource;
 import org.metricshub.engine.connector.model.monitor.task.source.TableUnionSource;
 import org.metricshub.engine.connector.model.monitor.task.source.TextUnionSource;
-import org.metricshub.engine.connector.model.monitor.task.source.compute.Awk;
 import org.metricshub.engine.connector.model.monitor.task.source.compute.Compute;
 import org.metricshub.engine.extension.ExtensionManager;
 import org.metricshub.engine.strategy.source.compute.ComputeProcessor;
@@ -102,6 +101,11 @@ public class SourceUpdaterProcessor {
 		"\\$\\{" + ESCAPE_PREFIX + "resource\\.attribute::(?<key>[^}]+)\\}",
 		Pattern.CASE_INSENSITIVE
 	);
+
+	/**
+	 * The AWK name of the entry in the computes of each entry of an <em>executeForEachEntryOf</em> source.
+	 */
+	static final String ENTRY_NAME = "entry";
 
 	private static final Pattern PROTOCOL_PATTERN = Pattern.compile("\\$\\{protocol::(.*?)\\}", Pattern.CASE_INSENSITIVE);
 
@@ -650,7 +654,8 @@ public class SourceUpdaterProcessor {
 
 	/**
 	 * Runs one entry of a source run for each entry of another, then the computes of the entry on its result, before
-	 * the results are concatenated. The columns of the entry reach the awk computes through their variables.
+	 * the results are concatenated. An awk compute reads the entry as the array {@link #ENTRY_NAME}, indexed from 0 like
+	 * a row of a table read by name: <code>entry[0]</code> is its first column.
 	 *
 	 * @param source The source, holding the computes of the entries
 	 * @param copy   The copy of the source for this entry, its fields substituted with the columns of the entry
@@ -675,7 +680,7 @@ public class SourceUpdaterProcessor {
 			.clientsExecutor(sourceProcessor.getClientsExecutor())
 			.telemetryManager(telemetryManager)
 			.attributes(attributes)
-			.namedSources(sourceProcessor.getNamedSources())
+			.namedSources(withEntry(sourceProcessor.getNamedSources(), row))
 			.build();
 		final ComputeUpdaterProcessor computeUpdaterProcessor = ComputeUpdaterProcessor.builder()
 			.computeProcessor(computeProcessor)
@@ -685,19 +690,8 @@ public class SourceUpdaterProcessor {
 			.build();
 
 		for (int index = 0; index < computes.size(); index++) {
-			final Compute compute;
-			try {
-				compute = withEntryColumns(computes.get(index), row);
-			} catch (IndexOutOfBoundsException | NumberFormatException e) {
-				return SourceResult.failed(
-					"Compute %d of executeForEachEntryOf: a variable reads a column that entry %s does not have.".formatted(
-						index,
-						row
-					)
-				);
-			}
 			computeProcessor.setIndex(index);
-			compute.accept(computeUpdaterProcessor);
+			computes.get(index).accept(computeUpdaterProcessor);
 			final SourceResult computed = computeProcessor.getSourceResult();
 			log.debug(
 				"Hostname {} - End of compute [{} -> computes[{}]] for entry {} - Connector {}: {}.",
@@ -716,47 +710,17 @@ public class SourceUpdaterProcessor {
 	}
 
 	/**
-	 * The compute of an entry, with <code>$1</code>, <code>$2</code>, ... replaced by the columns of the entry in the
-	 * variables of an awk compute (<code>$$</code> gives <code>$</code>), as in the fields of the source. Its script
-	 * is code, and the <code>$n</code> of the other computes are columns of the table they compute: neither is
-	 * substituted.
+	 * The names an awk compute of an entry reads: the sources that ran before, and the entry as {@link #ENTRY_NAME},
+	 * which hides a source of that name.
 	 *
-	 * @param compute The compute of the entry
-	 * @param row     The entry
-	 * @return the compute to run, a copy when its variables changed
+	 * @param namedSources The sources that ran before the source in this run of the job, by name, or <code>null</code>
+	 * @param row          The entry
+	 * @return the names, the entry included
 	 */
-	static Compute withEntryColumns(final Compute compute, final List<String> row) {
-		if (!(compute instanceof Awk awk) || awk.getVariables() == null || awk.getVariables().isEmpty()) {
-			return compute;
-		}
-		final Map<String, Object> variables = new LinkedHashMap<>();
-		awk.getVariables().forEach((name, value) -> variables.put(name, replaceDynamicEntryIn(value, row)));
-		final Awk copy = awk.copy();
-		copy.setVariables(variables);
-		return copy;
-	}
-
-	/**
-	 * Replaces the columns of the entry in a variable value, and in every value nested in it when it is a list or a
-	 * map.
-	 *
-	 * @param value The value: a text, a {@link List}, a {@link Map}, or another scalar left as it is
-	 * @param row   The entry
-	 * @return the value with the columns of the entry
-	 */
-	private static Object replaceDynamicEntryIn(final Object value, final List<String> row) {
-		if (value instanceof String text) {
-			return replaceDynamicEntry(text, row);
-		}
-		if (value instanceof List<?> list) {
-			return list.stream().map(item -> replaceDynamicEntryIn(item, row)).toList();
-		}
-		if (value instanceof Map<?, ?> map) {
-			final Map<Object, Object> replaced = new LinkedHashMap<>();
-			map.forEach((key, item) -> replaced.put(key, replaceDynamicEntryIn(item, row)));
-			return replaced;
-		}
-		return value;
+	static Map<String, Object> withEntry(final Map<String, Object> namedSources, final List<String> row) {
+		final Map<String, Object> names = namedSources == null ? new HashMap<>() : new HashMap<>(namedSources);
+		names.put(ENTRY_NAME, row);
+		return names;
 	}
 
 	/**

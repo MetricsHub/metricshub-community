@@ -82,8 +82,8 @@ public class ExecuteForEachEntryOf implements Serializable {
 	private Integer maxParallel;
 
 	/**
-	 * The computes run on the result of each entry, before the results are concatenated. The entry's columns reach an
-	 * awk compute through its variables (<code>$1</code>, <code>$2</code>, ...).
+	 * The computes run on the result of each entry, before the results are concatenated. An awk compute reads the entry
+	 * as the array <code>entry</code>, indexed from 0: <code>entry[0]</code> is its first column.
 	 */
 	@JsonSetter(nulls = SKIP)
 	private List<Compute> computes = new ArrayList<>();

@@ -667,10 +667,9 @@ class ContentTypeCheckTest {
 			            - type: awk
 			              output: table
 			              variables:
-			                entry: $1
 			                other: ${source::other}
 			                missing: ${source::missing}
-			              script: "{ print entry }"
+			              script: "{ print entry[0] }"
 			          computes:
 			          - type: keepColumns
 			            columnNumbers: "1"
