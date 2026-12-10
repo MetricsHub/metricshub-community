@@ -69,6 +69,7 @@ public class TableUnionSource extends Source {
 	 * @param computes             List of computations to be applied to the source.
 	 * @param forceSerialization   Flag indicating whether to force serialization.
 	 * @param continueOnFailure   whether a failure of the source lets its job go on
+	 * @param keyColumns          the columns that key the table of the source in AWK, 1-based
 	 * @param tables               List of tables to be included in the union operation: source references or table
 	 *                             literals (lists of rows).
 	 * @param key                  The key associated with the source.
@@ -81,11 +82,12 @@ public class TableUnionSource extends Source {
 		@JsonProperty("computes") List<Compute> computes,
 		@JsonProperty("forceSerialization") boolean forceSerialization,
 		@JsonProperty("continueOnFailure") boolean continueOnFailure,
+		@JsonProperty("keyColumns") List<Integer> keyColumns,
 		@JsonProperty(value = "tables", required = true) @NonNull List<Object> tables,
 		@JsonProperty("key") String key,
 		@JsonProperty("executeForEachEntryOf") ExecuteForEachEntryOf executeForEachEntryOf
 	) {
-		super(type, computes, forceSerialization, continueOnFailure, key, executeForEachEntryOf);
+		super(type, computes, forceSerialization, continueOnFailure, keyColumns, key, executeForEachEntryOf);
 		this.tables = tables;
 	}
 
@@ -96,6 +98,7 @@ public class TableUnionSource extends Source {
 			.key(key)
 			.forceSerialization(forceSerialization)
 			.continueOnFailure(continueOnFailure)
+			.keyColumns(keyColumns)
 			.computes(getComputes() != null ? new ArrayList<>(getComputes()) : null)
 			.executeForEachEntryOf(executeForEachEntryOf != null ? executeForEachEntryOf.copy() : null)
 			.tables(tables != null ? new ArrayList<>(tables) : null)

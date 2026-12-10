@@ -429,7 +429,7 @@ public abstract class AbstractStrategy implements IStrategy {
 
 	/**
 	 * Records the stored result of a source among the sources of the run, unless it failed or the source has no AWK
-	 * name: a text without its final line feeds, a table as it is.
+	 * name: a text without its final line feeds, a table as it is, or as a map when the source declares key columns.
 	 *
 	 * @param namedSources The sources of the run, by name
 	 * @param source       The source
@@ -446,7 +446,9 @@ public abstract class AbstractStrategy implements IStrategy {
 		if (!failed && name != null) {
 			namedSources.put(
 				name,
-				stored.getContentType() == ContentType.TABLE ? stored.getTable() : AwkNames.textValue(stored.getText())
+				stored.getContentType() == ContentType.TABLE
+					? AwkNames.tableValue(stored.getTable(), source.getKeyColumns())
+					: AwkNames.textValue(stored.getText())
 			);
 		}
 	}

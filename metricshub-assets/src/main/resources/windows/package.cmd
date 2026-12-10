@@ -65,6 +65,7 @@ set COMMON_ARGS=^
  --runtime-image "%JRE_DIR%" ^
  --add-launcher MetricsHub-Encrypt=metricshub-encrypt.properties^
  --add-launcher apikey=metricshub-apikey.properties^
+ --add-launcher enroll=metricshub-enroll.properties^
  --add-launcher httpcli=metricshub-httpcli.properties^
  --add-launcher ipmicli=metricshub-ipmicli.properties^
  --add-launcher jawk=metricshub-jawk.properties^

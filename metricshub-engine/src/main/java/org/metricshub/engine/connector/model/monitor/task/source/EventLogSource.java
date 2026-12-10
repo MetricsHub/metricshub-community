@@ -85,6 +85,7 @@ public class EventLogSource extends Source {
 		@JsonProperty("computes") List<Compute> computes,
 		@JsonProperty("forceSerialization") boolean forceSerialization,
 		@JsonProperty("continueOnFailure") boolean continueOnFailure,
+		@JsonProperty("keyColumns") List<Integer> keyColumns,
 		@JsonProperty("logName") String logName,
 		@JsonProperty("eventIds") Set<String> eventIds,
 		@JsonProperty("sources") Set<String> sources,
@@ -93,7 +94,7 @@ public class EventLogSource extends Source {
 		@JsonProperty("key") String key,
 		@JsonProperty("executeForEachEntryOf") ExecuteForEachEntryOf executeForEachEntryOf
 	) {
-		super(type, computes, forceSerialization, continueOnFailure, key, executeForEachEntryOf);
+		super(type, computes, forceSerialization, continueOnFailure, keyColumns, key, executeForEachEntryOf);
 		this.logName = logName;
 		this.eventIds = (eventIds != null) ? eventIds : new LinkedHashSet<>();
 		this.sources = (sources != null) ? sources : new LinkedHashSet<>();
@@ -118,6 +119,7 @@ public class EventLogSource extends Source {
 			.key(key)
 			.forceSerialization(forceSerialization)
 			.continueOnFailure(continueOnFailure)
+			.keyColumns(keyColumns)
 			.computes(getComputes() != null ? new ArrayList<>(getComputes()) : null)
 			.executeForEachEntryOf(executeForEachEntryOf != null ? executeForEachEntryOf.copy() : null)
 			.logName(logName)

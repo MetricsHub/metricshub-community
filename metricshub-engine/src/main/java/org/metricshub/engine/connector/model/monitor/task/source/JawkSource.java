@@ -153,6 +153,7 @@ public class JawkSource extends Source {
 	 * @param computes              List of computations to be applied to the source.
 	 * @param forceSerialization    Flag indicating whether to force serialization.
 	 * @param continueOnFailure    whether a failure of the source lets its job go on
+	 * @param keyColumns           the columns that key the table of the source in AWK, 1-based
 	 * @param key                   The key associated with the source.
 	 * @param executeForEachEntryOf The execution context for each entry of the source.
 	 * @param script                The script to execute.
@@ -168,6 +169,7 @@ public class JawkSource extends Source {
 		@JsonProperty(value = "computes") List<Compute> computes,
 		@JsonProperty(value = "forceSerialization") boolean forceSerialization,
 		@JsonProperty("continueOnFailure") boolean continueOnFailure,
+		@JsonProperty("keyColumns") List<Integer> keyColumns,
 		@JsonProperty(value = "key") String key,
 		@JsonProperty(value = "executeForEachEntryOf") ExecuteForEachEntryOf executeForEachEntryOf,
 		@JsonProperty(value = "script") String script,
@@ -178,7 +180,7 @@ public class JawkSource extends Source {
 		@JsonProperty(value = "output") final ContentType output,
 		@JsonProperty(value = "exitCodes") final Map<Integer, String> exitCodes
 	) {
-		super(type, computes, forceSerialization, continueOnFailure, key, executeForEachEntryOf);
+		super(type, computes, forceSerialization, continueOnFailure, keyColumns, key, executeForEachEntryOf);
 		this.script = script;
 		this.input = input;
 		this.variables = variables == null ? new LinkedHashMap<>() : AwkVariablesDeserializer.copy(variables);
@@ -193,6 +195,7 @@ public class JawkSource extends Source {
 			.key(key)
 			.forceSerialization(forceSerialization)
 			.continueOnFailure(continueOnFailure)
+			.keyColumns(keyColumns)
 			.computes(getComputes() != null ? new ArrayList<>(getComputes()) : null)
 			.executeForEachEntryOf(executeForEachEntryOf != null ? executeForEachEntryOf.copy() : null)
 			.script(script)

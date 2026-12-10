@@ -81,7 +81,7 @@ import org.metricshub.engine.strategy.source.SourceUpdaterProcessor;
  * <ul>
  * <li>{@link Rule#TEXT_FEEDS_TABLE}: a text read by a <code>tableJoin</code>, a <code>tableUnion</code> member, a
  * mapping, a tool with columns, a compute that works on columns, an <code>internalDbQuery</code> table, an
- * <code>executeForEachEntryOf</code> or an awk variable;</li>
+ * <code>executeForEachEntryOf</code>, an awk variable or the <code>keyColumns</code> of a source;</li>
  * <li>{@link Rule#TABLE_FEEDS_TEXT}: a table read by a text compute or a <code>textUnion</code> member;</li>
  * <li>{@link Rule#TABLE_UNION_OF_TEXTS} (once per union) and {@link Rule#MIXED_UNION} (once per union, plus each text
  * member);</li>
@@ -313,6 +313,11 @@ public class ContentTypeCheck {
 		// The computes of each entry read what the source produces for one entry
 		checkComputes(key, "executeForEachEntryOf ", source.getEntryComputes(), entryType(source));
 		checkComputes(key, "", source.getComputes() == null ? List.of() : source.getComputes(), startType(source));
+
+		// The key columns key the table that the computes end in
+		if (source.getKeyColumns() != null && !source.getKeyColumns().isEmpty() && typeOf(source) == ContentType.TEXT) {
+			add(key, "keyColumns", Rule.TEXT_FEEDS_TABLE, TABLE, TEXT);
+		}
 	}
 
 	/**

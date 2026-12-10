@@ -63,6 +63,7 @@ public abstract class SnmpSource extends Source {
 	 * @param computes              the list of compute operations to be applied
 	 * @param forceSerialization    flag indicating whether serialization should be forced
 	 * @param continueOnFailure    whether a failure of the source lets its job go on
+	 * @param keyColumns           the columns that key the table of the source in AWK, 1-based
 	 * @param oid                   the SNMP OID to retrieve data
 	 * @param key                   the key associated with the source
 	 * @param executeForEachEntryOf the execute-for-each-entry-of information
@@ -72,11 +73,12 @@ public abstract class SnmpSource extends Source {
 		List<Compute> computes,
 		boolean forceSerialization,
 		boolean continueOnFailure,
+		List<Integer> keyColumns,
 		@NonNull String oid,
 		String key,
 		ExecuteForEachEntryOf executeForEachEntryOf
 	) {
-		super(type, computes, forceSerialization, continueOnFailure, key, executeForEachEntryOf);
+		super(type, computes, forceSerialization, continueOnFailure, keyColumns, key, executeForEachEntryOf);
 		this.oid = oid;
 	}
 

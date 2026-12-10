@@ -688,6 +688,16 @@ With `auth` and `central.metrics.enabled: false` ([§9.1.3](#913-centralmetrics-
 
 #### 9.1.2 Joining with the install command
 
+The `enroll` command (`/opt/metricshub/bin/enroll`, `enroll.exe` in the installation directory on Windows) enrolls the agent once, before the service is restarted. Run it as the user the agent runs as (root on Linux, an administrator on Windows):
+
+```sh
+METRICSHUB_ENROLLMENT_KEY=<KEY> /opt/metricshub/bin/enroll --issuer-url https://api.metricshub.com
+```
+
+* **Inputs.** `--issuer-url`, or the environment variable `METRICSHUB_ISSUER_URL`; the key only from the environment variable `METRICSHUB_ENROLLMENT_KEY`, never an argument. The key is needed for a new attempt only: an interrupted attempt is resumed with its stored recovery proof.
+* **Output.** One line on stdout, which never quotes the key or the secret. The command writes the same files as the agent's own enrollment (journal, `security/bootstrap.json`, identity), then proves the secret with one token.
+* **Exit codes.** `0` enrolled, or already enrolled at this issuer (the key is not used); `1` local error (issuer or key missing or invalid, `security/` not writable or owned by another user, identity of another issuer); `2` refused by Central: generate a new command; `3` Central unreachable within about 2 minutes: run the same command again; `4` the stored identity was revoked or deleted: see *Re-attaching after a revocation* below. On `0`, restart the service.
+
 The Install New Agent command of Central passes an issuer and a temporary key to the installer, which writes them to `security/metricshub-enrollment.json` and never touches the configuration directory:
 
 ```json

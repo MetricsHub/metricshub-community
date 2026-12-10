@@ -21,8 +21,13 @@ package org.metricshub.engine.awk;
  * ╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱
  */
 
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.StringJoiner;
 import java.util.regex.Pattern;
+import java.util.stream.IntStream;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 
@@ -42,6 +47,11 @@ public final class AwkNames {
 	private static final String AFTER_ALL = "afterAll.";
 
 	private static final String SOURCES = ".sources.";
+
+	/**
+	 * The default <code>SUBSEP</code> of AWK, which joins the subscripts of <code>name[k1, k2]</code>.
+	 */
+	private static final String SUBSEP = "\034";
 
 	/**
 	 * Whether the name is an AWK identifier: <code>[A-Za-z_][A-Za-z0-9_]*</code>.
@@ -101,6 +111,65 @@ public final class AwkNames {
 	}
 
 	/**
+	 * The value of a table source in AWK: the table itself (<code>name[row][column]</code>, zero-based), or, when the
+	 * source declares key columns, a map of the rows by their key (<code>name[k1, k2]</code>):
+	 * <ul>
+	 * <li>the key of a row is its cells in the key columns, in their order, joined with <code>SUBSEP</code>;</li>
+	 * <li>the element is the cell of the one column of the table besides the key columns, the empty text for a row
+	 * without it; with any other number of columns, it is the row, indexed from zero, key columns included;</li>
+	 * <li>a row without one of the key columns is left out, and of two rows with the same key the last one wins.</li>
+	 * </ul>
+	 *
+	 * @param table      The table of the source
+	 * @param keyColumns The key columns, 1-based, <code>null</code> or empty for none
+	 * @return the table, or the map
+	 */
+	public static Object tableValue(final List<List<String>> table, final List<Integer> keyColumns) {
+		if (keyColumns == null || keyColumns.isEmpty()) {
+			return table;
+		}
+
+		// The table has one value column when exactly one of its columns is not a key column
+		final int width = table.stream().mapToInt(List::size).max().orElse(0);
+		final int[] valueColumns = IntStream.range(0, width).filter(index -> !keyColumns.contains(index + 1)).toArray();
+		final int valueColumn = valueColumns.length == 1 ? valueColumns[0] : -1;
+
+		final Map<String, Object> map = new LinkedHashMap<>();
+		for (final List<String> row : table) {
+			final String key = key(row, keyColumns);
+			if (key == null) {
+				continue;
+			}
+			if (valueColumn < 0) {
+				map.put(key, row);
+			} else {
+				map.put(key, valueColumn < row.size() ? Objects.toString(row.get(valueColumn), "") : "");
+			}
+		}
+		return map;
+	}
+
+	/**
+	 * The key of a row: its cells in the key columns joined with <code>SUBSEP</code>, as AWK joins the subscripts of
+	 * <code>name[k1, k2]</code>.
+	 *
+	 * @param row        The row
+	 * @param keyColumns The key columns, 1-based
+	 * @return the key, <code>null</code> when the row lacks one of the key columns
+	 */
+	private static String key(final List<String> row, final List<Integer> keyColumns) {
+		final StringJoiner key = new StringJoiner(SUBSEP);
+		for (final int column : keyColumns) {
+			if (column > row.size()) {
+				return null;
+			}
+			// A null cell (a SQL NULL) is the empty text, as in AWK, not the text "null"
+			key.add(Objects.toString(row.get(column - 1), ""));
+		}
+		return key.toString();
+	}
+
+	/**
 	 * The connector value of a name that an AWK program uses: a source wins over a connector variable, which wins
 	 * over a constant.
 	 *
@@ -108,7 +177,8 @@ public final class AwkNames {
 	 * @param constants      The constants of the connector, or <code>null</code>
 	 * @param variableValues The values of the connector variables, or <code>null</code>
 	 * @param namedSources   The sources, by name, or <code>null</code>
-	 * @return the value: a text, or the table of a source; <code>null</code> when no connector value has this name
+	 * @return the value: a text, or the table of a source (a map for a source with key columns, see
+	 *         {@link #tableValue}); <code>null</code> when no connector value has this name
 	 */
 	public static Object value(
 		final String name,

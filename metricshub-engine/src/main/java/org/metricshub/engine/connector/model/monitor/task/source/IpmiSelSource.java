@@ -70,6 +70,7 @@ public class IpmiSelSource extends Source {
 	 * @param computes              the list of compute operations to be applied
 	 * @param forceSerialization    ignored: the IPMI sources are always serialized
 	 * @param continueOnFailure    whether a failure of the source lets its job go on
+	 * @param keyColumns           the columns that key the table of the source in AWK, 1-based
 	 * @param maxEventsPerPoll      the maximum number of entries returned by one poll; 0 for the default, negative for no limit
 	 * @param key                   the key associated with the source
 	 * @param executeForEachEntryOf the execute-for-each-entry-of information
@@ -81,11 +82,12 @@ public class IpmiSelSource extends Source {
 		@JsonProperty("computes") List<Compute> computes,
 		@JsonProperty("forceSerialization") boolean forceSerialization,
 		@JsonProperty("continueOnFailure") boolean continueOnFailure,
+		@JsonProperty("keyColumns") List<Integer> keyColumns,
 		@JsonProperty("maxEventsPerPoll") int maxEventsPerPoll,
 		@JsonProperty("key") String key,
 		@JsonProperty("executeForEachEntryOf") ExecuteForEachEntryOf executeForEachEntryOf
 	) {
-		super(type, computes, forceSerialization, continueOnFailure, key, executeForEachEntryOf);
+		super(type, computes, forceSerialization, continueOnFailure, keyColumns, key, executeForEachEntryOf);
 		if (maxEventsPerPoll == 0) {
 			this.maxEventsPerPoll = DEFAULT_MAX_EVENTS_PER_POLL;
 		} else {
@@ -113,6 +115,7 @@ public class IpmiSelSource extends Source {
 			.key(key)
 			.forceSerialization(forceSerialization)
 			.continueOnFailure(continueOnFailure)
+			.keyColumns(keyColumns)
 			.computes(getComputes() != null ? new ArrayList<>(getComputes()) : null)
 			.executeForEachEntryOf(executeForEachEntryOf != null ? executeForEachEntryOf.copy() : null)
 			.maxEventsPerPoll(maxEventsPerPoll)

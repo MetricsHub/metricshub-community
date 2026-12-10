@@ -110,6 +110,12 @@ public abstract class Source implements Serializable {
 	protected boolean continueOnFailure;
 
 	/**
+	 * The columns that key the table of the source, 1-based: its name in AWK is then a map keyed by them, their cells
+	 * joined with <code>SUBSEP</code>. <code>null</code> or empty: the name is the table.
+	 */
+	protected List<Integer> keyColumns;
+
+	/**
 	 * A key associated with the source, this key is automatically set during the pre processing phase of the connector.
 	 * See {@link SourceKeyProcessor}
 	 */
@@ -132,13 +138,18 @@ public abstract class Source implements Serializable {
 		List<Compute> computes,
 		boolean forceSerialization,
 		boolean continueOnFailure,
+		List<Integer> keyColumns,
 		String key,
 		ExecuteForEachEntryOf executeForEachEntryOf
 	) {
+		if (keyColumns != null && keyColumns.stream().anyMatch(column -> column == null || column < 1)) {
+			throw new IllegalArgumentException("keyColumns: the column numbers start at 1.");
+		}
 		this.type = type;
 		this.computes = computes == null ? new ArrayList<>() : computes;
 		this.forceSerialization = forceSerialization;
 		this.continueOnFailure = continueOnFailure;
+		this.keyColumns = keyColumns;
 		this.key = key;
 		this.executeForEachEntryOf = executeForEachEntryOf;
 		this.references = new HashSet<>();
@@ -252,6 +263,7 @@ public abstract class Source implements Serializable {
 
 		addNonNull(stringJoiner, "- forceSerialization=", isForceSerialization());
 		addNonNull(stringJoiner, "- continueOnFailure=", isContinueOnFailure());
+		addNonNull(stringJoiner, "- keyColumns=", keyColumns);
 		// A small trick here because the executeForEachEntryOf.toString value is already
 		// formatted that's why we don't need a prefix for the string value of the nested executeForEachEntryOf
 		addNonNull(stringJoiner, EMPTY, executeForEachEntryOf != null ? executeForEachEntryOf.toString() : null);

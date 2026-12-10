@@ -1513,4 +1513,32 @@ class ContentTypeCheckTest {
 		when(connector.getMonitors()).thenThrow(new IllegalStateException());
 		assertThrows(IOException.class, () -> ContentTypeCheck.validate(connector, "broken"));
 	}
+
+	@Test
+	void keyColumnsKeyATable() throws IOException {
+		final String connector = """
+			monitors:
+			  thing:
+			    simple:
+			      sources:
+			        status:
+			          type: commandLine
+			          commandLine: echo
+			          keyColumns: [ 1 ]
+			          %s
+			      mapping:
+			        attributes:
+			          id: = status["Uptime"]
+			""";
+		// The key columns read the table the computes end in
+		assertEquals(Set.of("TEXT_FEEDS_TABLE keyColumns"), lines(findings(connector.formatted(""))));
+		assertEquals(List.of(), findings(connector.formatted("computes: [ { type: toTable } ]")));
+
+		// Column numbers start at 1
+		final IOException error = assertThrows(
+			IOException.class,
+			() -> parse(connector.replace("[ 1 ]", "[ 1, 0 ]").formatted(""))
+		);
+		assertTrue(error.getMessage().contains("keyColumns: the column numbers start at 1."), error.getMessage());
+	}
 }
