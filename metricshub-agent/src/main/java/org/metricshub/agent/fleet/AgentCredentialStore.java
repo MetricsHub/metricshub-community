@@ -347,6 +347,23 @@ public final class AgentCredentialStore {
 	}
 
 	/**
+	 * Abandons the attempt of an interrupted enrollment that Central no longer resumes: its state goes, so the next
+	 * enrollment begins a new attempt, which replaces the recovery proof and removes a uid or a secret left.
+	 *
+	 * @throws IOException when the identity is complete, or the state cannot be deleted
+	 */
+	public void abandon() throws IOException {
+		locked(() -> {
+			final JsonNode state = readState();
+			if (state != null && READY.equals(state.path(STATE).asText())) {
+				throw new IOException("The agent identity in " + directory + " is complete: it is never abandoned.");
+			}
+			Files.deleteIfExists(stateFile());
+			return null;
+		});
+	}
+
+	/**
 	 * Removes the recovery proof, which is void once the agent obtained its first token. Does nothing when it is
 	 * already gone.
 	 *

@@ -32,6 +32,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.Map;
 import org.metricshub.agent.config.ResourceConfig;
 import org.metricshub.agent.context.AgentContext;
+import org.metricshub.agent.context.AgentInfo;
 import org.metricshub.engine.telemetry.TelemetryManager;
 import org.metricshub.web.AgentContextHolder;
 import org.metricshub.web.dto.ApplicationStatus;
@@ -77,18 +78,17 @@ public class ApplicationStatusService {
 			.memoryTotalBytes(determineMemoryTotalBytes())
 			.cpuUsage(determineCpuUsage())
 			.licenseDaysRemaining(determineLicenseDaysRemaining(agentContext))
-			.licenseType(determineLicenseType(agentContext))
+			.licenseType(determineLicenseType(agentContext.getAgentInfo()))
 			.build();
 	}
 
 	/**
 	 * Determines the license type.
 	 *
-	 * @param agentContext The agent context containing configuration details.
+	 * @param agentInfo The agent's information, or {@code null}.
 	 * @return the license type.
 	 */
-	public static String determineLicenseType(final AgentContext agentContext) {
-		final var agentInfo = agentContext.getAgentInfo();
+	public static String determineLicenseType(final AgentInfo agentInfo) {
 		if (agentInfo != null) {
 			final var attributes = agentInfo.getAttributes();
 			if (attributes != null && "MetricsHub Agent".equals(attributes.get(AGENT_RESOURCE_SERVICE_NAME_ATTRIBUTE_KEY))) {
@@ -105,7 +105,7 @@ public class ApplicationStatusService {
 	 * @return the number of days remaining. Returns null for Community Edition.
 	 */
 	private static Long determineLicenseDaysRemaining(final AgentContext agentContext) {
-		final String licenseType = determineLicenseType(agentContext);
+		final String licenseType = determineLicenseType(agentContext.getAgentInfo());
 		if ("Community".equals(licenseType)) {
 			return null;
 		}

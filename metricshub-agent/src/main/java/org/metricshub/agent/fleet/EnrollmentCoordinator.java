@@ -21,49 +21,31 @@ package org.metricshub.agent.fleet;
  * ╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱
  */
 
-import static org.metricshub.agent.helper.AgentConstants.AGENT_RESOURCE_HOST_NAME_ATTRIBUTE_KEY;
-import static org.metricshub.agent.helper.AgentConstants.AGENT_RESOURCE_OS_TYPE_ATTRIBUTE_KEY;
-
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.io.InterruptedIOException;
 import java.io.UncheckedIOException;
-import java.net.URI;
 import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
-import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Arrays;
-import java.util.Base64;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Random;
-import java.util.Set;
-import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
-import java.util.regex.Pattern;
 import lombok.extern.slf4j.Slf4j;
 import org.metricshub.agent.config.CentralAuthConfig;
 import org.metricshub.agent.config.CentralConfig;
 import org.metricshub.agent.context.AgentContext;
 import org.metricshub.agent.fleet.AgentCredentialStore.LocalIdentity;
 import org.metricshub.agent.fleet.AgentCredentialStore.Status;
-import org.metricshub.opamp.client.http.OpampHttpTransport;
 import org.metricshub.opamp.client.retry.RetrySchedule;
-import org.metricshub.web.service.ApplicationStatusService;
 
 /**
  * Enrolls the agent into Central once, at its first start, when {@code central.auth} is configured or the installer
@@ -95,24 +77,7 @@ import org.metricshub.web.service.ApplicationStatusService;
 @Slf4j
 public class EnrollmentCoordinator {
 
-	private static final Duration MAX_BACKOFF = Duration.ofMinutes(5);
 	private static final Duration MAX_RETRY_AFTER = Duration.ofHours(1);
-	private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(30);
-	private static final ObjectMapper JSON = new ObjectMapper();
-	private static final SecureRandom SECURE_RANDOM = new SecureRandom();
-	private static final Pattern RANDOM_SECRET = Pattern.compile("^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$");
-	private static final Set<String> ERROR_CODES = Set.of(
-		"invalid_request",
-		"enrollment_not_authorized",
-		"enrollment_expired",
-		"enrollment_limit_reached",
-		"idempotency_conflict",
-		"attempt_closed",
-		"recovery_not_authorized",
-		"too_many_requests",
-		"unavailable"
-	);
-	private static final String NEW_COMMAND = "Generate a new Install New Agent command in MetricsHub Central and run it, or set its key in central.auth.enrollmentKey.";
 	private static final String NOT_COMPLETED = "The enrollment into MetricsHub Central did not complete";
 
 	private static EnrollmentCoordinator global;
@@ -129,50 +94,6 @@ public class EnrollmentCoordinator {
 		@Override
 		public String toString() {
 			return "Settings[issuerUrl=" + issuerUrl + "]";
-		}
-	}
-
-	/**
-	 * The identity an enrollment or a recovery answered.
-	 *
-	 * @param agentUid  the agent uid
-	 * @param secret    the client secret
-	 * @param bootstrap the answer's {@code bootstrap} object, checked before anything is stored
-	 */
-	private record EnrolledAgent(String agentUid, char[] secret, JsonNode bootstrap) {}
-
-	/**
-	 * Central refused the key or the attempt, or the agent has nothing to enroll with (logged): nothing is retried until
-	 * the configuration changes. Its message is what was logged, which never quotes a secret or an answer.
-	 */
-	private static final class RefusedException extends IOException {
-
-		private static final long serialVersionUID = 1L;
-
-		/** The status file's reason. */
-		private final String reason;
-
-		RefusedException(final String reason, final String message) {
-			super(message);
-			this.reason = reason;
-		}
-	}
-
-	/**
-	 * A failure retried after the backoff, never shorter than {@code floor}. Its message never quotes an answer.
-	 */
-	private static final class RetryableException extends IOException {
-
-		private static final long serialVersionUID = 1L;
-
-		private final transient Duration floor;
-		/** The status file's reason. */
-		private final String reason;
-
-		RetryableException(final String reason, final String message, final Duration floor) {
-			super(message);
-			this.reason = reason;
-			this.floor = floor;
 		}
 	}
 
@@ -239,7 +160,7 @@ public class EnrollmentCoordinator {
 		final AgentStatus status
 	) {
 		this.storeFactory = storeFactory;
-		this.retrySchedule = new RetrySchedule(baseBackoff, MAX_BACKOFF, random);
+		this.retrySchedule = new RetrySchedule(baseBackoff, AgentEnrollment.MAX_BACKOFF, random);
 		this.status = status;
 	}
 
@@ -302,16 +223,7 @@ public class EnrollmentCoordinator {
 			// Stops an enrollment that a reload no longer asks for
 			return ready(central, Map.of());
 		}
-		final Map<String, String> attributes = agentContext.getAgentInfo().getAttributes();
-		final Map<String, String> description = new LinkedHashMap<>();
-		description.put("hostname", clean(attributes.get(AGENT_RESOURCE_HOST_NAME_ATTRIBUTE_KEY), false, 253, "unknown"));
-		description.put("os", clean(attributes.get(AGENT_RESOURCE_OS_TYPE_ATTRIBUTE_KEY), true, 32, "unknown"));
-		description.put("architecture", clean(System.getProperty("os.arch"), true, 32, "unknown"));
-		description.put(
-			"agent_version",
-			clean(agentContext.getAgentInfo().getApplicationProperties().project().version(), false, 64, "unknown")
-		);
-		description.put("edition", clean(ApplicationStatusService.determineLicenseType(agentContext), true, 32, "unknown"));
+		final Map<String, String> description = AgentEnrollment.description(agentContext.getAgentInfo());
 		return ready(central, description);
 	}
 
@@ -773,18 +685,12 @@ public class EnrollmentCoordinator {
 		if (tokenProvider == null) {
 			// Built from the current settings; ready() drops it when a reload changes them
 			final Settings current = settings;
-			final AgentCredentialStore credentials = store;
-			tokenProvider = new CentralTokenProvider(current.issuerUrl().trim(), () -> {
-				try {
-					final LocalIdentity identity = credentials.read();
-					if (identity.status() != Status.READY) {
-						throw new IOException("The agent identity is not complete.");
-					}
-					return new CentralTokenProvider.Credential(identity.agentUid(), identity.secret());
-				} catch (IOException e) {
-					throw new UncheckedIOException(e);
-				}
-			}, current.certificateFile(), status);
+			tokenProvider = new CentralTokenProvider(
+				current.issuerUrl().trim(),
+				AgentEnrollment.credentials(store),
+				current.certificateFile(),
+				status
+			);
 			status.tokenProvider(tokenProvider);
 		}
 		return tokenProvider;
@@ -892,7 +798,7 @@ public class EnrollmentCoordinator {
 					store.get().uidFile().getParent() +
 					" is incomplete and no enrollment attempt can be resumed: delete the agent identity from that directory, " +
 					"then: " +
-					NEW_COMMAND
+					AgentEnrollment.NEW_COMMAND
 			);
 		}
 		final String key = auth.getEnrollmentKey();
@@ -902,13 +808,14 @@ public class EnrollmentCoordinator {
 			throw new CentralConfigurationException(
 				AgentStatus.INVALID_CONFIGURATION,
 				"central.auth.enrollmentKey is not a valid key: it may only hold printable characters, without spaces. " +
-					NEW_COMMAND
+					AgentEnrollment.NEW_COMMAND
 			);
 		}
 		if (identity.status() == Status.ABSENT && (key == null || key.isBlank())) {
 			throw new CentralConfigurationException(
 				AgentStatus.NO_ENROLLMENT_KEY,
-				"central.auth.enrollmentKey is required: this agent is not enrolled into Central yet. " + NEW_COMMAND
+				"central.auth.enrollmentKey is required: this agent is not enrolled into Central yet. " +
+					AgentEnrollment.NEW_COMMAND
 			);
 		}
 	}
@@ -967,19 +874,19 @@ public class EnrollmentCoordinator {
 			while (true) {
 				final Settings current = settings;
 				try (HttpClient httpClient = CentralTokenProvider.httpClient(current.certificateFile())) {
-					final String agentUid = enroll(current, httpClient);
+					final String agentUid = enrollment(current).enroll(httpClient);
 					this.agentUid = agentUid;
 					ready = true;
 					status.enrolled(agentUid);
 					log.info("The agent is enrolled into MetricsHub Central as {}.", agentUid);
 					firstToken();
 					return;
-				} catch (RefusedException e) {
+				} catch (AgentEnrollment.RefusedException e) {
 					if (stopUnlessReplaced(current, e)) {
 						beforeWorkerEnds.run();
 						return;
 					}
-				} catch (RetryableException e) {
+				} catch (AgentEnrollment.RetryableException e) {
 					retry(e.reason, e.getMessage(), e.floor);
 				} catch (IOException e) {
 					// The store's failures and the certificate file's, which quote no answer
@@ -1049,7 +956,7 @@ public class EnrollmentCoordinator {
 	 * @param refusal the refusal
 	 * @return whether the worker stops
 	 */
-	private boolean stopUnlessReplaced(final Settings current, final RefusedException refusal) {
+	private boolean stopUnlessReplaced(final Settings current, final AgentEnrollment.RefusedException refusal) {
 		synchronized (this) {
 			if (isCurrent(current)) {
 				stoppedWith = current;
@@ -1096,319 +1003,63 @@ public class EnrollmentCoordinator {
 	}
 
 	/**
-	 * One pass of the enrollment.
-	 *
-	 * @param current    the settings
-	 * @param httpClient the HTTP client
-	 * @return the agent uid once enrolled
-	 * @throws RefusedException     when refused, or when the agent has nothing to enroll with (logged)
-	 * @throws IOException          when the pass failed and is retried
-	 * @throws InterruptedException when interrupted
+	 * @param current the settings of a pass
+	 * @return the pass, whose answer is stored under the lock {@link #ready} changes the settings with, and only while
+	 *         they still ask for it
 	 */
-	private String enroll(final Settings current, final HttpClient httpClient) throws IOException, InterruptedException {
-		final LocalIdentity identity = store.read();
-		wipe(identity.secret());
-		switch (identity.status()) {
-			case READY:
-				return identity.agentUid();
-			case ABSENT:
-				if (current.enrollmentKey() == null || current.enrollmentKey().isBlank()) {
-					throw refused(
-						AgentStatus.NO_ENROLLMENT_KEY,
-						"The agent is not enrolled into MetricsHub Central and has no enrollment key. " + NEW_COMMAND
-					);
-				}
-				final String attemptId = UUID.randomUUID().toString();
-				final byte[] random = new byte[32];
-				SECURE_RANDOM.nextBytes(random);
-				final byte[] recoverySecret = Base64.getUrlEncoder()
-					.withoutPadding()
-					.encodeToString(random)
-					.getBytes(StandardCharsets.US_ASCII);
-				wipe(random);
-				try {
-					store.beginAttempt(attemptId, recoverySecret);
-					log.info("Enrolling the agent into MetricsHub Central (attempt {}).", attemptId);
-					return complete(current, post(current, httpClient, attemptId, recoverySecret, false));
-				} finally {
-					wipe(recoverySecret);
-				}
-			default:
-				final byte[] proof = identity.recoverySecret();
-				if (identity.attemptId() == null) {
-					throw refused(
-						AgentStatus.IDENTITY_INCOMPLETE,
-						"The agent identity in the security directory is incomplete and no enrollment attempt can be resumed. " +
-							"Delete the agent identity from the security directory, then: " +
-							NEW_COMMAND
-					);
-				}
-				try {
-					log.info("Resuming the enrollment into MetricsHub Central (attempt {}).", identity.attemptId());
-					EnrolledAgent answer = post(current, httpClient, identity.attemptId(), proof, true);
-					if (answer == null) {
-						if (current.enrollmentKey() == null || current.enrollmentKey().isBlank()) {
-							throw refused(
-								AgentStatus.NO_ENROLLMENT_KEY,
-								"Central has no answer to recover for enrollment attempt " +
-									identity.attemptId() +
-									", and the agent has no enrollment key. " +
-									NEW_COMMAND
-							);
-						}
-						if (!isCurrent(current)) {
-							// A reload replaced the issuer, key or certificate during the recovery: neither the key nor the proof
-							// goes to the configuration the operator left; the attempt is resumed with the new one
-							throw new RetryableException(AgentStatus.LOCAL_ERROR, "central.auth changed during the recovery", null);
-						}
-						// Never committed, or its answer is no longer kept: the same attempt, never a new one
-						answer = post(current, httpClient, identity.attemptId(), proof, false);
-					}
-					return complete(current, answer);
-				} finally {
-					wipe(proof);
-				}
-		}
-	}
-
-	private String complete(final Settings current, final EnrolledAgent answer) throws IOException, InterruptedException {
-		final Runnable restart;
-		try {
-			final CentralBootstrap.Bootstrap bootstrap;
-			try {
-				bootstrap = CentralBootstrap.parse(answer.bootstrap());
-			} catch (IllegalStateException e) {
-				// Names the field, never quotes the answer
-				throw refused(
-					AgentStatus.INVALID_BOOTSTRAP,
-					"MetricsHub Central answered the enrollment without a valid bootstrap (" +
-						e.getMessage() +
-						"): no identity is stored, and nothing is asked until the agent restarts."
-				);
-			}
-			if (!bootstrap.issuerUrl().equals(CentralBootstrap.normalizeIssuer(current.issuerUrl()))) {
-				throw refused(
-					AgentStatus.BOOTSTRAP_ISSUER_MISMATCH,
-					"MetricsHub Central answers with the issuer " +
-						bootstrap.issuerUrl() +
-						", and the agent enrolled with the issuer " +
-						current.issuerUrl() +
-						": no identity is stored. Set the issuer Central answers, then restart the agent."
-				);
-			}
-			// Under the lock ready() takes to change the settings, so no reload falls between the check and the write
-			synchronized (this) {
-				if (!enrollmentWanted) {
-					throw new InterruptedException("central.auth is no longer configured");
-				}
-				if (
-					!current.issuerUrl().equals(settings.issuerUrl()) ||
-						!Objects.equals(current.certificateFile(), settings.certificateFile())
-				) {
-					// The configuration moved to another issuer, or trusts another certificate, meanwhile: never keep an
-					// identity of the server it left; the same attempt is resumed there
-					throw new RetryableException(
+	private AgentEnrollment enrollment(final Settings current) {
+		return new AgentEnrollment(store, current.issuerUrl(), current.enrollmentKey(), current.description()) {
+			@Override
+			void beforeEnrollAgain() throws IOException {
+				if (!isCurrent(current)) {
+					// A reload replaced the issuer, key or certificate during the recovery: neither the key nor the proof goes to
+					// the configuration the operator left; the attempt is resumed with the new one
+					throw new AgentEnrollment.RetryableException(
 						AgentStatus.LOCAL_ERROR,
-						"central.auth.issuerUrl or central.certificateFile changed during the enrollment",
+						"central.auth changed during the recovery",
 						null
 					);
 				}
-				// First: a crash never leaves an identity without its bootstrap, and a recovery writes it again
-				store.writeBootstrap(bootstrap.toJson());
-				log.info("Wrote {} (OpAMP {}, tunnel {}).", store.bootstrapFile(), bootstrap.opampUrl(), bootstrap.tunnelUrl());
-				store.complete(answer.agentUid(), answer.secret());
-				// Published under the same lock: a reload cannot fall between the write and the readiness, and a channel
-				// never sees the readiness without the uid
-				agentUid = answer.agentUid();
-				ready = true;
-				restart = bootstrapRestart;
-				bootstrapPending = restart == null;
 			}
-		} finally {
-			Arrays.fill(answer.secret(), '\0');
-		}
-		// Whatever the settings came from: the key is void once enrolled
-		if (CentralBootstrap.delete(store.enrollmentFile())) {
-			log.info("Deleted {}: the agent is enrolled.", store.enrollmentFile());
-		}
-		if (restart != null) {
-			requestRestart(restart);
-		}
-		return answer.agentUid();
-	}
 
-	/**
-	 * Enrolls with the key, or recovers with the recovery proof.
-	 *
-	 * @param current        the settings
-	 * @param httpClient     the HTTP client
-	 * @param attemptId      the attempt id
-	 * @param recoverySecret the recovery proof, ASCII
-	 * @param recover        whether to recover rather than enroll
-	 * @return the identity; {@code null} when a recovery found nothing to recover
-	 * @throws RefusedException     when Central refused the key or the attempt (logged)
-	 * @throws IOException          when the request failed and is retried
-	 * @throws InterruptedException when interrupted
-	 */
-	private EnrolledAgent post(
-		final Settings current,
-		final HttpClient httpClient,
-		final String attemptId,
-		final byte[] recoverySecret,
-		final boolean recover
-	) throws IOException, InterruptedException {
-		final String base = current.issuerUrl().trim().replaceAll("/+$", "");
-		final HttpRequest.Builder request = HttpRequest.newBuilder()
-			.timeout(REQUEST_TIMEOUT)
-			.header("Accept", "application/json");
-		if (recover) {
-			request.uri(URI.create(base + "/v1/enrollment-attempts/" + attemptId + "/recover"))
-				.header("Authorization", "Bearer " + new String(recoverySecret, StandardCharsets.US_ASCII))
-				.POST(HttpRequest.BodyPublishers.noBody());
-		} else {
-			final Map<String, Object> body = new LinkedHashMap<>();
-			body.put("attempt_id", attemptId);
-			body.put("recovery_secret", new String(recoverySecret, StandardCharsets.US_ASCII));
-			body.put("description", current.description());
-			request.uri(URI.create(base + "/v1/agents/enroll"))
-				.header("Authorization", "Bearer " + current.enrollmentKey().trim())
-				.header("Content-Type", "application/json")
-				.POST(HttpRequest.BodyPublishers.ofByteArray(JSON.writeValueAsBytes(body)));
-		}
-		final HttpResponse<String> response;
-		try {
-			response = httpClient.send(request.build(), HttpResponse.BodyHandlers.ofString());
-		} catch (IOException e) {
-			throw new RetryableException(
-				AgentStatus.CENTRAL_UNREACHABLE,
-				"Central is unreachable (" + e.getClass().getSimpleName() + ")",
-				null
-			);
-		}
-		final int status = response.statusCode();
-		if (status == 200 || status == 201) {
-			return accept(response.body());
-		}
-		if (status == 429 || status >= 500) {
-			throw new RetryableException(
-				AgentStatus.CENTRAL_UNAVAILABLE,
-				"Central answered " + status,
-				response.headers().firstValue("Retry-After").flatMap(OpampHttpTransport::parseRetryAfter).orElse(null)
-			);
-		}
-		final String code = errorCode(response.body());
-		// Only the recovery's own refusal means "nothing to recover"; another 401 (an intermediary) is a refusal
-		if (recover && status == 401 && "recovery_not_authorized".equals(code)) {
-			log.info("Central has no answer to recover for enrollment attempt {}: enrolling again with it.", attemptId);
-			return null;
-		}
-		if (status == 400 || status == 401 || status == 409 || status == 410) {
-			throw refused(
-				code,
-				"Central refused the enrollment of this agent (" +
-					status +
-					" " +
-					code +
-					"): " +
-					explain(code) +
-					" No new identity is created."
-			);
-		}
-		throw new RetryableException(AgentStatus.UNEXPECTED_ANSWER, "Central answered " + status + " " + code, MAX_BACKOFF);
-	}
-
-	/**
-	 * Logs a refusal.
-	 *
-	 * @param reason  the status file's reason
-	 * @param message what is logged, which never quotes a secret or an answer
-	 * @return the refusal to throw
-	 */
-	private static RefusedException refused(final String reason, final String message) {
-		log.error("{}", message);
-		return new RefusedException(reason, message);
-	}
-
-	private static String explain(final String code) {
-		return switch (Objects.requireNonNullElse(code, "")) {
-			case "enrollment_not_authorized" ->
-				"The enrollment key is not recognised, or its session is closed. " + NEW_COMMAND;
-			case "enrollment_expired" -> "The enrollment key expired or was replaced. " + NEW_COMMAND;
-			case "enrollment_limit_reached" -> "The installation session has no place left. " + NEW_COMMAND;
-			case "idempotency_conflict", "attempt_closed" ->
-				"The enrollment attempt cannot be resumed. " +
-					"Delete the agent identity from the security directory, then: " +
-					NEW_COMMAND;
-			default -> NEW_COMMAND;
+			@Override
+			void commit(final String enrolledUid, final AgentCredentialStore.LockedAction<Void> writes) throws IOException,
+				InterruptedException {
+				final Runnable restart;
+				// Under the lock ready() takes to change the settings, so no reload falls between the check and the write
+				synchronized (EnrollmentCoordinator.this) {
+					if (!enrollmentWanted) {
+						throw new InterruptedException("central.auth is no longer configured");
+					}
+					if (
+						!current.issuerUrl().equals(settings.issuerUrl()) ||
+							!Objects.equals(current.certificateFile(), settings.certificateFile())
+					) {
+						// The configuration moved to another issuer, or trusts another certificate, meanwhile: never keep an
+						// identity of the server it left; the same attempt is resumed there
+						throw new AgentEnrollment.RetryableException(
+							AgentStatus.LOCAL_ERROR,
+							"central.auth.issuerUrl or central.certificateFile changed during the enrollment",
+							null
+						);
+					}
+					writes.run();
+					// Published under the same lock: a reload cannot fall between the write and the readiness, and a channel
+					// never sees the readiness without the uid
+					agentUid = enrolledUid;
+					ready = true;
+					restart = bootstrapRestart;
+					bootstrapPending = restart == null;
+				}
+				// Whatever the settings came from: the key is void once enrolled
+				if (CentralBootstrap.delete(store.enrollmentFile())) {
+					log.info("Deleted {}: the agent is enrolled.", store.enrollmentFile());
+				}
+				if (restart != null) {
+					requestRestart(restart);
+				}
+			}
 		};
-	}
-
-	private static EnrolledAgent accept(final String body) throws IOException {
-		final JsonNode answer;
-		try {
-			answer = JSON.readTree(body);
-		} catch (IOException e) {
-			// Never its message, which may quote the answer
-			throw new RetryableException(AgentStatus.UNEXPECTED_ANSWER, "Central answered a body that is not JSON", null);
-		}
-		if (answer == null) {
-			throw new RetryableException(AgentStatus.UNEXPECTED_ANSWER, "Central answered an empty body", null);
-		}
-		final String agentUid = answer.path("agent_uid").asText("");
-		final JsonNode secretNode = answer.path("client_secret");
-		final String secret = secretNode.isTextual() ? secretNode.asText() : "";
-		// The contract's RandomSecret: stored, a malformed one would leave the agent ready with a secret nothing accepts
-		if (!RANDOM_SECRET.matcher(secret).matches()) {
-			throw new RetryableException(AgentStatus.UNEXPECTED_ANSWER, "Central answered no valid client secret", null);
-		}
-		try {
-			if (!UUID.fromString(agentUid).toString().equals(agentUid)) {
-				throw new IllegalArgumentException();
-			}
-		} catch (IllegalArgumentException e) {
-			throw new RetryableException(
-				AgentStatus.UNEXPECTED_ANSWER,
-				"Central answered an agent uid that is not a canonical UUID",
-				null
-			);
-		}
-		return new EnrolledAgent(agentUid, secret.toCharArray(), answer.get("bootstrap"));
-	}
-
-	/**
-	 * @param body an error answer
-	 * @return its {@code code} when it is one of the contract's, else {@code "unknown"}: an answer may echo anything,
-	 *         a secret included, and only these are ever logged
-	 */
-	private static String errorCode(final String body) {
-		try {
-			final JsonNode answer = JSON.readTree(body);
-			// An empty body reads as no node at all
-			final String code = answer == null ? "" : answer.path("code").asText("");
-			return ERROR_CODES.contains(code) ? code : "unknown";
-		} catch (IOException e) {
-			return "unknown";
-		}
-	}
-
-	/**
-	 * Keeps a declared value within what Central accepts: printable ASCII without a space, or, for an identifier,
-	 * lower-case letters, digits, {@code _} and {@code -}.
-	 *
-	 * @param value      the value
-	 * @param identifier whether it is an identifier
-	 * @param maxLength  its maximum length
-	 * @param fallback   the value when nothing is left
-	 * @return the cleaned value
-	 */
-	static String clean(final String value, final boolean identifier, final int maxLength, final String fallback) {
-		if (value == null) {
-			return fallback;
-		}
-		final String source = identifier ? value.toLowerCase(Locale.ROOT) : value;
-		final String cleaned = source.replaceAll(identifier ? "[^a-z0-9_-]" : "[^!-~]", identifier ? "_" : "-");
-		final String bounded = cleaned.length() > maxLength ? cleaned.substring(0, maxLength) : cleaned;
-		return bounded.isEmpty() ? fallback : bounded;
 	}
 
 	private static void wipe(final byte[] secret) {

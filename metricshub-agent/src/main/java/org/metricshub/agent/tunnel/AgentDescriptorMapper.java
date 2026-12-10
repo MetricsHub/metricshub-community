@@ -53,7 +53,7 @@ public final class AgentDescriptorMapper {
 		return new AgentDescriptor(
 			attributes.get(AGENT_RESOURCE_SERVICE_NAME_ATTRIBUTE_KEY),
 			OpAmpAgentDescriptionMapper.resolveServiceVersion(attributes),
-			ApplicationStatusService.determineLicenseType(agentContext),
+			ApplicationStatusService.determineLicenseType(agentContext.getAgentInfo()),
 			attributes.get(AGENT_RESOURCE_HOST_NAME_ATTRIBUTE_KEY),
 			attributes.get(AGENT_RESOURCE_OS_TYPE_ATTRIBUTE_KEY),
 			System.getProperty("os.arch"),
