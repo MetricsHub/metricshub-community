@@ -40,8 +40,8 @@ import org.metricshub.engine.extension.HttpResult;
 import org.metricshub.engine.telemetry.RequestOutcome;
 import org.metricshub.engine.strategy.source.SourceResult;
 import org.metricshub.engine.telemetry.TelemetryManager;
+import org.metricshub.extension.http.client.HttpResponse;
 import org.metricshub.extension.http.utils.HttpRequest;
-import org.metricshub.http.HttpResponse;
 
 class HttpRequestExecutorTest {
 
