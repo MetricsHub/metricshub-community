@@ -13,8 +13,8 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
-import org.metricshub.http.HttpClient;
-import org.metricshub.http.HttpResponse;
+import org.metricshub.extension.http.client.HttpClient;
+import org.metricshub.extension.http.client.HttpResponse;
 import org.mockito.MockedStatic;
 
 class ProgrammableConfigurationProviderTest {
@@ -70,16 +70,9 @@ class ProgrammableConfigurationProviderTest {
 					"GET",
 					null,
 					null,
-					null,
-					null,
-					0,
-					null,
-					null,
-					null,
 					Map.of(),
 					null,
-					HttpTool.DEFAULT_HTTP_TIMEOUT,
-					null
+					HttpTool.DEFAULT_HTTP_TIMEOUT
 				)
 			).thenReturn(httpResponseList);
 
@@ -94,16 +87,9 @@ class ProgrammableConfigurationProviderTest {
 					"GET",
 					null,
 					null,
-					null,
-					null,
-					0,
-					null,
-					null,
-					null,
 					Map.of(),
 					null,
-					HttpTool.DEFAULT_HTTP_TIMEOUT,
-					null
+					HttpTool.DEFAULT_HTTP_TIMEOUT
 				)
 			).thenReturn(passwordResponse);
 
