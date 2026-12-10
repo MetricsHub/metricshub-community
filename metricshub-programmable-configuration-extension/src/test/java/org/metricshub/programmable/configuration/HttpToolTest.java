@@ -7,8 +7,8 @@ import static org.mockito.Mockito.mockStatic;
 
 import java.util.Map;
 import org.junit.jupiter.api.Test;
-import org.metricshub.http.HttpClient;
-import org.metricshub.http.HttpResponse;
+import org.metricshub.extension.http.client.HttpClient;
+import org.metricshub.extension.http.client.HttpResponse;
 import org.mockito.MockedStatic;
 
 class HttpToolTest {
@@ -28,16 +28,9 @@ class HttpToolTest {
 					"POST",
 					null,
 					null,
-					null,
-					null,
-					0,
-					null,
-					null,
-					null,
 					Map.of(),
 					"{}",
-					HttpTool.DEFAULT_HTTP_TIMEOUT,
-					null
+					HttpTool.DEFAULT_HTTP_TIMEOUT
 				)
 			).thenReturn(mockResponse);
 
@@ -62,16 +55,9 @@ class HttpToolTest {
 					"GET",
 					null,
 					null,
-					null,
-					null,
-					0,
-					null,
-					null,
-					null,
 					Map.of(),
 					null,
-					HttpTool.DEFAULT_HTTP_TIMEOUT,
-					null
+					HttpTool.DEFAULT_HTTP_TIMEOUT
 				)
 			).thenReturn(mockResponse);
 
@@ -94,16 +80,9 @@ class HttpToolTest {
 					"POST",
 					null,
 					null,
-					null,
-					null,
-					0,
-					null,
-					null,
-					null,
 					Map.of(),
 					"{ \"key\": \"value\" }",
-					HttpTool.DEFAULT_HTTP_TIMEOUT,
-					null
+					HttpTool.DEFAULT_HTTP_TIMEOUT
 				)
 			).thenReturn(mockResponse);
 
@@ -140,18 +119,11 @@ class HttpToolTest {
 				() -> HttpClient.sendRequest(
 					"https://example.com/api",
 					"GET",
-					null,
 					"admin",
 					"secret".toCharArray(),
-					null,
-					0,
-					null,
-					null,
-					null,
 					Map.of("Accept", "application/json", "X-Custom", "value"),
 					null,
-					30,
-					null
+					30
 				)
 			).thenReturn(mockResponse);
 

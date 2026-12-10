@@ -284,11 +284,6 @@
 			</dependency>
 			<dependency>
 				<groupId>org.metricshub</groupId>
-				<artifactId>simple-http-java</artifactId>
-				<version>1.0.03</version>
-			</dependency>
-			<dependency>
-				<groupId>org.metricshub</groupId>
 				<artifactId>wbem-java</artifactId>
 				<version>1.0.02</version>
 			</dependency>
