@@ -73,6 +73,7 @@ public class WbemSource extends Source {
 	 * @param computes             List of computations to be applied to the source.
 	 * @param forceSerialization   Flag indicating whether to force serialization.
 	 * @param continueOnFailure   whether a failure of the source lets its job go on
+	 * @param keyColumns          the columns that key the table of the source in AWK, 1-based
 	 * @param query                The WBEM query used to retrieve data.
 	 * @param namespace            The WBEM namespace for the query.
 	 * @param key                  The key associated with the source.
@@ -85,12 +86,13 @@ public class WbemSource extends Source {
 		@JsonProperty("computes") List<Compute> computes,
 		@JsonProperty("forceSerialization") boolean forceSerialization,
 		@JsonProperty("continueOnFailure") boolean continueOnFailure,
+		@JsonProperty("keyColumns") List<Integer> keyColumns,
 		@JsonProperty(value = "query", required = true) @NonNull String query,
 		@JsonProperty("namespace") String namespace,
 		@JsonProperty("key") String key,
 		@JsonProperty("executeForEachEntryOf") ExecuteForEachEntryOf executeForEachEntryOf
 	) {
-		super(type, computes, forceSerialization, continueOnFailure, key, executeForEachEntryOf);
+		super(type, computes, forceSerialization, continueOnFailure, keyColumns, key, executeForEachEntryOf);
 		this.query = query;
 		this.namespace = namespace;
 	}
@@ -102,6 +104,7 @@ public class WbemSource extends Source {
 			.key(key)
 			.forceSerialization(forceSerialization)
 			.continueOnFailure(continueOnFailure)
+			.keyColumns(keyColumns)
 			.computes(getComputes() != null ? new ArrayList<>(getComputes()) : null)
 			.executeForEachEntryOf(executeForEachEntryOf != null ? executeForEachEntryOf.copy() : null)
 			.query(query)

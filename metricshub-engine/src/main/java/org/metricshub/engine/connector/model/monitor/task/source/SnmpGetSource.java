@@ -61,6 +61,7 @@ public class SnmpGetSource extends SnmpSource {
 	 * @param computes              the list of compute operations to be applied
 	 * @param forceSerialization    flag indicating whether serialization should be forced
 	 * @param continueOnFailure    whether a failure of the source lets its job go on
+	 * @param keyColumns           the columns that key the table of the source in AWK, 1-based
 	 * @param oid                   the SNMP OID to retrieve data
 	 * @param key                   the key associated with the source
 	 * @param executeForEachEntryOf the execute-for-each-entry-of information
@@ -73,12 +74,13 @@ public class SnmpGetSource extends SnmpSource {
 		@JsonProperty("computes") List<Compute> computes,
 		@JsonProperty("forceSerialization") boolean forceSerialization,
 		@JsonProperty("continueOnFailure") boolean continueOnFailure,
+		@JsonProperty("keyColumns") List<Integer> keyColumns,
 		@JsonProperty(value = "oid", required = true) String oid,
 		@JsonProperty("key") String key,
 		@JsonProperty("executeForEachEntryOf") ExecuteForEachEntryOf executeForEachEntryOf,
 		@JsonProperty("output") ContentType output
 	) {
-		super(type, computes, forceSerialization, continueOnFailure, oid, key, executeForEachEntryOf);
+		super(type, computes, forceSerialization, continueOnFailure, keyColumns, oid, key, executeForEachEntryOf);
 		this.output = output == null ? ContentType.TEXT : output;
 	}
 
@@ -93,6 +95,7 @@ public class SnmpGetSource extends SnmpSource {
 			.key(key)
 			.forceSerialization(forceSerialization)
 			.continueOnFailure(continueOnFailure)
+			.keyColumns(keyColumns)
 			.computes(getComputes() != null ? new ArrayList<>(getComputes()) : null)
 			.executeForEachEntryOf(executeForEachEntryOf != null ? executeForEachEntryOf.copy() : null)
 			.oid(oid)
