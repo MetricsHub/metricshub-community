@@ -248,8 +248,10 @@ Write-Host '=== Scenario: same-version reinstall'
 $stagedMsi = Join-Path $staging $package.Name
 Copy-Item -Path $package.FullName -Destination $stagedMsi -Force
 # The ACL an older MSI left (Administrators only): the reinstall must replace it. The KeyStore inherits its access
-# from security\, so /inheritance:r alone would leave it none: Administrators is granted again
+# from security\, so /inheritance:r alone would leave it none: Administrators is granted again. A KeyStore the agent
+# rewrote has its own SYSTEM entry, which is removed
 & icacls $keyStore /inheritance:r /grant:r *S-1-5-32-544:F | Out-Host
+& icacls $keyStore /remove:g *S-1-5-18 | Out-Host
 $olderAcl = Get-KeyStoreAclProblem
 
 $result = Invoke-Runner $stagedMsi $packageSha256 $serviceName 'MetricsHub' 'reinstall' 600
