@@ -64,6 +64,12 @@ public class HttpClient {
 	private static final Pattern CHARSET_REGEX = Pattern.compile("charset=\\s*\"?([^; \"]+)", Pattern.CASE_INSENSITIVE);
 
 	/**
+	 * The carriage returns before a line feed, converted to LF as StringHelper.toLf does in the engine (the client
+	 * depends on the JDK only)
+	 */
+	private static final Pattern CR_BEFORE_LF = Pattern.compile("\r+\n");
+
+	/**
 	 * Hostname verifier that doesn't verify sh*t
 	 */
 	private static final HostnameVerifier LOUSY_HOSTNAME_VERIFIER = (String urlHostName, SSLSession session) -> true;
@@ -239,8 +245,9 @@ public class HttpClient {
 					}
 				}
 			}
-			// Decode straight from the buffer (toByteArray() would copy it first)
-			response.appendBody(bodyBytes.toString(charset.name()));
+			// Decode straight from the buffer (toByteArray() would copy it first), with LF line endings
+			final String text = bodyBytes.toString(charset);
+			response.appendBody(text.indexOf('\r') < 0 ? text : CR_BEFORE_LF.matcher(text).replaceAll("\n"));
 
 			// Return
 			return response;

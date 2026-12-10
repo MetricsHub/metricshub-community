@@ -38,6 +38,14 @@ class HttpClientTest {
 		);
 		respond("/gzip", 200, "application/json", "gzip", gzip(TEXT.getBytes(StandardCharsets.UTF_8)), true);
 		respond("/empty", 200, "application/json", null, new byte[0], false);
+		respond(
+			"/crlf",
+			200,
+			"text/plain",
+			null,
+			"first\r\nsecond\r\r\nlone\rcr\r\n".getBytes(StandardCharsets.UTF_8),
+			false
+		);
 		respond("/error", 404, "text/plain", null, "not found".getBytes(StandardCharsets.UTF_8), false);
 		server.start();
 		baseUrl = "http://127.0.0.1:" + server.getAddress().getPort();
@@ -103,6 +111,11 @@ class HttpClientTest {
 	@Test
 	void testBodyGzip() throws IOException {
 		assertEquals(TEXT, get("/gzip").getBody());
+	}
+
+	@Test
+	void testBodyCrlfConvertedToLf() throws IOException {
+		assertEquals("first\nsecond\nlone\rcr\n", get("/crlf").getBody());
 	}
 
 	@Test
