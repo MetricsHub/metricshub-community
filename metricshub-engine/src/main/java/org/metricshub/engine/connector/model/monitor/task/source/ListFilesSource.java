@@ -94,6 +94,7 @@ public class ListFilesSource extends Source {
 	 * @param computes              the computes
 	 * @param forceSerialization    whether to force serialization
 	 * @param continueOnFailure     whether a failure of the source lets its job go on
+	 * @param keyColumns            the columns that key the table of the source in AWK, 1-based
 	 * @param path                  the path patterns
 	 * @param recursive             whether the last segment is matched in the directories below too
 	 * @param maxDepth              the depth of the deepest file with recursive; 0 or less for the default
@@ -107,6 +108,7 @@ public class ListFilesSource extends Source {
 		@JsonProperty("computes") List<Compute> computes,
 		@JsonProperty("forceSerialization") boolean forceSerialization,
 		@JsonProperty("continueOnFailure") boolean continueOnFailure,
+		@JsonProperty("keyColumns") List<Integer> keyColumns,
 		@JsonProperty("path") Set<String> path,
 		@JsonProperty("recursive") Boolean recursive,
 		@JsonProperty("maxDepth") Integer maxDepth,
@@ -114,7 +116,7 @@ public class ListFilesSource extends Source {
 		@JsonProperty("key") String key,
 		@JsonProperty("executeForEachEntryOf") ExecuteForEachEntryOf executeForEachEntryOf
 	) {
-		super(type, computes, forceSerialization, continueOnFailure, key, executeForEachEntryOf);
+		super(type, computes, forceSerialization, continueOnFailure, keyColumns, key, executeForEachEntryOf);
 		this.path = path != null ? path : new LinkedHashSet<>();
 		this.recursive = Boolean.TRUE.equals(recursive);
 		this.maxDepth = maxDepth != null && maxDepth > 0 ? maxDepth : DEFAULT_MAX_DEPTH;
@@ -128,6 +130,7 @@ public class ListFilesSource extends Source {
 			.key(key)
 			.forceSerialization(forceSerialization)
 			.continueOnFailure(continueOnFailure)
+			.keyColumns(keyColumns)
 			.computes(getComputes() != null ? new ArrayList<>(getComputes()) : null)
 			.executeForEachEntryOf(executeForEachEntryOf != null ? executeForEachEntryOf.copy() : null)
 			.path(new LinkedHashSet<>(path))

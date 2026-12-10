@@ -33,6 +33,7 @@ import org.metricshub.engine.connector.model.monitor.task.source.HttpSource;
 import org.metricshub.engine.connector.model.monitor.task.source.JawkSource;
 import org.metricshub.engine.connector.model.monitor.task.source.SnmpTableSource;
 import org.metricshub.engine.connector.model.monitor.task.source.Source;
+import org.metricshub.engine.connector.model.monitor.task.source.StaticSource;
 import org.metricshub.engine.connector.model.monitor.task.source.compute.Awk;
 import org.metricshub.engine.connector.model.tool.ConnectorTool;
 import org.metricshub.engine.connector.model.tool.ToolResult;
@@ -179,6 +180,46 @@ class NamedSourcesTest {
 		// The awk source saw the sources that ran before it
 		assertEquals("{model=X1, disks=[[t, 1]], log=two, empty=}", namedSources.get("seen"));
 		assertThrows(UnsupportedOperationException.class, () -> namedSources.put("x", "y"));
+	}
+
+	@Test
+	void testKeyedTableSourceIsAMapByName() throws Exception {
+		final TelemetryManager telemetryManager = newTelemetryManager();
+		final List<List<String>> table = List.of(
+			List.of("Uptime", "3600"),
+			List.of("Threads_connected", "12"),
+			List.of("Threads_connected", "14")
+		);
+		final StaticSource status = StaticSource.builder().value(table).keyColumns(List.of(1)).key(key("status")).build();
+		final HttpSource report = http("report", "/r");
+		report.setComputes(
+			List.of(
+				awk(
+					"BEGIN { for (name in status) count++; " +
+						"print count, status[\"Uptime\"] / 60, status[\"Threads_connected\"], (\"Threads_running\" in status) }"
+				)
+			)
+		);
+
+		final Map<String, Object> namedSources = newStrategy(telemetryManager).processSourcesAndComputes(
+			List.of(status, report),
+			null,
+			JOB,
+			new ArrayList<>()
+		);
+
+		// The map, built once for the run: the last row of a key wins
+		assertEquals(Map.of("Uptime", "3600", "Threads_connected", "14"), namedSources.get("status"));
+		// An awk compute iterates it, reads and tests its keys
+		assertEquals("2 60 14 0\n", stored(telemetryManager, "report"));
+		// The source still stores its table, which a reference reads
+		assertEquals(
+			table,
+			telemetryManager.getHostProperties()
+				.getConnectorNamespace(TEST_CONNECTOR_ID)
+				.getSourceResult(key("status"))
+				.getTable()
+		);
 	}
 
 	@Test

@@ -127,6 +127,7 @@ public class TableJoinSource extends Source {
 	 * @param computes             List of computations to be applied to the source.
 	 * @param forceSerialization   Flag indicating whether to force serialization.
 	 * @param continueOnFailure   whether a failure of the source lets its job go on
+	 * @param keyColumns          the columns that key the table of the source in AWK, 1-based
 	 * @param leftTable            The left table to join: a {@link String} (a source reference) or a {@link List}
 	 *                             of rows, each a {@link List} of cells.
 	 * @param rightTable           The right table to join, in the same forms as the left table.
@@ -146,6 +147,7 @@ public class TableJoinSource extends Source {
 		@JsonProperty("computes") List<Compute> computes,
 		@JsonProperty("forceSerialization") boolean forceSerialization,
 		@JsonProperty("continueOnFailure") boolean continueOnFailure,
+		@JsonProperty("keyColumns") List<Integer> keyColumns,
 		@JsonProperty(value = "leftTable", required = true) @JsonDeserialize(
 			using = TableLiteralDeserializer.class
 		) Object leftTable,
@@ -161,7 +163,7 @@ public class TableJoinSource extends Source {
 		@JsonProperty("key") String key,
 		@JsonProperty("executeForEachEntryOf") ExecuteForEachEntryOf executeForEachEntryOf
 	) {
-		super(type, computes, forceSerialization, continueOnFailure, key, executeForEachEntryOf);
+		super(type, computes, forceSerialization, continueOnFailure, keyColumns, key, executeForEachEntryOf);
 		if (leftTable instanceof List<?> rows) {
 			this.leftTableRows = copyRows(rows);
 		} else {
@@ -212,6 +214,7 @@ public class TableJoinSource extends Source {
 			.key(key)
 			.forceSerialization(forceSerialization)
 			.continueOnFailure(continueOnFailure)
+			.keyColumns(keyColumns)
 			.computes(getComputes() != null ? new ArrayList<>(getComputes()) : null)
 			.executeForEachEntryOf(executeForEachEntryOf != null ? executeForEachEntryOf.copy() : null)
 			.leftTable(leftTableRows != null ? leftTableRows : leftTable)
