@@ -21,7 +21,6 @@ package org.metricshub.extension.http.client;
  * ╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱
  */
 
-
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileNotFoundException;
@@ -65,8 +64,7 @@ public class HttpClient {
 	/**
 	 * The default User-Agent to use if the <code>userAgent</code> value is not provided to the HttpClient.
 	 */
-	public static final String DEFAULT_USER_AGENT =
-		"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/51.0.2704.79 Safari/537.36 Edge/14.14393 org.metricshub.http";
+	public static final String DEFAULT_USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/51.0.2704.79 Safari/537.36 Edge/14.14393 org.metricshub.http";
 	private static final int MAX_CONTENT_LENGTH = 50 * 1024 * 1024; // 50 MB max
 	private static final int BUFFER_SIZE = 64 * 1024; // 64 KB chunks
 	private static final Charset UTF8_CHARSET = StandardCharsets.UTF_8;
@@ -80,20 +78,18 @@ public class HttpClient {
 	/**
 	 * Trust manager that welcomes any certificate from anywhere
 	 */
-	private static final TrustManager[] LOUSY_TRUST_MANAGER = new TrustManager[] {
-		new X509TrustManager() {
-			@Override
-			public java.security.cert.X509Certificate[] getAcceptedIssuers() {
-				return null;
-			}
-
-			@Override
-			public void checkClientTrusted(java.security.cert.X509Certificate[] certs, String authType) {}
-
-			@Override
-			public void checkServerTrusted(java.security.cert.X509Certificate[] certs, String authType) {}
+	private static final TrustManager[] LOUSY_TRUST_MANAGER = new TrustManager[] { new X509TrustManager() {
+		@Override
+		public java.security.cert.X509Certificate[] getAcceptedIssuers() {
+			return null;
 		}
-	};
+
+		@Override
+		public void checkClientTrusted(java.security.cert.X509Certificate[] certs, String authType) {}
+
+		@Override
+		public void checkServerTrusted(java.security.cert.X509Certificate[] certs, String authType) {}
+	} };
 
 	/**
 	 * The lousy SSL Socket Factory, that accepts any certificate
@@ -224,8 +220,7 @@ public class HttpClient {
 				((HttpsURLConnection) httpURL).setSSLSocketFactory(BASE_SOCKET_FACTORY);
 			} else {
 				// Clean-up the list of specified protocols (remove non supported ones, incl. SSLv2Hello)
-				String[] protocolsToEnable = Arrays
-					.stream(specifiedSslProtocolArray)
+				String[] protocolsToEnable = Arrays.stream(specifiedSslProtocolArray)
 					.filter(p -> p != null && !"SSLv2Hello".equalsIgnoreCase(p))
 					.filter(p -> Arrays.stream(DEFAULT_SSL_PROTOCOLS).anyMatch(d -> d.equalsIgnoreCase(p)))
 					.toArray(String[]::new);
@@ -286,8 +281,7 @@ public class HttpClient {
 			response.setStatusCode(httpURL.getResponseCode());
 
 			// Read the response headers
-			httpURL
-				.getHeaderFields()
+			httpURL.getHeaderFields()
 				.forEach((header, valueList) -> valueList.forEach(value -> response.appendHeader(header, value)));
 
 			// Do we have a file path to write to?

@@ -101,10 +101,9 @@ final class ThreadSafeNoCacheAuthenticator extends Authenticator {
 		final List<Object> key = Arrays.asList(url.getHost(), port, username, proxyUsername);
 		final ThreadSafeNoCacheAuthenticator authenticator = AUTHENTICATORS.compute(
 			key,
-			(k, current) ->
-				current != null &&
-					Arrays.equals(current.password, password) &&
-					Arrays.equals(current.proxyPassword, proxyPassword)
+			(k, current) -> current != null &&
+				Arrays.equals(current.password, password) &&
+				Arrays.equals(current.proxyPassword, proxyPassword)
 					? current
 					: new ThreadSafeNoCacheAuthenticator(username, password, proxyUsername, proxyPassword)
 		);
@@ -129,8 +128,13 @@ final class ThreadSafeNoCacheAuthenticator extends Authenticator {
 
 		// Return null if we don't have the necessary credentials (which is the default implementation),
 		// or if they were already handed out for this ask during the request: the server refused them
-		final String ask =
-			getRequestorType() + " " + getRequestingURL() + " " + getRequestingScheme() + " " + getRequestingPrompt();
+		final String ask = getRequestorType() +
+			" " +
+			getRequestingURL() +
+			" " +
+			getRequestingScheme() +
+			" " +
+			getRequestingPrompt();
 		if (user == null || pass == null || !SERVED.get().add(ask)) {
 			return null;
 		}

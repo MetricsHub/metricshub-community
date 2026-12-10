@@ -56,22 +56,19 @@ class HttpClientTest {
 		byte[] content,
 		boolean chunked
 	) {
-		server.createContext(
-			path,
-			exchange -> {
-				exchange.getResponseHeaders().add("Content-Type", contentType);
-				if (contentEncoding != null) {
-					exchange.getResponseHeaders().add("Content-Encoding", contentEncoding);
-				}
-				// Length 0 means chunked, -1 means no body
-				exchange.sendResponseHeaders(status, chunked ? 0 : content.length == 0 ? -1 : content.length);
-				try (OutputStream os = exchange.getResponseBody()) {
-					if (content.length > 0) {
-						os.write(content);
-					}
+		server.createContext(path, exchange -> {
+			exchange.getResponseHeaders().add("Content-Type", contentType);
+			if (contentEncoding != null) {
+				exchange.getResponseHeaders().add("Content-Encoding", contentEncoding);
+			}
+			// Length 0 means chunked, -1 means no body
+			exchange.sendResponseHeaders(status, chunked ? 0 : content.length == 0 ? -1 : content.length);
+			try (OutputStream os = exchange.getResponseBody()) {
+				if (content.length > 0) {
+					os.write(content);
 				}
 			}
-		);
+		});
 	}
 
 	private static byte[] gzip(byte[] content) throws IOException {

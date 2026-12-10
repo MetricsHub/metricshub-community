@@ -21,7 +21,6 @@ package org.metricshub.extension.http.client;
  * ╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱
  */
 
-
 /**
  * Represents an HTTP Response in a simplified way
  * <ul>

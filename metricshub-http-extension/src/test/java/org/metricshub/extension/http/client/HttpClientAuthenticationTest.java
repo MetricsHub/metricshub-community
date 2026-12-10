@@ -42,10 +42,9 @@ class HttpClientAuthenticationTest {
 	/**
 	 * Whether the Java 21+ variant of the authenticator is loaded, from META-INF/versions/21 of the jar
 	 */
-	private static final boolean JAVA21_VARIANT =
-		ThreadSafeNoCacheAuthenticator.class.getResource("ThreadSafeNoCacheAuthenticator.class")
-			.toString()
-			.contains("META-INF/versions/21");
+	private static final boolean JAVA21_VARIANT = ThreadSafeNoCacheAuthenticator.class.getResource(
+		"ThreadSafeNoCacheAuthenticator.class"
+	).toString().contains("META-INF/versions/21");
 
 	private static final String BASIC_REALM = "probe";
 	private static final String DIGEST_REALM = "digest";
@@ -72,16 +71,13 @@ class HttpClientAuthenticationTest {
 	@BeforeAll
 	static void startServers() throws IOException {
 		otherServer = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-		otherServer.createContext(
-			"/",
-			exchange -> {
-				REQUESTS.incrementAndGet();
-				if (exchange.getRequestHeaders().getFirst("Authorization") != null) {
-					CREDENTIALS_TO_OTHER_HOST.incrementAndGet();
-				}
-				challenge(exchange, "other");
+		otherServer.createContext("/", exchange -> {
+			REQUESTS.incrementAndGet();
+			if (exchange.getRequestHeaders().getFirst("Authorization") != null) {
+				CREDENTIALS_TO_OTHER_HOST.incrementAndGet();
 			}
-		);
+			challenge(exchange, "other");
+		});
 		otherServer.start();
 
 		server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
@@ -178,8 +174,7 @@ class HttpClientAuthenticationTest {
 	 * @throws IOException when the response cannot be sent
 	 */
 	private static boolean basicAuth(HttpExchange exchange, String authorization, int status) throws IOException {
-		final String account = ACCOUNTS
-			.entrySet()
+		final String account = ACCOUNTS.entrySet()
 			.stream()
 			.filter(e -> basic(e.getKey(), e.getValue()).equals(authorization))
 			.map(Map.Entry::getKey)
@@ -227,16 +222,15 @@ class HttpClientAuthenticationTest {
 		if (exchange.getRequestHeaders().getFirst("Authorization") != null && !stale) {
 			REFUSED.incrementAndGet();
 		}
-		exchange
-			.getResponseHeaders()
+		exchange.getResponseHeaders()
 			.add(
 				"WWW-Authenticate",
 				"Digest realm=\"" +
-				DIGEST_REALM +
-				"\", qop=\"auth\", algorithm=SHA-256, nonce=\"" +
-				nonce +
-				"\"" +
-				(stale ? ", stale=true" : "")
+					DIGEST_REALM +
+					"\", qop=\"auth\", algorithm=SHA-256, nonce=\"" +
+					nonce +
+					"\"" +
+					(stale ? ", stale=true" : "")
 			);
 		send(exchange, 401);
 	}
@@ -274,8 +268,7 @@ class HttpClientAuthenticationTest {
 
 	private static String sha256(String text) {
 		try {
-			return HexFormat
-				.of()
+			return HexFormat.of()
 				.formatHex(MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8)));
 		} catch (NoSuchAlgorithmException e) {
 			throw new IllegalStateException(e);
@@ -555,24 +548,23 @@ class HttpClientAuthenticationTest {
 	 */
 	private static int copyGet(ClassLoader loader, String username, String password) throws ReflectiveOperationException {
 		final Class<?> client = Class.forName(HttpClient.class.getName(), true, loader);
-		final Object response = client
-			.getMethod(
-				"sendRequest",
-				String.class,
-				String.class,
-				String[].class,
-				String.class,
-				char[].class,
-				String.class,
-				int.class,
-				String.class,
-				char[].class,
-				String.class,
-				Map.class,
-				String.class,
-				int.class,
-				String.class
-			)
+		final Object response = client.getMethod(
+			"sendRequest",
+			String.class,
+			String.class,
+			String[].class,
+			String.class,
+			char[].class,
+			String.class,
+			int.class,
+			String.class,
+			char[].class,
+			String.class,
+			Map.class,
+			String.class,
+			int.class,
+			String.class
+		)
 			.invoke(
 				null,
 				baseUrl + "/basic/copies",
