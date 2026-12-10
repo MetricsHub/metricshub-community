@@ -75,20 +75,29 @@ function Test-Tree($path) {
 }
 
 function Set-Access($path, $sddl) {
-	if (-not (Get-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue)) {
-		New-Item -ItemType Directory -Path $path | Out-Null
-	}
 	$access = New-Object System.Security.AccessControl.DirectorySecurity
 	$access.SetSecurityDescriptorSddlForm($sddl)
 	Set-Acl -LiteralPath $path -AclObject $access
 }
 
+# New-Item fails when the folder appeared meanwhile: the installation then fails, nothing is changed
 if (Get-Item -LiteralPath $root -Force -ErrorAction SilentlyContinue) {
 	Test-Tree $root
+} else {
+	New-Item -ItemType Directory -Path $root | Out-Null
 }
 
-# Protected: nothing is inherited from ProgramData any more. Users may read, below as well
+# Protected: nothing is inherited from ProgramData any more, Users may only read, below as well. From here on, other
+# accounts may create nothing below the root but through an entry's own grants, which Test-Tree refuses. The
+# propagation of this access does not walk through links
 Set-Access $root 'D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)'
+
+# A security\ another account created before the root was protected is checked here, before its access changes;
+# once checked, no other account may replace it
+if (-not (Get-Item -LiteralPath $security -Force -ErrorAction SilentlyContinue)) {
+	New-Item -ItemType Directory -Path $security | Out-Null
+}
+Test-Entry $security
 Set-Access $security 'D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)'
 
 # The entries of security\ keep no access of their own: they inherit the folder's only
@@ -99,5 +108,5 @@ foreach ($entry in Get-ChildItem -LiteralPath $security -Force -Recurse) {
 	}
 }
 
-# Users could still create files until the access above changed: none may be left
+# Entries created before the root was protected: none may be left
 Test-Tree $root

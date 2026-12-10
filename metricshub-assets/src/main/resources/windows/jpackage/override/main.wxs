@@ -87,8 +87,9 @@
          copied and before the service starts. setup\metricshub-protect-data.ps1 fails the installation when a file or
          folder there is a link, or when another account owns it or may change it; then it gives Users read access only,
          and security\ to SYSTEM and Administrators only. Invoke-Expression: a Group Policy execution policy does not
-         block it. RemoveExistingProducts runs inside the transaction: a refused installation keeps the version installed -->
-    <CustomAction Id="ProtectData_Cmd" Property="ProtectData" Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -Command &quot;Invoke-Expression (Get-Content -Raw -LiteralPath '[INSTALLDIR]setup\metricshub-protect-data.ps1')&quot;" />
+         block it; the path is in double quotes, as an installation directory may hold an apostrophe. RemoveExistingProducts
+         runs inside the transaction: a refused installation keeps the version installed -->
+    <CustomAction Id="ProtectData_Cmd" Property="ProtectData" Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -Command &quot;Invoke-Expression (Get-Content -Raw -LiteralPath \&quot;[INSTALLDIR]setup\metricshub-protect-data.ps1\&quot;)&quot;" />
     <CustomAction Id="ProtectData" BinaryKey="WixCA" DllEntry="WixQuietExec" Execute="deferred" Impersonate="no" Return="check"/>
 
     <!-- Create the KeyStore as SYSTEM, whoever runs the setup, in the protected security\ folder whose access it inherits.
