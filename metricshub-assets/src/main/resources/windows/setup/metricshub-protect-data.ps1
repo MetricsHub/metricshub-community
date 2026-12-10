@@ -100,7 +100,9 @@ public static class MetricsHubAuthz {
 	}
 }
 '@
-} catch {}
+} catch {
+	Write-Output 'MetricsHub setup cannot ask Windows for the groups of an account: only the direct members of Administrators are trusted.'
+}
 
 # The direct members of Administrators, by SID: Windows cannot always compute the groups of an account (an
 # Entra ID account, a domain that does not answer)
@@ -113,6 +115,9 @@ try {
 	}
 } catch {}
 
+# The accounts whose groups Windows could not compute: the log says so, they may be administrators
+$unknown = @{}
+
 # Is this account SYSTEM, Administrators, or an administrator of this computer? An account Windows cannot
 # resolve is not
 function Test-Trusted($sid) {
@@ -120,23 +125,28 @@ function Test-Trusted($sid) {
 		$trusted[$sid] = $false
 		try {
 			$trusted[$sid] = [MetricsHubAuthz]::Groups($sid) -contains $administrators
-		} catch {}
+		} catch {
+			$unknown[$sid] = $true
+		}
 	}
 	return $trusted[$sid]
 }
 
 function Get-Account($sid) {
+	$name = $sid
 	try {
-		return (New-Object $sidType $sid).Translate([System.Security.Principal.NTAccount]).Value
-	} catch {
-		return $sid
+		$name = (New-Object $sidType $sid).Translate([System.Security.Principal.NTAccount]).Value
+	} catch {}
+	if ($unknown.ContainsKey($sid)) {
+		$name += ' (Windows could not compute the groups of this account)'
 	}
+	return $name
 }
 
-# The installation log is the only output. It reads [x] and {x} as fields and keeps ASCII only: a name written
-# as it is could show as the name of another file
+# The installation log is the only output. It reads [x] and {x} as fields, whatever the escaping, and keeps ASCII
+# only: a name written as it is could show as the name of another file
 function Write-Log($line) {
-	Write-Output (($line -replace '[^\x20-\x7E]', '#') -replace '[\[\]{}]', '[\$0]')
+	Write-Output ($line -replace '[^\x20-\x7E]|[\[\]{}]', '#')
 }
 
 function Stop-Setup($lines) {
@@ -157,8 +167,8 @@ $strict = $false
 function Assert-Safe {
 	if ($problems.Count -gt 0) {
 		Stop-Setup (@($problems) + @(
-			'MetricsHub setup refused the entries above: an account that is not an administrator of this computer created them or can change them, and the agent, which runs as SYSTEM, would use them.',
-			'As an administrator, delete each of them. To keep a file, copy it to a new file, check the copy, delete the original, then rename the copy. Do not take ownership of the original: a program that has it open could still change it. Then run the setup again.',
+			'MetricsHub setup refused the entries above: an account that is not an administrator of this computer, or that Windows could not confirm as one, created them or can change them, and the agent, which runs as SYSTEM, would use them.',
+			'As an administrator, delete each of them. To keep a file, copy it to a new file, check the copy, delete the original, then rename the copy. To keep a folder, create a new folder, copy its files into it, delete the original, then rename the new one. Do not take ownership of the original: a program that has it open could still change it. Then run the setup again.',
 			'A # stands for a character this log cannot show.'
 		))
 	}
@@ -197,7 +207,8 @@ function Test-Entry($item) {
 				continue
 			}
 			$allowed = $readRights
-			if (-not $strict -and $rule.IsInherited -and $sid -eq $users) {
+			# On a folder only: what Users create there is theirs, and refused. On a file, it is the right to write it
+			if (-not $strict -and $item.PSIsContainer -and $rule.IsInherited -and $sid -eq $users) {
 				$allowed = $createRights
 			}
 			$problem = $path + ' can be changed by ' + (Get-Account $sid) + '.'
@@ -253,6 +264,11 @@ if (Get-Item -LiteralPath $root -Force -ErrorAction SilentlyContinue) {
 # this access does not walk through links
 Set-Access $root ('D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)' + $usersRead)
 $strict = $true
+
+# Until then Users could write the attributes of the root, so turn it, when empty, into a link: security\ would
+# be outside the tree
+Test-Entry (Get-Item -LiteralPath $root -Force) | Out-Null
+Assert-Safe
 
 # A security\ another account created before the root was protected is checked here, before its access changes;
 # once checked, no other account may replace it
