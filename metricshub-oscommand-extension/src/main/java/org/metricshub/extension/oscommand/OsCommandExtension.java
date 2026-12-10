@@ -28,6 +28,7 @@ import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -35,6 +36,7 @@ import java.util.Set;
 import java.util.function.UnaryOperator;
 import lombok.extern.slf4j.Slf4j;
 import org.metricshub.engine.common.exception.InvalidConfigurationException;
+import org.metricshub.engine.common.helpers.FileHelper;
 import org.metricshub.engine.configuration.IConfiguration;
 import org.metricshub.engine.connector.model.common.DeviceKind;
 import org.metricshub.engine.connector.model.identity.criterion.CommandLineCriterion;
@@ -47,6 +49,7 @@ import org.metricshub.engine.extension.IFileTransportExtension;
 import org.metricshub.engine.extension.IProtocolExtension;
 import org.metricshub.engine.strategy.detection.CriterionTestResult;
 import org.metricshub.engine.strategy.source.SourceResult;
+import org.metricshub.engine.strategy.source.file.FileTools;
 import org.metricshub.engine.strategy.source.file.FileTransport;
 import org.metricshub.engine.telemetry.RequestStats;
 import org.metricshub.engine.telemetry.TelemetryManager;
@@ -471,18 +474,40 @@ public class OsCommandExtension implements IProtocolExtension, IFileTransportExt
 
 	@Override
 	public List<ToolDefinition> getTools() {
-		return List.of(
+		final List<ToolDefinition> tools = new ArrayList<>();
+		tools.add(
 			ToolDefinition.builder("runCommand", "Runs a shell command on a host through SSH and returns its output.")
 				.requiredParameter("commandLine", "The command line to run, e.g. df -h")
 				.destructive()
 				.build()
 		);
+		tools.addAll(FileTools.definitions("through SSH (SFTP)", "/var/log/messages", "/var/log/*.log"));
+		return tools;
 	}
 
 	@Override
 	public ToolResult executeTool(final String toolName, final IConfiguration configuration, final JsonNode arguments)
 		throws Exception {
-		// The only tool, runCommand, takes the arguments of the query
+		if (FileTools.READ_FILE.equals(toolName) || FileTools.LIST_FILES.equals(toolName)) {
+			final SshConfiguration sshConfiguration = (SshConfiguration) configuration;
+			final String hostname = sshConfiguration.getHostname();
+			// A tool does not know the type of the host: a Windows path (C:\..., \\server\share) is one of a Windows
+			// OpenSSH server
+			final DeviceKind hostType = FileHelper.parsePathPattern(FileTools.firstPath(arguments), DeviceKind.WINDOWS)
+				== null ? DeviceKind.LINUX : DeviceKind.WINDOWS;
+			try (
+				SftpFileTransport transport = SftpFileTransport.open(
+					OsCommandRequestExecutor.createSshClientInstance(hostname),
+					sshConfiguration,
+					hostname,
+					hostType,
+					null
+				)
+			) {
+				return FileTools.execute(toolName, transport, arguments, hostname);
+			}
+		}
+		// runCommand takes the arguments of the query
 		return new ToolText(executeQuery(configuration, arguments));
 	}
 
