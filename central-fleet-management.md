@@ -622,6 +622,8 @@ Concurrency contracts:
 | `<package>.part` → `<package>` | Staging directory | `PackageDownloader` | Streaming download, renamed only once the SHA-256 matches |
 | Staged runner script | Staging directory | `RunnerScripts.stageScript` | Copy of the shipped runner script, permissions restricted to the owner |
 
+On Windows, the MSI locks the security directory (`%ProgramData%\MetricsHub\security`) at each install and upgrade, as SYSTEM: it creates it when missing, gives it and each entry in it to Administrators, and replaces its access list with a protected one that grants full control to SYSTEM and Administrators only, by SID. A folder another user created there first keeps neither its owner nor its access. The install fails when the lock fails.
+
 Staging directory (`UpgradeDirectories.resolveStagingDirectory()`):
 
 * Windows — `%ProgramData%\MetricsHub\upgrade`
