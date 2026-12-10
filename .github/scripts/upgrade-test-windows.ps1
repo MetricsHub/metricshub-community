@@ -67,20 +67,20 @@ function Get-MsiProperty([string]$Path, [string]$Name) {
 	return $null
 }
 
-# The KeyStore ACL the MSI sets: not inherited, exactly SYSTEM and Administrators with full control,
-# compared by SID so the check holds whatever the system's language. Returns the problem, or $null.
+# The access the MSI sets (security-windows-contract.md): security\ protected, and the KeyStore giving SYSTEM and
+# Administrators full control only, inherited from it, or copied when the agent rewrote the KeyStore. Compared by
+# SID so the check holds whatever the system's language. Returns the problem, or $null.
 function Get-KeyStoreAclProblem {
 	& icacls $keyStore | Out-Host
-	$acl = Get-Acl -Path $keyStore
-	$rules = @($acl.Access | ForEach-Object {
-			'{0} {1} {2} inherited={3}' -f $_.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value,
-				$_.AccessControlType, $_.FileSystemRights, $_.IsInherited
-		} | Sort-Object) -join '; '
-	if (-not $acl.AreAccessRulesProtected) {
-		return "the KeyStore ACL still inherits from its directory: $rules"
+	if (-not (Get-Acl -Path (Split-Path $keyStore)).AreAccessRulesProtected) {
+		return 'the security directory still inherits from MetricsHub'
 	}
-	if ($rules -ne 'S-1-5-18 Allow FullControl inherited=False; S-1-5-32-544 Allow FullControl inherited=False') {
-		return "the KeyStore ACL is not SYSTEM and Administrators full control only: $rules"
+	$rules = @((Get-Acl -Path $keyStore).Access | ForEach-Object {
+			'{0} {1} {2}' -f $_.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value,
+				$_.AccessControlType, $_.FileSystemRights
+		} | Sort-Object) -join '; '
+	if ($rules -ne 'S-1-5-18 Allow FullControl; S-1-5-32-544 Allow FullControl') {
+		return "the KeyStore is not SYSTEM and Administrators full control only: $rules"
 	}
 	return $null
 }
@@ -258,7 +258,7 @@ $products = @(Get-MetricsHubProducts)
 $aclProblem = Get-KeyStoreAclProblem
 schtasks /Query /TN 'MetricsHub Upgrade' 2>&1 | Out-Null
 $taskStillPresent = ($LASTEXITCODE -eq 0)
-if ($olderAcl -notlike '*: S-1-5-32-544 Allow FullControl inherited=False') {
+if ($olderAcl -ne 'the KeyStore is not SYSTEM and Administrators full control only: S-1-5-32-544 Allow FullControl') {
 	Write-Result $scenario 'failed' "the KeyStore ACL of an older MSI (Administrators only) could not be set before the reinstall: $olderAcl"
 } elseif ($result -ne 'INSTALL_OK') {
 	Write-Result $scenario 'failed' "expected 'INSTALL_OK', got '$result'"
