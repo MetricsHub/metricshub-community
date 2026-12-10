@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -88,6 +89,15 @@ class AwkNamesTest {
 		assertEquals(
 			List.of("master\034CACHE_SIZE", "master\034CACHE_HITS", "slave\034CACHE_SIZE", "slave\034STATE"),
 			List.copyOf(((Map<?, ?>) map).keySet())
+		);
+
+		// A null cell (a SQL NULL) is the empty text, in a key and in a value: never the text "null"
+		final List<String> nulls = new ArrayList<>();
+		nulls.add(null);
+		nulls.add(null);
+		assertEquals(
+			Map.of("", "", "null", "text"),
+			AwkNames.tableValue(List.of(nulls, List.of("null", "text")), List.of(1))
 		);
 
 		// The key columns in the order written, the value column anywhere

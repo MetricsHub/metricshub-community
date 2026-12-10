@@ -24,6 +24,7 @@ package org.metricshub.engine.awk;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.StringJoiner;
 import java.util.regex.Pattern;
 import java.util.stream.IntStream;
@@ -142,7 +143,7 @@ public final class AwkNames {
 			if (valueColumn < 0) {
 				map.put(key, row);
 			} else {
-				map.put(key, valueColumn < row.size() ? row.get(valueColumn) : "");
+				map.put(key, valueColumn < row.size() ? Objects.toString(row.get(valueColumn), "") : "");
 			}
 		}
 		return map;
@@ -162,7 +163,8 @@ public final class AwkNames {
 			if (column > row.size()) {
 				return null;
 			}
-			key.add(row.get(column - 1));
+			// A null cell (a SQL NULL) is the empty text, as in AWK, not the text "null"
+			key.add(Objects.toString(row.get(column - 1), ""));
 		}
 		return key.toString();
 	}
