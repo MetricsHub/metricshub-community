@@ -309,7 +309,7 @@ public final class CentralBootstrap {
 	 * @throws IOException           when it cannot be read
 	 * @throws IllegalStateException when it is not valid
 	 */
-	private static Bootstrap read(final Path file) throws IOException {
+	static Bootstrap read(final Path file) throws IOException {
 		try {
 			return parse(JSON.readTree(file.toFile()));
 		} catch (IllegalStateException | com.fasterxml.jackson.core.JacksonException e) {

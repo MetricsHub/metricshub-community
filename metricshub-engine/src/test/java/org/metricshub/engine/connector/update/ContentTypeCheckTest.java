@@ -3,6 +3,7 @@ package org.metricshub.engine.connector.update;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -10,8 +11,10 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.metricshub.engine.common.helpers.JsonHelper;
@@ -23,6 +26,9 @@ import org.metricshub.engine.connector.model.ContentTypeFinding;
 import org.metricshub.engine.connector.model.ContentTypeFinding.Rule;
 import org.metricshub.engine.connector.model.IntermediateConnector;
 import org.metricshub.engine.connector.model.RawConnector;
+import org.metricshub.engine.connector.model.monitor.MonitorJob;
+import org.metricshub.engine.connector.model.monitor.SimpleMonitorJob;
+import org.metricshub.engine.connector.model.monitor.task.Mapping;
 import org.metricshub.engine.connector.parser.ConnectorParser;
 
 /**
@@ -164,7 +170,10 @@ class ContentTypeCheckTest {
 			""";
 		final List<ContentTypeFinding> findings = findings(connector.formatted(""));
 		assertEquals(Set.of("TEXT_FEEDS_TABLE monitors.thing.simple.mapping"), lines(findings));
-		assertEquals("write a toTable, output: table on an awk or snmpGet source, or type: simple", findings.get(0).hint());
+		assertEquals(
+			"write a toTable, output: table on an awk or snmpGet source, or neither forEachRowOf nor source",
+			findings.get(0).hint()
+		);
 
 		assertEquals(List.of(), findings(connector.formatted("output: table")));
 	}
@@ -948,13 +957,17 @@ class ContentTypeCheckTest {
 		assertEquals("a column", column.actual());
 	}
 
+	/**
+	 * The legacy <code>type</code> only confirms what the mapping is: <code>type: table</code> without a table and
+	 * <code>type: simple</code> with one are refused. The mappings of a job need not be alike.
+	 */
 	@Test
-	void mappingTypeDecidesTheSourceTheTypesAndTheKeys() throws IOException {
+	void legacyMappingTypeConfirmsTheMapping() throws IOException {
 		assertEquals(
 			Set.of(
 				"TABLE_MAPPING_WITHOUT_SOURCE monitors.nosource.simple.mapping: a source, none",
 				"SOURCE_IN_SIMPLE_MAPPING monitors.sourced.simple.mapping.source: none, a source",
-				"MIXED_MAPPING_TYPES monitors.mixed: one mapping type, [TABLE, SIMPLE]",
+				"SOURCE_IN_SIMPLE_MAPPING monitors.rows.simple.mapping.forEachRowOf: none, a source",
 				"KEYS_WITH_SIMPLE_MAPPING monitors.keyed.keys: none, [id]"
 			),
 			findings("""
@@ -962,8 +975,31 @@ class ContentTypeCheckTest {
 				  nosource:
 				    simple:
 				      mapping:
+				        type: table
 				        attributes:
 				          id: one
+				  rows:
+				    simple:
+				      sources:
+				        table:
+				          type: snmpTable
+				          oid: 1.3
+				          selectColumns: "1,2"
+				      mapping:
+				        type: simple
+				        forEachRowOf: ${source::table}
+				  typed:
+				    simple:
+				      sources:
+				        table:
+				          type: snmpTable
+				          oid: 1.3
+				          selectColumns: "1,2"
+				      mapping:
+				        type: table
+				        forEachRowOf: ${source::table}
+				        attributes:
+				          id: $1
 				  sourced:
 				    simple:
 				      sources:
@@ -1002,6 +1038,296 @@ class ContentTypeCheckTest {
 				.map(f -> f.rule() + " " + f.location() + ": " + f.expected() + ", " + f.actual())
 				.collect(Collectors.toSet())
 		);
+	}
+
+	/**
+	 * A job whose mapping writes the given text in <code>forEachRowOf</code>.
+	 */
+	private static String forEachRowOf(final String name) {
+		return """
+			monitors:
+			  thing:
+			    simple:
+			      sources:
+			        source(1):
+			          type: snmpTable
+			          oid: 1.3
+			          selectColumns: "1,2"
+			        text:
+			          type: commandLine
+			          commandLine: echo
+			      mapping:
+			        forEachRowOf: %s
+			        attributes:
+			          id: $1
+			          name: = $2
+			""".formatted(name);
+	}
+
+	@Test
+	void forEachRowOfReferencesATableSource() throws IOException {
+		// A source of the job, whose reference the parser completes
+		final String table = forEachRowOf("${source::source(1)}");
+		assertEquals(List.of(), findings(table));
+		final SimpleMonitorJob job = (SimpleMonitorJob) parse(table).getMonitors().get("thing");
+		assertEquals(THING + "source(1)}", job.getSimple().getMapping().getForEachRowOf());
+		assertEquals(THING + "source(1)}", job.getSimple().getMapping().getSource());
+		assertFalse(job.isSingleton());
+
+		// A text source
+		final List<ContentTypeFinding> text = findings(forEachRowOf("${source::text}"));
+		assertEquals(Set.of("TEXT_FEEDS_TABLE monitors.thing.simple.mapping"), lines(text));
+		assertEquals(THING + "text}", text.get(0).sourceKey());
+
+		// A source the job does not have
+		assertEquals(
+			Set.of("UNRESOLVED_REFERENCE monitors.thing.simple.mapping.forEachRowOf -> " + THING + "missing}"),
+			lines(findings(forEachRowOf("${source::missing}")))
+		);
+
+		// The name of a source is not its reference, here as anywhere but in an expression
+		assertEquals(
+			Set.of("NOT_A_REFERENCE monitors.thing.simple.mapping.forEachRowOf"),
+			lines(findings(forEachRowOf("source(1)")))
+		);
+
+		// A source of elsewhere
+		final String elsewhere = """
+			beforeAll:
+			  rows:
+			    type: snmpTable
+			    oid: 1.3
+			    selectColumns: "1,2"
+			  text:
+			    type: commandLine
+			    commandLine: echo
+			""" + forEachRowOf("${source::beforeAll.rows}");
+		assertEquals(List.of(), findings(elsewhere));
+		assertEquals("${source::beforeAll.rows}", mappingOfThing(elsewhere).getSource());
+		assertFalse(((SimpleMonitorJob) parse(elsewhere).getMonitors().get("thing")).isSingleton());
+		assertEquals(
+			Set.of("TEXT_FEEDS_TABLE monitors.thing.simple.mapping"),
+			lines(findings(elsewhere.replace("beforeAll.rows}", "beforeAll.text}")))
+		);
+		assertEquals(
+			Set.of("UNRESOLVED_REFERENCE monitors.thing.simple.mapping.forEachRowOf -> ${source::beforeAll.missing}"),
+			lines(findings(elsewhere.replace("beforeAll.rows}", "beforeAll.missing}")))
+		);
+
+		// A reference among other text is not a reference
+		assertEquals(
+			Set.of("NOT_A_REFERENCE monitors.thing.simple.mapping.forEachRowOf"),
+			lines(findings(forEachRowOf("rows of ${source::source(1)}")))
+		);
+	}
+
+	/**
+	 * @param body The body of a connector
+	 * @return the mapping of the simple job of its <code>thing</code> monitor
+	 */
+	private Mapping mappingOfThing(final String body) throws IOException {
+		return ((SimpleMonitorJob) parse(body).getMonitors().get("thing")).getSimple().getMapping();
+	}
+
+	/**
+	 * The parser reads <code>forEachRowOf</code> as written, where the deserializer ignores the letter case: a
+	 * <code>forEachRowOf</code> that the parser did not read leaves the mapping without a table.
+	 */
+	@Test
+	void forEachRowOfInAnotherLetterCaseIsRefused() throws IOException {
+		assertEquals(
+			Set.of("UNRESOLVED_REFERENCE monitors.thing.simple.mapping.forEachRowOf"),
+			lines(findings(forEachRowOf("${source::source(1)}").replace("forEachRowOf:", "foreachrowof:")))
+		);
+		// Nor does a legacy source next to it make it read: the mapping would read that source instead
+		assertEquals(
+			Set.of("UNRESOLVED_REFERENCE monitors.thing.simple.mapping.forEachRowOf"),
+			lines(
+				findings(
+					forEachRowOf("${source::missing}").replace(
+						"forEachRowOf:",
+						"source: ${source::source(1)}\n        foreachrowof:"
+					)
+				)
+			)
+		);
+	}
+
+	@Test
+	void mappingWithoutForEachRowOfIsSimple() throws IOException {
+		final String body = """
+			monitors:
+			  thing:
+			    simple:
+			      sources:
+			        vendor:
+			          type: commandLine
+			          commandLine: echo
+			      mapping:
+			        attributes:
+			          id: one
+			          vendor: ${source::vendor}
+			          name: = vendor
+			        metrics:
+			          thing.count: 1
+			""";
+		assertEquals(List.of(), findings(body));
+		final SimpleMonitorJob job = (SimpleMonitorJob) parse(body).getMonitors().get("thing");
+		assertTrue(job.getSimple().getMapping().isSimple());
+		assertTrue(job.isSingleton());
+		assertEquals(Set.of(), job.getKeys());
+
+		// A legacy value that reads a column tells that forEachRowOf is missing
+		assertEquals(Set.of("COLUMN_IN_SIMPLE_MAPPING monitors.thing.simple.mapping.attributes.id"), lines(findings("""
+			monitors:
+			  thing:
+			    simple:
+			      mapping:
+			        attributes:
+			          id: $1
+			""")));
+	}
+
+	/**
+	 * A job whose simple mapping has the given <code>prepare</code> (YAML lines).
+	 */
+	private static String prepare(final String... lines) {
+		return """
+			monitors:
+			  thing:
+			    simple:
+			      sources:
+			        text:
+			          type: commandLine
+			          commandLine: echo
+			        table:
+			          type: snmpTable
+			          oid: 1.3
+			          selectColumns: "1,2"
+			      mapping:
+			        prepare:
+			%s
+			        attributes:
+			          id: one
+			          name: = name
+			""".formatted(Stream.of(lines).map(line -> "          " + line).collect(Collectors.joining("\n")));
+	}
+
+	@Test
+	void prepareInputReferencesASource() throws IOException {
+		// A source of the job, whose reference the parser completes
+		final String text = prepare("input: ${source::text}", "script: '{ name = $1 }'");
+		assertEquals(List.of(), findings(text));
+		final SimpleMonitorJob job = (SimpleMonitorJob) parse(text).getMonitors().get("thing");
+		assertEquals(new Mapping.Prepare(THING + "text}", "{ name = $1 }"), job.getSimple().getMapping().getPrepare());
+		assertTrue(job.isSingleton());
+
+		// No input: the script reads nothing
+		assertEquals(List.of(), findings(prepare("script: 'BEGIN { name = 1 }'")));
+
+		// A table, read row by row, as an awk source reads it
+		assertEquals(List.of(), findings(prepare("input: ${source::table}", "script: '{ name = $1 }'")));
+
+		assertEquals(
+			Set.of("UNRESOLVED_REFERENCE monitors.thing.simple.mapping.prepare.input -> " + THING + "missing}"),
+			lines(findings(prepare("input: ${source::missing}", "script: '{ name = $1 }'")))
+		);
+
+		// The name of a source is not its reference
+		assertEquals(
+			Set.of("NOT_A_REFERENCE monitors.thing.simple.mapping.prepare.input"),
+			lines(findings(prepare("input: text", "script: '{ name = $1 }'")))
+		);
+
+		// A source of elsewhere
+		final String elsewhere = """
+			beforeAll:
+			  motd:
+			    type: commandLine
+			    commandLine: echo
+			""" + prepare("input: ${source::beforeAll.motd}", "script: '{ name = $1 }'");
+		assertEquals(List.of(), findings(elsewhere));
+		assertEquals("${source::beforeAll.motd}", mappingOfThing(elsewhere).getPrepare().input());
+
+		// A reference among other text is not a reference
+		assertEquals(
+			Set.of("NOT_A_REFERENCE monitors.thing.simple.mapping.prepare.input"),
+			lines(findings(prepare("input: see ${source::text}", "script: '{ name = $1 }'")))
+		);
+	}
+
+	/**
+	 * The script of <code>prepare</code> is AWK: its fields are not columns of the mapping, and what looks like a
+	 * source reference in it is not one.
+	 */
+	@Test
+	void prepareScriptIsNotRead() throws IOException {
+		assertEquals(
+			List.of(),
+			findings(
+				prepare("input: ${source::text}", "script: '{ name = $2; other = \"${source::missing} ${source::table} $0\" }'")
+			)
+		);
+	}
+
+	/**
+	 * The mapping that creates the monitors decides whether the job is a singleton: a discovery per row with a simple
+	 * collect is not one, and has keys; a simple discovery is one, whatever its collect reads.
+	 */
+	@Test
+	void theCreatingMappingDecidesTheSingletonAndTheKeys() throws IOException {
+		final String body = """
+			monitors:
+			  rows:
+			    keys: [ id ]
+			    discovery:
+			      sources:
+			        table:
+			          type: snmpTable
+			          oid: 1.3
+			          selectColumns: "1,2"
+			      mapping:
+			        forEachRowOf: ${source::table}
+			        attributes:
+			          id: = $1
+			    collect:
+			      type: monoInstance
+			      sources:
+			        text:
+			          type: commandLine
+			          commandLine: echo
+			      mapping:
+			        prepare:
+			          input: ${source::text}
+			          script: '{ count = $1 }'
+			        metrics:
+			          rows.count: = count
+			  one:
+			    %s
+			    discovery:
+			      mapping:
+			        attributes:
+			          id: one
+			    collect:
+			      type: multiInstance
+			      sources:
+			        table:
+			          type: snmpTable
+			          oid: 1.3
+			          selectColumns: "1,2"
+			      mapping:
+			        forEachRowOf: ${source::table}
+			        metrics:
+			          one.count: = $2
+			""";
+		assertEquals(List.of(), findings(body.formatted("")));
+		final Map<String, MonitorJob> jobs = parse(body.formatted("")).getMonitors();
+		assertFalse(jobs.get("rows").isSingleton());
+		assertEquals(Set.of("id"), jobs.get("rows").getKeys());
+		assertTrue(jobs.get("one").isSingleton());
+		assertEquals(Set.of(), jobs.get("one").getKeys());
+
+		assertEquals(Set.of("KEYS_WITH_SIMPLE_MAPPING monitors.one.keys"), lines(findings(body.formatted("keys: [ id ]"))));
 	}
 
 	@Test
