@@ -1,10 +1,13 @@
 package org.metricshub.extension.http.client;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
+import java.lang.reflect.Field;
+import java.net.HttpURLConnection;
 import java.net.InetSocketAddress;
 import java.net.URL;
 import java.net.URLClassLoader;
@@ -425,6 +428,31 @@ class HttpClientAuthenticationTest {
 		resetCounters();
 		assertEquals(401, get(baseUrl + "/basic/x", null, "null-pass").getStatusCode());
 		assertEquals(List.of(), ACCEPTED, "A request without username must not use the account named null");
+	}
+
+	@Test
+	void testAuthenticatorsAreBounded() throws Exception {
+		final Field field = ThreadSafeNoCacheAuthenticator.class.getDeclaredField("AUTHENTICATORS");
+		field.setAccessible(true);
+		final Map<?, ?> authenticators = (Map<?, ?>) field.get(null);
+
+		for (int i = 0; i < ThreadSafeNoCacheAuthenticator.MAX_AUTHENTICATORS + 100; i++) {
+			final HttpURLConnection connection = (HttpURLConnection) new URL("http://host-" + i + ".invalid/")
+				.openConnection();
+			ThreadSafeNoCacheAuthenticator.install(connection, "user", "pass".toCharArray());
+		}
+		assertEquals(
+			ThreadSafeNoCacheAuthenticator.MAX_AUTHENTICATORS,
+			authenticators.size(),
+			"The least recently used authenticators must be dropped"
+		);
+
+		final HttpURLConnection anonymous = (HttpURLConnection) new URL("http://anonymous.invalid/").openConnection();
+		ThreadSafeNoCacheAuthenticator.install(anonymous, null, null);
+		assertFalse(
+			authenticators.keySet().stream().anyMatch(key -> key.toString().contains("anonymous.invalid")),
+			"A request without credentials must not keep an authenticator"
+		);
 	}
 
 	@Test

@@ -27,10 +27,10 @@ import java.net.PasswordAuthentication;
 import java.net.URL;
 import java.util.Arrays;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Provides the credentials of a request to HttpUrlConnection, for the Web server.
@@ -39,7 +39,9 @@ import java.util.concurrent.ConcurrentHashMap;
  * JVM, and the JDK keeps one authentication cache per authenticator. There is one authenticator per host, port and
  * username, replaced when the password changes: the requests made with the same
  * credentials reuse the cache, as with the default authenticator, but a request never uses the credentials that
- * another request was given, and a former password is dropped as soon as it changes.
+ * another request was given, and a former password is dropped as soon as it changes. The requests without
+ * credentials share one authenticator, which hands nothing out, and the least recently used authenticators are
+ * dropped beyond {@link #MAX_AUTHENTICATORS}.
  * </p>
  * <p>
  * HttpUrlConnection asks again for credentials each time the server refuses them, and resends the request until its
@@ -54,11 +56,31 @@ import java.util.concurrent.ConcurrentHashMap;
 final class ThreadSafeNoCacheAuthenticator extends Authenticator {
 
 	/**
-	 * The authenticators, by host, port and username.
-	 * ponytail: one entry per host, port and username ever used, never evicted, bound the map if a caller ever
-	 * walks through an unbounded set of hosts or users.
+	 * The most authenticators kept: the least recently used one is dropped beyond, and its credentials are then
+	 * no longer sent upfront to the next requests (they get the server's challenge first)
 	 */
-	private static final Map<List<Object>, ThreadSafeNoCacheAuthenticator> AUTHENTICATORS = new ConcurrentHashMap<>();
+	static final int MAX_AUTHENTICATORS = 1000;
+
+	/**
+	 * The authenticators, by host, port and username, the least recently used first
+	 */
+	private static final Map<List<Object>, ThreadSafeNoCacheAuthenticator> AUTHENTICATORS = new LinkedHashMap<>(
+		16,
+		0.75f,
+		true
+	) {
+		private static final long serialVersionUID = 1L;
+
+		@Override
+		protected boolean removeEldestEntry(final Map.Entry<List<Object>, ThreadSafeNoCacheAuthenticator> eldest) {
+			return size() > MAX_AUTHENTICATORS;
+		}
+	};
+
+	/**
+	 * The authenticator of the requests without credentials, which hands nothing out
+	 */
+	private static final ThreadSafeNoCacheAuthenticator NO_CREDENTIALS = new ThreadSafeNoCacheAuthenticator(null, null);
 
 	/**
 	 * The credential asks already answered for the current request of this Thread, as URL, scheme and realm
@@ -81,16 +103,24 @@ final class ThreadSafeNoCacheAuthenticator extends Authenticator {
 	 * @param password The associated password
 	 */
 	static void install(HttpURLConnection connection, String username, char[] password) {
+		SERVED.get().clear();
+		if (username == null || password == null) {
+			connection.setAuthenticator(NO_CREDENTIALS);
+			return;
+		}
+
 		final URL url = connection.getURL();
 		final int port = url.getPort() == -1 ? url.getDefaultPort() : url.getPort();
 		final List<Object> key = Arrays.asList(url.getHost(), port, username);
-		final ThreadSafeNoCacheAuthenticator authenticator = AUTHENTICATORS.compute(
-			key,
-			(k, current) -> current != null && Arrays.equals(current.password, password)
-				? current
-				: new ThreadSafeNoCacheAuthenticator(username, password)
-		);
-		SERVED.get().clear();
+		final ThreadSafeNoCacheAuthenticator authenticator;
+		synchronized (AUTHENTICATORS) {
+			authenticator = AUTHENTICATORS.compute(
+				key,
+				(k, current) -> current != null && Arrays.equals(current.password, password)
+					? current
+					: new ThreadSafeNoCacheAuthenticator(username, password)
+			);
+		}
 		connection.setAuthenticator(authenticator);
 	}
 
