@@ -33,7 +33,7 @@ After an installation, every file and folder below `C:\ProgramData\MetricsHub`:
 - is not a link (junction, symbolic link), a file has no other hard link, and no name ends with a dot or a space;
 - gives the accounts that are not trusted read access at most.
 
-Users read the configuration because `C:\ProgramData` lets them. **When an administrator removed their access from `C:\ProgramData\MetricsHub`, the installer keeps it removed.** Do so when the configuration holds passwords that are not encrypted.
+Users read the configuration because `C:\ProgramData` lets them. **When an administrator removed their access from `C:\ProgramData\MetricsHub`, or denied an access there to any account, the installer gives Users no access.** Do so when the configuration holds passwords that are not encrypted.
 
 ## Configuration files
 

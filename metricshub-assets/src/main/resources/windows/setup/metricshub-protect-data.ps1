@@ -229,15 +229,18 @@ function Set-Access($path, $sddl) {
 	[System.IO.Directory]::SetAccessControl($path, $access)
 }
 
-# Users read the tree, as ProgramData lets them, unless an administrator closed the root to them
+# Users read the tree, as ProgramData lets them, unless an administrator closed the root to them: it gives them
+# no access, or it denies an access to some account, which the new access list would not keep
 $usersRead = '(A;OICI;0x1200a9;;;BU)'
 if (Get-Item -LiteralPath $root -Force -ErrorAction SilentlyContinue) {
 	Test-Tree (Get-Item -LiteralPath $root -Force)
 	Assert-Safe
-	$open = @((Get-Acl -LiteralPath $root).GetAccessRules($true, $true, $sidType) | Where-Object {
+	$rules = @((Get-Acl -LiteralPath $root).GetAccessRules($true, $true, $sidType))
+	$open = @($rules | Where-Object {
 			$_.AccessControlType -eq 'Allow' -and @($users, 'S-1-5-11', 'S-1-1-0') -contains $_.IdentityReference.Value
 		})
-	if ($open.Count -eq 0) {
+	$denied = @($rules | Where-Object { $_.AccessControlType -eq 'Deny' })
+	if ($open.Count -eq 0 -or $denied.Count -gt 0) {
 		$usersRead = ''
 	}
 } else {
