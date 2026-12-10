@@ -622,7 +622,7 @@ Concurrency contracts:
 | `<package>.part` → `<package>` | Staging directory | `PackageDownloader` | Streaming download, renamed only once the SHA-256 matches |
 | Staged runner script | Staging directory | `RunnerScripts.stageScript` | Copy of the shipped runner script, permissions restricted to the owner |
 
-On Windows, the MSI checks `%ProgramData%\MetricsHub` and the security directory (`%ProgramData%\MetricsHub\security`) at each install and upgrade, as SYSTEM, before the KeyStore is created. A missing folder is created; the security directory gets a protected access list that grants full control to SYSTEM and Administrators only, by SID. The install fails, and its log names the path and its owner, when one of these folders or an entry in the security directory is a link or is owned by another account than SYSTEM or Administrators: whoever owns it may change its access at any time. No existing access is changed.
+On Windows, the MSI protects `%ProgramData%\MetricsHub` at each install and upgrade, as SYSTEM, before the service starts: Users may only read it, the security directory is for SYSTEM and Administrators only, and the KeyStore is created by SYSTEM. It refuses an installation where a file or folder there is a link, or another account owns it or may change it. [security-windows-contract.md](security-windows-contract.md) is the contract.
 
 Staging directory (`UpgradeDirectories.resolveStagingDirectory()`):
 
