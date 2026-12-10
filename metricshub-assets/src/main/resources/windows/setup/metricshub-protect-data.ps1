@@ -8,9 +8,9 @@
 # - then Users may only read it, and only SYSTEM and Administrators may open security\.
 #
 # It refuses, it never repairs: a file another account owns or may change fails the installation (exit code 1)
-# with a message that the installation log keeps. Taking such a file over as SYSTEM could change another file
-# through a hard link. The MSI runs this file through Invoke-Expression, so that a Group Policy execution
-# policy does not block it.
+# with a message that the installation log keeps: each refused entry and the commands that fix it. Taking such a
+# file over as SYSTEM could change another file through a hard link. The MSI runs this file through
+# Invoke-Expression, so that a Group Policy execution policy does not block it.
 
 $ErrorActionPreference = 'Stop'
 
@@ -25,25 +25,45 @@ $creatorOwner = 'S-1-3-0'
 $readRights = 0x1200A9 -bor 0x80000000 -bor 0x20000000
 # What ProgramData gives Users: read, and create files and folders (FILE_GENERIC_WRITE, GENERIC_WRITE)
 $createRights = $readRights -bor 0x120116 -bor 0x40000000
-$repair = 'As an administrator, run takeown /F "' + $root + '" /R /A /D Y and icacls "' + $root + '" /reset /T /Q, then run the setup again.'
+$problems = New-Object System.Collections.Generic.List[string]
 
 function Stop-Setup($message) {
 	Write-Output $message
 	exit 1
 }
 
+# Fails the installation when an entry was refused, with the commands that fix each one. Never one command for the
+# whole tree: resetting the access of security\ or of the KeyStore would let Users read them until the next setup
+function Assert-Safe {
+	if ($problems.Count -gt 0) {
+		Stop-Setup (@($problems) + 'As an administrator, run the commands above, then run the setup again.')
+	}
+}
+
+# Records why an entry is refused and the commands that fix it. Returns $false for a link: the walk never goes
+# through one
 function Test-Entry($path) {
 	$item = Get-Item -LiteralPath $path -Force
 	if ($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
-		Stop-Setup ($path + ' is a link: remove it, then run the setup again.')
+		$remove = 'del'
+		if ($item.PSIsContainer) {
+			$remove = 'rmdir'
+		}
+		$problems.Add($path + ' is a link: remove it.' + "`r`n" + '  ' + $remove + ' "' + $path + '"')
+		return $false
 	}
 	if (-not $item.PSIsContainer -and @(fsutil.exe hardlink list $path).Count -gt 1) {
-		Stop-Setup ($path + ' has another hard link: remove it, then run the setup again.')
+		$problems.Add($path + ' has another hard link: remove it.' + "`r`n" + '  del "' + $path + '"')
+		return $true
 	}
+	$inSecurity = $path -eq $security -or $path.StartsWith($security + '\', [System.StringComparison]::OrdinalIgnoreCase)
+	$reasons = @()
+	$fixes = @()
 	$acl = Get-Acl -LiteralPath $path
 	$owner = $acl.GetOwner($sidType).Value
 	if ($owner -ne $system -and $owner -ne $administrators) {
-		Stop-Setup ($path + ' is owned by ' + $acl.Owner + '. ' + $repair)
+		$reasons += 'is owned by ' + $acl.Owner
+		$fixes += 'takeown /F "' + $path + '" /A'
 	}
 	foreach ($rule in $acl.GetAccessRules($true, $true, $sidType)) {
 		$sid = $rule.IdentityReference.Value
@@ -59,15 +79,30 @@ function Test-Entry($path) {
 			try {
 				$account = $rule.IdentityReference.Translate([System.Security.Principal.NTAccount]).Value
 			} catch {}
-			Stop-Setup ($path + ' gives access to ' + $account + '. ' + $repair)
+			$reasons += 'gives access to ' + $account
+			if ($inSecurity -and -not $rule.IsInherited) {
+				$fixes += 'icacls "' + $path + '" /remove:g *' + $sid
+			}
 		}
 	}
+	if ($reasons.Count -gt 0) {
+		if ($inSecurity) {
+			# Never reset: until the setup protects security\, it inherits the read access of Users
+			$full = 'F'
+			if ($item.PSIsContainer) {
+				$full = '(OI)(CI)F'
+			}
+			$fixes += 'icacls "' + $path + '" /inheritance:r /grant:r *' + $system + ':' + $full + ' *' + $administrators + ':' + $full
+		} else {
+			$fixes += 'icacls "' + $path + '" /reset'
+		}
+		$problems.Add($path + ' ' + ($reasons -join ', ') + '.' + "`r`n" + '  ' + ($fixes -join ("`r`n" + '  ')))
+	}
+	return $true
 }
 
-# The links are refused before the recursion reaches them: it never walks through a link
 function Test-Tree($path) {
-	Test-Entry $path
-	if ((Get-Item -LiteralPath $path -Force).PSIsContainer) {
+	if ((Test-Entry $path) -and (Get-Item -LiteralPath $path -Force).PSIsContainer) {
 		foreach ($child in Get-ChildItem -LiteralPath $path -Force) {
 			Test-Tree $child.FullName
 		}
@@ -83,6 +118,7 @@ function Set-Access($path, $sddl) {
 # New-Item fails when the folder appeared meanwhile: the installation then fails, nothing is changed
 if (Get-Item -LiteralPath $root -Force -ErrorAction SilentlyContinue) {
 	Test-Tree $root
+	Assert-Safe
 } else {
 	New-Item -ItemType Directory -Path $root | Out-Null
 }
@@ -97,7 +133,8 @@ Set-Access $root 'D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)'
 if (-not (Get-Item -LiteralPath $security -Force -ErrorAction SilentlyContinue)) {
 	New-Item -ItemType Directory -Path $security | Out-Null
 }
-Test-Entry $security
+Test-Entry $security | Out-Null
+Assert-Safe
 Set-Access $security 'D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)'
 
 # The entries of security\ keep no access of their own: they inherit the folder's only
@@ -110,3 +147,4 @@ foreach ($entry in Get-ChildItem -LiteralPath $security -Force -Recurse) {
 
 # Entries created before the root was protected: none may be left
 Test-Tree $root
+Assert-Safe

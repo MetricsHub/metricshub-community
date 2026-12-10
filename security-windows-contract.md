@@ -62,22 +62,24 @@ A refused installation ends on the page "MetricsHub Setup Wizard ended premature
    msiexec /i metricshub-community-<version>.msi /l*v "%TEMP%\metricshub-install.log"
    ```
 
-2. Find the reason:
+2. Find the reason. The log lists every refused file or folder, each followed by the commands that put it right:
 
    ```
-   findstr /C:"is owned by" /C:"gives access to" /C:"is a link" /C:"has another hard link" "%TEMP%\metricshub-install.log"
+   findstr /C:"WixQuietExec:" "%TEMP%\metricshub-install.log"
    ```
 
-3. Put it right, from an elevated prompt:
-   - `... is owned by <account>` or `... gives access to <account>`: give everything to Administrators and reset the access:
+   ```
+   C:\ProgramData\MetricsHub\config\extra.yaml is owned by PC\alice.
+     takeown /F "C:\ProgramData\MetricsHub\config\extra.yaml" /A
+     icacls "C:\ProgramData\MetricsHub\config\extra.yaml" /reset
+   ```
 
-     ```
-     takeown /F "C:\ProgramData\MetricsHub" /R /A /D Y
-     icacls "C:\ProgramData\MetricsHub" /reset /T /Q
-     ```
+3. Read what is listed, then run its commands from an elevated prompt:
+   - `... is owned by <account>` or `... gives access to <account>`: that account could change the file. Check its content, or delete it, before giving it to Administrators with the commands listed.
+   - `... is a link`: `rmdir` removes a junction, not its target; `del` removes a symbolic link to a file.
+   - `... has another hard link`: `del` removes that name. The other links keep the content.
 
-   - `... is a link`: remove the link. `rmdir "<folder>"` removes a junction, not its target; `del "<file>"` removes a symbolic link to a file.
-   - `... has another hard link`: remove that file with `del "<file>"`. The other links keep the content.
+   **Do not reset the access of the whole `C:\ProgramData\MetricsHub` tree** (`icacls /reset /T`): until the next successful installation, Users could read the KeyStore. The commands listed never give more access than the file had: inside the security directory, they leave SYSTEM and Administrators only.
 
 4. Run the installation again.
 
