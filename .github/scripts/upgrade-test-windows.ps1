@@ -247,9 +247,9 @@ if ($result -ne 'INSTALL_FAILED exit=10 step=verify') {
 Write-Host '=== Scenario: same-version reinstall'
 $stagedMsi = Join-Path $staging $package.Name
 Copy-Item -Path $package.FullName -Destination $stagedMsi -Force
-# The ACL an older MSI left (Administrators only): the reinstall must replace it. /inheritance:r as the older MSI
-# did: a KeyStore the agent rewrote is protected without being auto-inherited, so a plain change inherits again
-& icacls $keyStore /inheritance:r /remove:g *S-1-5-18 | Out-Host
+# The ACL an older MSI left (Administrators only): the reinstall must replace it. The KeyStore inherits its access
+# from security\, so /inheritance:r alone would leave it none: Administrators is granted again
+& icacls $keyStore /inheritance:r /grant:r *S-1-5-32-544:F | Out-Host
 $olderAcl = Get-KeyStoreAclProblem
 
 $result = Invoke-Runner $stagedMsi $packageSha256 $serviceName 'MetricsHub' 'reinstall' 600

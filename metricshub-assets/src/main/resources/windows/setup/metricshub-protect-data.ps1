@@ -2,142 +2,268 @@
 #
 # Run by the MSI as SYSTEM, after the program files are copied and before the service starts. It enforces
 # security-windows-contract.md on C:\ProgramData\MetricsHub, which holds the configuration the agent runs as
-# SYSTEM and, in security\, the KeyStore, the agent identity and the address of MetricsHub Central:
-# - every file and folder below it is owned by SYSTEM or Administrators, is not a link and has no other hard
-#   link, and gives other accounts at most what Windows gives Users in ProgramData;
-# - then Users may only read it, and only SYSTEM and Administrators may open security\.
+# SYSTEM and, in security\, the KeyStore, the agent identity and the address of MetricsHub Central.
 #
-# It refuses, it never repairs: a file another account owns or may change fails the installation (exit code 1)
-# with a message that the installation log keeps: each refused entry and the commands that fix it. Taking such a
-# file over as SYSTEM could change another file through a hard link. The MSI runs this file through
-# Invoke-Expression, so that a Group Policy execution policy does not block it.
+# 1. It checks every file and folder: none is a link, has another hard link, or is owned or may be changed by an
+#    account that is not an administrator of this computer. Otherwise it fails the installation (exit code 1) and
+#    lists the refused entries in the installation log.
+# 2. It gives the tree its access: SYSTEM and Administrators change it, Users read it at most, and only SYSTEM and
+#    Administrators open security\. It gives to Administrators what an administrator's own account owned.
+#
+# It never takes over what another account created: through a hard link that would change another file, and a
+# program that already has the file open could still write to it. An administrator removes these entries.
+# The MSI runs this file through Invoke-Expression, so that a Group Policy execution policy does not block it.
 
 $ErrorActionPreference = 'Stop'
 
 $root = Join-Path $env:ProgramData 'MetricsHub'
 $security = Join-Path $root 'security'
-$sidType = (New-Object System.Security.Principal.SecurityIdentifier 'S-1-5-18').GetType()
+$sidType = [System.Security.Principal.SecurityIdentifier]
 $system = 'S-1-5-18'
 $administrators = 'S-1-5-32-544'
 $users = 'S-1-5-32-545'
-$creatorOwner = 'S-1-3-0'
+# CREATOR OWNER and OWNER RIGHTS stand for the owner, which is checked
+$ownerSids = @('S-1-3-0', 'S-1-3-4')
 # Read and execute: FILE_GENERIC_READ, FILE_GENERIC_EXECUTE, GENERIC_READ, GENERIC_EXECUTE
 $readRights = 0x1200A9 -bor 0x80000000 -bor 0x20000000
 # What ProgramData gives Users: read, and create files and folders (FILE_GENERIC_WRITE, GENERIC_WRITE)
 $createRights = $readRights -bor 0x120116 -bor 0x40000000
-$problems = New-Object System.Collections.Generic.List[string]
 
-function Stop-Setup($message) {
-	Write-Output $message
+# The groups Windows would put in the token of an account on this computer, nested and domain groups included:
+# an administrator's own account owns what it creates without elevation, and is trusted as Administrators is.
+# Without this type, only the direct members of Administrators are known
+try {
+	Add-Type -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+using System.Security.Principal;
+
+public static class MetricsHubAuthz {
+	[DllImport("authz.dll", SetLastError = true)]
+	static extern bool AuthzInitializeResourceManager(int flags, IntPtr callback, IntPtr compute, IntPtr free, string name, out IntPtr manager);
+
+	[DllImport("authz.dll", SetLastError = true)]
+	static extern bool AuthzInitializeContextFromSid(int flags, byte[] sid, IntPtr manager, IntPtr expiration, long identifier, IntPtr args, out IntPtr context);
+
+	[DllImport("authz.dll", SetLastError = true)]
+	static extern bool AuthzGetInformationFromContext(IntPtr context, int infoClass, int size, out int required, IntPtr buffer);
+
+	[DllImport("authz.dll")]
+	static extern bool AuthzFreeContext(IntPtr context);
+
+	[DllImport("authz.dll")]
+	static extern bool AuthzFreeResourceManager(IntPtr manager);
+
+	// AUTHZ_RM_FLAG_NO_AUDIT = 1, AuthzContextInfoGroupsSids = 2, SE_GROUP_ENABLED = 4
+	public static string[] Groups(string sid) {
+		SecurityIdentifier account = new SecurityIdentifier(sid);
+		byte[] binary = new byte[account.BinaryLength];
+		account.GetBinaryForm(binary, 0);
+		IntPtr manager;
+		if (!AuthzInitializeResourceManager(1, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, null, out manager)) {
+			throw new Win32Exception();
+		}
+		try {
+			IntPtr context;
+			if (!AuthzInitializeContextFromSid(0, binary, manager, IntPtr.Zero, 0, IntPtr.Zero, out context)) {
+				throw new Win32Exception();
+			}
+			try {
+				int size;
+				AuthzGetInformationFromContext(context, 2, 0, out size, IntPtr.Zero);
+				IntPtr buffer = Marshal.AllocHGlobal(size);
+				try {
+					if (!AuthzGetInformationFromContext(context, 2, size, out size, buffer)) {
+						throw new Win32Exception();
+					}
+					// TOKEN_GROUPS: a count, then SID_AND_ATTRIBUTES entries (a pointer and a DWORD, pointer-aligned)
+					List<string> groups = new List<string>();
+					int count = Marshal.ReadInt32(buffer);
+					for (int i = 0; i < count; i++) {
+						IntPtr entry = IntPtr.Add(buffer, IntPtr.Size + i * IntPtr.Size * 2);
+						if ((Marshal.ReadInt32(entry, IntPtr.Size) & 4) != 0) {
+							groups.Add(new SecurityIdentifier(Marshal.ReadIntPtr(entry)).Value);
+						}
+					}
+					return groups.ToArray();
+				} finally {
+					Marshal.FreeHGlobal(buffer);
+				}
+			} finally {
+				AuthzFreeContext(context);
+			}
+		} finally {
+			AuthzFreeResourceManager(manager);
+		}
+	}
+}
+'@
+} catch {}
+
+# The direct members of Administrators, by SID: Windows cannot always compute the groups of an account (an
+# Entra ID account, a domain that does not answer)
+$trusted = @{ $system = $true; $administrators = $true }
+try {
+	$group = (New-Object $sidType $administrators).Translate([System.Security.Principal.NTAccount]).Value.Split('\')[1]
+	foreach ($member in ([ADSI]"WinNT://./$group,group").Invoke('Members')) {
+		$binary = $member.GetType().InvokeMember('objectSid', 'GetProperty', $null, $member, $null)
+		$trusted[(New-Object $sidType ($binary, 0)).Value] = $true
+	}
+} catch {}
+
+# Is this account SYSTEM, Administrators, or an administrator of this computer? An account Windows cannot
+# resolve is not
+function Test-Trusted($sid) {
+	if (-not $trusted.ContainsKey($sid)) {
+		$trusted[$sid] = $false
+		try {
+			$trusted[$sid] = [MetricsHubAuthz]::Groups($sid) -contains $administrators
+		} catch {}
+	}
+	return $trusted[$sid]
+}
+
+function Get-Account($sid) {
+	try {
+		return (New-Object $sidType $sid).Translate([System.Security.Principal.NTAccount]).Value
+	} catch {
+		return $sid
+	}
+}
+
+# The installation log is the only output. It reads [x] and {x} as fields and keeps ASCII only: a name written
+# as it is could show as the name of another file
+function Write-Log($line) {
+	Write-Output (($line -replace '[^\x20-\x7E]', '#') -replace '[\[\]{}]', '[\$0]')
+}
+
+function Stop-Setup($lines) {
+	foreach ($line in $lines) {
+		Write-Log $line
+	}
 	exit 1
 }
 
-# Fails the installation when an entry was refused, with the commands that fix each one. Never one command for the
-# whole tree: resetting the access of security\ or of the KeyStore would let Users read them until the next setup
+$problems = New-Object System.Collections.Generic.List[string]
+# Entries an administrator's own account owns: given to Administrators once the tree is checked
+$personal = New-Object System.Collections.Generic.List[string]
+# Once the root is protected, nothing gives Users the right to create any more
+$strict = $false
+
+# Fails the installation when an entry was refused. It names no command: a command built from a name another
+# account chose is not safe to paste, and taking these entries over is not safe either
 function Assert-Safe {
 	if ($problems.Count -gt 0) {
-		Stop-Setup (@($problems) + 'As an administrator, run the commands above, then run the setup again.')
+		Stop-Setup (@($problems) + @(
+			'MetricsHub setup refused the entries above: an account that is not an administrator of this computer created them or can change them, and the agent, which runs as SYSTEM, would use them.',
+			'As an administrator, delete each of them. To keep a file, copy it to a new file, check the copy, delete the original, then rename the copy. Do not take ownership of the original: a program that has it open could still change it. Then run the setup again.',
+			'A # stands for a character this log cannot show.'
+		))
 	}
 }
 
-# Records why an entry is refused and the commands that fix it. Returns $false for a link: the walk never goes
-# through one
-function Test-Entry($path) {
-	$item = Get-Item -LiteralPath $path -Force
-	if ($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
-		$remove = 'del'
-		if ($item.PSIsContainer) {
-			$remove = 'rmdir'
-		}
-		$problems.Add($path + ' is a link: remove it.' + "`r`n" + '  ' + $remove + ' "' + $path + '"')
+# Records why an entry is refused. Returns $false when the walk must not go below it
+function Test-Entry($item) {
+	$path = $item.FullName
+	# Windows opens such a name as the name without its dot or space: another entry would be examined
+	if ($item.Name -match '[. ]$') {
+		$problems.Add($path + ' has a name that ends with a dot or a space.')
 		return $false
 	}
-	if (-not $item.PSIsContainer -and @(fsutil.exe hardlink list $path).Count -gt 1) {
-		$problems.Add($path + ' has another hard link: remove it.' + "`r`n" + '  del "' + $path + '"')
-		return $true
+	if ($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
+		$problems.Add($path + ' is a link.')
+		return $false
 	}
-	$inSecurity = $path -eq $security -or $path.StartsWith($security + '\', [System.StringComparison]::OrdinalIgnoreCase)
-	$reasons = @()
-	$fixes = @()
-	$acl = Get-Acl -LiteralPath $path
-	$owner = $acl.GetOwner($sidType).Value
-	if ($owner -ne $system -and $owner -ne $administrators) {
-		$reasons += 'is owned by ' + $acl.Owner
-		$fixes += 'takeown /F "' + $path + '" /A'
-	}
-	foreach ($rule in $acl.GetAccessRules($true, $true, $sidType)) {
-		$sid = $rule.IdentityReference.Value
-		if ($rule.AccessControlType -ne 'Allow' -or $sid -eq $system -or $sid -eq $administrators -or $sid -eq $creatorOwner) {
-			continue
-		}
-		$allowed = $readRights
-		if ($rule.IsInherited -and $sid -eq $users) {
-			$allowed = $createRights
-		}
-		if (($rule.FileSystemRights.value__ -band -bnot $allowed) -ne 0) {
-			$account = $sid
-			try {
-				$account = $rule.IdentityReference.Translate([System.Security.Principal.NTAccount]).Value
-			} catch {}
-			$reasons += 'gives access to ' + $account
-			if ($inSecurity -and -not $rule.IsInherited) {
-				$fixes += 'icacls "' + $path + '" /remove:g *' + $sid
+	try {
+		if (-not $item.PSIsContainer) {
+			$links = @(fsutil.exe hardlink list $path)
+			if ($LASTEXITCODE -ne 0 -or $links.Count -ne 1) {
+				$problems.Add($path + ' has another hard link, or its links cannot be listed.')
+				return $false
 			}
 		}
-	}
-	if ($reasons.Count -gt 0) {
-		if ($inSecurity) {
-			# Never reset: until the setup protects security\, it inherits the read access of Users
-			$full = 'F'
-			if ($item.PSIsContainer) {
-				$full = '(OI)(CI)F'
-			}
-			$fixes += 'icacls "' + $path + '" /inheritance:r /grant:r *' + $system + ':' + $full + ' *' + $administrators + ':' + $full
-		} else {
-			$fixes += 'icacls "' + $path + '" /reset'
+		$acl = Get-Acl -LiteralPath $path
+		$owner = $acl.GetOwner($sidType).Value
+		if (-not (Test-Trusted $owner)) {
+			$problems.Add($path + ' is owned by ' + (Get-Account $owner) + '.')
+		} elseif ($owner -ne $system -and $owner -ne $administrators) {
+			$personal.Add($path)
 		}
-		$problems.Add($path + ' ' + ($reasons -join ', ') + '.' + "`r`n" + '  ' + ($fixes -join ("`r`n" + '  ')))
+		foreach ($rule in $acl.GetAccessRules($true, $true, $sidType)) {
+			$sid = $rule.IdentityReference.Value
+			if ($rule.AccessControlType -ne 'Allow' -or $ownerSids -contains $sid -or (Test-Trusted $sid)) {
+				continue
+			}
+			$allowed = $readRights
+			if (-not $strict -and $rule.IsInherited -and $sid -eq $users) {
+				$allowed = $createRights
+			}
+			$problem = $path + ' can be changed by ' + (Get-Account $sid) + '.'
+			if (($rule.FileSystemRights.value__ -band -bnot $allowed) -ne 0 -and -not $problems.Contains($problem)) {
+				$problems.Add($problem)
+			}
+		}
+	} catch {
+		$problems.Add($path + ' cannot be examined: ' + $_.Exception.Message)
+		return $false
 	}
 	return $true
 }
 
-function Test-Tree($path) {
-	if ((Test-Entry $path) -and (Get-Item -LiteralPath $path -Force).PSIsContainer) {
-		foreach ($child in Get-ChildItem -LiteralPath $path -Force) {
-			Test-Tree $child.FullName
+# The entries come from the listing of their folder, with their real name and attributes, and a link is never
+# walked through
+function Test-Tree($item) {
+	if ((Test-Entry $item) -and $item.PSIsContainer) {
+		foreach ($child in Get-ChildItem -LiteralPath $item.FullName -Force) {
+			Test-Tree $child
 		}
 	}
 }
 
+# The access list only: the audit list of the folder is kept
 function Set-Access($path, $sddl) {
 	$access = New-Object System.Security.AccessControl.DirectorySecurity
-	$access.SetSecurityDescriptorSddlForm($sddl)
-	Set-Acl -LiteralPath $path -AclObject $access
+	$access.SetSecurityDescriptorSddlForm($sddl, 'Access')
+	[System.IO.Directory]::SetAccessControl($path, $access)
 }
 
-# New-Item fails when the folder appeared meanwhile: the installation then fails, nothing is changed
+# Users read the tree, as ProgramData lets them, unless an administrator closed the root to them
+$usersRead = '(A;OICI;0x1200a9;;;BU)'
 if (Get-Item -LiteralPath $root -Force -ErrorAction SilentlyContinue) {
-	Test-Tree $root
+	Test-Tree (Get-Item -LiteralPath $root -Force)
 	Assert-Safe
+	$open = @((Get-Acl -LiteralPath $root).GetAccessRules($true, $true, $sidType) | Where-Object {
+			$_.AccessControlType -eq 'Allow' -and @($users, 'S-1-5-11', 'S-1-1-0') -contains $_.IdentityReference.Value
+		})
+	if ($open.Count -eq 0) {
+		$usersRead = ''
+	}
 } else {
+	# New-Item fails when the folder appeared meanwhile: the installation then fails, nothing is changed
 	New-Item -ItemType Directory -Path $root | Out-Null
 }
 
-# Protected: nothing is inherited from ProgramData any more, Users may only read, below as well. From here on, other
-# accounts may create nothing below the root but through an entry's own grants, which Test-Tree refuses. The
-# propagation of this access does not walk through links
-Set-Access $root 'D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)'
+# Protected: nothing is inherited from ProgramData any more, below as well. From here on, other accounts may
+# create nothing below the root but through an entry's own grants, which Test-Tree refuses. The propagation of
+# this access does not walk through links
+Set-Access $root ('D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)' + $usersRead)
+$strict = $true
 
 # A security\ another account created before the root was protected is checked here, before its access changes;
 # once checked, no other account may replace it
 if (-not (Get-Item -LiteralPath $security -Force -ErrorAction SilentlyContinue)) {
 	New-Item -ItemType Directory -Path $security | Out-Null
 }
-Test-Entry $security | Out-Null
+Test-Entry (Get-Item -LiteralPath $security -Force) | Out-Null
 Assert-Safe
 Set-Access $security 'D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)'
 
-# The entries of security\ keep no access of their own: they inherit the folder's only
+# The entries of security\ keep no access of their own: they inherit the folder's only. They are checked first:
+# none is a link, so that the reset below changes nothing outside security\
+Test-Tree (Get-Item -LiteralPath $security -Force)
+Assert-Safe
 foreach ($entry in Get-ChildItem -LiteralPath $security -Force -Recurse) {
 	icacls.exe $entry.FullName /reset /Q | Out-Null
 	if ($LASTEXITCODE -ne 0) {
@@ -146,5 +272,15 @@ foreach ($entry in Get-ChildItem -LiteralPath $security -Force -Recurse) {
 }
 
 # Entries created before the root was protected: none may be left
-Test-Tree $root
+$personal.Clear()
+Test-Tree (Get-Item -LiteralPath $root -Force)
 Assert-Safe
+
+# What an administrator's own account owns goes to Administrators: its owner could change its access without
+# elevation. Each entry was just checked: it is no link, and no other account may replace it
+foreach ($path in $personal) {
+	icacls.exe $path /setowner ('*' + $administrators) /Q | Out-Null
+	if ($LASTEXITCODE -ne 0) {
+		Stop-Setup ('Cannot give ' + $path + ' to Administrators.')
+	}
+}

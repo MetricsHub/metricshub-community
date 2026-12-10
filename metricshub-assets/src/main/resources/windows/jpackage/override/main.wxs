@@ -85,18 +85,21 @@
 
     <!-- Protect C:\ProgramData\MetricsHub as security-windows-contract.md says, as SYSTEM, after the program files are
          copied and before the service starts. setup\metricshub-protect-data.ps1 fails the installation when a file or
-         folder there is a link, or when another account owns it or may change it; then it gives Users read access only,
-         and security\ to SYSTEM and Administrators only. Invoke-Expression: a Group Policy execution policy does not
+         folder there is a link, or when an account that is not an administrator owns it or may change it; then Users
+         read the tree at most, and security\ is for SYSTEM and Administrators only. WixQuietExec64: the 64-bit
+         PowerShell, not the redirected 32-bit one. Invoke-Expression: a Group Policy execution policy does not
          block it. The script path is the last argument, read from the command line and never parsed as PowerShell:
          an installation directory may hold an apostrophe or a $ ([\[] and [\]] are the MSI escapes of [ and ]).
          RemoveExistingProducts runs inside the transaction: a refused installation keeps the version installed -->
+    <CustomAction Id="SetReinstallMode" Property="REINSTALLMODE" Value="amus" />
     <CustomAction Id="ProtectData_Cmd" Property="ProtectData" Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -Command &quot;Invoke-Expression (Get-Content -Raw -LiteralPath ([\[]Environment[\]]::GetCommandLineArgs()[\[]-1[\]])) #&quot; &quot;[INSTALLDIR]setup\metricshub-protect-data.ps1&quot;" />
-    <CustomAction Id="ProtectData" BinaryKey="WixCA" DllEntry="WixQuietExec" Execute="deferred" Impersonate="no" Return="check"/>
+    <CustomAction Id="ProtectData" BinaryKey="WixCA" DllEntry="WixQuietExec64" Execute="deferred" Impersonate="no" Return="check"/>
 
     <!-- Create the KeyStore as SYSTEM, whoever runs the setup, in the protected security\ folder whose access it inherits.
-         metricshub-encrypt encrypts its argument, and creates the KeyStore when missing to do so -->
+         metricshub-encrypt encrypts its argument, and creates the KeyStore when missing to do so. WixSilentExec: the
+         encrypted value it prints must not reach the installation log, which Users may read -->
     <CustomAction Id="EncryptInit_Cmd" Property="EncryptInit" Value="&quot;[INSTALLDIR]metricshub-encrypt.exe&quot; init-key-store" />
-    <CustomAction Id="EncryptInit" BinaryKey="WixCA" DllEntry="WixQuietExec" Execute="deferred" Impersonate="no" Return="ignore"/>
+    <CustomAction Id="EncryptInit" BinaryKey="WixCA" DllEntry="WixSilentExec" Execute="deferred" Impersonate="no" Return="ignore"/>
 
     <?ifdef JpHelpURL ?>
       <CustomAction Id="JpSetARPHELPLINK" Property="ARPHELPLINK" Value="$(var.JpHelpURL)" />
@@ -144,6 +147,9 @@
       <Custom Action="JpDisallowDowngrade" After="JpFindRelatedProducts">JP_DOWNGRADABLE_FOUND</Custom>
       <?endif?>
       <RemoveExistingProducts After="InstallInitialize"/>
+      <!-- The files are costed while the previous version is still installed: without this, a file whose installed
+           version is higher (a downgrade, a runtime that steps back) is skipped, then removed with that version -->
+      <Custom Action="SetReinstallMode" Before="CostInitialize">JP_UPGRADABLE_FOUND OR JP_DOWNGRADABLE_FOUND</Custom>
       <Custom Action="JpFindRelatedProducts" After="FindRelatedProducts"/>
       <Custom Action="ProtectData_Cmd" Before="ProtectData">NOT REMOVE~="ALL"</Custom>
       <Custom Action="ProtectData" After="InstallFiles">NOT REMOVE~="ALL"</Custom>
