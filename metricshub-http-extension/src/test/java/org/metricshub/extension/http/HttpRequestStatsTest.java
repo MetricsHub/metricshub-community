@@ -34,8 +34,8 @@ import org.metricshub.engine.connector.model.common.ResultContent;
 import org.metricshub.engine.extension.HttpResult;
 import org.metricshub.engine.telemetry.RequestOutcome;
 import org.metricshub.engine.telemetry.TelemetryManager;
+import org.metricshub.extension.http.client.HttpResponse;
 import org.metricshub.extension.http.utils.HttpRequest;
-import org.metricshub.http.HttpResponse;
 import org.mockito.stubbing.Stubber;
 
 /**

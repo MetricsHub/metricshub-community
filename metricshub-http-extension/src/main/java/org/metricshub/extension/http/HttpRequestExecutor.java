@@ -49,12 +49,12 @@ import org.metricshub.engine.strategy.utils.RetryOperation;
 import org.metricshub.engine.telemetry.RequestOutcome;
 import org.metricshub.engine.telemetry.RequestStats;
 import org.metricshub.engine.telemetry.TelemetryManager;
+import org.metricshub.extension.http.client.HttpClient;
+import org.metricshub.extension.http.client.HttpResponse;
 import org.metricshub.extension.http.utils.Body;
 import org.metricshub.extension.http.utils.Header;
 import org.metricshub.extension.http.utils.HttpRequest;
 import org.metricshub.extension.http.utils.UrlHelper;
-import org.metricshub.http.HttpClient;
-import org.metricshub.http.HttpResponse;
 import org.slf4j.event.Level;
 
 /**
@@ -602,22 +602,7 @@ public class HttpRequestExecutor {
 		final String bodyContent,
 		final int timeout
 	) throws IOException {
-		return HttpClient.sendRequest(
-			url,
-			method,
-			null,
-			username,
-			password,
-			null,
-			0,
-			null,
-			null,
-			null,
-			headerContent,
-			bodyContent,
-			timeout,
-			null
-		);
+		return HttpClient.sendRequest(url, method, username, password, headerContent, bodyContent, timeout);
 	}
 
 	/**
