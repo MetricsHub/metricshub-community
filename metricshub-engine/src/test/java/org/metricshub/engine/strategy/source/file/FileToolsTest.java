@@ -4,6 +4,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -14,11 +19,13 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Optional;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.metricshub.engine.connector.model.common.DeviceKind;
 import org.metricshub.engine.tool.ToolDefinition;
 import org.metricshub.engine.tool.ToolTable;
 import org.metricshub.engine.tool.ToolText;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 
 class FileToolsTest {
 
@@ -47,9 +54,26 @@ class FileToolsTest {
 	}
 
 	@Test
-	void testFirstPath() {
-		assertEquals("/a/*.log", FileTools.firstPath(arguments(" /a/*.log , /b/*.log")));
-		assertEquals("", FileTools.firstPath(JsonNodeFactory.instance.objectNode()));
+	void testHostTypeOf() {
+		assertEquals(DeviceKind.LINUX, FileTools.hostTypeOf(arguments(" /a/*.log , C:\\b\\*.log")));
+		assertEquals(DeviceKind.WINDOWS, FileTools.hostTypeOf(arguments("C:\\logs\\*.log,/a")));
+		assertEquals(DeviceKind.WINDOWS, FileTools.hostTypeOf(arguments("C:/logs/app.log")));
+		assertEquals(DeviceKind.WINDOWS, FileTools.hostTypeOf(arguments("\\\\server\\share\\app.log")));
+		assertEquals(DeviceKind.LINUX, FileTools.hostTypeOf(JsonNodeFactory.instance.objectNode()));
+	}
+
+	@Test
+	void testWindowsPathsTakeForwardSlashes() throws IOException {
+		final FileTransport windows = mock(FileTransport.class);
+		when(windows.hostType()).thenReturn(DeviceKind.WINDOWS);
+		final byte[] content = "line\n".getBytes(StandardCharsets.UTF_8);
+		when(windows.read(eq("C:\\logs\\app.log"), anyLong(), anyInt())).thenReturn(
+			Optional.of(new ReadResult(content, content.length))
+		);
+		assertEquals(
+			new ToolText("line\n"),
+			FileTools.execute(FileTools.READ_FILE, windows, arguments("C:/logs/app.log"), "host")
+		);
 	}
 
 	@Test
@@ -72,10 +96,18 @@ class FileToolsTest {
 			new ToolText("third\n"),
 			run(FileTools.READ_FILE, arguments(file.toString()).put("maxSize", "8B").put("encoding", ""))
 		);
-		// The whole file, without limit
+		// An assistant reads at most 64 MB
+		assertThrows(
+			IllegalArgumentException.class,
+			() -> run(FileTools.READ_FILE, arguments(file.toString()).put("maxSize", "-1"))
+		);
+		assertThrows(
+			IllegalArgumentException.class,
+			() -> run(FileTools.READ_FILE, arguments(file.toString()).put("maxSize", "65MB"))
+		);
 		assertEquals(
 			new ToolText("first line\nsecond\nthird\n"),
-			run(FileTools.READ_FILE, arguments(file.toString()).put("maxSize", "-1"))
+			run(FileTools.READ_FILE, arguments(file.toString()).put("maxSize", "64MB"))
 		);
 	}
 
@@ -119,6 +151,12 @@ class FileToolsTest {
 			arguments(pattern).put("recursive", true).put("maxDepth", 2).put("modifiedSince", "1d")
 		);
 		assertEquals(3, recursive.rows().size());
+	}
+
+	@Test
+	void testListFilesRejectsNoPattern() {
+		assertThrows(IllegalArgumentException.class, () -> run(FileTools.LIST_FILES, arguments("")));
+		assertThrows(IllegalArgumentException.class, () -> run(FileTools.LIST_FILES, arguments(" , ")));
 	}
 
 	@Test

@@ -33,10 +33,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeoutException;
 import java.util.function.UnaryOperator;
 import lombok.extern.slf4j.Slf4j;
 import org.metricshub.engine.common.exception.InvalidConfigurationException;
-import org.metricshub.engine.common.helpers.FileHelper;
+import org.metricshub.engine.common.helpers.ThreadHelper;
 import org.metricshub.engine.configuration.IConfiguration;
 import org.metricshub.engine.connector.model.common.DeviceKind;
 import org.metricshub.engine.connector.model.identity.criterion.CommandLineCriterion;
@@ -489,26 +491,63 @@ public class OsCommandExtension implements IProtocolExtension, IFileTransportExt
 	public ToolResult executeTool(final String toolName, final IConfiguration configuration, final JsonNode arguments)
 		throws Exception {
 		if (FileTools.READ_FILE.equals(toolName) || FileTools.LIST_FILES.equals(toolName)) {
-			final SshConfiguration sshConfiguration = (SshConfiguration) configuration;
-			final String hostname = sshConfiguration.getHostname();
-			// A tool does not know the type of the host: a Windows path (C:\..., \\server\share) is one of a Windows
-			// OpenSSH server
-			final DeviceKind hostType = FileHelper.parsePathPattern(FileTools.firstPath(arguments), DeviceKind.WINDOWS)
-				== null ? DeviceKind.LINUX : DeviceKind.WINDOWS;
-			try (
-				SftpFileTransport transport = SftpFileTransport.open(
-					OsCommandRequestExecutor.createSshClientInstance(hostname),
-					sshConfiguration,
-					hostname,
-					hostType,
-					null
-				)
-			) {
-				return FileTools.execute(toolName, transport, arguments, hostname);
-			}
+			return executeFileTool(toolName, (SshConfiguration) configuration, arguments);
 		}
 		// runCommand takes the arguments of the query
 		return new ToolText(executeQuery(configuration, arguments));
+	}
+
+	/**
+	 * Runs a file tool through SFTP, within the timeout of the configuration: an SFTP request has no timeout of its own,
+	 * the call is interrupted when the timeout expires.
+	 *
+	 * @param toolName         {@link FileTools#READ_FILE} or {@link FileTools#LIST_FILES}
+	 * @param sshConfiguration The configuration of the host
+	 * @param arguments        The arguments of the tool
+	 * @return the text of the file, or the table of the files
+	 * @throws Exception When the host cannot be reached, the file cannot be read, or the timeout expires
+	 */
+	private ToolResult executeFileTool(
+		final String toolName,
+		final SshConfiguration sshConfiguration,
+		final JsonNode arguments
+	) throws Exception {
+		final String hostname = sshConfiguration.getHostname();
+		final long timeout = sshConfiguration.getTimeout() == null
+			? OsCommandConfiguration.DEFAULT_TIMEOUT
+			: sshConfiguration.getTimeout();
+		try {
+			return ThreadHelper.execute(() -> {
+				// A tool does not know the type of the host: its path tells it
+				try (FileTransport transport = openSftp(hostname, sshConfiguration, FileTools.hostTypeOf(arguments))) {
+					return FileTools.execute(toolName, transport, arguments, hostname);
+				}
+			}, timeout);
+		} catch (TimeoutException e) {
+			throw new TimeoutException("No answer from %s through SFTP within %d seconds.".formatted(hostname, timeout));
+		} catch (ExecutionException e) {
+			throw e.getCause() instanceof Exception cause ? cause : e;
+		}
+	}
+
+	/**
+	 * Opens the files of a host through SFTP, for a tool.
+	 *
+	 * @param hostname         The hostname
+	 * @param sshConfiguration The configuration of the host
+	 * @param hostType         The type of the host, which gives the syntax of its paths
+	 * @return the transport, to close
+	 * @throws IOException When the host cannot be reached or refuses the credentials
+	 */
+	FileTransport openSftp(final String hostname, final SshConfiguration sshConfiguration, final DeviceKind hostType)
+		throws IOException {
+		return SftpFileTransport.open(
+			OsCommandRequestExecutor.createSshClientInstance(hostname),
+			sshConfiguration,
+			hostname,
+			hostType,
+			null
+		);
 	}
 
 	@Override

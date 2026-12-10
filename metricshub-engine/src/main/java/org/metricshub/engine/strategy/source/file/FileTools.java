@@ -29,6 +29,7 @@ import java.io.IOException;
 import java.util.List;
 import org.metricshub.engine.common.helpers.FileHelper;
 import org.metricshub.engine.common.helpers.JsonHelper;
+import org.metricshub.engine.connector.model.common.DeviceKind;
 import org.metricshub.engine.connector.model.monitor.task.source.ListFilesSource;
 import org.metricshub.engine.connector.model.monitor.task.source.ReadFileSource;
 import org.metricshub.engine.connector.model.monitor.task.source.Source;
@@ -69,6 +70,12 @@ public final class FileTools {
 		"readOnly"
 	);
 
+	/**
+	 * The largest <code>maxSize</code> of a tool, which an assistant chooses: the agent holds the bytes, the characters
+	 * and the text of the file at once.
+	 */
+	public static final long MAX_SIZE = 64L * 1024 * 1024;
+
 	private static final String PATH = "path";
 	private static final ObjectMapper MAPPER = JsonHelper.buildObjectMapper();
 
@@ -107,8 +114,8 @@ public final class FileTools {
 				.parameter(
 					"maxSize",
 					ToolParameter.STRING,
-					"The maximum number of bytes read, from the end of the file, e.g. 500KB, 5MB or 1GB" +
-						" (a plain number is in megabytes). -1 reads the whole file",
+					"The maximum number of bytes read, from the end of the file, e.g. 500KB or 5MB, at most 64MB" +
+						" (a plain number is in megabytes)",
 					false,
 					"5MB"
 				)
@@ -154,15 +161,26 @@ public final class FileTools {
 	}
 
 	/**
-	 * The path of the file or the first path pattern of the arguments of a tool, which tells the type of the host
-	 * where it does not know it.
+	 * The type of the host of a file tool, where it is not known: a Windows host when the path of the file, or the
+	 * first path pattern, starts with a drive (<code>C:\</code>, <code>C:/</code>) or <code>\\server\share</code>, a
+	 * Linux or UNIX host otherwise.
 	 *
 	 * @param arguments The arguments of the tool
-	 * @return the path, empty when there is none
+	 * @return {@link DeviceKind#WINDOWS} or {@link DeviceKind#LINUX}
 	 */
-	public static String firstPath(final JsonNode arguments) {
+	public static DeviceKind hostTypeOf(final JsonNode arguments) {
 		final JsonNode path = arguments.get(PATH);
-		return path == null || path.isNull() ? "" : path.asText().split(",")[0].trim();
+		final String first = path == null || path.isNull() ? "" : path.asText().split(",")[0].trim();
+		return FileHelper.parsePathPattern(windowsPath(first), DeviceKind.WINDOWS) == null
+			? DeviceKind.LINUX
+			: DeviceKind.WINDOWS;
+	}
+
+	/**
+	 * A path of a Windows host with backslashes, as the sources take it: Windows takes forward slashes too.
+	 */
+	private static String windowsPath(final String path) {
+		return path.replace('/', '\\');
 	}
 
 	/**
@@ -175,7 +193,8 @@ public final class FileTools {
 	 * @return the text of the file, or the table of the files
 	 * @throws IOException              When an argument cannot be read, the host cannot be reached, or the file does
 	 *                                  not exist or cannot be read
-	 * @throws IllegalArgumentException When a path pattern is not absolute, or the tool is not a file tool
+	 * @throws IllegalArgumentException When there is no path pattern or one is not absolute, maxSize is larger than
+	 *                                  {@link #MAX_SIZE}, or the tool is not a file tool
 	 */
 	public static ToolResult execute(
 		final String toolName,
@@ -185,10 +204,23 @@ public final class FileTools {
 	) throws IOException {
 		return switch (toolName) {
 			case READ_FILE ->
-				readFile(source(arguments, READ_FILE, ReadFileSource.class, PATH, "encoding", "maxSize"), transport, hostname);
+				readFile(
+					source(arguments, transport.hostType(), READ_FILE, ReadFileSource.class, PATH, "encoding", "maxSize"),
+					transport,
+					hostname
+				);
 			case LIST_FILES ->
 				listFiles(
-					source(arguments, LIST_FILES, ListFilesSource.class, PATH, "recursive", "maxDepth", "modifiedSince"),
+					source(
+						arguments,
+						transport.hostType(),
+						LIST_FILES,
+						ListFilesSource.class,
+						PATH,
+						"recursive",
+						"maxDepth",
+						"modifiedSince"
+					),
 					transport,
 					hostname
 				);
@@ -199,9 +231,11 @@ public final class FileTools {
 	/**
 	 * The source of a tool, read from its arguments as from a connector, so that its parameters take the same values
 	 * (<code>2d</code>, <code>5MB</code>, comma-separated patterns). A blank argument is left out: the default applies.
+	 * The paths of a Windows host take backslashes.
 	 */
 	private static <T extends Source> T source(
 		final JsonNode arguments,
+		final DeviceKind hostType,
 		final String type,
 		final Class<T> sourceClass,
 		final String... parameters
@@ -209,7 +243,12 @@ public final class FileTools {
 		final ObjectNode node = MAPPER.createObjectNode().put("type", type);
 		for (final String parameter : parameters) {
 			final JsonNode value = arguments.get(parameter);
-			if (value != null && !value.isNull() && !value.asText().isBlank()) {
+			if (value == null || value.isNull() || value.asText().isBlank()) {
+				continue;
+			}
+			if (PATH.equals(parameter) && DeviceKind.WINDOWS.equals(hostType)) {
+				node.put(parameter, windowsPath(value.asText()));
+			} else {
 				node.set(parameter, value);
 			}
 		}
@@ -217,10 +256,14 @@ public final class FileTools {
 	}
 
 	/**
-	 * Reads a file. An empty text is an empty file: a file that does not exist is an error.
+	 * Reads a file, at most {@link #MAX_SIZE} bytes. An empty text is an empty file: a file that does not exist is an
+	 * error.
 	 */
 	private static ToolResult readFile(final ReadFileSource source, final FileTransport transport, final String hostname)
 		throws IOException {
+		if (source.getMaxSize() < 0 || source.getMaxSize() > MAX_SIZE) {
+			throw new IllegalArgumentException("maxSize must be at most 64MB.");
+		}
 		final String text = check(FileSourceRunner.readFile(source, transport, transport.hostType(), null, 0, hostname))
 			.getText();
 		if (text.isEmpty() && transport.read(source.getPath(), 0, 1).isEmpty()) {
@@ -230,13 +273,16 @@ public final class FileTools {
 	}
 
 	/**
-	 * Lists files. A pattern that the source would skip is an error.
+	 * Lists files. No pattern, or a pattern that the source would skip, is an error.
 	 */
 	private static ToolResult listFiles(
 		final ListFilesSource source,
 		final FileTransport transport,
 		final String hostname
 	) throws IOException {
+		if (source.getPath().isEmpty()) {
+			throw new IllegalArgumentException("No path pattern.");
+		}
 		for (final String path : source.getPath()) {
 			if (FileHelper.parsePathPattern(path, transport.hostType()) == null) {
 				throw new IllegalArgumentException("Not an absolute path pattern: " + path);
