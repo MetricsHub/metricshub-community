@@ -1,7 +1,6 @@
 package org.metricshub.extension.http.client;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
@@ -30,21 +29,9 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Authentication against a local server: a refused password is sent once per request, a request only uses the
- * credentials it was given, and redirects, proxies and Digest keep working.
- * <p>
- * Surefire runs these tests against the classes directory, which holds the Java 8 variant of
- * {@link ThreadSafeNoCacheAuthenticator}. Failsafe runs them again against the multi-release jar, which gives the
- * Java 21+ variant on Java 21 and later.
- * </p>
+ * credentials it was given, and redirects and Digest keep working.
  */
 class HttpClientAuthenticationTest {
-
-	/**
-	 * Whether the Java 21+ variant of the authenticator is loaded, from META-INF/versions/21 of the jar
-	 */
-	private static final boolean JAVA21_VARIANT = ThreadSafeNoCacheAuthenticator.class.getResource(
-		"ThreadSafeNoCacheAuthenticator.class"
-	).toString().contains("META-INF/versions/21");
 
 	private static final String BASIC_REALM = "probe";
 	private static final String DIGEST_REALM = "digest";
@@ -61,12 +48,10 @@ class HttpClientAuthenticationTest {
 
 	private static volatile boolean digestStale;
 	private static volatile boolean digestStaleSent;
-	private static volatile boolean loopVisited;
 
 	private static HttpServer server;
 	private static HttpServer otherServer;
 	private static String baseUrl;
-	private static int port;
 
 	@BeforeAll
 	static void startServers() throws IOException {
@@ -83,8 +68,7 @@ class HttpClientAuthenticationTest {
 		server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
 		server.createContext("/", HttpClientAuthenticationTest::handle);
 		server.start();
-		port = server.getAddress().getPort();
-		baseUrl = "http://127.0.0.1:" + port;
+		baseUrl = "http://127.0.0.1:" + server.getAddress().getPort();
 	}
 
 	@AfterAll
@@ -101,11 +85,10 @@ class HttpClientAuthenticationTest {
 		ACCEPTED.clear();
 		digestStale = false;
 		digestStaleSent = false;
-		loopVisited = false;
 	}
 
 	/**
-	 * Handles a request of the main server, according to its path, or as a proxy for an absolute URI
+	 * Handles a request of the main server, according to its path
 	 *
 	 * @param exchange The HTTP exchange
 	 * @throws IOException when the response cannot be sent
@@ -114,29 +97,7 @@ class HttpClientAuthenticationTest {
 		REQUESTS.incrementAndGet();
 		final String path = exchange.getRequestURI().getPath();
 		final String authorization = exchange.getRequestHeaders().getFirst("Authorization");
-		if (exchange.getRequestURI().isAbsolute()) {
-			// Acting as a proxy: the proxy credentials first, then the server credentials
-			final String proxyAuthorization = exchange.getRequestHeaders().getFirst("Proxy-Authorization");
-			if (!basic("proxy-user", "proxy-pass").equals(proxyAuthorization)) {
-				if (proxyAuthorization != null) {
-					REFUSED.incrementAndGet();
-				}
-				exchange.getResponseHeaders().add("Proxy-Authenticate", "Basic realm=\"proxy\"");
-				send(exchange, 407);
-			} else if (path.equals("/loop") && !loopVisited) {
-				// No server authentication: /loop redirects to /loop/back, which redirects back to /loop
-				loopVisited = true;
-				exchange.getResponseHeaders().add("Location", "/loop/back");
-				send(exchange, 302);
-			} else if (path.equals("/loop/back")) {
-				exchange.getResponseHeaders().add("Location", "/loop");
-				send(exchange, 302);
-			} else if (path.equals("/loop")) {
-				send(exchange, 200);
-			} else {
-				basicAuth(exchange, authorization, 200);
-			}
-		} else if (path.startsWith("/basic/")) {
+		if (path.startsWith("/basic/")) {
 			basicAuth(exchange, authorization, 200);
 		} else if (path.equals("/redirect-same")) {
 			if (basicAuth(exchange, authorization, 302)) {
@@ -276,41 +237,20 @@ class HttpClientAuthenticationTest {
 	}
 
 	private static HttpResponse get(String url, String username, String password) throws IOException {
-		return request(url, username, password, null, null);
+		return request(url, username, password, null);
 	}
 
-	private static HttpResponse request(
-		String url,
-		String username,
-		String password,
-		String proxyPassword,
-		Map<String, String> headers
-	) throws IOException {
-		final boolean proxy = proxyPassword != null;
+	private static HttpResponse request(String url, String username, String password, Map<String, String> headers)
+		throws IOException {
 		return HttpClient.sendRequest(
 			url,
 			"GET",
-			null,
 			username,
 			password == null ? null : password.toCharArray(),
-			proxy ? "127.0.0.1" : null,
-			proxy ? port : 0,
-			proxy ? "proxy-user" : null,
-			proxy ? proxyPassword.toCharArray() : null,
-			null,
 			headers,
 			null,
-			10,
-			null
+			10
 		);
-	}
-
-	@Test
-	void testVariantExpectedByTheBuild() {
-		// Failsafe sets this property when it runs these tests on Java 21+ against the jar
-		if (Boolean.getBoolean("simplehttp.expectJava21Variant")) {
-			assertTrue(JAVA21_VARIANT, "The Java 21+ variant of the authenticator must be loaded from the jar");
-		}
 	}
 
 	@Test
@@ -331,9 +271,8 @@ class HttpClientAuthenticationTest {
 
 		REQUESTS.set(0);
 		assertEquals(200, get(baseUrl + "/basic/x", "right-user", "right").getStatusCode());
-		// The Java 21+ variant reuses the credentials that worked for the same host and username;
-		// the Java 8 variant disables the authentication cache of the JDK
-		assertEquals(JAVA21_VARIANT ? 1 : 2, REQUESTS.get());
+		// The credentials that worked for the same host and username are reused
+		assertEquals(1, REQUESTS.get());
 		assertEquals(0, REFUSED.get());
 	}
 
@@ -371,10 +310,9 @@ class HttpClientAuthenticationTest {
 		ACCOUNTS.put("rotation-user", "new-pass");
 		resetCounters();
 		assertEquals(401, get(baseUrl + "/basic/x", "rotation-user", "old-pass").getStatusCode());
-		// The Java 8 variant caches nothing between requests: 1 refused login.
-		// With the Java 21+ variant, the JDK sends the password cached by the previous request twice before it drops
+		// The JDK sends the password cached by the previous request twice before it drops
 		// it and asks the authenticator, which hands it out once: 3 refused logins, on the first request only.
-		assertEquals(JAVA21_VARIANT ? 3 : 1, REFUSED.get(), "Refused logins on the first request after the rotation");
+		assertEquals(3, REFUSED.get(), "Refused logins on the first request after the rotation");
 
 		resetCounters();
 		assertEquals(401, get(baseUrl + "/basic/x", "rotation-user", "old-pass").getStatusCode());
@@ -399,31 +337,6 @@ class HttpClientAuthenticationTest {
 	void testRedirectToAnotherHost() throws IOException {
 		assertEquals(401, get(baseUrl + "/redirect-other", "other-user", "right").getStatusCode());
 		assertEquals(1, CREDENTIALS_TO_OTHER_HOST.get(), "A refused password must be sent once to the other host too");
-	}
-
-	@Test
-	void testProxyThenServer() throws IOException {
-		ACCOUNTS.put("proxied-user", "right");
-
-		assertEquals(200, request("http://example.invalid/x", "proxied-user", "right", "proxy-pass", null).getStatusCode());
-		assertEquals(List.of("proxied-user"), ACCEPTED);
-		assertEquals(0, REFUSED.get());
-	}
-
-	@Test
-	void testWrongProxyPassword() throws IOException {
-		ACCOUNTS.put("proxied-user-2", "right");
-
-		assertEquals(407, request("http://example.invalid/x", "proxied-user-2", "right", "wrong", null).getStatusCode());
-		// The Java 8 variant hands the proxy credentials out at each ask, as nothing is cached:
-		// the JDK resends a refused proxy password until its retry limit
-		assertEquals(JAVA21_VARIANT ? 1 : 19, REFUSED.get());
-	}
-
-	@Test
-	void testProxiedRedirectBackToTheSameUrl() throws IOException {
-		assertEquals(200, request("http://example.invalid/loop", null, null, "proxy-pass", null).getStatusCode());
-		assertEquals(0, REFUSED.get());
 	}
 
 	@Test
@@ -464,7 +377,7 @@ class HttpClientAuthenticationTest {
 		final Map<String, String> headers = new HashMap<>();
 		headers.put("Authorization", "Bearer bad");
 
-		assertEquals(401, request(baseUrl + "/token", "token-user", "any", null, headers).getStatusCode());
+		assertEquals(401, request(baseUrl + "/token", "token-user", "any", headers).getStatusCode());
 		assertEquals(2, REFUSED.get(), "The token, then the Basic credentials once");
 	}
 
@@ -552,35 +465,21 @@ class HttpClientAuthenticationTest {
 			"sendRequest",
 			String.class,
 			String.class,
-			String[].class,
 			String.class,
 			char[].class,
-			String.class,
-			int.class,
-			String.class,
-			char[].class,
-			String.class,
 			Map.class,
 			String.class,
-			int.class,
-			String.class
+			int.class
 		)
 			.invoke(
 				null,
 				baseUrl + "/basic/copies",
 				"GET",
-				null,
 				username,
 				password == null ? null : password.toCharArray(),
 				null,
-				0,
 				null,
-				null,
-				null,
-				null,
-				null,
-				10,
-				null
+				10
 			);
 		return (int) response.getClass().getMethod("getStatusCode").invoke(response);
 	}

@@ -22,22 +22,15 @@ package org.metricshub.extension.http.client;
  */
 
 import java.io.ByteArrayOutputStream;
-import java.io.File;
-import java.io.FileNotFoundException;
-import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
-import java.net.InetSocketAddress;
-import java.net.MalformedURLException;
-import java.net.Proxy;
 import java.net.URL;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyManagementException;
 import java.security.NoSuchAlgorithmException;
-import java.util.Arrays;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -62,7 +55,7 @@ public class HttpClient {
 	}
 
 	/**
-	 * The default User-Agent to use if the <code>userAgent</code> value is not provided to the HttpClient.
+	 * The User-Agent of the requests
 	 */
 	public static final String DEFAULT_USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/51.0.2704.79 Safari/537.36 Edge/14.14393 org.metricshub.http";
 	private static final int MAX_CONTENT_LENGTH = 50 * 1024 * 1024; // 50 MB max
@@ -96,11 +89,6 @@ public class HttpClient {
 	 */
 	private static final SSLSocketFactory BASE_SOCKET_FACTORY;
 
-	/**
-	 * The default SSL protocols available in this JRE
-	 */
-	private static final String[] DEFAULT_SSL_PROTOCOLS;
-
 	static {
 		SSLContext sc = null;
 		try {
@@ -108,7 +96,6 @@ public class HttpClient {
 			sc.init(null, LOUSY_TRUST_MANAGER, new java.security.SecureRandom());
 		} catch (NoSuchAlgorithmException | KeyManagementException e) {}
 		BASE_SOCKET_FACTORY = sc.getSocketFactory();
-		DEFAULT_SSL_PROTOCOLS = sc.getDefaultSSLParameters().getProtocols();
 	}
 
 	/**
@@ -137,101 +124,34 @@ public class HttpClient {
 	}
 
 	/**
+	 * Sends an HTTP request and reads its response as a text.
+	 *
 	 * @param url The URL to be requested (e.g. https://w3.test.org/site/list.jsp)
 	 * @param method GET|POST|PUT|DELETE or whatever HTTP verb is supported
-	 * @param specifiedSslProtocolArray Array of string of the SSL protocols to use (e.g.: "SSLv3", "TLSv1", etc.)
 	 * @param username Username to access the specified URL
 	 * @param password Password associated to username
-	 * @param proxyServer Host name of IP address of the proxy. Leave empty or null if no proxy is required.
-	 * @param proxyPort Port of the proxy (e.g. 3128)
-	 * @param proxyUsername Username to connect to the proxy (if any)
-	 * @param proxyPassword Password associated to the proxy username
-	 * @param userAgent String of the user agent to specify in the request (if null, will use a default one)
 	 * @param addHeaderMap Additional headers to be added to the HTTP request (pairs of key and value)
 	 * @param body Body of the HTTP request to be sent
 	 * @param timeout Timeout in seconds before the operation is canceled
-	 * @param downloadToPath A path where to download the content of the HTTP response to
 	 * @return an HttpResponse, which itself contains the HTTP status code, the headers and the body of the response
-	 * @throws MalformedURLException when the specified URL is invalid
-	 * @throws IOException when anything wrong happens during the connection and while downloading information from the Web server
-	 * @throws FileNotFoundException when the specified downloadToPath is not correct (not a file, not accessible, etc.)
+	 * @throws IOException when the URL is invalid or anything wrong happens during the connection and while reading the response
 	 */
 	public static HttpResponse sendRequest(
 		String url,
 		String method,
-		String[] specifiedSslProtocolArray,
 		String username,
 		char[] password,
-		String proxyServer,
-		int proxyPort,
-		String proxyUsername,
-		char[] proxyPassword,
-		String userAgent,
 		Map<String, String> addHeaderMap,
 		String body,
-		int timeout,
-		String downloadToPath
+		int timeout
 	) throws IOException {
-		// Connect through a proxy?
-		boolean useProxy = proxyServer != null && !proxyServer.isEmpty();
+		final HttpURLConnection httpURL = (HttpURLConnection) new URL(url).openConnection();
 
-		// Connect directly (no proxy)
-		HttpURLConnection httpURL;
-		if (!useProxy) {
-			httpURL = (HttpURLConnection) new URL(url).openConnection();
-		} else {
-			Proxy proxy = new Proxy(Proxy.Type.HTTP, new InetSocketAddress(proxyServer, proxyPort));
-			httpURL = (HttpURLConnection) new URL(url).openConnection(proxy);
-		}
-
-		// Download to a file?
-		// Perform some verifications on the specified downloadToPath
-		File downloadToFile = null;
-		if (downloadToPath != null && !downloadToPath.isEmpty()) {
-			// So, the user specified a file path to download to
-			downloadToFile = new File(downloadToPath);
-
-			// Check whether the user specified a path whose path doesn't exist
-			File parentDirectory = downloadToFile.getParentFile();
-			if (parentDirectory != null && !parentDirectory.exists()) {
-				// So, the parent directory of the specified filed path does not exist
-				try {
-					// We therefore need to create the directory (and maybe the grand-parent directories, and so on...)
-					parentDirectory.mkdirs();
-				} catch (SecurityException e) {
-					throw new IOException("Couldn't create the necessary directories for " + downloadToPath);
-				}
-			}
-		}
-
-		/////////////////////////////////////////
-		//      H T T P S   C a s e            //
-		/////////////////////////////////////////
-
-		// For HTTPS connections, we need to setup more things
-		if (httpURL instanceof HttpsURLConnection) {
-			// In order to accept to connect to all invalid HTTPS servers, we need to setup
-			// our own lousy -- very untight -- verifiers
-			((HttpsURLConnection) httpURL).setHostnameVerifier(LOUSY_HOSTNAME_VERIFIER);
-
-			// If no protocols were specified (as normal), use the default ones
-			if (specifiedSslProtocolArray == null || specifiedSslProtocolArray.length == 0) {
-				// So, simply use the base socket factory
-				((HttpsURLConnection) httpURL).setSSLSocketFactory(BASE_SOCKET_FACTORY);
-			} else {
-				// Clean-up the list of specified protocols (remove non supported ones, incl. SSLv2Hello)
-				String[] protocolsToEnable = Arrays.stream(specifiedSslProtocolArray)
-					.filter(p -> p != null && !"SSLv2Hello".equalsIgnoreCase(p))
-					.filter(p -> Arrays.stream(DEFAULT_SSL_PROTOCOLS).anyMatch(d -> d.equalsIgnoreCase(p)))
-					.toArray(String[]::new);
-
-				// Create a new SSL socket factory with these settings
-				SSLSocketFactory overridenSocketFactory = new ProtocolOverridingSSLSocketFactory(
-					BASE_SOCKET_FACTORY,
-					protocolsToEnable
-				);
-				((HttpsURLConnection) httpURL).setSSLSocketFactory(overridenSocketFactory);
-			}
+		// In order to accept to connect to all invalid HTTPS servers, we need to setup
+		// our own lousy -- very untight -- verifiers
+		if (httpURL instanceof HttpsURLConnection httpsURL) {
+			httpsURL.setHostnameVerifier(LOUSY_HOSTNAME_VERIFIER);
+			httpsURL.setSSLSocketFactory(BASE_SOCKET_FACTORY);
 		}
 
 		// Setup the HTTP connection
@@ -245,10 +165,7 @@ public class HttpClient {
 		httpURL.setInstanceFollowRedirects(true);
 
 		// User agent
-		if (userAgent == null || userAgent.isEmpty()) {
-			userAgent = DEFAULT_USER_AGENT;
-		}
-		httpURL.addRequestProperty("User-Agent", userAgent);
+		httpURL.addRequestProperty("User-Agent", DEFAULT_USER_AGENT);
 
 		// Add the additional specified headers
 		if (addHeaderMap != null) {
@@ -260,7 +177,7 @@ public class HttpClient {
 		}
 
 		// Authentication
-		ThreadSafeNoCacheAuthenticator.install(httpURL, username, password, proxyUsername, proxyPassword);
+		ThreadSafeNoCacheAuthenticator.install(httpURL, username, password);
 
 		// Go!
 		try {
@@ -283,41 +200,6 @@ public class HttpClient {
 			// Read the response headers
 			httpURL.getHeaderFields()
 				.forEach((header, valueList) -> valueList.forEach(value -> response.appendHeader(header, value)));
-
-			// Do we have a file path to write to?
-			if (downloadToFile != null) {
-				// If the specified downloadToPath is a directory, we will have to make up a file name
-				// by retrieving the name of the resource that we're downloading, basically
-				// We can do this only at the very last second because the user may have specified a
-				// URL which doesn't not specify a file (like .../download.php?file=Avatar1080p.mkv)
-				// which will be then redirected to the real URL (..../A09230E9FB58A0459284/Avatar1080p.mkv)
-				// So, only now we can retrieve the URL of the httpURL connection, which should be the
-				// latest one that we've queried after we've been redirected
-				if (downloadToFile.isDirectory()) {
-					String tempFilename = httpURL.getURL().getPath();
-					String filename = tempFilename.substring(tempFilename.lastIndexOf('/'));
-					downloadToPath = new File(downloadToFile, filename).getPath();
-				}
-
-				// Download the content directly to the file
-				try (
-					FileOutputStream fileStream = new FileOutputStream(downloadToPath);
-					InputStream httpStream = getDecodedStream(httpURL)
-				) {
-					byte[] tempBuf = new byte[BUFFER_SIZE];
-					int readBytes;
-					while ((readBytes = httpStream.read(tempBuf)) != -1) {
-						fileStream.write(tempBuf, 0, readBytes);
-					}
-				}
-
-				// As we have successfully created the file, we will put in the returned "body" of the
-				// HTTP response the path to the file that we just created, so that the client can reference it
-				response.appendBody(downloadToPath);
-
-				// Return
-				return response;
-			}
 
 			// Read the content (expecting a text string, as it's going to be returned as a String, and not a byte[])
 

@@ -80,22 +80,7 @@ class HttpClientTest {
 	}
 
 	private static HttpResponse get(String path) throws IOException {
-		return HttpClient.sendRequest(
-			baseUrl + path,
-			"GET",
-			null,
-			null,
-			null,
-			null,
-			0,
-			null,
-			null,
-			null,
-			null,
-			null,
-			10,
-			null
-		);
+		return HttpClient.sendRequest(baseUrl + path, "GET", null, null, null, null, 10);
 	}
 
 	@Test
