@@ -551,7 +551,7 @@
 					<archive>
 						<manifestEntries>
 							<Add-Exports>java.xml/com.sun.org.apache.xerces.internal.parsers</Add-Exports>
-							<Add-Opens>java.base/java.lang java.base/java.util java.base/sun.net.www.protocol.http java.base/sun.security.ssl</Add-Opens>
+							<Add-Opens>java.base/java.lang java.base/java.util java.base/sun.security.ssl</Add-Opens>
 						</manifestEntries>
 					</archive>
 				</configuration>
