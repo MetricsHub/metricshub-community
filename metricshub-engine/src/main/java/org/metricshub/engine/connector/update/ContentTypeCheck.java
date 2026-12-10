@@ -247,10 +247,11 @@ public class ContentTypeCheck {
 		if (connector.getTools() != null) {
 			connector.getTools().forEach(this::checkTool);
 		}
-		// What the engine reads at run time, e.g. to type the empty result of a copy
+		// What the engine reads at run time, e.g. to type the empty result of a copy: what one entry of the copy
+		// produces, the result type (Source#getResultContentType) adds the concatenation and the computes of an entry
 		sources.values().forEach(source -> {
 			if (source instanceof CopySource copy) {
-				copy.setOutputContentType(startType(copy));
+				copy.setOutputContentType(entryType(copy));
 			}
 		});
 	}
@@ -309,7 +310,9 @@ public class ContentTypeCheck {
 			checkInterpolated(key, "", copy, copy::update);
 		}
 
-		checkComputes(source);
+		// The computes of each entry read what the source produces for one entry
+		checkComputes(key, "executeForEachEntryOf ", source.getEntryComputes(), entryType(source));
+		checkComputes(key, "", source.getComputes() == null ? List.of() : source.getComputes(), startType(source));
 
 		// The key columns key the table that the computes end in
 		if (source.getKeyColumns() != null && !source.getKeyColumns().isEmpty() && typeOf(source) == ContentType.TEXT) {
@@ -319,14 +322,22 @@ public class ContentTypeCheck {
 
 	/**
 	 * The chain as written: each compute's input against what flows into it.
+	 *
+	 * @param key      The key of the source
+	 * @param prefix   Where the chain is in the source, for the findings: empty for the computes of the source
+	 * @param computes The computes of the chain
+	 * @param start    What flows into the first compute
 	 */
-	private void checkComputes(final Source source) {
-		final String key = source.getKey();
-		final List<Compute> computes = source.getComputes() == null ? List.of() : source.getComputes();
-		ContentType current = startType(source);
+	private void checkComputes(
+		final String key,
+		final String prefix,
+		final List<Compute> computes,
+		final ContentType start
+	) {
+		ContentType current = start;
 		for (int index = 0; index < computes.size(); index++) {
 			final Compute compute = computes.get(index);
-			final String where = compute.getType() + " #" + index;
+			final String where = prefix + compute.getType() + " #" + index;
 			// An awk reads whatever it gets: no input type
 			final ContentType input = compute.getInputContentType();
 			if (compute instanceof TextOrColumnCompute textOrColumn) {
@@ -649,13 +660,25 @@ public class ContentTypeCheck {
 
 	/**
 	 * What the source produces before its computes run: text when it runs for each entry of another source and
-	 * concatenates the results as text, what the chain of its origin ends in for a copy (a table when the origin
-	 * cannot be resolved or the copies make a cycle), its output type otherwise.
+	 * concatenates the results as text, what it produces for one entry otherwise (see {@link #entryType}), through the
+	 * computes of an entry.
 	 */
 	private ContentType startType(final Source source) {
 		if (source.isExecuteForEachEntryOf() && source.getEntryConcatMethod() != EntryConcatMethod.LIST) {
 			return ContentType.TEXT;
 		}
+		ContentType type = entryType(source);
+		for (final Compute compute : source.getEntryComputes()) {
+			type = compute.getOutputContentType(type);
+		}
+		return type;
+	}
+
+	/**
+	 * What the source produces for one entry, before any compute: what the chain of its origin ends in for a copy (a
+	 * table when the origin cannot be resolved or the copies make a cycle), its output type otherwise.
+	 */
+	private ContentType entryType(final Source source) {
 		if (source instanceof CopySource copy) {
 			final Source origin = copy.getFrom() == null ? null : resolve(copy.getFrom());
 			if (origin == null || !copying.add(copy)) {

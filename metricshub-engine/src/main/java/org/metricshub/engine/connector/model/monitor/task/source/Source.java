@@ -28,6 +28,7 @@ import static org.metricshub.engine.common.helpers.MetricsHubConstants.NEW_LINE;
 import static org.metricshub.engine.common.helpers.StringHelper.addNonNull;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonSetter;
 import com.fasterxml.jackson.annotation.JsonSubTypes;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
@@ -123,6 +124,8 @@ public abstract class Source implements Serializable {
 	/**
 	 * Configuration for executing an operation for each entry of the source.
 	 */
+	// Serialized whole, its computes included: the references of a source are found in its serialized form
+	@JsonProperty("executeForEachEntryOf")
 	protected ExecuteForEachEntryOf executeForEachEntryOf;
 
 	/**
@@ -205,15 +208,37 @@ public abstract class Source implements Serializable {
 
 	/**
 	 * The content type of the result of this source, before its computes run: text for a source run for each entry
-	 * of another and concatenated as JSON or custom text, {@link #getOutputContentType()} otherwise.
+	 * of another and concatenated as JSON or custom text, what the computes of an entry end in for one concatenated
+	 * as a list, {@link #getOutputContentType()} otherwise.
 	 *
 	 * @return the result content type
 	 */
 	@JsonIgnore
 	public ContentType getResultContentType() {
-		return isExecuteForEachEntryOf() && getEntryConcatMethod() != EntryConcatMethod.LIST
-			? ContentType.TEXT
-			: getOutputContentType();
+		if (!isExecuteForEachEntryOf()) {
+			return getOutputContentType();
+		}
+		if (getEntryConcatMethod() != EntryConcatMethod.LIST) {
+			return ContentType.TEXT;
+		}
+		ContentType type = getOutputContentType();
+		for (final Compute compute : getEntryComputes()) {
+			type = compute.getOutputContentType(type);
+		}
+		return type;
+	}
+
+	/**
+	 * The computes run on the result of each entry of the source run for each entry of another, before the results
+	 * are concatenated.
+	 *
+	 * @return the computes, empty when there is none or the source does not run for each entry
+	 */
+	@JsonIgnore
+	public List<Compute> getEntryComputes() {
+		return executeForEachEntryOf != null && executeForEachEntryOf.getComputes() != null
+			? executeForEachEntryOf.getComputes()
+			: List.of();
 	}
 
 	/**
@@ -253,6 +278,7 @@ public abstract class Source implements Serializable {
 	 * @return <code>true</code> if {@link ExecuteForEachEntryOf} is present otherwise
 	 *         <code>false</code>
 	 */
+	@JsonIgnore
 	public boolean isExecuteForEachEntryOf() {
 		return (executeForEachEntryOf != null &&
 			executeForEachEntryOf.getSource() != null &&
@@ -273,6 +299,7 @@ public abstract class Source implements Serializable {
 	 *
 	 * @return String value
 	 */
+	@JsonIgnore
 	public String getExecuteForEachEntryOf() {
 		return executeForEachEntryOf != null ? executeForEachEntryOf.getSource() : null;
 	}

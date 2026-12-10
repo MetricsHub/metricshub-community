@@ -26,9 +26,13 @@ import org.metricshub.engine.connector.model.ContentTypeFinding;
 import org.metricshub.engine.connector.model.ContentTypeFinding.Rule;
 import org.metricshub.engine.connector.model.IntermediateConnector;
 import org.metricshub.engine.connector.model.RawConnector;
+import org.metricshub.engine.connector.model.common.ContentType;
+import org.metricshub.engine.connector.model.common.EntryConcatMethod;
+import org.metricshub.engine.connector.model.common.ExecuteForEachEntryOf;
 import org.metricshub.engine.connector.model.monitor.MonitorJob;
 import org.metricshub.engine.connector.model.monitor.SimpleMonitorJob;
 import org.metricshub.engine.connector.model.monitor.task.Mapping;
+import org.metricshub.engine.connector.model.monitor.task.source.Source;
 import org.metricshub.engine.connector.parser.ConnectorParser;
 
 /**
@@ -633,6 +637,100 @@ class ContentTypeCheckTest {
 				          id: $1
 				"""))
 		);
+	}
+
+	/**
+	 * The computes of the entries read what the source produces for one entry, and the computes of the source read what
+	 * the computes of an entry end in, concatenated as a list.
+	 */
+	@Test
+	void entryComputes() throws IOException {
+		final String body = """
+			monitors:
+			  thing:
+			    simple:
+			      sources:
+			        rows:
+			          type: snmpTable
+			          oid: 1.3
+			          selectColumns: "1"
+			        other:
+			          type: snmpTable
+			          oid: 1.4
+			          selectColumns: "1"
+			        perEntry:
+			          type: commandLine
+			          commandLine: cat $1
+			          executeForEachEntryOf:
+			            source: ${source::rows}
+			            computes:
+			            - type: awk
+			              output: table
+			              variables:
+			                other: ${source::other}
+			                missing: ${source::missing}
+			              script: "{ print entry[0] }"
+			          computes:
+			          - type: keepColumns
+			            columnNumbers: "1"
+			        wrongEntry:
+			          type: commandLine
+			          commandLine: cat $1
+			          executeForEachEntryOf:
+			            source: ${source::rows}
+			            computes:
+			            - type: keepColumns
+			              columnNumbers: "1"
+			        text:
+			          type: commandLine
+			          commandLine: echo
+			        copied:
+			          type: copy
+			          from: ${source::text}
+			          executeForEachEntryOf:
+			            source: ${source::rows}
+			            computes:
+			            - type: toTable
+			          computes:
+			          - type: keepColumns
+			            columnNumbers: "1"
+			      mapping:
+			        source: ${source::perEntry}
+			        attributes:
+			          id: $1
+			""";
+		assertEquals(
+			Set.of(
+				"UNRESOLVED_REFERENCE executeForEachEntryOf.computes[0].variables.missing -> " + THING + "missing}",
+				"TEXT_FEEDS_TABLE executeForEachEntryOf keepColumns #0"
+			),
+			lines(findings(body))
+		);
+
+		// Checked, as the agent does: the check types the copies
+		final Connector connector = parse(body);
+		ContentTypeCheck.check(connector, "Test");
+		final Map<String, Source> sources = ((SimpleMonitorJob) connector.getMonitors().get("thing")).getSimple()
+			.getSources();
+		final Source perEntry = sources.get("perEntry");
+		assertEquals(ContentType.TABLE, perEntry.getResultContentType());
+		// A source the computes of the entries read runs before
+		assertTrue(perEntry.getReferences().contains(THING + "other}"), perEntry.getReferences().toString());
+		// The other concatenations give a text, whatever the computes of the entries end in
+		perEntry.setExecuteForEachEntryOf(
+			ExecuteForEachEntryOf.builder()
+				.source(perEntry.getExecuteForEachEntryOf())
+				.concatMethod(EntryConcatMethod.JSON_ARRAY)
+				.computes(perEntry.getEntryComputes())
+				.build()
+		);
+		assertEquals(ContentType.TEXT, perEntry.getResultContentType());
+		// A table compute ends the chain of an entry, whatever it read
+		assertEquals(ContentType.TABLE, sources.get("wrongEntry").getResultContentType());
+		// An entry of a copy is what its origin produces: the text that the toTable of the entries reads (no finding)
+		final Source copied = sources.get("copied");
+		assertEquals(ContentType.TEXT, copied.getOutputContentType());
+		assertEquals(ContentType.TABLE, copied.getResultContentType());
 	}
 
 	@Test

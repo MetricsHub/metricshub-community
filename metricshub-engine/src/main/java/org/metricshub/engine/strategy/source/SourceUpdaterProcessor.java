@@ -28,6 +28,7 @@ import static org.metricshub.engine.common.helpers.MetricsHubConstants.SOURCE_RE
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -63,7 +64,10 @@ import org.metricshub.engine.connector.model.monitor.task.source.Source;
 import org.metricshub.engine.connector.model.monitor.task.source.TableJoinSource;
 import org.metricshub.engine.connector.model.monitor.task.source.TableUnionSource;
 import org.metricshub.engine.connector.model.monitor.task.source.TextUnionSource;
+import org.metricshub.engine.connector.model.monitor.task.source.compute.Compute;
 import org.metricshub.engine.extension.ExtensionManager;
+import org.metricshub.engine.strategy.source.compute.ComputeProcessor;
+import org.metricshub.engine.strategy.source.compute.ComputeUpdaterProcessor;
 import org.metricshub.engine.strategy.utils.PslUtils;
 import org.metricshub.engine.telemetry.TelemetryManager;
 
@@ -97,6 +101,11 @@ public class SourceUpdaterProcessor {
 		"\\$\\{" + ESCAPE_PREFIX + "resource\\.attribute::(?<key>[^}]+)\\}",
 		Pattern.CASE_INSENSITIVE
 	);
+
+	/**
+	 * The AWK name of the entry in the computes of each entry of an <em>executeForEachEntryOf</em> source.
+	 */
+	static final String ENTRY_NAME = "entry";
 
 	private static final Pattern PROTOCOL_PATTERN = Pattern.compile("\\$\\{protocol::(.*?)\\}", Pattern.CASE_INSENSITIVE);
 
@@ -559,7 +568,7 @@ public class SourceUpdaterProcessor {
 						if (cancelled.getAsBoolean() || entryFailed.get()) {
 							return SourceResult.empty();
 						}
-						final SourceResult entryResult = sourceProcessor.process(copy);
+						final SourceResult entryResult = runEntry(source, copy, row);
 						if (entryResult.isFailed() && !source.isContinueOnFailure()) {
 							entryFailed.set(true);
 						}
@@ -576,7 +585,7 @@ public class SourceUpdaterProcessor {
 					continue;
 				}
 
-				failure = concatEntryResult(source, result, row, sourceProcessor.process(copy));
+				failure = concatEntryResult(source, result, row, runEntry(source, copy, row));
 				if (failure != null) {
 					return failure;
 				}
@@ -641,6 +650,77 @@ public class SourceUpdaterProcessor {
 		}
 
 		return result;
+	}
+
+	/**
+	 * Runs one entry of a source run for each entry of another, then the computes of the entry on its result, before
+	 * the results are concatenated. An awk compute reads the entry as the array {@link #ENTRY_NAME}, indexed from 0 like
+	 * a row of a table read by name: <code>entry[0]</code> is its first column.
+	 *
+	 * @param source The source, holding the computes of the entries
+	 * @param copy   The copy of the source for this entry, its fields substituted with the columns of the entry
+	 * @param row    The entry
+	 * @return the result of the entry, failed when the entry or one of its computes fails
+	 */
+	private SourceResult runEntry(final Source source, final Source copy, final List<String> row) {
+		final SourceResult entryResult = sourceProcessor.process(copy);
+		final List<Compute> computes = source.getEntryComputes();
+		if (computes.isEmpty() || entryResult.isFailed()) {
+			return entryResult;
+		}
+
+		final String hostname = telemetryManager.getHostname();
+		// The key of the source in the keys of these computes: "<source> -> executeForEachEntryOf -> computes[0]"
+		final String entryKey = source.getKey() + " -> executeForEachEntryOf";
+		final ComputeProcessor computeProcessor = ComputeProcessor.builder()
+			.sourceKey(entryKey)
+			.sourceResult(entryResult)
+			.connectorId(connectorId)
+			.hostname(hostname)
+			.clientsExecutor(sourceProcessor.getClientsExecutor())
+			.telemetryManager(telemetryManager)
+			.attributes(attributes)
+			.namedSources(withEntry(sourceProcessor.getNamedSources(), row))
+			.build();
+		final ComputeUpdaterProcessor computeUpdaterProcessor = ComputeUpdaterProcessor.builder()
+			.computeProcessor(computeProcessor)
+			.attributes(attributes)
+			.connectorId(connectorId)
+			.telemetryManager(telemetryManager)
+			.build();
+
+		for (int index = 0; index < computes.size(); index++) {
+			computeProcessor.setIndex(index);
+			computes.get(index).accept(computeUpdaterProcessor);
+			final SourceResult computed = computeProcessor.getSourceResult();
+			log.debug(
+				"Hostname {} - End of compute [{} -> computes[{}]] for entry {} - Connector {}: {}.",
+				hostname,
+				entryKey,
+				index,
+				row,
+				connectorId,
+				computed.isFailed() ? "failed: " + computed.getError() : computed.getContentType()
+			);
+			if (computed.isFailed()) {
+				return computed;
+			}
+		}
+		return computeProcessor.getSourceResult();
+	}
+
+	/**
+	 * The names an awk compute of an entry reads: the sources that ran before, and the entry as {@link #ENTRY_NAME},
+	 * which hides a source of that name.
+	 *
+	 * @param namedSources The sources that ran before the source in this run of the job, by name, or <code>null</code>
+	 * @param row          The entry
+	 * @return the names, the entry included
+	 */
+	static Map<String, Object> withEntry(final Map<String, Object> namedSources, final List<String> row) {
+		final Map<String, Object> names = namedSources == null ? new HashMap<>() : new HashMap<>(namedSources);
+		names.put(ENTRY_NAME, row);
+		return names;
 	}
 
 	/**

@@ -32,13 +32,17 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonSetter;
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import java.io.Serializable;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.StringJoiner;
+import java.util.stream.Collectors;
 import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 import lombok.NonNull;
 import org.metricshub.engine.connector.deserializer.custom.NonBlankDeserializer;
 import org.metricshub.engine.connector.deserializer.custom.PositiveIntegerDeserializer;
+import org.metricshub.engine.connector.model.monitor.task.source.compute.Compute;
 
 /**
  * Represents a configuration for executing an operation for each entry of a specified source.
@@ -78,12 +82,20 @@ public class ExecuteForEachEntryOf implements Serializable {
 	private Integer maxParallel;
 
 	/**
+	 * The computes run on the result of each entry, before the results are concatenated. An awk compute reads the entry
+	 * as the array <code>entry</code>, indexed from 0: <code>entry[0]</code> is its first column.
+	 */
+	@JsonSetter(nulls = SKIP)
+	private List<Compute> computes = new ArrayList<>();
+
+	/**
 	 * Constructs an instance of {@link ExecuteForEachEntryOf}.
 	 *
 	 * @param source       The source for executing the operation for each entry.
 	 * @param concatMethod The method used to concatenate entries.
 	 * @param sleep        The sleep integer in ms.
 	 * @param maxParallel  The maximum number of entries processed concurrently.
+	 * @param computes     The computes run on the result of each entry, before the concatenation.
 	 */
 	@Builder
 	@JsonCreator
@@ -91,12 +103,14 @@ public class ExecuteForEachEntryOf implements Serializable {
 		@JsonProperty(value = "source", required = true) @NonNull String source,
 		@JsonProperty("concatMethod") IEntryConcatMethod concatMethod,
 		@JsonProperty(value = "sleep", required = false) Integer sleep,
-		@JsonProperty(value = "maxParallel", required = false) Integer maxParallel
+		@JsonProperty(value = "maxParallel", required = false) Integer maxParallel,
+		@JsonProperty(value = "computes", required = false) List<Compute> computes
 	) {
 		this.source = source;
 		this.concatMethod = concatMethod == null ? EntryConcatMethod.LIST : concatMethod;
 		this.sleep = sleep;
 		this.maxParallel = maxParallel;
+		this.computes = computes == null ? new ArrayList<>() : computes;
 	}
 
 	/**
@@ -107,7 +121,7 @@ public class ExecuteForEachEntryOf implements Serializable {
 	 * @param sleep        The sleep integer in ms.
 	 */
 	public ExecuteForEachEntryOf(@NonNull String source, IEntryConcatMethod concatMethod, Integer sleep) {
-		this(source, concatMethod, sleep, null);
+		this(source, concatMethod, sleep, null, null);
 	}
 
 	/**
@@ -121,6 +135,7 @@ public class ExecuteForEachEntryOf implements Serializable {
 			.concatMethod(concatMethod.copy())
 			.sleep(sleep)
 			.maxParallel(maxParallel)
+			.computes(computes.stream().map(Compute::copy).collect(Collectors.toCollection(ArrayList::new)))
 			.build();
 	}
 
@@ -132,6 +147,9 @@ public class ExecuteForEachEntryOf implements Serializable {
 		addNonNull(stringJoiner, "- concatMethod=", concatMethod != null ? concatMethod.getDescription() : EMPTY);
 		addNonNull(stringJoiner, "- sleep=", sleep);
 		addNonNull(stringJoiner, "- maxParallel=", maxParallel);
+		if (!computes.isEmpty()) {
+			addNonNull(stringJoiner, "- computes=", computes.size());
+		}
 
 		return stringJoiner.toString();
 	}
