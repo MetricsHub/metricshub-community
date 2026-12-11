@@ -276,6 +276,6 @@ public class SnmpV3Configuration implements ISnmpConfiguration {
 
 	@Override
 	public boolean isCorrespondingProtocol(final String protocol) {
-		return "snmp".equalsIgnoreCase(protocol);
+		return "snmpv3".equalsIgnoreCase(protocol);
 	}
 }
