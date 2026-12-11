@@ -125,7 +125,7 @@ public class JmxConfiguration implements IConfiguration {
 			case "username":
 				return getUsername();
 			case "password":
-				return String.valueOf(getPassword());
+				return getPassword() == null ? null : String.valueOf(getPassword());
 			case "timeout":
 				return getTimeout().toString();
 			default:

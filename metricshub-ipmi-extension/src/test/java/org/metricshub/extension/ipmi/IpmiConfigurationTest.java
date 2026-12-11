@@ -96,6 +96,7 @@ class IpmiConfigurationTest {
 		assertNull(ipmiConfiguration.getProperty(null));
 		assertNull(ipmiConfiguration.getProperty(""));
 		assertNull(ipmiConfiguration.getProperty("badProperty"));
+		assertNull(IpmiConfiguration.builder().build().getProperty("password"));
 
 		assertEquals("myPassword", ipmiConfiguration.getProperty("password"));
 		assertEquals("myUsername", ipmiConfiguration.getProperty("username"));

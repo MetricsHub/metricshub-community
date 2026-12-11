@@ -26,6 +26,7 @@ import static com.fasterxml.jackson.annotation.Nulls.SKIP;
 import com.fasterxml.jackson.annotation.JsonSetter;
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import java.util.Arrays;
+import java.util.Objects;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Builder.Default;
@@ -250,17 +251,17 @@ public class SnmpV3Configuration implements ISnmpConfiguration {
 		}
 		switch (property.toLowerCase()) {
 			case "authtype":
-				return getAuthType().toString();
+				return Objects.toString(getAuthType(), null);
 			case "contextname":
 				return getContextName();
 			case "password":
-				return String.valueOf(getPassword());
+				return getPassword() == null ? null : String.valueOf(getPassword());
 			case "port":
 				return getPort().toString();
 			case "privacy":
-				return getPrivacy().toString();
+				return Objects.toString(getPrivacy(), null);
 			case "privacypassword":
-				return String.valueOf(getPrivacyPassword());
+				return getPrivacyPassword() == null ? null : String.valueOf(getPrivacyPassword());
 			case "retryintervals":
 				return Arrays.toString(getRetryIntervals());
 			case "timeout":

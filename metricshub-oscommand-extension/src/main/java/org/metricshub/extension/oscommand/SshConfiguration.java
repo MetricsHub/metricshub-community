@@ -165,7 +165,7 @@ public class SshConfiguration extends OsCommandConfiguration {
 		}
 		switch (property.toLowerCase()) {
 			case "password":
-				return String.valueOf(getPassword());
+				return getPassword() == null ? null : String.valueOf(getPassword());
 			case "port":
 				return getPort().toString();
 			case "privatekey":

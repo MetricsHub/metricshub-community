@@ -165,6 +165,7 @@ class SnmpConfigurationTest {
 		assertNull(snmpConfiguration.getProperty(null));
 		assertNull(snmpConfiguration.getProperty(""));
 		assertNull(snmpConfiguration.getProperty("badProperty"));
+		assertNull(SnmpConfiguration.builder().community(null).build().getProperty("community"));
 
 		assertEquals("myCommunity", snmpConfiguration.getProperty("community"));
 		assertEquals("[100]", snmpConfiguration.getProperty("retryintervals"));
