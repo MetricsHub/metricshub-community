@@ -92,6 +92,13 @@
          an installation directory may hold an apostrophe or a $ ([\[] and [\]] are the MSI escapes of [ and ]).
          RemoveExistingProducts runs inside the transaction: a refused installation keeps the version installed -->
     <CustomAction Id="SetReinstallMode" Property="REINSTALLMODE" Value="amus" />
+
+    <!-- A refused upgrade restores the previous version, but Windows Installer does not start again the service its
+         removal stopped: this rollback action, sequenced just before RemoveExistingProducts, runs last in the rollback,
+         once that version and its service are back. The name is the one MetricsHubServiceManager-service-install.wxi
+         installs -->
+    <CustomAction Id="StartServiceOnRollback_Cmd" Property="StartServiceOnRollback" Value="&quot;[System64Folder]sc.exe&quot; start &quot;MetricsHub Community&quot;" />
+    <CustomAction Id="StartServiceOnRollback" BinaryKey="WixCA" DllEntry="WixQuietExec64" Execute="rollback" Impersonate="no" Return="ignore"/>
     <CustomAction Id="ProtectData_Cmd" Property="ProtectData" Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -Command &quot;Invoke-Expression (Get-Content -Raw -LiteralPath ([\[]Environment[\]]::GetCommandLineArgs()[\[]-1[\]])) #&quot; &quot;[INSTALLDIR]setup\metricshub-protect-data.ps1&quot;" />
     <CustomAction Id="ProtectData" BinaryKey="WixCA" DllEntry="WixQuietExec64" Execute="deferred" Impersonate="no" Return="check"/>
 
@@ -146,7 +153,9 @@
       <?ifndef JpAllowDowngrades ?>
       <Custom Action="JpDisallowDowngrade" After="JpFindRelatedProducts">JP_DOWNGRADABLE_FOUND</Custom>
       <?endif?>
-      <RemoveExistingProducts After="InstallInitialize"/>
+      <Custom Action="StartServiceOnRollback_Cmd" Before="InstallInitialize">JP_UPGRADABLE_FOUND OR JP_DOWNGRADABLE_FOUND</Custom>
+      <Custom Action="StartServiceOnRollback" After="InstallInitialize">JP_UPGRADABLE_FOUND OR JP_DOWNGRADABLE_FOUND</Custom>
+      <RemoveExistingProducts After="StartServiceOnRollback"/>
       <!-- The files are costed while the previous version is still installed: without this, a file whose installed
            version is higher (a downgrade, a runtime that steps back) is skipped, then removed with that version -->
       <Custom Action="SetReinstallMode" Before="CostInitialize">JP_UPGRADABLE_FOUND OR JP_DOWNGRADABLE_FOUND</Custom>
