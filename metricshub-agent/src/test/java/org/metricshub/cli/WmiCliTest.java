@@ -56,4 +56,35 @@ public class WmiCliTest {
 		wmiCli.setNamespace(WMI_TEST_NAMESPACE);
 		assertDoesNotThrow(() -> wmiCli.validate());
 	}
+
+	@Test
+	void testCommand() {
+		initCli();
+		// A command, without a namespace
+		wmiCli.setCommand("ipconfig /all");
+		assertDoesNotThrow(() -> wmiCli.validate());
+		final ObjectNode queryNode = JsonNodeFactory.instance.objectNode();
+		queryNode.set("query", new TextNode("ipconfig /all"));
+		queryNode.set("queryType", new TextNode("command"));
+		assertEquals(queryNode, wmiCli.getQuery());
+
+		wmiCli.setCommand(" ");
+		assertEquals(
+			"WMI command must not be empty nor blank.",
+			assertThrows(ParameterException.class, () -> wmiCli.validate()).getMessage()
+		);
+
+		// Exactly one of --query and --command
+		wmiCli.setQuery(WMI_TEST_QUERY);
+		assertEquals(
+			"Exactly one of --query or --command must be specified.",
+			assertThrows(ParameterException.class, () -> wmiCli.validate()).getMessage()
+		);
+		wmiCli.setQuery(null);
+		wmiCli.setCommand(null);
+		assertEquals(
+			"Exactly one of --query or --command must be specified.",
+			assertThrows(ParameterException.class, () -> wmiCli.validate()).getMessage()
+		);
+	}
 }
