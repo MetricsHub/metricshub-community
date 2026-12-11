@@ -92,15 +92,6 @@
          an installation directory may hold an apostrophe or a $ ([\[] and [\]] are the MSI escapes of [ and ]).
          RemoveExistingProducts runs inside the transaction: a refused installation keeps the version installed -->
     <CustomAction Id="SetReinstallMode" Property="REINSTALLMODE" Value="amus" />
-
-    <!-- A refused upgrade restores the previous version, but not its service as it was. The removal of that version
-         deletes the service before its registry values, so Windows Installer finds no Parameters values to back up:
-         the rollback recreates the service without Application and AppDirectory (the service then fails, file not
-         found), and does not start it. This rollback action, sequenced just before RemoveExistingProducts, runs last
-         in the rollback: it writes these values again from the restored service's ImagePath, as
-         MetricsHubServiceManager-service-config.wxi writes them, and starts the service -->
-    <CustomAction Id="StartServiceOnRollback_Cmd" Property="StartServiceOnRollback" Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -Command &quot;$k = 'HKLM:\SYSTEM\CurrentControlSet\Services\MetricsHub Community'; $d = Split-Path -Parent ((Get-ItemProperty -LiteralPath $k).ImagePath -replace '\x22', ''); $p = $k + '\Parameters'; New-Item -Path $p -ErrorAction SilentlyContinue | Out-Null; Set-ItemProperty -LiteralPath $p -Name Application -Value ($d + '\MetricsHubServiceManager.exe'); Set-ItemProperty -LiteralPath $p -Name AppDirectory -Value ($d + '\'); Start-Service -Name 'MetricsHub Community'&quot;" />
-    <CustomAction Id="StartServiceOnRollback" BinaryKey="WixCA" DllEntry="WixQuietExec64" Execute="rollback" Impersonate="no" Return="ignore"/>
     <CustomAction Id="ProtectData_Cmd" Property="ProtectData" Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -Command &quot;Invoke-Expression (Get-Content -Raw -LiteralPath ([\[]Environment[\]]::GetCommandLineArgs()[\[]-1[\]])) #&quot; &quot;[INSTALLDIR]setup\metricshub-protect-data.ps1&quot;" />
     <CustomAction Id="ProtectData" BinaryKey="WixCA" DllEntry="WixQuietExec64" Execute="deferred" Impersonate="no" Return="check"/>
 
@@ -155,9 +146,7 @@
       <?ifndef JpAllowDowngrades ?>
       <Custom Action="JpDisallowDowngrade" After="JpFindRelatedProducts">JP_DOWNGRADABLE_FOUND</Custom>
       <?endif?>
-      <Custom Action="StartServiceOnRollback_Cmd" Before="InstallInitialize">JP_UPGRADABLE_FOUND OR JP_DOWNGRADABLE_FOUND</Custom>
-      <Custom Action="StartServiceOnRollback" After="InstallInitialize">JP_UPGRADABLE_FOUND OR JP_DOWNGRADABLE_FOUND</Custom>
-      <RemoveExistingProducts After="StartServiceOnRollback"/>
+      <RemoveExistingProducts After="InstallInitialize"/>
       <!-- The files are costed while the previous version is still installed: without this, a file whose installed
            version is higher (a downgrade, a runtime that steps back) is skipped, then removed with that version -->
       <Custom Action="SetReinstallMode" Before="CostInitialize">JP_UPGRADABLE_FOUND OR JP_DOWNGRADABLE_FOUND</Custom>
