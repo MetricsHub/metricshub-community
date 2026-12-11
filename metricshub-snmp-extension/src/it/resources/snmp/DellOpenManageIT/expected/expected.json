@@ -1279,12 +1279,13 @@
     "is_endpoint" : false
   }, {
     "metrics" : {
-      "metricshub.host.up{protocol=\"snmp\"}" : {
-        "name" : "metricshub.host.up{protocol=\"snmp\"}",
+      "metricshub.host.up{protocol=\"snmp\", check=\"connectivity\"}" : {
+        "name" : "metricshub.host.up{protocol=\"snmp\", check=\"connectivity\"}",
         "collectTime" : 1762507456101,
         "previousCollectTime" : null,
         "attributes" : {
-          "protocol" : "snmp"
+          "protocol" : "snmp",
+          "check" : "connectivity"
         },
         "resetMetricTime" : false,
         "value" : 1.0,
