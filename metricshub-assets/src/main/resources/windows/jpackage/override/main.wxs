@@ -84,15 +84,16 @@
     <CustomAction Id="JpSetARPSIZE" Property="ARPSIZE" Value="$(var.JpAppSizeKb)" />
 
     <!-- Protect C:\ProgramData\MetricsHub as security-windows-contract.md says, as SYSTEM, after the program files are
-         copied and before the service starts. setup\metricshub-protect-data.ps1 fails the installation when a file or
-         folder there is a link, or when an account that is not an administrator owns it or may change it; then Users
-         read the tree at most, and security\ is for SYSTEM and Administrators only. WixQuietExec64: the 64-bit
-         PowerShell, not the redirected 32-bit one. Invoke-Expression: a Group Policy execution policy does not
-         block it. The script path is the last argument, read from the command line and never parsed as PowerShell:
-         an installation directory may hold an apostrophe or a $ ([\[] and [\]] are the MSI escapes of [ and ]).
-         RemoveExistingProducts runs inside the transaction: a refused installation keeps the version installed -->
-    <CustomAction Id="SetReinstallMode" Property="REINSTALLMODE" Value="amus" />
-    <CustomAction Id="ProtectData_Cmd" Property="ProtectData" Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -Command &quot;Invoke-Expression (Get-Content -Raw -LiteralPath ([\[]Environment[\]]::GetCommandLineArgs()[\[]-1[\]])) #&quot; &quot;[INSTALLDIR]setup\metricshub-protect-data.ps1&quot;" />
+         copied and before the service starts. setup\metricshub-protect-data.ps1 moves to a quarantine folder the files
+         an account that is not an administrator owns, and the links; then Users read the tree at most, and security\ is
+         for SYSTEM and Administrators only. It fails the installation only when it cannot make safe what the agent
+         loads. WixQuietExec64: the 64-bit PowerShell, not the redirected 32-bit one. Invoke-Expression: a Group Policy
+         execution policy does not block it. The script path is the last argument, read from the command line and
+         never parsed as PowerShell: an installation directory may hold an apostrophe or a $. When a policy (WDAC,
+         AppLocker) constrains PowerShell, the script cannot run: failing would leave an upgraded computer without
+         the agent, so icacls protects security\ alone and the installation log says so. [\[], [\]], [\{] and [\}]
+         are the MSI escapes of [, ], { and } -->
+    <CustomAction Id="ProtectData_Cmd" Property="ProtectData" Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -Command &quot;if ($ExecutionContext.SessionState.LanguageMode -eq 'FullLanguage') [\{] Invoke-Expression (Get-Content -Raw -LiteralPath ([\[]Environment[\]]::GetCommandLineArgs()[\[]-1[\]])) [\}] else [\{] $d = $env:ProgramData + '\MetricsHub\security'; New-Item -ItemType Directory -Force -Path $d | Out-Null; icacls.exe $d /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' /L /Q | Out-Null; 'MetricsHub setup: a policy constrains PowerShell on this computer. Only ' + $d + ' is protected: the rest of the MetricsHub data folder was not examined.' [\}] #&quot; &quot;[INSTALLDIR]setup\metricshub-protect-data.ps1&quot;" />
     <CustomAction Id="ProtectData" BinaryKey="WixCA" DllEntry="WixQuietExec64" Execute="deferred" Impersonate="no" Return="check"/>
 
     <!-- Create the KeyStore as SYSTEM, whoever runs the setup, in the protected security\ folder whose access it inherits.
@@ -146,10 +147,7 @@
       <?ifndef JpAllowDowngrades ?>
       <Custom Action="JpDisallowDowngrade" After="JpFindRelatedProducts">JP_DOWNGRADABLE_FOUND</Custom>
       <?endif?>
-      <RemoveExistingProducts After="InstallInitialize"/>
-      <!-- The files are costed while the previous version is still installed: without this, a file whose installed
-           version is higher (a downgrade, a runtime that steps back) is skipped, then removed with that version -->
-      <Custom Action="SetReinstallMode" Before="CostInitialize">JP_UPGRADABLE_FOUND OR JP_DOWNGRADABLE_FOUND</Custom>
+      <RemoveExistingProducts Before="CostInitialize"/>
       <Custom Action="JpFindRelatedProducts" After="FindRelatedProducts"/>
       <Custom Action="ProtectData_Cmd" Before="ProtectData">NOT REMOVE~="ALL"</Custom>
       <Custom Action="ProtectData" After="InstallFiles">NOT REMOVE~="ALL"</Custom>

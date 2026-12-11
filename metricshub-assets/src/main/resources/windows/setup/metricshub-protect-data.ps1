@@ -4,30 +4,38 @@
 # security-windows-contract.md on C:\ProgramData\MetricsHub, which holds the configuration the agent runs as
 # SYSTEM and, in security\, the KeyStore, the agent identity and the address of MetricsHub Central.
 #
-# 1. It checks every file and folder: none is a link, has another hard link, or is owned or may be changed by an
-#    account that is not an administrator of this computer. Otherwise it fails the installation (exit code 1) and
-#    lists the refused entries in the installation log.
-# 2. It gives the tree its access: SYSTEM and Administrators change it, Users read it at most, and only SYSTEM and
-#    Administrators open security\. It gives to Administrators what an administrator's own account owned.
+# It trusts SYSTEM, Administrators and the administrators of this computer. It refuses nothing a real installation
+# holds, and deletes nothing:
+# 1. The root is created protected, or put aside when it is a link or such an account does not own it. Then
+#    SYSTEM and Administrators change the tree, Users read it at most, and only SYSTEM and Administrators open
+#    security\.
+# 2. A file another account owns, a link, a file with another hard link, moves to a quarantine folder that only
+#    SYSTEM and Administrators open and that the agent never reads. The KeyStore is copied to a new file first:
+#    the encrypted passwords keep working.
+# 3. A folder another account owns is given to Administrators, and what an administrator's own account owns too.
+# 4. The installation fails only when the root cannot be made safe, or when an entry the agent loads (config\,
+#    otel\, security\) could be neither moved nor repaired.
 #
-# It never takes over what another account created: through a hard link that would change another file, and a
-# program that already has the file open could still write to it. An administrator removes these entries.
 # The MSI runs this file through Invoke-Expression, so that a Group Policy execution policy does not block it.
+# When a policy (WDAC, AppLocker) constrains PowerShell, this file cannot run: the MSI command protects security\
+# alone instead, and says so in the installation log.
 
 $ErrorActionPreference = 'Stop'
 
 $root = Join-Path $env:ProgramData 'MetricsHub'
 $security = Join-Path $root 'security'
+$keyStore = Join-Path $security 'metricshub-keystore.p12'
+
 $sidType = [System.Security.Principal.SecurityIdentifier]
 $system = 'S-1-5-18'
 $administrators = 'S-1-5-32-544'
 $users = 'S-1-5-32-545'
-# CREATOR OWNER and OWNER RIGHTS stand for the owner, which is checked
+# CREATOR OWNER and OWNER RIGHTS stand for the owner, which is examined
 $ownerSids = @('S-1-3-0', 'S-1-3-4')
 # Read and execute: FILE_GENERIC_READ, FILE_GENERIC_EXECUTE, GENERIC_READ, GENERIC_EXECUTE
 $readRights = 0x1200A9 -bor 0x80000000 -bor 0x20000000
-# What ProgramData gives Users: read, and create files and folders (FILE_GENERIC_WRITE, GENERIC_WRITE)
-$createRights = $readRights -bor 0x120116 -bor 0x40000000
+# SYSTEM and Administrators only, nothing inherited from the parent
+$protected = 'D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)'
 
 # The groups Windows would put in the token of an account on this computer, nested and domain groups included:
 # an administrator's own account owns what it creates without elevation, and is trusted as Administrators is.
@@ -101,7 +109,7 @@ public static class MetricsHubAuthz {
 }
 '@
 } catch {
-	Write-Output 'MetricsHub setup cannot ask Windows for the groups of an account: only the direct members of Administrators are trusted.'
+	[Console]::Out.WriteLine('MetricsHub setup cannot ask Windows for the groups of an account: only the direct members of Administrators are trusted.')
 }
 
 # The direct members of Administrators, by SID: Windows cannot always compute the groups of an account (an
@@ -144,93 +152,56 @@ function Get-Account($sid) {
 }
 
 # The installation log is the only output. It reads [x] and {x} as fields, whatever the escaping, and keeps ASCII
-# only: a name written as it is could show as the name of another file
+# only: a name written as it is could show as the name of another file. Written to the process output directly:
+# Write-Output in a function would become part of what that function returns
 function Write-Log($line) {
-	Write-Output ($line -replace '[^\x20-\x7E]|[\[\]{}]', '#')
+	[Console]::Out.WriteLine($line -replace '[^\x20-\x7E]|[\[\]{}]', '#')
 }
 
-function Stop-Setup($lines) {
-	foreach ($line in $lines) {
-		Write-Log $line
-	}
+function Stop-Setup($line) {
+	Write-Log $line
+	Write-Log 'A # stands for a character this log cannot show.'
 	exit 1
 }
 
-$problems = New-Object System.Collections.Generic.List[string]
-# Entries an administrator's own account owns: given to Administrators once the tree is checked
-$personal = New-Object System.Collections.Generic.List[string]
-# Once the root is protected, nothing gives Users the right to create any more
-$strict = $false
-
-# Fails the installation when an entry was refused. It names no command: a command built from a name another
-# account chose is not safe to paste, and taking these entries over is not safe either
-function Assert-Safe {
-	if ($problems.Count -gt 0) {
-		Stop-Setup (@($problems) + @(
-			'MetricsHub setup refused the entries above: an account that is not an administrator of this computer, or that Windows could not confirm as one, created them or can change them, and the agent, which runs as SYSTEM, would use them.',
-			'As an administrator, delete each of them. To keep a file, copy it to a new file, check the copy, delete the original, then rename the copy. To keep a folder, create a new folder, copy its files into it, delete the original, then rename the new one. Do not take ownership of the original: a program that has it open could still change it. Then run the setup again.',
-			'A # stands for a character this log cannot show.'
-		))
-	}
-}
-
-# Records why an entry is refused. Returns $false when the walk must not go below it
-function Test-Entry($item) {
+# What an entry is: 'ok'; 'personal', an administrator's own account owns it; 'access', an account that is not
+# trusted may change it; 'owner', such an account owns it, or it cannot be examined; 'unsafe', a link, a file
+# with another hard link, a name Windows opens as another name. With the reason, for the installation log
+function Get-Verdict($item) {
 	$path = $item.FullName
 	# Windows opens such a name as the name without its dot or space: another entry would be examined
 	if ($item.Name -match '[. ]$') {
-		$problems.Add($path + ' has a name that ends with a dot or a space.')
-		return $false
+		return 'unsafe', 'its name ends with a dot or a space'
 	}
 	if ($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
-		$problems.Add($path + ' is a link.')
-		return $false
+		return 'unsafe', 'it is a link'
 	}
 	try {
-		if (-not $item.PSIsContainer) {
-			$links = @(fsutil.exe hardlink list $path)
-			if ($LASTEXITCODE -ne 0 -or $links.Count -ne 1) {
-				$problems.Add($path + ' has another hard link, or its links cannot be listed.')
-				return $false
-			}
-		}
 		$acl = Get-Acl -LiteralPath $path
 		$owner = $acl.GetOwner($sidType).Value
 		if (-not (Test-Trusted $owner)) {
-			$problems.Add($path + ' is owned by ' + (Get-Account $owner) + '.')
-		} elseif ($owner -ne $system -and $owner -ne $administrators) {
-			$personal.Add($path)
+			return 'owner', ('it is owned by ' + (Get-Account $owner))
+		}
+		if (-not $item.PSIsContainer) {
+			$links = @(fsutil.exe hardlink list $path)
+			if ($LASTEXITCODE -ne 0 -or $links.Count -ne 1) {
+				return 'unsafe', 'it has another hard link, or its links cannot be listed'
+			}
 		}
 		foreach ($rule in $acl.GetAccessRules($true, $true, $sidType)) {
 			$sid = $rule.IdentityReference.Value
-			if ($rule.AccessControlType -ne 'Allow' -or $ownerSids -contains $sid -or (Test-Trusted $sid)) {
-				continue
+			if ($rule.AccessControlType -eq 'Allow' -and $ownerSids -notcontains $sid -and -not (Test-Trusted $sid) -and
+				($rule.FileSystemRights.value__ -band -bnot $readRights) -ne 0) {
+				return 'access', ('it can be changed by ' + (Get-Account $sid))
 			}
-			$allowed = $readRights
-			# On a folder only: what Users create there is theirs, and refused. On a file, it is the right to write it
-			if (-not $strict -and $item.PSIsContainer -and $rule.IsInherited -and $sid -eq $users) {
-				$allowed = $createRights
-			}
-			$problem = $path + ' can be changed by ' + (Get-Account $sid) + '.'
-			if (($rule.FileSystemRights.value__ -band -bnot $allowed) -ne 0 -and -not $problems.Contains($problem)) {
-				$problems.Add($problem)
-			}
+		}
+		if ($owner -ne $system -and $owner -ne $administrators) {
+			return 'personal', ''
 		}
 	} catch {
-		$problems.Add($path + ' cannot be examined: ' + $_.Exception.Message)
-		return $false
+		return 'owner', ('it cannot be examined: ' + $_.Exception.Message)
 	}
-	return $true
-}
-
-# The entries come from the listing of their folder, with their real name and attributes, and a link is never
-# walked through
-function Test-Tree($item) {
-	if ((Test-Entry $item) -and $item.PSIsContainer) {
-		foreach ($child in Get-ChildItem -LiteralPath $item.FullName -Force) {
-			Test-Tree $child
-		}
-	}
+	return 'ok', ''
 }
 
 # The access list only: the audit list of the folder is kept
@@ -240,69 +211,260 @@ function Set-Access($path, $sddl) {
 	[System.IO.Directory]::SetAccessControl($path, $access)
 }
 
-# Users read the tree only when the root already lets them, as ProgramData does: read and execute (0x1200a9), for
-# the folder, its files and its folders. An administrator who gave them less, or who denied an access to some
-# account, which the new access list would not keep, closed the tree: it stays closed
+# /L: the entry itself, never the target of a link put there meanwhile. takeown: for an access list that denies
+# SYSTEM everything
+function Set-Owner($path) {
+	icacls.exe $path /setowner ('*' + $administrators) /L /Q | Out-Null
+	if ($LASTEXITCODE -ne 0) {
+		takeown.exe /A /F $path | Out-Null
+		if ($LASTEXITCODE -ne 0) {
+			throw 'it cannot be given to Administrators'
+		}
+	}
+}
+
+# The entry keeps no access of its own: it inherits its folder's only
+function Reset-Access($path) {
+	icacls.exe $path /reset /L /Q | Out-Null
+	if ($LASTEXITCODE -ne 0) {
+		throw 'its access cannot be reset'
+	}
+}
+
+# \\?\: Windows takes the name as it is, with its last dot or space, and a long path. A move never follows a
+# link: it moves the link. It fails when the target exists, and is tried again when a program, an antivirus for
+# instance, has the entry open for a moment
+function Move-Entry($item, $target) {
+	for ($try = 1; ; $try++) {
+		try {
+			if ($item.PSIsContainer) {
+				[System.IO.Directory]::Move('\\?\' + $item.FullName, '\\?\' + $target)
+			} else {
+				[System.IO.File]::Move('\\?\' + $item.FullName, '\\?\' + $target)
+			}
+			return
+		} catch {
+			if ($try -ge 5) {
+				throw
+			}
+			Start-Sleep -Seconds 1
+		}
+	}
+}
+
+# The quarantine folder of this run. Created once the root is protected, under a name no account could prepare:
+# New-Item fails when the name exists. Only SYSTEM and Administrators open it, and the agent never reads it
+$quarantine = $null
+$moved = $false
+
+function Move-ToQuarantine($item, $reason) {
+	if (-not $script:quarantine) {
+		$name = 'quarantine-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + [guid]::NewGuid().ToString('N').Substring(0, 8)
+		New-Item -ItemType Directory -Path (Join-Path $root $name) | Out-Null
+		Set-Access (Join-Path $root $name) $protected
+		$script:quarantine = Join-Path $root $name
+	}
+	# Under the path it had below the root
+	$target = Join-Path $script:quarantine $item.FullName.Substring($root.Length + 1)
+	[System.IO.Directory]::CreateDirectory('\\?\' + (Split-Path -Parent $target)) | Out-Null
+	Move-Entry $item $target
+	$script:moved = $true
+	Write-Log ('Moved ' + $item.FullName + ' to ' + $script:quarantine + ': ' + $reason + '.')
+}
+
+# Makes an entry safe. Returns $false when it went to the quarantine folder. $reset: in security\, where an
+# entry keeps no access of its own
+function Protect-Entry($item, $reset) {
+	$path = $item.FullName
+	$kind, $reason = Get-Verdict $item
+	# A folder is repaired where it is: it cannot move while a file below it is open, the installation log of an
+	# upgrade MetricsHub Central started for instance. A file is, when its owner is trusted
+	if ($kind -eq 'access' -or ($kind -eq 'owner' -and $item.PSIsContainer)) {
+		if ($kind -eq 'owner') {
+			Set-Owner $path
+		}
+		Reset-Access $path
+		Write-Log ('Repaired ' + $path + ': ' + $reason + '.')
+		$item = Get-Item -LiteralPath $path -Force
+		$kind, $reason = Get-Verdict $item
+	}
+	if ($kind -eq 'personal') {
+		Set-Owner $path
+		$kind = 'ok'
+	}
+	if ($kind -ne 'ok') {
+		# The KeyStore holds the key of every encrypted password: its bytes go to a new file, which no program
+		# has open and no hard link reaches. Whoever owned the original could read that key
+		$bytes = $null
+		if ($path -eq $keyStore -and -not $item.PSIsContainer -and -not ($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -and $item.Length -le 1MB) {
+			try {
+				$bytes = [System.IO.File]::ReadAllBytes($path)
+			} catch {
+				Write-Log ('The KeyStore cannot be read, it is not copied: ' + $_.Exception.Message)
+			}
+		}
+		Move-ToQuarantine $item $reason
+		if ($bytes) {
+			$stream = New-Object System.IO.FileStream ($path, [System.IO.FileMode]::CreateNew)
+			try {
+				$stream.Write($bytes, 0, $bytes.Length)
+			} finally {
+				$stream.Dispose()
+			}
+			Write-Log ('Copied the KeyStore to a new file, ' + $path + ': the encrypted passwords keep working. The account named above could read its master key and add API keys or users to it: change them.')
+		}
+		return $false
+	}
+	if ($reset) {
+		Reset-Access $path
+	}
+	return $true
+}
+
+# The entries come from the listing of their folder, with their real name and attributes, and a link is never
+# walked through. An entry that cannot be made safe is logged, and the final check decides
+function Protect-Tree($item, $reset) {
+	try {
+		if ((Protect-Entry $item $reset) -and $item.PSIsContainer) {
+			foreach ($child in @(Get-ChildItem -LiteralPath $item.FullName -Force)) {
+				Protect-Tree $child $reset
+			}
+		}
+	} catch {
+		Write-Log ('Cannot protect ' + $item.FullName + ': ' + $_.Exception.Message)
+	}
+}
+
+# A quarantine folder of this run or of an earlier one: SYSTEM created it, its entries stay as they are
+function Test-Quarantine($item) {
+	return $item.PSIsContainer -and $item.Name -like 'quarantine-*' -and (Get-Verdict $item)[0] -eq 'ok'
+}
+
+# 1. The root. A link, or a folder an account that is not trusted owns, is the folder that account prepared before
+# the installation: it is put aside as a whole, never taken over, because a program that has it open could give
+# its access back. No installation creates such a root
 $usersRead = '(A;OICI;0x1200a9;;;BU)'
-if (Get-Item -LiteralPath $root -Force -ErrorAction SilentlyContinue) {
-	Test-Tree (Get-Item -LiteralPath $root -Force)
-	Assert-Safe
-	$rules = @((Get-Acl -LiteralPath $root).GetAccessRules($true, $true, $sidType))
-	$open = @($rules | Where-Object {
-			$_.AccessControlType -eq 'Allow' -and @($users, 'S-1-5-11', 'S-1-1-0') -contains $_.IdentityReference.Value -and
-			($_.FileSystemRights.value__ -band 0x1200A9) -eq 0x1200A9 -and
-			[int]$_.InheritanceFlags -eq 3 -and [int]$_.PropagationFlags -eq 0
-		})
-	$denied = @($rules | Where-Object { $_.AccessControlType -eq 'Deny' })
-	if ($open.Count -eq 0 -or $denied.Count -gt 0) {
-		$usersRead = ''
-	}
-} else {
-	# New-Item fails when the folder appeared meanwhile: the installation then fails, nothing is changed
-	New-Item -ItemType Directory -Path $root | Out-Null
-}
-
-# Protected: nothing is inherited from ProgramData any more, below as well. From here on, other accounts may
-# create nothing below the root but through an entry's own grants, which Test-Tree refuses. The propagation of
-# this access does not walk through links
-Set-Access $root ('D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)' + $usersRead)
-$strict = $true
-
-# Until then Users could write the attributes of the root, so turn it, when empty, into a link: security\ would
-# be outside the tree
-Test-Entry (Get-Item -LiteralPath $root -Force) | Out-Null
-Assert-Safe
-
-# A security\ another account created before the root was protected is checked here, before its access changes;
-# once checked, no other account may replace it
-if (-not (Get-Item -LiteralPath $security -Force -ErrorAction SilentlyContinue)) {
-	New-Item -ItemType Directory -Path $security | Out-Null
-}
-Test-Entry (Get-Item -LiteralPath $security -Force) | Out-Null
-Assert-Safe
-Set-Access $security 'D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)'
-
-# The entries of security\ keep no access of their own: they inherit the folder's only. They are checked first:
-# none is a link, so that the reset below changes nothing outside security\
-Test-Tree (Get-Item -LiteralPath $security -Force)
-Assert-Safe
-foreach ($entry in Get-ChildItem -LiteralPath $security -Force -Recurse) {
-	icacls.exe $entry.FullName /reset /Q | Out-Null
-	if ($LASTEXITCODE -ne 0) {
-		Stop-Setup ('Cannot reset the access of ' + $entry.FullName + '.')
+$item = Get-Item -LiteralPath $root -Force -ErrorAction SilentlyContinue
+if ($item) {
+	$kind, $reason = Get-Verdict $item
+	if ($kind -eq 'owner' -or $kind -eq 'unsafe') {
+		$aside = $root + '.aside-' + [guid]::NewGuid().ToString('N')
+		try {
+			Move-Entry $item $aside
+		} catch {
+			Stop-Setup ('MetricsHub setup stopped: ' + $root + ' is not safe, ' + $reason + ', and it cannot be put aside: ' + $_.Exception.Message + ' As an administrator, rename or delete it, then run the setup again.')
+		}
+		Write-Log ('Moved ' + $root + ' to ' + $aside + ': ' + $reason + '.')
+		$item = $null
+	} else {
+		# Users read the tree only when the root already lets them, as ProgramData does: read and execute
+		# (0x1200a9), for the folder, its files and its folders. An administrator who gave them less, or who
+		# denied an access to some account, which the new access list would not keep, closed the tree: it stays
+		# closed
+		$rules = @((Get-Acl -LiteralPath $root).GetAccessRules($true, $true, $sidType))
+		$open = @($rules | Where-Object {
+				$_.AccessControlType -eq 'Allow' -and @($users, 'S-1-5-11', 'S-1-1-0') -contains $_.IdentityReference.Value -and
+				($_.FileSystemRights.value__ -band 0x1200A9) -eq 0x1200A9 -and
+				[int]$_.InheritanceFlags -eq 3 -and [int]$_.PropagationFlags -eq 0
+			})
+		$denied = @($rules | Where-Object { $_.AccessControlType -eq 'Deny' })
+		if ($open.Count -eq 0 -or $denied.Count -gt 0) {
+			$usersRead = ''
+		}
 	}
 }
+if (-not $item) {
+	# Created with its access, in one step: there is no moment when Users may create below it
+	$access = New-Object System.Security.AccessControl.DirectorySecurity
+	$access.SetSecurityDescriptorSddlForm($protected + $usersRead, 'Access')
+	[System.IO.Directory]::CreateDirectory($root, $access) | Out-Null
+}
 
-# Entries created before the root was protected: none may be left
-$personal.Clear()
-Test-Tree (Get-Item -LiteralPath $root -Force)
-Assert-Safe
+# Protected: nothing is inherited from ProgramData any more, below as well. From here on, an account that is not
+# trusted creates or renames nothing below the root but through an entry's own grants, which are repaired. The
+# propagation of this access does not walk through links
+Set-Access $root ($protected + $usersRead)
 
-# What an administrator's own account owns goes to Administrators: its owner could change its access without
-# elevation. Each entry was just checked: it is no link, and no other account may replace it
-foreach ($path in $personal) {
-	icacls.exe $path /setowner ('*' + $administrators) /Q | Out-Null
-	if ($LASTEXITCODE -ne 0) {
-		Stop-Setup ('Cannot give ' + $path + ' to Administrators.')
+# The root may have appeared, or changed, meanwhile: CreateDirectory keeps a folder that exists
+$kind, $reason = Get-Verdict (Get-Item -LiteralPath $root -Force)
+if ($kind -eq 'personal') {
+	Set-Owner $root
+} elseif ($kind -ne 'ok') {
+	Stop-Setup ('MetricsHub setup stopped: ' + $root + ' is not safe, ' + $reason + '. As an administrator, rename or delete it, then run the setup again.')
+}
+
+# 2. security\: for SYSTEM and Administrators only, and so are its entries
+try {
+	$item = Get-Item -LiteralPath $security -Force -ErrorAction SilentlyContinue
+	if ($item) {
+		$kind, $reason = Get-Verdict $item
+		if ($kind -eq 'unsafe' -or -not $item.PSIsContainer) {
+			Move-ToQuarantine $item $(if ($kind -eq 'ok') { 'it is not a folder' } else { $reason })
+			$item = $null
+		} elseif ($kind -eq 'owner' -or $kind -eq 'personal') {
+			Set-Owner $security
+			if ($kind -eq 'owner') {
+				Write-Log ('Repaired ' + $security + ': ' + $reason + '.')
+			}
+		}
 	}
+	if (-not $item) {
+		New-Item -ItemType Directory -Path $security | Out-Null
+	}
+	Set-Access $security $protected
+	foreach ($child in @(Get-ChildItem -LiteralPath $security -Force)) {
+		Protect-Tree $child $true
+	}
+} catch {
+	Write-Log ('Cannot protect ' + $security + ': ' + $_.Exception.Message)
+}
+
+# 3. The rest of the tree
+foreach ($child in @(Get-ChildItem -LiteralPath $root -Force)) {
+	if ($child.FullName -ne $security -and -not (Test-Quarantine $child)) {
+		Protect-Tree $child $false
+	}
+}
+
+# 4. The final check, on the tree as it is now. What is left in a folder the agent loads fails the installation:
+# the agent would run it as SYSTEM. What is left elsewhere is logged only
+$left = New-Object System.Collections.Generic.List[string]
+function Test-Left($item) {
+	$kind, $reason = Get-Verdict $item
+	if ($kind -ne 'ok' -and $kind -ne 'personal') {
+		$left.Add($item.FullName)
+		Write-Log ($item.FullName + ' is not safe: ' + $reason + '.')
+		if ($kind -eq 'unsafe') {
+			return
+		}
+	}
+	if ($item.PSIsContainer) {
+		try {
+			foreach ($child in @(Get-ChildItem -LiteralPath $item.FullName -Force)) {
+				if ($item.FullName -ne $root -or -not (Test-Quarantine $child)) {
+					Test-Left $child
+				}
+			}
+		} catch {
+			$left.Add($item.FullName)
+			Write-Log ($item.FullName + ' cannot be listed: ' + $_.Exception.Message)
+		}
+	}
+}
+Test-Left (Get-Item -LiteralPath $root -Force)
+
+if ($moved) {
+	Write-Log ('MetricsHub setup moved the entries above to ' + $quarantine + ': an account that is not an administrator of this computer, or that Windows could not confirm as one, created them or could replace them, and the agent, which runs as SYSTEM, no longer uses them. As an administrator, read them, copy the ones to keep to a new file in their folder, then delete the quarantine folder.')
+}
+
+$loaded = @('config', 'otel', 'security') | ForEach-Object { Join-Path $root $_ }
+foreach ($path in $left) {
+	foreach ($folder in $loaded) {
+		if ($path -eq $folder -or $path.StartsWith($folder + '\', [System.StringComparison]::OrdinalIgnoreCase)) {
+			Stop-Setup 'MetricsHub setup stopped: the entries above are not safe and the agent would use them. A program probably has them open: close it, or restart the computer, then run the setup again.'
+		}
+	}
+}
+if ($moved -or $left.Count -gt 0) {
+	Write-Log 'A # stands for a character this log cannot show.'
 }

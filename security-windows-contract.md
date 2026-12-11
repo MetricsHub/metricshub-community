@@ -14,9 +14,9 @@ Whoever can change these files can run commands as SYSTEM on the host, and on th
 ## Who is trusted
 
 - **SYSTEM** and the local **Administrators** group, identified by their SIDs (`S-1-5-18` and `S-1-5-32-544`), so on any Windows language.
-- **The account of an administrator of this computer.** Without elevation, what an administrator creates belongs to their own account, not to the Administrators group: a file copied into `config` from Explorer, or the KeyStore that a setup started by double-click created before 3.9.09. The installer accepts these files and gives them to Administrators.
+- **The account of an administrator of this computer.** Without elevation, what an administrator creates belongs to their own account, not to the Administrators group: a file copied into `config` from Explorer, or the KeyStore that a setup started by double-click created before 3.9.09. The installer keeps these files and gives them to Administrators.
 
-Nobody else may own or change the files below `C:\ProgramData\MetricsHub`.
+Every other account is **not trusted**: it may read the configuration at most.
 
 The installer asks Windows whether an account is an administrator of this computer, through nested and domain groups too. When Windows cannot tell, the account is not trusted, and the installation log says so:
 
@@ -29,8 +29,9 @@ The installer asks Windows whether an account is an administrator of this comput
 | ---------------------------------------------------------------------- | ----------------------------- | ---------------------- |
 | `C:\ProgramData\MetricsHub`, and every folder below it (`config`, ...) | SYSTEM, Administrators, Users | SYSTEM, Administrators |
 | `C:\ProgramData\MetricsHub\security`                                   | SYSTEM, Administrators        | SYSTEM, Administrators |
+| `C:\ProgramData\MetricsHub\quarantine-...`                             | SYSTEM, Administrators        | SYSTEM, Administrators |
 
-After an installation, every file and folder below `C:\ProgramData\MetricsHub`:
+After an installation, every file and folder the agent uses below `C:\ProgramData\MetricsHub`:
 
 - is owned by SYSTEM or Administrators;
 - is not a link (junction, symbolic link), a file has no other hard link, and no name ends with a dot or a space;
@@ -38,81 +39,154 @@ After an installation, every file and folder below `C:\ProgramData\MetricsHub`:
 
 Users read the configuration because `C:\ProgramData` lets them. **They keep it only when `C:\ProgramData\MetricsHub` already gives them that read access, inherited by its files and folders, and denies no access to any account. When an administrator gave them less, the installer gives Users no access.** Do so when the configuration holds passwords that are not encrypted.
 
-The installer sets the access of `C:\ProgramData\MetricsHub` itself at each installation and upgrade: any other entry on that folder is removed. To give another account read access, grant it on a folder below (`config`): the installer keeps it.
+The installer sets the access of `C:\ProgramData\MetricsHub` itself at each installation and upgrade: any other entry on that folder is removed. To give another account read access, grant it on a folder below (`config`): the installer keeps it. A right to change given to an account that is not trusted is removed.
+
+## What the installer does, on installation and upgrade
+
+As SYSTEM, after the program files are copied and before the service starts, the installer makes `C:\ProgramData\MetricsHub` safe. **It refuses nothing a real installation holds, deletes nothing, and never follows a link.** What it cannot trust, it moves to a [quarantine folder](#quarantine) that the agent never reads.
+
+### The folder `C:\ProgramData\MetricsHub`
+
+| It is...                                             | The installer...                                                                                                                                                   |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| missing                                              | creates it, with the access above from its first moment.                                                                                                           |
+| owned by a trusted account (every real installation) | applies the access above.                                                                                                                                          |
+| a link, or owned by an account that is not trusted   | renames it to `C:\ProgramData\MetricsHub.aside-<random>` and creates a new one. When it cannot, [the installation fails](#when-the-installation-fails).           |
+
+A folder that an account which is not trusted prepared before the installation is the one case that is never repaired where it is: a program of that account that has it open could give its access back. The installer of MetricsHub never creates such a folder.
+
+### The folders below it (`config`, `otel`, `upgrade`, ...)
+
+| The folder is...                                             | The installer...                                                      |
+| ------------------------------------------------------------ | --------------------------------------------------------------------- |
+| owned by a trusted account                                   | keeps it. It gives it to Administrators when an administrator's own account owned it. |
+| owned by an account that is not trusted                      | gives it to Administrators and resets its access, where it is.        |
+| changeable by an account that is not trusted                 | resets its access.                                                    |
+| a link, or its name ends with a dot or a space               | moves it to quarantine, without following it.                         |
+
+A folder is repaired where it is, never moved: Windows cannot move a folder while a file below it is open.
+
+### The files
+
+| The file is...                                                                                  | The installer...                                                       |
+| ----------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| owned by a trusted account                                                                      | keeps it. It gives it to Administrators when an administrator's own account owned it. |
+| owned by a trusted account, but changeable by an account that is not trusted                    | keeps it and resets its access.                                        |
+| owned by an account that is not trusted                                                         | **moves it to quarantine.**                                            |
+| a link, a file with another hard link, a name that ends with a dot or a space, or unreadable    | **moves it to quarantine.**                                            |
+
+### The security directory
+
+| `security` is...                         | The installer...                                             |
+| ---------------------------------------- | ------------------------------------------------------------ |
+| missing                                  | creates it.                                                  |
+| owned by a trusted account               | keeps it.                                                    |
+| owned by an account that is not trusted  | gives it to Administrators, where it is.                     |
+| a link                                   | moves the link to quarantine and creates a new directory.    |
+
+Then, in every case, only SYSTEM and Administrators may open it, and it does not inherit the access of `C:\ProgramData\MetricsHub`. Its files inherit that access only. The files of the security directory follow the rules of the files above: one that an account which is not trusted owns goes to quarantine. The KeyStore is the exception.
+
+### The KeyStore (`security\metricshub-keystore.p12`)
+
+The KeyStore holds the master key that decrypts every encrypted password of the configuration, the API keys and the users of the web interface. Without it, all of them are lost at once. So it is never just set aside.
+
+| The KeyStore is...                                                     | The installer...                                                                                                                                                         |
+| ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| missing                                                                | creates it as SYSTEM, whoever starts the installation.                                                                                                                   |
+| owned by a trusted account                                             | keeps it as it is: same key, the encrypted passwords stay valid.                                                                                                         |
+| owned by an account that is not trusted, or has another hard link      | **copies it**: the original goes to quarantine, and a new file, created by SYSTEM, receives the same bytes. The encrypted passwords stay valid.                          |
+| a link                                                                 | moves it to quarantine without copying it, then creates a new KeyStore: the passwords must be encrypted again.                                                           |
+
+A copied KeyStore works, but its key is no longer a secret: the account that owned the original could read it, and could add API keys or users to it. The installation log names that account. Follow [After a KeyStore was copied](#after-a-keystore-was-copied).
+
+### Then
+
+1. As SYSTEM, the installer creates the KeyStore when missing.
+2. It checks the tree again. See [When the installation fails](#when-the-installation-fails).
+3. It starts the service.
+
+## Quarantine
+
+The quarantine folder is `C:\ProgramData\MetricsHub\quarantine-<date>-<random>`, one per installation that moved something. Only SYSTEM and Administrators may open it. The agent never reads it, and a later installation leaves it as it is. Each entry keeps the path it had: `quarantine-...\config\extra.yaml` was `config\extra.yaml`.
+
+**The hosts and settings that a quarantined configuration file described are no longer monitored**, until an administrator puts the file back. When no configuration file is left in `config`, the agent writes the example configuration there.
+
+To know whether an installation moved something:
+
+- look for a `quarantine-...` folder in `C:\ProgramData\MetricsHub`;
+- or read the installation log, which names each entry and why it was moved. For an upgrade sent by MetricsHub Central, it is `C:\ProgramData\MetricsHub\upgrade\msiexec.log`. Otherwise, start the installation from an elevated PowerShell prompt with a log, then list its lines:
+
+  ```
+  msiexec /i metricshub-community-<version>.msi /l*v "$env:TEMP\metricshub-install.log"
+  ```
+
+  ```
+  Select-String -Path "$env:TEMP\metricshub-install.log" -Pattern 'WixQuietExec64:'
+  ```
+
+  ```
+  ... Moved C:\ProgramData\MetricsHub\config\extra.yaml to C:\ProgramData\MetricsHub\quarantine-20261211-101502-3f9a1c2e: it is owned by PC\bob.
+  ```
+
+  A `#` stands for a character the log cannot show.
+
+To put a file back, as an administrator:
+
+1. Read it. A configuration file is run by the agent as SYSTEM: keep only what you know.
+2. **Copy** it to its folder, from an elevated prompt or from Explorer. Never move it back: a moved file keeps its owner, and the next installation moves it to quarantine again.
+3. Delete the quarantine folder when nothing in it is needed any more.
+
+### After a KeyStore was copied
+
+The account named in the installation log could read the master key. When it is not an account you trust with every password of the configuration:
+
+1. Stop the MetricsHub service and delete `security\metricshub-keystore.p12`.
+2. Change the passwords of the configuration and encrypt them again with `metricshub-encrypt`, from an elevated prompt: it creates a new KeyStore.
+3. Create the API keys and the users of the web interface again, then start the service.
 
 ## Configuration files
 
 - Edit or add a configuration file as an administrator. Elevation is needed: Explorer asks for it, an editor must be started as administrator.
-- Copy a file into `config`, never move it there: a moved file keeps the access it had where it was.
+- Copy a file into `config`, never move it there: a moved file keeps the owner and the access it had where it was.
 - To deploy the same file on many hosts (a license, a shared configuration), copy it with your deployment tool running as SYSTEM or as an administrator: SCCM, Intune, a Group Policy computer startup script, Ansible, ...
-- A file that an account which is not an administrator created makes the next installation or upgrade fail. On 3.9.08 and before, any user could create one.
+- A file that an account which is not an administrator created is moved to quarantine by the next installation or upgrade. On 3.9.08 and before, any user could create one.
 - What a configuration template (`.vm`) reads remotely, from a URL, a file share or a database, becomes configuration that the agent runs as SYSTEM. Protect that source like the `config` folder: only administrators may change it. Whoever can change it controls every agent that reads it.
-- Do not replace a file or a folder by a link: the installer refuses it.
-
-## Security directory and KeyStore
-
-- The installer creates the security directory as SYSTEM. Its access is SYSTEM and Administrators only, and it does not inherit the access of `C:\ProgramData\MetricsHub`.
-- The installer creates the KeyStore as SYSTEM, whoever starts the installation. Only SYSTEM and Administrators may read it.
-- An upgrade keeps the KeyStore it finds: the encrypted passwords of the configuration stay valid.
-- Do not copy, link, edit or delete these files or this directory by hand. A security directory that the product creates again, after it was deleted, inherits the read access of Users until the next installation.
-
-## What the installer does, on installation and upgrade
-
-1. It removes the previous version and copies the program files, in one transaction: when a later step fails, Windows restores the version that was installed, and it keeps running.
-2. **As SYSTEM, before the service starts, it checks every file and folder below `C:\ProgramData\MetricsHub`.** It refuses the installation when one of them is a link, is a file with another hard link, has a name that ends with a dot or a space, or is owned or may be changed by an account that is not trusted.
-3. It creates the missing folders, applies the access above, gives to Administrators what an administrator's own account owned, and checks everything again.
-4. As SYSTEM, it creates the KeyStore when missing. The KeyStore inherits the access of the security directory.
-5. It starts the service.
-
-**The installer never takes over what an account that is not trusted created.** Through a hard link, it would change the access of another file elsewhere. And a program that already has the file open can still write to it afterwards, whatever its new owner and access. An administrator removes these files, with the procedure below.
+- Do not replace a file or a folder by a link: the installer moves it to quarantine.
+- Do not copy, link, edit or delete the files of the security directory by hand. A security directory that the product creates again, after it was deleted, inherits the read access of Users until the next installation.
 
 ## When the installation fails
 
-A refused installation ends on the page "MetricsHub Setup Wizard ended prematurely", which does not give the reason. An upgrade sent by MetricsHub Central is refused the same way: the agent stays on its version and reports the failure. The reason is in the installation log.
+The installation fails, on the page "MetricsHub Setup Wizard ended prematurely", in two cases only:
 
-1. Get the log:
-   - for an upgrade sent by MetricsHub Central: `C:\ProgramData\MetricsHub\upgrade\msiexec.log`;
-   - otherwise, run the installation again from an elevated PowerShell prompt:
+- `C:\ProgramData\MetricsHub` is a link or belongs to an account that is not trusted, and it cannot be renamed;
+- a file or folder that is not safe is left in `config`, `otel` or `security`, which the agent loads: it could be neither moved nor repaired, after five tries, because a program has it open.
 
-     ```
-     msiexec /i metricshub-community-<version>.msi /l*v "$env:TEMP\metricshub-install.log"
-     ```
+Both need a program of an account that is not trusted, running during the installation. What cannot be made safe anywhere else is written to the installation log, and the installation goes on.
 
-2. List the refused files and folders, in the same window (`findstr` cannot read this log):
+**As in every earlier version, an upgrade removes the previous version before it installs the new one: after a failed upgrade, MetricsHub is no longer installed.** The configuration and the KeyStore are still in `C:\ProgramData\MetricsHub`.
 
-   ```
-   Select-String -Path "$env:TEMP\metricshub-install.log" -Pattern 'WixQuietExec'
-   ```
-
-   ```
-   ... C:\ProgramData\MetricsHub\config\extra.yaml is owned by PC\bob.
-   ```
-
-   A `#` stands for a character the log cannot show: find that file in its folder.
-
-3. As an administrator, for each of them:
-   - **Delete it** when you do not know it.
-   - **To keep a file**, copy it to a new file, check the content of the copy, delete the original, then rename the copy.
-   - **To keep a folder** (`config`, `security`, or `C:\ProgramData\MetricsHub` itself), stop the MetricsHub service, create a new folder next to it, copy into it the files you know, delete the refused folder, then give its name to the new one. The files below a refused folder are not listed.
-   - **An administrator the log could not confirm** ("Windows could not compute the groups of this account"): add that account itself to the Administrators group, or use the two items above.
-   - **Never take ownership of the original, and never reset its access** (`takeown`, `icacls /reset`): a program that has it open could still change it afterwards. Resetting the access of the whole tree would also let Users read the KeyStore.
-   - A link: `rmdir` removes a junction, not its target; `del` removes a symbolic link to a file, or one name of a file with several hard links.
-   - A name that ends with a dot or a space: `del "\\?\C:\ProgramData\MetricsHub\config\name."`, or `rmdir` for a folder.
-
-4. Run the installation again.
+1. Get the installation log, as in [Quarantine](#quarantine). It names the entries, each followed by `is not safe`.
+2. Close the program that has them open, or restart the computer.
+3. Run the installation again.
 
 ## Upgrading from 3.9.08
 
-- **Installed by an administrator**, from an elevated prompt or by double-click: the upgrade passes. The security directory and the KeyStore that a double-click setup left to the administrator's own account are given to Administrators. Exception: an administrator through a Microsoft Entra ID role or group, see [Who is trusted](#who-is-trusted).
-- **On a Windows in a language other than English**, 3.9.08 left the KeyStore readable by every user of the computer: its setup named the Administrators group in English. The upgrade passes and closes it. When users who are not administrators had access to the computer, consider the encrypted passwords of the configuration exposed: after the upgrade, stop the service, delete `security\metricshub-keystore.p12`, change these passwords and encrypt them again with `metricshub-encrypt`, which creates a new KeyStore.
-- **Installed from the session of a standard user, who typed an administrator's password**: the upgrade is refused, and 3.9.08 is restored and keeps running. The security directory and the KeyStore belong to that user, who could read the master key: consider the encrypted passwords of the configuration exposed. Follow the procedure above. To keep the KeyStore, create a new folder as an administrator, copy the KeyStore into it, delete the security directory and give its name to the new folder. Better: delete the security directory, upgrade, then change these passwords and encrypt them with the KeyStore the setup creates.
-- **A user who is not an administrator added files below `C:\ProgramData\MetricsHub`**: the upgrade is refused the same way. Follow the procedure above.
+- **Installed by an administrator**, from an elevated prompt or by double-click: the upgrade passes and nothing is moved. The security directory and the KeyStore that a double-click setup left to the administrator's own account are given to Administrators. From then on, elevation is needed to add or edit a configuration file.
+- **Installed from the session of a standard user, who typed an administrator's password**: the upgrade passes. The security directory, which belonged to that user, is given to Administrators, and the KeyStore is copied: the encrypted passwords keep working. That user could read the master key: follow [After a KeyStore was copied](#after-a-keystore-was-copied).
+- **A user who is not an administrator added files below `C:\ProgramData\MetricsHub`**: the upgrade passes, and these files are in quarantine. What they described is no longer monitored until an administrator puts them back, see [Quarantine](#quarantine).
+- **An administrator through a Microsoft Entra ID role or group** created files there: Windows cannot confirm that account, so these files are in quarantine too. Put them back the same way.
+- **On a Windows in a language other than English**, 3.9.08 left the KeyStore readable by every user of the computer: its setup named the Administrators group in English. The upgrade passes and closes it. When users who are not administrators had access to the computer, consider the master key read: follow [After a KeyStore was copied](#after-a-keystore-was-copied).
 
 ## Limits
 
 - This contract covers the Windows MSI of MetricsHub Community. The Windows ZIP package, Linux and Docker are not covered here.
 - The protection is applied at installation and upgrade. Between two of them, the agent does not check the owner of the files it loads.
-- A user who is not an administrator and has a program running during the upgrade may keep an access the installer cannot see (a folder already open, a file created in a pending NTFS transaction), or act between the check and the protection (a file moved in, a hard link to a file they can already write, whose inherited access the installer then replaces). Restart the host before the upgrade when such a user is not trusted.
-- The administrators' own accounts are trusted: a program running in an administrator's session without elevation can create a file that the installer accepts.
-- The setup needs Windows PowerShell 5.1 in full language mode for SYSTEM. An application control policy that enforces the constrained language mode (WDAC, AppLocker) makes it fail.
+- On 3.9.08 and before, any user of the computer could already make the agent run a configuration file as SYSTEM. The upgrade closes that door from then on; it cannot undo what such a user did before.
+- A user who is not an administrator and has a program running during the upgrade may keep an access the installer cannot see: a folder they owned and still have open, a file an administrator owns that they had open for writing, a file created in a pending NTFS transaction. Restart the host before the upgrade when such a user is not trusted.
+- A hard link from the tree to a file elsewhere that an account which is not trusted could already write: the access of that file is reset when its owner is trusted.
+- The administrators' own accounts are trusted: a program running in an administrator's session without elevation can create a file that the installer keeps.
+- Moving the data elsewhere through a link (`C:\ProgramData\MetricsHub`, `config` or `security` replaced by a junction) is not supported: the link is put aside, and the product starts with empty folders.
+- The quarantine is reported in the installation log and by the `quarantine-...` folder only: the agent does not warn about it yet.
+- When an application control policy (WDAC, AppLocker) constrains Windows PowerShell for SYSTEM, the installer cannot examine the tree. It only restricts the security directory to SYSTEM and Administrators, and says so in the installation log: `config` stays as it was.
+- The installer needs Windows PowerShell 5.1 with .NET Framework 4.6.2 or later, which Windows 10 (1607), Windows Server 2016 and later include.
 - When MetricsHub is installed outside `C:\Program Files`, protect the installation directory yourself: the setup runs a script from it as SYSTEM.

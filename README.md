@@ -235,13 +235,13 @@ what the configuration files describe:
 - only SYSTEM and administrators may change the configuration (`config`): edit or add a file as an
   administrator, with elevation;
 - only SYSTEM and administrators may open the security directory (`security`), which holds the KeyStore;
-- **an installation or an upgrade is refused** when a file or folder there is a link, or was created or may be
-  changed by an account that is not an administrator of the computer. The version already installed keeps
-  running. On 3.9.08 and before, any user could create such a file.
+- **a file that an account which is not an administrator of the computer created, and any link, is moved to a
+  quarantine folder** (`C:\ProgramData\MetricsHub\quarantine-...`) at each installation and upgrade: the agent no
+  longer uses it, so what such a configuration file described is no longer monitored until an administrator puts
+  it back. On 3.9.08 and before, any user could create such a file. The KeyStore is never lost: it is copied.
 
 See [Security Contract — Windows](security-windows-contract.md) for the rules, and its section
-[When the installation fails](security-windows-contract.md#when-the-installation-fails) for what to do when the
-setup ends prematurely.
+[Quarantine](security-windows-contract.md#quarantine) to see what an installation moved and to put a file back.
 
 ## MetricsHub Central
 
