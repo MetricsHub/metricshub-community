@@ -26,6 +26,8 @@ import static org.metricshub.engine.common.helpers.MetricsHubConstants.NEW_LINE;
 import static org.metricshub.engine.common.helpers.StringHelper.addNonNull;
 
 import com.fasterxml.jackson.annotation.JsonSetter;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.StringJoiner;
 import java.util.function.UnaryOperator;
 import lombok.AllArgsConstructor;
@@ -59,15 +61,16 @@ public abstract class AbstractMatchingLines extends Compute {
 	 */
 	protected String regExp;
 	/**
-	 * The list of values for matching.
+	 * The values for matching, a YAML list such as <code>[ 6, 7, 26 ]</code>, compared case-insensitively.
 	 */
-	protected String valueList;
+	@JsonSetter(contentNulls = FAIL)
+	protected List<String> valueList;
 
-	protected AbstractMatchingLines(String type, Integer column, String regExp, String valueList) {
+	protected AbstractMatchingLines(String type, Integer column, String regExp, List<String> valueList) {
 		super(type);
 		this.column = column;
 		this.regExp = regExp;
-		this.valueList = valueList;
+		this.valueList = valueList == null ? null : new ArrayList<>(valueList);
 	}
 
 	@Override
@@ -86,6 +89,8 @@ public abstract class AbstractMatchingLines extends Compute {
 	@Override
 	public void update(UnaryOperator<String> updater) {
 		regExp = updater.apply(regExp);
-		valueList = updater.apply(valueList);
+		if (valueList != null) {
+			valueList.replaceAll(updater);
+		}
 	}
 }

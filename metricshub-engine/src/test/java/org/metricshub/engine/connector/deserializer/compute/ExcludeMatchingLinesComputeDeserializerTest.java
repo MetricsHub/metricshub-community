@@ -28,7 +28,11 @@ class ExcludeMatchingLinesComputeDeserializerTest extends DeserializerTest {
 
 		final List<Compute> computes = new ArrayList<>();
 		computes.add(
-			ExcludeMatchingLines.builder().type("excludeMatchingLines").column(1).valueList("test,exclude,values").build()
+			ExcludeMatchingLines.builder()
+				.type("excludeMatchingLines")
+				.column(1)
+				.valueList(List.of("test", "exclude", "values"))
+				.build()
 		);
 
 		final Map<String, Source> expected = new LinkedHashMap<>(

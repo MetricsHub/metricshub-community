@@ -248,12 +248,15 @@ public class MetricsHubExtensionForJawk extends AbstractExtension {
 	/**
 	 * Execute a Snmp Table request through the context.
 	 *
-	 * @param argMap The array of arguments to use to create the {@link SnmpTableSource}.
+	 * @param argMap The array of arguments to use to create the {@link SnmpTableSource}. An AWK array holds no list:
+	 *               its <code>selectColumns</code> is one string with <code>,</code> between the columns.
 	 * @return The table result from the execution of the {@link SnmpTableSource}.
 	 */
 	@JawkFunction("executeSnmpTable")
 	public String executeSnmpTableRequest(final @JawkAssocArray Map<Object, Object> argMap) {
-		return executeSource(Source.fromMap(SnmpTableSource.class, argMap));
+		final Map<Object, Object> arguments = new LinkedHashMap<>(argMap);
+		arguments.computeIfPresent("selectColumns", (key, columns) -> Arrays.asList(columns.toString().split(",")));
+		return executeSource(Source.fromMap(SnmpTableSource.class, arguments));
 	}
 
 	/**

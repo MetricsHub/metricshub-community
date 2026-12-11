@@ -1,5 +1,7 @@
 package org.metricshub.engine.connector.deserializer.source;
 
+import java.util.List;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.io.IOException;
@@ -35,7 +37,7 @@ class CommandLineSourceDeserializerTest extends DeserializerTest {
 				.beginAtLineNumber(2)
 				.endAtLineNumber(10)
 				.separators(",;")
-				.selectColumns("1-6")
+				.selectColumns(List.of("1-6"))
 				.forceSerialization(true)
 				.executeLocally(true)
 				.commandLine("myCommand")

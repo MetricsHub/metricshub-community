@@ -21,12 +21,16 @@ package org.metricshub.engine.connector.model.monitor.task.source.compute;
  * ╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱
  */
 
+import static com.fasterxml.jackson.annotation.Nulls.FAIL;
 import static org.metricshub.engine.common.helpers.MetricsHubConstants.NEW_LINE;
 import static org.metricshub.engine.common.helpers.StringHelper.addNonNull;
 import static org.metricshub.engine.strategy.source.SourceResult.DEFAULT_SEPARATOR;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.annotation.JsonSetter;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.StringJoiner;
 import java.util.function.UnaryOperator;
 import lombok.Builder;
@@ -64,9 +68,10 @@ public class ToTable extends Compute {
 	private String exclude;
 
 	/**
-	 * The columns to keep, as on <code>commandLine</code> (e.g. <code>1,3-5</code>).
+	 * The columns to keep, as on <code>commandLine</code>: a YAML list such as <code>[ 1, 3-5, 8- ]</code>.
 	 */
-	private String selectColumns;
+	@JsonSetter(contentNulls = FAIL)
+	private List<String> selectColumns;
 
 	/**
 	 * Construct a new instance of ToTable.
@@ -84,13 +89,13 @@ public class ToTable extends Compute {
 		@JsonProperty("separator") String separator,
 		@JsonProperty("keep") String keep,
 		@JsonProperty("exclude") String exclude,
-		@JsonProperty("selectColumns") String selectColumns
+		@JsonProperty("selectColumns") List<String> selectColumns
 	) {
 		super(type);
 		this.separator = separator == null || separator.isEmpty() ? DEFAULT_SEPARATOR : separator;
 		this.keep = keep;
 		this.exclude = exclude;
-		this.selectColumns = selectColumns;
+		this.selectColumns = selectColumns == null ? null : new ArrayList<>(selectColumns);
 	}
 
 	@Override
@@ -132,7 +137,9 @@ public class ToTable extends Compute {
 		separator = updated == null || updated.isEmpty() ? DEFAULT_SEPARATOR : updated;
 		keep = updater.apply(keep);
 		exclude = updater.apply(exclude);
-		selectColumns = updater.apply(selectColumns);
+		if (selectColumns != null) {
+			selectColumns.replaceAll(updater);
+		}
 	}
 
 	@Override

@@ -321,7 +321,7 @@ class JawkSourceExtensionTest {
 		assertEquals(1, capturedSnmpTableSources.size());
 
 		assertEquals("1.2.3.4.5.6", snmpTableCaptor.getValue().getOid());
-		assertEquals("1", snmpTableCaptor.getValue().getSelectColumns());
+		assertEquals(List.of("1"), snmpTableCaptor.getValue().getSelectColumns());
 
 		// getVariable() is gone: a script that calls it does not compile
 		assertThrows(

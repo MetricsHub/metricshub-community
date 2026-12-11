@@ -8,6 +8,7 @@ import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -191,7 +192,7 @@ class ComputeUpdaterProcessorTest {
 
 	@Test
 	void testProcessKeepColumns() {
-		final KeepColumns keepColumns = KeepColumns.builder().columnNumbers("-1").build();
+		final KeepColumns keepColumns = KeepColumns.builder().columnNumbers(List.of(-1)).build();
 		doNothing().when(computeProcessor).process(any(KeepColumns.class));
 		computeUpdaterProcessor.process(keepColumns);
 		verify(computeProcessor, times(1)).process(any(KeepColumns.class));
@@ -255,7 +256,7 @@ class ComputeUpdaterProcessorTest {
 	void testProcessPerBitTranslation() {
 		final PerBitTranslation perBitTranslation = PerBitTranslation.builder()
 			.column(-1)
-			.bitList(EMPTY)
+			.bitList(List.of())
 			.translationTable(TranslationTable.builder().build())
 			.build();
 		doNothing().when(computeProcessor).process(any(PerBitTranslation.class));

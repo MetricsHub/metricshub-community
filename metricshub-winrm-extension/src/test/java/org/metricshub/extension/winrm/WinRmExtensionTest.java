@@ -421,7 +421,7 @@ class WinRmExtensionTest {
 			commandLineSource.setCommandLine(COMMAND_LINE);
 			commandLineSource.setKeep("Total\\|Available");
 			commandLineSource.setSeparators(":");
-			commandLineSource.setSelectColumns("2");
+			commandLineSource.setSelectColumns(List.of("2"));
 			commandLineSource.setExecuteLocally(false);
 
 			final String expectedCommandLineResult = """

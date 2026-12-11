@@ -1,5 +1,7 @@
 package org.metricshub.extension.oscommand;
 
+import java.util.List;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -601,7 +603,7 @@ class OsCommandExtensionTest {
 		final String commandLine = "/usr/sbin/ioscan -kFC ext_bus";
 		final String keepOnlyRegExp = ":ext_bus:";
 		final String separators = ":";
-		final String selectColumns = "2-4,5,6";
+		final List<String> selectColumns = List.of("2-4", "5", "6");
 
 		final CommandLineSource commandSource = new CommandLineSource();
 		commandSource.setCommandLine(commandLine);

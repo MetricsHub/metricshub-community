@@ -105,13 +105,13 @@ class ContentTypeCheckTest {
 			        table:
 			          type: snmpTable
 			          oid: 1.3
-			          selectColumns: "1,2"
+			          selectColumns: [ 1, 2 ]
 			        computed:
 			          type: commandLine
 			          commandLine: echo
 			          computes:
 			          - type: keepColumns
-			            columnNumbers: "1"
+			            columnNumbers: [ 1 ]
 			        joined:
 			          type: tableJoin
 			          leftTable: ${source::text}
@@ -228,7 +228,7 @@ class ContentTypeCheckTest {
 			        table:
 			          type: snmpTable
 			          oid: 1.3
-			          selectColumns: "1,2"
+			          selectColumns: [ 1, 2 ]
 			        union:
 			          type: tableUnion
 			          tables: [ "${source::text}", "${source::table}" ]
@@ -251,11 +251,11 @@ class ContentTypeCheckTest {
 				        table:
 				          type: snmpTable
 				          oid: 1.3
-				          selectColumns: "1,2"
+				          selectColumns: [ 1, 2 ]
 				        parsed:
 				          type: snmpTable
 				          oid: 1.4
-				          selectColumns: "1"
+				          selectColumns: [ 1 ]
 				          computes:
 				          - type: json2Table
 				        texts:
@@ -308,7 +308,7 @@ class ContentTypeCheckTest {
 				        noColumnOnTable:
 				          type: snmpTable
 				          oid: 1.3
-				          selectColumns: "1"
+				          selectColumns: [ 1 ]
 				          computes:
 				          - type: prepend
 				            value: x
@@ -337,7 +337,7 @@ class ContentTypeCheckTest {
 			        table:
 			          type: snmpTable
 			          oid: 1.3
-			          selectColumns: "1,2"
+			          selectColumns: [ 1, 2 ]
 			        union:
 			          type: tableUnion
 			          tables:
@@ -444,7 +444,7 @@ class ContentTypeCheckTest {
 				        raw:
 				          type: snmpTable
 				          oid: 1.3
-				          selectColumns: "1,2"
+				          selectColumns: [ 1, 2 ]
 				        union:
 				          type: tableUnion
 				          tables:
@@ -505,7 +505,7 @@ class ContentTypeCheckTest {
 			        table:
 			          type: snmpTable
 			          oid: 1.3
-			          selectColumns: "1,2"
+			          selectColumns: [ 1, 2 ]
 			        text:
 			          type: http
 			          method: get
@@ -539,7 +539,7 @@ class ContentTypeCheckTest {
 				        table:
 				          type: snmpTable
 				          oid: 1.3
-				          selectColumns: "1,2"
+				          selectColumns: [ 1, 2 ]
 				        token:
 				          type: awk
 				          script: "BEGIN { print \\"t\\" }"
@@ -584,7 +584,7 @@ class ContentTypeCheckTest {
 			        table:
 			          type: snmpTable
 			          oid: 1.3
-			          selectColumns: "1,2"
+			          selectColumns: [ 1, 2 ]
 			        request:
 			          type: http
 			          method: post
@@ -653,11 +653,11 @@ class ContentTypeCheckTest {
 			        rows:
 			          type: snmpTable
 			          oid: 1.3
-			          selectColumns: "1"
+			          selectColumns: [ 1 ]
 			        other:
 			          type: snmpTable
 			          oid: 1.4
-			          selectColumns: "1"
+			          selectColumns: [ 1 ]
 			        perEntry:
 			          type: commandLine
 			          commandLine: cat $1
@@ -672,7 +672,7 @@ class ContentTypeCheckTest {
 			              script: "{ print entry[0] }"
 			          computes:
 			          - type: keepColumns
-			            columnNumbers: "1"
+			            columnNumbers: [ 1 ]
 			        wrongEntry:
 			          type: commandLine
 			          commandLine: cat $1
@@ -680,7 +680,7 @@ class ContentTypeCheckTest {
 			            source: ${source::rows}
 			            computes:
 			            - type: keepColumns
-			              columnNumbers: "1"
+			              columnNumbers: [ 1 ]
 			        text:
 			          type: commandLine
 			          commandLine: echo
@@ -693,7 +693,7 @@ class ContentTypeCheckTest {
 			            - type: toTable
 			          computes:
 			          - type: keepColumns
-			            columnNumbers: "1"
+			            columnNumbers: [ 1 ]
 			      mapping:
 			        source: ${source::perEntry}
 			        attributes:
@@ -847,18 +847,18 @@ class ContentTypeCheckTest {
 			          commandLine: x
 			          keep: ^a
 			          separators: ;
-			          selectColumns: "1,2"
+			          selectColumns: [ 1, 2 ]
 			          computes:
 			          - type: awk
 			            script: "{ print $1 }"
 			            keep: ^a
 			            exclude: ^b
 			            separators: ;
-			            selectColumns: "1,2"
+			            selectColumns: [ 1, 2 ]
 			          - type: toTable
 			            keep: ^a
 			            exclude: ^b
-			            selectColumns: "1,2"
+			            selectColumns: [ 1, 2 ]
 			        script:
 			          type: awk
 			          script: "BEGIN { print 1 }"
@@ -894,7 +894,7 @@ class ContentTypeCheckTest {
 			        table:
 			          type: snmpTable
 			          oid: 1.3
-			          selectColumns: "1,2"
+			          selectColumns: [ 1, 2 ]
 			        token:
 			          type: awk
 			          script: "BEGIN { print \\"t\\" }"
@@ -1008,7 +1008,7 @@ class ContentTypeCheckTest {
 			        table:
 			          type: snmpTable
 			          oid: 1.3
-			          selectColumns: "1,2"
+			          selectColumns: [ 1, 2 ]
 			      mapping:
 			        type: simple
 			        attributes:
@@ -1082,7 +1082,7 @@ class ContentTypeCheckTest {
 				        table:
 				          type: snmpTable
 				          oid: 1.3
-				          selectColumns: "1,2"
+				          selectColumns: [ 1, 2 ]
 				      mapping:
 				        type: simple
 				        forEachRowOf: ${source::table}
@@ -1092,7 +1092,7 @@ class ContentTypeCheckTest {
 				        table:
 				          type: snmpTable
 				          oid: 1.3
-				          selectColumns: "1,2"
+				          selectColumns: [ 1, 2 ]
 				      mapping:
 				        type: table
 				        forEachRowOf: ${source::table}
@@ -1104,7 +1104,7 @@ class ContentTypeCheckTest {
 				        table:
 				          type: snmpTable
 				          oid: 1.3
-				          selectColumns: "1,2"
+				          selectColumns: [ 1, 2 ]
 				      mapping:
 				        type: simple
 				        source: ${source::table}
@@ -1114,7 +1114,7 @@ class ContentTypeCheckTest {
 				        table:
 				          type: snmpTable
 				          oid: 1.3
-				          selectColumns: "1,2"
+				          selectColumns: [ 1, 2 ]
 				      mapping:
 				        source: ${source::table}
 				        attributes:
@@ -1150,7 +1150,7 @@ class ContentTypeCheckTest {
 			        source(1):
 			          type: snmpTable
 			          oid: 1.3
-			          selectColumns: "1,2"
+			          selectColumns: [ 1, 2 ]
 			        text:
 			          type: commandLine
 			          commandLine: echo
@@ -1195,7 +1195,7 @@ class ContentTypeCheckTest {
 			  rows:
 			    type: snmpTable
 			    oid: 1.3
-			    selectColumns: "1,2"
+			    selectColumns: [ 1, 2 ]
 			  text:
 			    type: commandLine
 			    commandLine: echo
@@ -1301,7 +1301,7 @@ class ContentTypeCheckTest {
 			        table:
 			          type: snmpTable
 			          oid: 1.3
-			          selectColumns: "1,2"
+			          selectColumns: [ 1, 2 ]
 			      mapping:
 			        prepare:
 			%s
@@ -1383,7 +1383,7 @@ class ContentTypeCheckTest {
 			        table:
 			          type: snmpTable
 			          oid: 1.3
-			          selectColumns: "1,2"
+			          selectColumns: [ 1, 2 ]
 			      mapping:
 			        forEachRowOf: ${source::table}
 			        attributes:
@@ -1412,7 +1412,7 @@ class ContentTypeCheckTest {
 			        table:
 			          type: snmpTable
 			          oid: 1.3
-			          selectColumns: "1,2"
+			          selectColumns: [ 1, 2 ]
 			      mapping:
 			        forEachRowOf: ${source::table}
 			        metrics:

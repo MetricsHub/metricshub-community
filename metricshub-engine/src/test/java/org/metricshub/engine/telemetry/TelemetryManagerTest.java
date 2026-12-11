@@ -164,7 +164,7 @@ class TelemetryManagerTest {
 		// Mock Disk Controller Source
 		final SnmpTableSource diskControllerSource = SnmpTableSource.builder()
 			.oid("1.3.6.1.4.1.795.10.1.1.3.1")
-			.selectColumns("ID,1,3,7,8")
+			.selectColumns(List.of("ID", "1", "3", "7", "8"))
 			.type("snmpTable")
 			.key("${source::monitors.disk_controller.discovery.sources.source(1)}")
 			.build();
@@ -175,12 +175,12 @@ class TelemetryManagerTest {
 		// Mock Physical Disk Source
 		final SnmpTableSource physicalDiskSource = SnmpTableSource.builder()
 			.oid("1.3.6.1.4.1.795.10.1.1.5.1")
-			.selectColumns("ID,2,6,7,8,10,11")
+			.selectColumns(List.of("ID", "2", "6", "7", "8", "10", "11"))
 			.type("snmpTable")
 			.key("${source::monitors.physical_disk.discovery.sources.source(1)}")
 			.computes(
 				List.of(
-					KeepOnlyMatchingLines.builder().column(3).valueList("0").type("keepOnlyMatchingLines").build(),
+					KeepOnlyMatchingLines.builder().column(3).valueList(List.of("0")).type("keepOnlyMatchingLines").build(),
 					Multiply.builder().column(6).value("$7").type("multiply").build()
 				)
 			)
@@ -193,7 +193,7 @@ class TelemetryManagerTest {
 		// Mock Logical Disk Source
 		final SnmpTableSource logicalDiskSource = SnmpTableSource.builder()
 			.oid("1.3.6.1.4.1.795.10.1.1.4.1")
-			.selectColumns("ID,2,4,6")
+			.selectColumns(List.of("ID", "2", "4", "6"))
 			.type("snmpTable")
 			.key("${source::monitors.logical_disk.discovery.sources.source(1)}")
 			.computes(List.of(Multiply.builder().column(3).value("1048576").type("multiply").build()))
