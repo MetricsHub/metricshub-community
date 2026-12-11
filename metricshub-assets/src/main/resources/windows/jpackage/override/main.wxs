@@ -93,11 +93,13 @@
          RemoveExistingProducts runs inside the transaction: a refused installation keeps the version installed -->
     <CustomAction Id="SetReinstallMode" Property="REINSTALLMODE" Value="amus" />
 
-    <!-- A refused upgrade restores the previous version, but Windows Installer does not start again the service its
-         removal stopped: this rollback action, sequenced just before RemoveExistingProducts, runs last in the rollback,
-         once that version and its service are back. The name is the one MetricsHubServiceManager-service-install.wxi
-         installs -->
-    <CustomAction Id="StartServiceOnRollback_Cmd" Property="StartServiceOnRollback" Value="&quot;[System64Folder]sc.exe&quot; start &quot;MetricsHub Community&quot;" />
+    <!-- A refused upgrade restores the previous version, but not its service as it was. The removal of that version
+         deletes the service before its registry values, so Windows Installer finds no Parameters values to back up:
+         the rollback recreates the service without Application and AppDirectory (the service then fails, file not
+         found), and does not start it. This rollback action, sequenced just before RemoveExistingProducts, runs last
+         in the rollback: it writes these values again from the restored service's ImagePath, as
+         MetricsHubServiceManager-service-config.wxi writes them, and starts the service -->
+    <CustomAction Id="StartServiceOnRollback_Cmd" Property="StartServiceOnRollback" Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -Command &quot;$k = 'HKLM:\SYSTEM\CurrentControlSet\Services\MetricsHub Community'; $d = Split-Path -Parent ((Get-ItemProperty -LiteralPath $k).ImagePath -replace '\x22', ''); $p = $k + '\Parameters'; New-Item -Path $p -ErrorAction SilentlyContinue | Out-Null; Set-ItemProperty -LiteralPath $p -Name Application -Value ($d + '\MetricsHubServiceManager.exe'); Set-ItemProperty -LiteralPath $p -Name AppDirectory -Value ($d + '\'); Start-Service -Name 'MetricsHub Community'&quot;" />
     <CustomAction Id="StartServiceOnRollback" BinaryKey="WixCA" DllEntry="WixQuietExec64" Execute="rollback" Impersonate="no" Return="ignore"/>
     <CustomAction Id="ProtectData_Cmd" Property="ProtectData" Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -Command &quot;Invoke-Expression (Get-Content -Raw -LiteralPath ([\[]Environment[\]]::GetCommandLineArgs()[\[]-1[\]])) #&quot; &quot;[INSTALLDIR]setup\metricshub-protect-data.ps1&quot;" />
     <CustomAction Id="ProtectData" BinaryKey="WixCA" DllEntry="WixQuietExec64" Execute="deferred" Impersonate="no" Return="check"/>
