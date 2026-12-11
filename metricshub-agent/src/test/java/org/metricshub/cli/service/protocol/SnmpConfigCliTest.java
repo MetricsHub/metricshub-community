@@ -46,7 +46,7 @@ class SnmpConfigCliTest {
 			assertNotNull(snmpConfiguration);
 			assertEquals(SnmpConfiguration.SnmpVersion.V1, snmpConfiguration.getVersion());
 			assertEquals("snmp-host", snmpConfiguration.getHostname());
-			assertEquals("SNMP v1 (community)", snmpConfiguration.toString());
+			assertEquals("SNMP v1", snmpConfiguration.toString());
 		}
 	}
 }
