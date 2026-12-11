@@ -97,7 +97,7 @@ The KeyStore holds the master key that decrypts every encrypted password of the 
 | owned by an account that is not trusted, or has another hard link      | **copies it**: the original goes to quarantine, and a new file, created by SYSTEM, receives the same bytes. The encrypted passwords stay valid.                          |
 | a link                                                                 | moves it to quarantine without copying it, then creates a new KeyStore: the passwords must be encrypted again.                                                           |
 
-The KeyStore is copied before the original moves. When it cannot be copied, because a program has it open, it stays where it is and [the installation fails](#when-the-installation-fails): the key is never lost.
+The KeyStore is copied before the original moves. When it cannot be copied, or the copy cannot take its place, because a program has it open, the original stays where it is and [the installation fails](#when-the-installation-fails): the key is never lost.
 
 A copied KeyStore works, but its key is no longer a secret: the account that owned the original could read it, and could add API keys or users to it. The installation log names that account. Follow [After a KeyStore was copied](#after-a-keystore-was-copied).
 

@@ -256,6 +256,8 @@ function Move-Entry($item, $target) {
 # New-Item fails when the name exists. Only SYSTEM and Administrators open it, and the agent never reads it
 $quarantine = $null
 $moved = $false
+# Where the last entry moved
+$quarantined = $null
 
 function Move-ToQuarantine($item, $reason) {
 	if (-not $script:quarantine) {
@@ -269,6 +271,7 @@ function Move-ToQuarantine($item, $reason) {
 	[System.IO.Directory]::CreateDirectory('\\?\' + (Split-Path -Parent $target)) | Out-Null
 	Move-Entry $item $target
 	$script:moved = $true
+	$script:quarantined = $target
 	Write-Log ('Moved ' + $item.FullName + ' to ' + $script:quarantine + ': ' + $reason + '.')
 }
 
@@ -295,7 +298,9 @@ function Protect-Entry($item, $reset) {
 	if ($kind -ne 'ok') {
 		# The KeyStore holds the key of every encrypted password: it is copied to a new file, which no program has
 		# open and no hard link reaches, before the original moves. Whoever owned the original could read that key.
-		# When the copy fails, the original stays and the final check stops the installation: the key is not lost
+		# When the copy fails, the original stays and the final check stops the installation; when the copy cannot
+		# take its place, the original comes back. The setup never goes on without the KeyStore it found: it would
+		# create another one, with another key
 		if ($path -ne $keyStore -or $item.PSIsContainer -or ($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint)) {
 			Move-ToQuarantine $item $reason
 			return $false
@@ -304,7 +309,17 @@ function Protect-Entry($item, $reset) {
 		[System.IO.File]::Copy($path, $copy)
 		try {
 			Move-ToQuarantine $item $reason
-			[System.IO.File]::Move($copy, $path)
+			try {
+				[System.IO.File]::Move($copy, $path)
+			} catch {
+				$failure = $_.Exception.Message
+				try {
+					[System.IO.File]::Move('\\?\' + $script:quarantined, '\\?\' + $path)
+				} catch {
+					Stop-Setup ('MetricsHub setup stopped: the KeyStore is in ' + $script:quarantined + ' and cannot be put back. As an administrator, copy it to ' + $path + ', then run the setup again.')
+				}
+				throw ('its copy cannot take its place, it was put back: ' + $failure)
+			}
 		} finally {
 			[System.IO.File]::Delete($copy)
 		}
