@@ -97,6 +97,8 @@ The KeyStore holds the master key that decrypts every encrypted password of the 
 | owned by an account that is not trusted, or has another hard link      | **copies it**: the original goes to quarantine, and a new file, created by SYSTEM, receives the same bytes. The encrypted passwords stay valid.                          |
 | a link                                                                 | moves it to quarantine without copying it, then creates a new KeyStore: the passwords must be encrypted again.                                                           |
 
+The KeyStore is copied before the original moves. When it cannot be copied, because a program has it open, it stays where it is and [the installation fails](#when-the-installation-fails): the key is never lost.
+
 A copied KeyStore works, but its key is no longer a secret: the account that owned the original could read it, and could add API keys or users to it. The installation log names that account. Follow [After a KeyStore was copied](#after-a-keystore-was-copied).
 
 ### Then
@@ -187,6 +189,6 @@ Both need a program of an account that is not trusted, running during the instal
 - The administrators' own accounts are trusted: a program running in an administrator's session without elevation can create a file that the installer keeps.
 - Moving the data elsewhere through a link (`C:\ProgramData\MetricsHub`, `config` or `security` replaced by a junction) is not supported: the link is put aside, and the product starts with empty folders.
 - The quarantine is reported in the installation log and by the `quarantine-...` folder only: the agent does not warn about it yet.
-- When an application control policy (WDAC, AppLocker) constrains Windows PowerShell for SYSTEM, the installer cannot examine the tree. It only restricts the security directory to SYSTEM and Administrators, and says so in the installation log: `config` stays as it was.
+- When an application control policy (WDAC, AppLocker) constrains Windows PowerShell for SYSTEM, the installer cannot examine the tree. It only restricts the security directory and its files to SYSTEM and Administrators, and says so in the installation log: `config` stays as it was, and the owner of the files is not examined. When the security directory or `C:\ProgramData\MetricsHub` is a link, it protects nothing.
 - The installer needs Windows PowerShell 5.1 with .NET Framework 4.6.2 or later, which Windows 10 (1607), Windows Server 2016 and later include.
 - When MetricsHub is installed outside `C:\Program Files`, protect the installation directory yourself: the setup runs a script from it as SYSTEM.

@@ -293,26 +293,22 @@ function Protect-Entry($item, $reset) {
 		$kind = 'ok'
 	}
 	if ($kind -ne 'ok') {
-		# The KeyStore holds the key of every encrypted password: its bytes go to a new file, which no program
-		# has open and no hard link reaches. Whoever owned the original could read that key
-		$bytes = $null
-		if ($path -eq $keyStore -and -not $item.PSIsContainer -and -not ($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -and $item.Length -le 1MB) {
-			try {
-				$bytes = [System.IO.File]::ReadAllBytes($path)
-			} catch {
-				Write-Log ('The KeyStore cannot be read, it is not copied: ' + $_.Exception.Message)
-			}
+		# The KeyStore holds the key of every encrypted password: it is copied to a new file, which no program has
+		# open and no hard link reaches, before the original moves. Whoever owned the original could read that key.
+		# When the copy fails, the original stays and the final check stops the installation: the key is not lost
+		if ($path -ne $keyStore -or $item.PSIsContainer -or ($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint)) {
+			Move-ToQuarantine $item $reason
+			return $false
 		}
-		Move-ToQuarantine $item $reason
-		if ($bytes) {
-			$stream = New-Object System.IO.FileStream ($path, [System.IO.FileMode]::CreateNew)
-			try {
-				$stream.Write($bytes, 0, $bytes.Length)
-			} finally {
-				$stream.Dispose()
-			}
-			Write-Log ('Copied the KeyStore to a new file, ' + $path + ': the encrypted passwords keep working. The account named above could read its master key and add API keys or users to it: change them.')
+		$copy = $path + '.' + [System.Guid]::NewGuid().ToString('N')
+		[System.IO.File]::Copy($path, $copy)
+		try {
+			Move-ToQuarantine $item $reason
+			[System.IO.File]::Move($copy, $path)
+		} finally {
+			[System.IO.File]::Delete($copy)
 		}
+		Write-Log ('Copied the KeyStore to a new file, ' + $path + ': the encrypted passwords keep working. The account named above could read its master key and add API keys or users to it: change them.')
 		return $false
 	}
 	if ($reset) {
