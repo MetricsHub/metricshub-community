@@ -109,7 +109,7 @@ A copied KeyStore works, but its key is no longer a secret: the account that own
 
 ## Quarantine
 
-The quarantine folder is `C:\ProgramData\MetricsHub\quarantine-<date>-<random>`, one per installation that moved something. Only SYSTEM and Administrators may open it. The agent never reads it, and a later installation leaves it as it is. Each entry keeps the path it had: `quarantine-...\config\extra.yaml` was `config\extra.yaml`.
+The quarantine folder is `C:\ProgramData\MetricsHub\quarantine-<date>-<random>`, one per installation that moved something. Only SYSTEM and Administrators may open the folder. The agent never reads it, and a later installation leaves it as it is. A file in it keeps the owner and the access it had: the account that owned it can still open it by its full path, and change it. Each entry keeps the path it had: `quarantine-...\config\extra.yaml` was `config\extra.yaml`.
 
 **The hosts and settings that a quarantined configuration file described are no longer monitored**, until an administrator puts the file back. When no configuration file is left in `config`, the agent writes the example configuration there.
 
@@ -134,7 +134,7 @@ To know whether an installation moved something:
 
 To put a file back, as an administrator:
 
-1. Read it. A configuration file is run by the agent as SYSTEM: keep only what you know.
+1. Read it. A configuration file is run by the agent as SYSTEM: keep only what you know. Its owner may still change it in the quarantine folder: read the copy again once it is in its folder.
 2. **Copy** it to its folder, from an elevated prompt or from Explorer. Never move it back: a moved file keeps its owner, and the next installation moves it to quarantine again.
 3. Delete the quarantine folder when nothing in it is needed any more.
 
