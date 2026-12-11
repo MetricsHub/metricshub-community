@@ -1,5 +1,7 @@
 package org.metricshub.extension.win.source;
 
+import java.util.List;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.doReturn;
@@ -76,7 +78,7 @@ class WinCommandLineSourceProcessorTest {
 		final String commandLine = "";
 		final String keepOnlyRegExp = "";
 		final String separators = ":";
-		final String selectColumns = "2";
+		final List<String> selectColumns = List.of("2");
 
 		final CommandLineSource commandLineSource = new CommandLineSource();
 		commandLineSource.setCommandLine(commandLine);
@@ -101,7 +103,7 @@ class WinCommandLineSourceProcessorTest {
 		commandLineSource.setCommandLine(COMMAND_LINE);
 		commandLineSource.setKeep("Total\\|Available");
 		commandLineSource.setSeparators(":");
-		commandLineSource.setSelectColumns("2");
+		commandLineSource.setSelectColumns(List.of("2"));
 		commandLineSource.setExecuteLocally(false);
 
 		final WmiTestConfiguration wmiConfiguration = WmiTestConfiguration.builder()
@@ -135,7 +137,7 @@ class WinCommandLineSourceProcessorTest {
 
 		// A Windows host answers with CRLF: the lines are filtered and their columns selected without the carriage
 		// return, which a column selection would otherwise move inside the line
-		commandLineSource.setSelectColumns("2,1");
+		commandLineSource.setSelectColumns(List.of("2", "1"));
 		doReturn(
 			new OsCommandResult(
 				"Total Physical Memory:16384 MB\r\nOther:1\r\nAvailable Physical Memory:8192 MB\r\n",
@@ -163,7 +165,7 @@ class WinCommandLineSourceProcessorTest {
 		commandLineSource.setCommandLine(COMMAND_LINE);
 		commandLineSource.setKeep("Total\\|Available");
 		commandLineSource.setSeparators(":");
-		commandLineSource.setSelectColumns("2");
+		commandLineSource.setSelectColumns(List.of("2"));
 		commandLineSource.setExecuteLocally(false);
 
 		final WmiTestConfiguration wmiConfiguration = WmiTestConfiguration.builder()

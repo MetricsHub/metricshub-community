@@ -153,7 +153,7 @@ class AbstractSnmpExtensionTest {
 	@Test
 	void testProcessSourceSnmpTable() throws Exception {
 		final TelemetryManager telemetryManager = createTelemetryManager(snmpConfiguration);
-		final SnmpTableSource source = SnmpTableSource.builder().oid(TEST_OID).selectColumns("1,2").build();
+		final SnmpTableSource source = SnmpTableSource.builder().oid(TEST_OID).selectColumns(List.of("1", "2")).build();
 		when(
 			requestExecutor.executeSNMPTable(
 				anyString(),

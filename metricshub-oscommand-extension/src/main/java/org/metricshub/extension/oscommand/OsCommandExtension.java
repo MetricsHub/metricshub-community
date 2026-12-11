@@ -28,13 +28,17 @@ import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeoutException;
 import java.util.function.UnaryOperator;
 import lombok.extern.slf4j.Slf4j;
 import org.metricshub.engine.common.exception.InvalidConfigurationException;
+import org.metricshub.engine.common.helpers.ThreadHelper;
 import org.metricshub.engine.configuration.IConfiguration;
 import org.metricshub.engine.connector.model.common.DeviceKind;
 import org.metricshub.engine.connector.model.identity.criterion.CommandLineCriterion;
@@ -47,6 +51,7 @@ import org.metricshub.engine.extension.IFileTransportExtension;
 import org.metricshub.engine.extension.IProtocolExtension;
 import org.metricshub.engine.strategy.detection.CriterionTestResult;
 import org.metricshub.engine.strategy.source.SourceResult;
+import org.metricshub.engine.strategy.source.file.FileTools;
 import org.metricshub.engine.strategy.source.file.FileTransport;
 import org.metricshub.engine.telemetry.RequestStats;
 import org.metricshub.engine.telemetry.TelemetryManager;
@@ -471,19 +476,78 @@ public class OsCommandExtension implements IProtocolExtension, IFileTransportExt
 
 	@Override
 	public List<ToolDefinition> getTools() {
-		return List.of(
+		final List<ToolDefinition> tools = new ArrayList<>();
+		tools.add(
 			ToolDefinition.builder("runCommand", "Runs a shell command on a host through SSH and returns its output.")
 				.requiredParameter("commandLine", "The command line to run, e.g. df -h")
 				.destructive()
 				.build()
 		);
+		tools.addAll(FileTools.definitions("through SSH (SFTP)", "/var/log/messages", "/var/log/*.log"));
+		return tools;
 	}
 
 	@Override
 	public ToolResult executeTool(final String toolName, final IConfiguration configuration, final JsonNode arguments)
 		throws Exception {
-		// The only tool, runCommand, takes the arguments of the query
+		if (FileTools.READ_FILE.equals(toolName) || FileTools.LIST_FILES.equals(toolName)) {
+			return executeFileTool(toolName, (SshConfiguration) configuration, arguments);
+		}
+		// runCommand takes the arguments of the query
 		return new ToolText(executeQuery(configuration, arguments));
+	}
+
+	/**
+	 * Runs a file tool through SFTP, within the timeout of the configuration: an SFTP request has no timeout of its own,
+	 * the call is interrupted when the timeout expires.
+	 *
+	 * @param toolName         {@link FileTools#READ_FILE} or {@link FileTools#LIST_FILES}
+	 * @param sshConfiguration The configuration of the host
+	 * @param arguments        The arguments of the tool
+	 * @return the text of the file, or the table of the files
+	 * @throws Exception When the host cannot be reached, the file cannot be read, or the timeout expires
+	 */
+	private ToolResult executeFileTool(
+		final String toolName,
+		final SshConfiguration sshConfiguration,
+		final JsonNode arguments
+	) throws Exception {
+		final String hostname = sshConfiguration.getHostname();
+		final long timeout = sshConfiguration.getTimeout() == null
+			? OsCommandConfiguration.DEFAULT_TIMEOUT
+			: sshConfiguration.getTimeout();
+		try {
+			return ThreadHelper.execute(() -> {
+				// A tool does not know the type of the host: its path tells it
+				try (FileTransport transport = openSftp(hostname, sshConfiguration, FileTools.hostTypeOf(arguments))) {
+					return FileTools.execute(toolName, transport, arguments, hostname);
+				}
+			}, timeout);
+		} catch (TimeoutException e) {
+			throw new TimeoutException("No answer from %s through SFTP within %d seconds.".formatted(hostname, timeout));
+		} catch (ExecutionException e) {
+			throw e.getCause() instanceof Exception cause ? cause : e;
+		}
+	}
+
+	/**
+	 * Opens the files of a host through SFTP, for a tool.
+	 *
+	 * @param hostname         The hostname
+	 * @param sshConfiguration The configuration of the host
+	 * @param hostType         The type of the host, which gives the syntax of its paths
+	 * @return the transport, to close
+	 * @throws IOException When the host cannot be reached or refuses the credentials
+	 */
+	FileTransport openSftp(final String hostname, final SshConfiguration sshConfiguration, final DeviceKind hostType)
+		throws IOException {
+		return SftpFileTransport.open(
+			OsCommandRequestExecutor.createSshClientInstance(hostname),
+			sshConfiguration,
+			hostname,
+			hostType,
+			null
+		);
 	}
 
 	@Override

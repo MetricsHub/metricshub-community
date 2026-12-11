@@ -72,7 +72,7 @@ class SourceTest {
 			beginAtLineNumber: 1
 			endAtLineNumber: 10
 			separators: "\t"
-			selectColumns: 1,2,3
+			selectColumns: [ 1, 2, 3 ]
 			""";
 
 		final Source source = MAPPER.readValue(commandLineYaml, Source.class);
@@ -97,7 +97,7 @@ class SourceTest {
 			type: snmpTable
 			forceSerialization: false
 			oid: ${source::monitors.cpu.discovery.sources.source1}
-			selectColumns: ID,1,2,3
+			selectColumns: [ ID, 1, 2, 3 ]
 			""";
 
 		final Source source = MAPPER.readValue(snmpTableYaml, Source.class);

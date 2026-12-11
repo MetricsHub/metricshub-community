@@ -264,7 +264,7 @@ class SourceResultReadRulesTest {
 	@Test
 	void tableComputeOnTextGivesAnEmptyTable() {
 		for (final var compute : List.of(
-			KeepColumns.builder().columnNumbers("1").build(),
+			KeepColumns.builder().columnNumbers(List.of(1)).build(),
 			DuplicateColumn.builder().column(1).build(),
 			Head.builder().lines("1").build(),
 			KeepOnlyMatchingLines.builder().column(1).regExp("a").build(),

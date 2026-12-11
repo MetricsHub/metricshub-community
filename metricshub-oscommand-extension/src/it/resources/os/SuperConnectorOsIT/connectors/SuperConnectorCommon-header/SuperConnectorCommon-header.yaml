@@ -38,7 +38,7 @@ monitors:
             script: "${file::embeddedFile-8}"
           - type: toTable
             keep: ^COLLECT;
-            selectColumns: "2-"
+            selectColumns: [ 2- ]
       mapping:
         # ValueTable = Source(1)
         # COLLECT;EnclosureeID;EnclosureStatus;EnclosureConsumption;EnergyUsage;IntrusionStatus
@@ -95,7 +95,7 @@ monitors:
             script: "${file::embeddedFile-1}"
           - type: toTable
             keep: ^COLLECT;
-            selectColumns: "2-"
+            selectColumns: [ 2- ]
             # Duplicate State
             # logicalDeviceID;state;state;alivePathCount;
           - type: duplicateColumn
@@ -134,7 +134,7 @@ monitors:
             keep: ^DISCOVERY;
           - type: excludeMatchingLines
             column: 2
-            valueList: 0
+            valueList: [ 0 ]
       mapping:
         # InstanceTable = Source(1)
         # DISCOVERY;BatteryDeviceID;BatteryModel;BatteryVendor;BatterieDisplayID;AttachedToDeviceID;AttachedToDeviceType
@@ -163,7 +163,7 @@ monitors:
             script: "${file::embeddedFile-2}"
           - type: toTable
             keep: ^COLLECT;
-            selectColumns: "2-"
+            selectColumns: [ 2- ]
             # The BatterytatusTranslationTable --> PatrolStatus
             # COLLECT;BatteryDeviceID
           - type: translate
@@ -192,7 +192,7 @@ monitors:
             keep: ^DISCOVERY;
           - type: keepOnlyMatchingLines
             column: 3
-            valueList: "Blade1,Blade2"
+            valueList: [ Blade1, Blade2 ]
           - type: prepend
             column: 4
             value: S*
@@ -225,7 +225,7 @@ monitors:
             script: "${file::embeddedFile-3}"
           - type: toTable
             keep: ^COLLECT;
-            selectColumns: "2-"
+            selectColumns: [ 2- ]
       mapping:
         # ValueTable = Source(1)
         # COLLECT;BladeID;BladeStatus;PowerState
@@ -279,7 +279,7 @@ monitors:
             script: "${file::embeddedFile-4}"
           - type: toTable
             keep: ^COLLECT;
-            selectColumns: "2-"
+            selectColumns: [ 2- ]
       mapping:
         # ValueTable = Source(1)
         # COLLECT;CPUid;CPUstatus;CPUcurrSpeed;CorrectedErrorCount;PredictedFailure
@@ -334,7 +334,7 @@ monitors:
             script: "${file::embeddedFile-6}"
           - type: toTable
             keep: ^COLLECT;
-            selectColumns: "2-"
+            selectColumns: [ 2- ]
       mapping:
         # ValueTable = Source(1)
         # DiskControllerID;DiskControllerStatus;BatteryStatus
@@ -383,7 +383,7 @@ monitors:
             script: "${file::embeddedFile-9}"
           - type: toTable
             keep: ^COLLECT;
-            selectColumns: "2-"
+            selectColumns: [ 2- ]
       mapping:
         # ValueTable = Source(1)
         # COLLECT;FanID;FanStatus;FanSpeed;SpeedPercent
@@ -434,7 +434,7 @@ monitors:
             script: "${file::embeddedFile-10}"
           - type: toTable
             keep: ^COLLECT;
-            selectColumns: "2-"
+            selectColumns: [ 2- ]
       mapping:
         # ValueTable = Source(1)
         # COLLECT;LedID;LedStatus;LedColor
@@ -487,7 +487,7 @@ monitors:
             script: "${file::embeddedFile-11}"
           - type: toTable
             keep: ^COLLECT;
-            selectColumns: "2-"
+            selectColumns: [ 2- ]
           # Devide
           - type: divide
             column: 3
@@ -549,7 +549,7 @@ monitors:
             script: "${file::embeddedFile-12}"
           - type: toTable
             keep: ^COLLECT;
-            selectColumns: "2-"
+            selectColumns: [ 2- ]
       mapping:
         # ValueTable = Source(1)
         # COLLECT;MemoryID;MemStatus;PredictedFailure;ErrorStatus;LastError;ErrorCount
@@ -603,7 +603,7 @@ monitors:
             script: "${file::embeddedFile-13}"
           - type: toTable
             keep: ^COLLECT;
-            selectColumns: "2-"
+            selectColumns: [ 2- ]
       mapping:
         # ValueTable = Source(1)
         # NCid;NCstatus;NSlinkStatus;NClinkSpeed;DuplexMode;ErrorCount;ReceivedBytes;TransmittedBytes;ReceivedPackets;TransmittedPackets;ZeroBufferCreditCount
@@ -661,7 +661,7 @@ monitors:
             script: "${file::embeddedFile-14}"
           - type: toTable
             keep: ^COLLECT;
-            selectColumns: "2-"
+            selectColumns: [ 2- ]
       mapping:
         # ValueTable = Source(1)
         # OdId;OdStatus;OdStatusInformation;OdUsageCount;OdPowerConsumption,Value
@@ -735,7 +735,7 @@ monitors:
             script: "${file::embeddedFile-21}"
           - type: toTable
             keep: ^COLLECT;
-            selectColumns: "2-"
+            selectColumns: [ 2- ]
       mapping:
         # ValueTable = Source(1)
         # PdID;PdStatus;StatusInformation;PredictedFailure;ErrorCount;DeviceNotReadyErrorCount;MediaErrorCount;NoDeviceErrorCount;HardErrorCount;IllegalRequestErrorCount;RecoverableErrorCount;TransportErrorCount;EnduranceRemaining
@@ -799,7 +799,7 @@ monitors:
             script: "${file::embeddedFile-16}"
           - type: toTable
             keep: ^COLLECT;
-            selectColumns: "2-"
+            selectColumns: [ 2- ]
       mapping:
         # ValueTable = Source(1)
         # COLLECT;PsId;PsStatus;UsedWatts
@@ -850,7 +850,7 @@ monitors:
             script: "${file::embeddedFile-17}"
           - type: toTable
             keep: ^COLLECT;
-            selectColumns: "2-"
+            selectColumns: [ 2- ]
       mapping:
         # ValueTable = Source(1)
         # COLLECT;RoboId;RoboStatus;RobotStatusInformation;MoveCount;ErrorCount
@@ -902,7 +902,7 @@ monitors:
             script: "${file::embeddedFile-18}"
           - type: toTable
             keep: ^COLLECT;
-            selectColumns: "2-"
+            selectColumns: [ 2- ]
       mapping:
         # ValueTable = Source(1)
         # COLLECT;TdId;TdStatus;StatusInformation;MountCount;UnmountCount;ErrorCount;NeedsCleaning
@@ -957,7 +957,7 @@ monitors:
             script: "${file::embeddedFile-19}"
           - type: toTable
             keep: ^COLLECT;
-            selectColumns: "2-"
+            selectColumns: [ 2- ]
       mapping:
         # ValueTable = Source(1)
         # COLLECT;TempId;TempStatus;TempStatusInformation;Temperature
@@ -1006,7 +1006,7 @@ monitors:
             script: "${file::embeddedFile-20}"
           - type: toTable
             keep: ^COLLECT;
-            selectColumns: "2-"
+            selectColumns: [ 2- ]
       mapping:
         # ValueTable = Source(1)
         # COLLECT;VoltId;VoltStatus;VoltStatusInformation;Voltage

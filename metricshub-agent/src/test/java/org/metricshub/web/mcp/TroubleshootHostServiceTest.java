@@ -2,6 +2,7 @@ package org.metricshub.web.mcp;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
@@ -12,6 +13,7 @@ import static org.mockito.Mockito.when;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.metricshub.agent.context.AgentContext;
@@ -19,6 +21,7 @@ import org.metricshub.engine.configuration.HostConfiguration;
 import org.metricshub.engine.connector.model.ConnectorStore;
 import org.metricshub.engine.connector.model.common.DeviceKind;
 import org.metricshub.engine.extension.ExtensionManager;
+import org.metricshub.engine.telemetry.Monitor;
 import org.metricshub.engine.telemetry.TelemetryManager;
 import org.metricshub.extension.snmp.SnmpConfiguration;
 import org.metricshub.extension.snmp.SnmpExtension;
@@ -167,6 +170,34 @@ class TroubleshootHostServiceTest {
 	}
 
 	@Test
+	void testGetMetricsFromCacheForHostKeepsTheMonitorTypesAsked() {
+		telemetryManager.getMonitors().put("fan", Map.of("fan-1", Monitor.builder().type("fan").build()));
+		telemetryManager.getMonitors().put("cpu", Map.of("cpu-1", Monitor.builder().type("cpu").build()));
+		try (MockedStatic<MCPConfigHelper> mockedMCPConfigHelper = mockStatic(MCPConfigHelper.class)) {
+			mockedMCPConfigHelper.when(() -> MCPConfigHelper.findTelemetryManagerByHostname(HOSTNAME, agentContextHolder))
+				.thenReturn(List.of(telemetryManager));
+			mockedMCPConfigHelper.when(
+				() -> MCPConfigHelper.<HostDetails>flattenHostsResult(
+					ArgumentMatchers.<MultiHostToolResponse<List<HostDetails>>>any()
+				)
+			).thenCallRealMethod();
+
+			final TelemetryResult all = getMetricsFromCache(null);
+			final TelemetryResult fans = getMetricsFromCache(List.of("fan"));
+			final TelemetryResult unknown = getMetricsFromCache(List.of("volume"));
+
+			assertEquals(Set.of("fan", "cpu"), all.getTelemetry().getMonitors().keySet(), "absent, every type");
+			assertEquals(Set.of("fan"), fans.getTelemetry().getMonitors().keySet(), "only the type asked for");
+			assertNull(unknown.getTelemetry());
+			assertEquals(
+				TroubleshootHostService.NO_MONITOR_OF_TYPES_MSG.formatted(List.of("volume"), "cpu, fan"),
+				unknown.getErrorMessage(),
+				"a type the host does not have names the types it has"
+			);
+		}
+	}
+
+	@Test
 	void testTestAvailableConnectorsForHost() {
 		try (MockedStatic<MCPConfigHelper> mockedMCPConfigHelper = mockStatic(MCPConfigHelper.class)) {
 			mockedMCPConfigHelper.when(() -> MCPConfigHelper.findTelemetryManagerByHostname(HOSTNAME, agentContextHolder))
@@ -191,11 +222,15 @@ class TroubleshootHostServiceTest {
 	}
 
 	private TelemetryResult collectMetrics(final String connectorId) {
-		return service.collectMetricsForHost(List.of(HOSTNAME), connectorId, 1).getHosts().get(0).getResponse();
+		return service.collectMetricsForHost(List.of(HOSTNAME), connectorId, null, 1).getHosts().get(0).getResponse();
 	}
 
 	private TelemetryResult getMetricsFromCache() {
-		return service.getMetricsFromCacheForHost(List.of(HOSTNAME), 1).getHosts().get(0).getResponse();
+		return getMetricsFromCache(null);
+	}
+
+	private TelemetryResult getMetricsFromCache(final List<String> monitorTypes) {
+		return service.getMetricsFromCacheForHost(List.of(HOSTNAME), monitorTypes, 1).getHosts().get(0).getResponse();
 	}
 
 	private TelemetryResult testAvailableConnectors(final String connectorId) {

@@ -1726,9 +1726,9 @@ class ComputeProcessorTest {
 		computeProcessor.process(excludeMatchingLines);
 		assertEquals(table, computeProcessor.getSourceResult().getTable());
 
-		// regexp is empty, valueSet is empty
+		// regexp is empty, valueSet holds the empty value
 		table = newSourceResult();
-		excludeMatchingLines.setValueList(EMPTY);
+		excludeMatchingLines.setValueList(List.of(""));
 		computeProcessor.process(excludeMatchingLines);
 		assertEquals(table, computeProcessor.getSourceResult().getTable());
 
@@ -1746,7 +1746,7 @@ class ComputeProcessorTest {
 		// valueSet is not null, not empty
 		table = newSourceResult();
 		excludeMatchingLines.setRegExp(null);
-		excludeMatchingLines.setValueList("3,300");
+		excludeMatchingLines.setValueList(List.of("3", "300"));
 		excludeMatchingLines.setColumn(4);
 		computeProcessor.process(excludeMatchingLines);
 		assertNotEquals(table, computeProcessor.getSourceResult().getTable());
@@ -1760,7 +1760,7 @@ class ComputeProcessorTest {
 		table = newSourceResult();
 		excludeMatchingLines.setColumn(1);
 		excludeMatchingLines.setRegExp(".*R.*"); // Applying only the regex would exclude line2
-		excludeMatchingLines.setValueList("foo,BAR,BAB"); // Applying only the valueSet would exclude line1 and line2
+		excludeMatchingLines.setValueList(List.of("foo", "BAR", "BAB")); // Applying only the valueSet would exclude line1 and line2
 		computeProcessor.process(excludeMatchingLines);
 		assertNotEquals(table, computeProcessor.getSourceResult().getTable());
 		resultTable = computeProcessor.getSourceResult().getTable();
@@ -2379,9 +2379,9 @@ class ComputeProcessorTest {
 		computeProcessor.process(keepOnlyMatchingLines);
 		assertEquals(table, computeProcessor.getSourceResult().getTable());
 
-		// regexp is empty, valueSet is empty
+		// regexp is empty, valueSet holds the empty value
 		table = newSourceResult();
-		keepOnlyMatchingLines.setValueList(EMPTY);
+		keepOnlyMatchingLines.setValueList(List.of(""));
 		computeProcessor.process(keepOnlyMatchingLines);
 		assertTrue(computeProcessor.getSourceResult().getTable().isEmpty());
 
@@ -2402,7 +2402,7 @@ class ComputeProcessorTest {
 		table = newSourceResult();
 		computeProcessor.getSourceResult().setTable(table);
 		keepOnlyMatchingLines.setRegExp(null);
-		keepOnlyMatchingLines.setValueList("3,300");
+		keepOnlyMatchingLines.setValueList(List.of("3", "300"));
 		keepOnlyMatchingLines.setColumn(4);
 		computeProcessor.process(keepOnlyMatchingLines);
 		assertNotEquals(table, computeProcessor.getSourceResult().getTable());
@@ -2417,7 +2417,7 @@ class ComputeProcessorTest {
 		table = newSourceResult();
 		keepOnlyMatchingLines.setColumn(1);
 		keepOnlyMatchingLines.setRegExp("^B.*"); // Applying only the regex would match line2 and line3
-		keepOnlyMatchingLines.setValueList("FOO,BAR,BAB"); // Applying only the valueSet would match line1 and line2
+		keepOnlyMatchingLines.setValueList(List.of("FOO", "BAR", "BAB")); // Applying only the valueSet would match line1 and line2
 		computeProcessor.process(keepOnlyMatchingLines);
 		assertNotEquals(table, computeProcessor.getSourceResult().getTable());
 		resultTable = computeProcessor.getSourceResult().getTable();
@@ -2430,7 +2430,7 @@ class ComputeProcessorTest {
 		table = newSourceResult();
 		keepOnlyMatchingLines.setColumn(1);
 		keepOnlyMatchingLines.setRegExp(null);
-		keepOnlyMatchingLines.setValueList("FOz,bar,BAB"); // Applying only the valueSet would match line2
+		keepOnlyMatchingLines.setValueList(List.of("FOz", "bar", "BAB")); // Applying only the valueSet would match line2
 		computeProcessor.process(keepOnlyMatchingLines);
 		assertNotEquals(table, computeProcessor.getSourceResult().getTable());
 		resultTable = computeProcessor.getSourceResult().getTable();
@@ -2530,7 +2530,7 @@ class ComputeProcessorTest {
 		// check valueSet ignoreCase
 		table = Arrays.asList(line1, line2, line3, line4);
 		computeProcessor.setSourceResult(SourceResult.ofTable(table));
-		keepOnlyMatchingLines = KeepOnlyMatchingLines.builder().column(2).valueList("fan,Fan").build();
+		keepOnlyMatchingLines = KeepOnlyMatchingLines.builder().column(2).valueList(List.of("fan", "Fan")).build();
 		computeProcessor.process(keepOnlyMatchingLines);
 		assertEquals(expectedTableResult, computeProcessor.getSourceResult().getTable());
 	}
@@ -2664,25 +2664,25 @@ class ComputeProcessorTest {
 		assertEquals(table, sourceResult.getTable());
 
 		// KeepColumns is null, keepColumns.getColumnNumbers() is invalid
-		KeepColumns keepColumns = KeepColumns.builder().columnNumbers("-1").build();
+		KeepColumns keepColumns = KeepColumns.builder().columnNumbers(List.of(-1)).build();
 		computeProcessor.process(keepColumns);
 		assertEquals(table, sourceResult.getTable());
 
 		// KeepColumns is null, keepColumns.getColumnNumbers() is not null and not empty,
 		// 1 column number is lower than 1
-		keepColumns.setColumnNumbers("1,0,3");
+		keepColumns.setColumnNumbers(List.of(1, 0, 3));
 		computeProcessor.process(keepColumns);
 		assertEquals(table, sourceResult.getTable());
 
 		// KeepColumns is null, keepColumns.getColumnNumbers() is not null and not empty,
 		// 1 column number is greater than the rows' size
-		keepColumns.setColumnNumbers("1,5,3");
+		keepColumns.setColumnNumbers(List.of(1, 5, 3));
 		computeProcessor.process(keepColumns);
 		assertEquals(table, sourceResult.getTable());
 
 		// KeepColumns is null, keepColumns.getColumnNumbers() is not null and not empty,
 		// 1 column number is not valid
-		keepColumns.setColumnNumbers("1,-1,3");
+		keepColumns.setColumnNumbers(List.of(1, -1, 3));
 		computeProcessor.process(keepColumns);
 		List<List<String>> expectedTable = Arrays.asList(LINE_1, LINE_2, LINE_3);
 		assertEquals(expectedTable, sourceResult.getTable()); // null index will be skipped
@@ -2695,13 +2695,13 @@ class ComputeProcessorTest {
 			Arrays.asList(LINE_3.get(0), LINE_3.get(1), LINE_3.get(3))
 		);
 
-		keepColumns.setColumnNumbers("1,2,4");
+		keepColumns.setColumnNumbers(List.of(1, 2, 4));
 		computeProcessor.process(keepColumns);
 		assertEquals(result, sourceResult.getTable());
 
 		// test OK but index are not sorted
 		sourceResult.setTable(table);
-		keepColumns.setColumnNumbers("1,4,2");
+		keepColumns.setColumnNumbers(List.of(1, 4, 2));
 		computeProcessor.process(keepColumns);
 		assertEquals(result, sourceResult.getTable());
 	}
@@ -3134,7 +3134,7 @@ class ComputeProcessorTest {
 			"Predicted Failure"
 		);
 
-		final String bitList = "0,1,2,3,4,5,6,7";
+		final List<Integer> bitList = List.of(0, 1, 2, 3, 4, 5, 6, 7);
 
 		List<List<String>> table = Arrays.asList(
 			Arrays.asList("ID1", "NAME1", "MANUFACTURER1", "1"),
@@ -3150,7 +3150,7 @@ class ComputeProcessorTest {
 
 		final PerBitTranslation translate = PerBitTranslation.builder()
 			.column(0)
-			.bitList(EMPTY)
+			.bitList(List.of())
 			.translationTable(TranslationTable.builder().build())
 			.build();
 
@@ -3170,7 +3170,7 @@ class ComputeProcessorTest {
 		assertEquals(table, sourceResult.getTable());
 
 		// test column value is not an integer
-		translate.setBitList(EMPTY);
+		translate.setBitList(List.of());
 		translate.setColumn(3);
 		computeProcessor.process(translate);
 		assertEquals(table, sourceResult.getTable());

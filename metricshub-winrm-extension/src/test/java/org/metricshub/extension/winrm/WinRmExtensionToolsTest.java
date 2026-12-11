@@ -3,12 +3,23 @@ package org.metricshub.extension.winrm;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.metricshub.engine.connector.model.common.DeviceKind;
+import org.metricshub.engine.strategy.source.file.FileEntry;
+import org.metricshub.engine.strategy.source.file.FileTools;
+import org.metricshub.engine.strategy.source.file.ReadResult;
 import org.metricshub.engine.tool.ToolDefinition;
 import org.metricshub.engine.tool.ToolTable;
 import org.metricshub.engine.tool.ToolText;
@@ -69,9 +80,20 @@ class WinRmExtensionToolsTest {
 	@Test
 	void testExecuteToolReadFileAndListFiles() throws Exception {
 		final WinRmConfiguration configuration = configuration();
-		when(winRmRequestExecutorMock.readRemoteFile("host", configuration, "C:\\hosts")).thenReturn("127.0.0.1 localhost");
-		final ToolTable files = new ToolTable(List.of("Path"), List.of(List.of("C:\\logs\\a.log")));
-		when(winRmRequestExecutorMock.listRemoteFiles("host", configuration, "C:\\logs\\*.log")).thenReturn(files);
+		final WinRmFileTransport transport = mock(WinRmFileTransport.class);
+		when(winRmRequestExecutorMock.openFileTransport("host", configuration, null)).thenReturn(transport);
+		when(transport.hostType()).thenReturn(DeviceKind.WINDOWS);
+		final byte[] content = "127.0.0.1 localhost".getBytes(StandardCharsets.UTF_8);
+		when(transport.read(eq("C:\\hosts"), anyLong(), anyInt())).thenReturn(
+			Optional.of(new ReadResult(content, content.length))
+		);
+		when(transport.list(any())).thenReturn(
+			List.of(new FileEntry("C:\\logs\\a.log", "a.log", 0, null, null, null, null))
+		);
+		final ToolTable files = new ToolTable(
+			FileTools.LIST_FILES_COLUMNS,
+			List.of(List.of("C:\\logs\\a.log", "a.log", "0", "", "", "", ""))
+		);
 
 		assertEquals(
 			new ToolText("127.0.0.1 localhost"),
@@ -86,7 +108,7 @@ class WinRmExtensionToolsTest {
 			winRmExtension.executeTool(
 				"listFiles",
 				configuration,
-				JsonNodeFactory.instance.objectNode().put("pattern", "C:\\logs\\*.log")
+				JsonNodeFactory.instance.objectNode().put("path", "C:\\logs\\*.log")
 			)
 		);
 	}

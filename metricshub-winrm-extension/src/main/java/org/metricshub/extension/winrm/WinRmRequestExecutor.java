@@ -23,11 +23,8 @@ package org.metricshub.extension.winrm;
 
 import io.opentelemetry.instrumentation.annotations.SpanAttribute;
 import io.opentelemetry.instrumentation.annotations.WithSpan;
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
@@ -41,19 +38,13 @@ import java.util.function.Supplier;
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 import org.metricshub.engine.common.exception.ClientException;
-import org.metricshub.engine.common.helpers.FileHelper;
-import org.metricshub.engine.common.helpers.FileHelper.PathPattern;
 import org.metricshub.engine.common.helpers.LoggingHelper;
 import org.metricshub.engine.common.helpers.StringHelper;
 import org.metricshub.engine.common.helpers.TextTableHelper;
 import org.metricshub.engine.common.helpers.ThreadHelper;
 import org.metricshub.engine.configuration.TransportProtocols;
-import org.metricshub.engine.connector.model.common.DeviceKind;
-import org.metricshub.engine.strategy.source.file.FileEntry;
-import org.metricshub.engine.strategy.source.file.FileQuery;
 import org.metricshub.engine.telemetry.RequestOutcome;
 import org.metricshub.engine.telemetry.RequestStats;
-import org.metricshub.engine.tool.ToolTable;
 import org.metricshub.extension.win.IWinConfiguration;
 import org.metricshub.extension.win.IWinRequestExecutor;
 import org.metricshub.extension.win.WmiRecorder;
@@ -559,73 +550,6 @@ public class WinRmRequestExecutor implements IWinRequestExecutor {
 		final RequestStats requestStats
 	) {
 		return new WinRmFileTransport(newClient(hostname, winRmConfiguration), hostname, requestStats);
-	}
-
-	/**
-	 * Read a whole file on the remote host as UTF-8 text (capped at winrm-java's default of 64 MiB).
-	 *
-	 * @param hostname           The hostname of the device where the WinRM service is running
-	 * @param winRmConfiguration WinRM Protocol configuration (credentials, timeout)
-	 * @param path               The absolute path of the file on the host
-	 * @return The content of the file
-	 * @throws ClientException when the file cannot be read (details in cause)
-	 */
-	@WithSpan("Read File WinRM")
-	public String readRemoteFile(
-		@SpanAttribute("host.hostname") @NonNull final String hostname,
-		@SpanAttribute("winrm.config") @NonNull final WinRmConfiguration winRmConfiguration,
-		@SpanAttribute("winrm.path") @NonNull final String path
-	) throws ClientException {
-		try {
-			final WinRMClient client = newClient(hostname, winRmConfiguration);
-			// Deleting the shell is a request that ignores interrupts. A failure to close is suppressed by the failure of
-			// the read, as when the client itself was the resource
-			try (ThreadHelper.InterruptibleClose _ = () -> ThreadHelper.closeInterruptibly(client::close)) {
-				return client.file(path).readText(StandardCharsets.UTF_8);
-			}
-		} catch (WinRMClientException e) {
-			log.error("Hostname {} - WinRM file read failed. Errors:\n{}\n", hostname, StringHelper.getStackMessages(e));
-			throw new ClientException(String.format("WinRM file read of %s failed on %s.", path, hostname), e);
-		}
-	}
-
-	/**
-	 * List the files matching a path pattern on the remote host, with the syntax of the
-	 * {@code path} of a listFiles source ({@code *} and {@code ?} wildcards in any segment, a trailing
-	 * backslash for all the files of a directory).
-	 *
-	 * @param hostname           The hostname of the device where the WinRM service is running
-	 * @param winRmConfiguration WinRM Protocol configuration (credentials, timeout)
-	 * @param pathPattern        The path pattern, e.g. {@code C:\logs\*.log}
-	 * @return A table with the path, size and last modification time of each matching file
-	 * @throws ClientException when the pattern is invalid or the listing fails (details in cause)
-	 */
-	@WithSpan("List Files WinRM")
-	public ToolTable listRemoteFiles(
-		@SpanAttribute("host.hostname") @NonNull final String hostname,
-		@SpanAttribute("winrm.config") @NonNull final WinRmConfiguration winRmConfiguration,
-		@SpanAttribute("winrm.path_pattern") @NonNull final String pathPattern
-	) throws ClientException {
-		final PathPattern pattern = FileHelper.parsePathPattern(pathPattern, DeviceKind.WINDOWS);
-		if (pattern == null) {
-			throw new ClientException(String.format("Invalid Windows file path pattern: %s", pathPattern));
-		}
-		try (WinRmFileTransport transport = openFileTransport(hostname, winRmConfiguration, null)) {
-			final List<List<String>> rows = new ArrayList<>();
-			for (final FileEntry file : transport.list(new FileQuery(pattern, false, 1, null))) {
-				final Long lastModified = file.lastModified();
-				rows.add(
-					List.of(
-						file.path(),
-						String.valueOf(file.size()),
-						lastModified == null ? "" : Instant.ofEpochSecond(lastModified).toString()
-					)
-				);
-			}
-			return new ToolTable(List.of("Path", "Size", "LastModified"), rows);
-		} catch (IOException e) {
-			throw new ClientException(String.format("Failed to list %s on %s", pathPattern, hostname), e);
-		}
 	}
 
 	/**

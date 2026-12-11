@@ -24,7 +24,7 @@ monitors:
           # deviceID;adapterIndex;adapterType;biosVersion;kernelVersion
           type: snmpTable
           oid: 1.3.6.1.4.1.795.10.1.1.3.1
-          selectColumns: "ID,1,3,7,8"
+          selectColumns: [ ID, 1, 3, 7, 8 ]
       mapping:
         # InstanceTable = Source(1)
         source: "${source::monitors.disk_controller.discovery.sources.source(1)}"
@@ -44,12 +44,12 @@ monitors:
           # ID;devAdapterIndex;devType;devVendor;devProduct;devBlocks;devBytesPerBlock
           type: snmpTable
           oid: 1.3.6.1.4.1.795.10.1.1.5.1
-          selectColumns: "ID,2,6,7,8,10,11"
+          selectColumns: [ ID, 2, 6, 7, 8, 10, 11 ]
           computes:
           # Keep only device type = 1 (disk)
           - type: keepOnlyMatchingLines
             column: 3
-            valueList: 0
+            valueList: [ 0 ]
             # Multiply the number of blocks by the number of bytes per block to obtain the size in bytes
             # ID;devAdapterIndex;devType;devVendor;devProduct;devSizeInBytes;devBytesPerBlock
           - type: multiply
@@ -76,7 +76,7 @@ monitors:
           # DeviceID;Status;SmartStatus
           type: snmpTable
           oid: 1.3.6.1.4.1.795.10.1.1.30.1
-          selectColumns: "ID,1,3"
+          selectColumns: [ ID, 1, 3 ]
           computes:
             # Duplicate the Status column
             # DeviceID;Status;Status;SMARTStatus
@@ -115,7 +115,7 @@ monitors:
           # ID;contAdapterIndex;contSizeMB;contType
           type: snmpTable
           oid: 1.3.6.1.4.1.795.10.1.1.4.1
-          selectColumns: "ID,2,4,6"
+          selectColumns: [ ID, 2, 4, 6 ]
           computes:
             # Multiply the capacity column (in MB) by 1048576 to obtain the disk size in bytes
             # ID;contAdapterIndex;contSizeBytes;contType
@@ -143,7 +143,7 @@ monitors:
           # DeviceID;Status
           type: snmpTable
           oid: 1.3.6.1.4.1.795.10.1.1.29.1
-          selectColumns: "ID,3"
+          selectColumns: [ ID, 3 ]
           computes:
             # Duplicate the Status column
             # DeviceID;Status;Status

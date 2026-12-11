@@ -19,7 +19,6 @@ import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
-import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.node.ArrayNode;
@@ -64,7 +63,6 @@ import org.metricshub.engine.strategy.utils.OsCommandResult;
 import org.metricshub.engine.telemetry.HostProperties;
 import org.metricshub.engine.telemetry.Monitor;
 import org.metricshub.engine.telemetry.TelemetryManager;
-import org.metricshub.engine.tool.ToolTable;
 import org.metricshub.extension.win.WinCommandService;
 import org.metricshub.extension.win.detection.WmiDetectionService;
 import org.metricshub.winrm.WinRMClient;
@@ -423,7 +421,7 @@ class WinRmExtensionTest {
 			commandLineSource.setCommandLine(COMMAND_LINE);
 			commandLineSource.setKeep("Total\\|Available");
 			commandLineSource.setSeparators(":");
-			commandLineSource.setSelectColumns("2");
+			commandLineSource.setSelectColumns(List.of("2"));
 			commandLineSource.setExecuteLocally(false);
 
 			final String expectedCommandLineResult = """
@@ -580,7 +578,7 @@ class WinRmExtensionTest {
 	}
 
 	@Test
-	void testExecuteQueryReadsAndListsFiles() throws Exception {
+	void testExecuteQueryRunsACommand() throws Exception {
 		initWinRm();
 		final WinRmConfiguration configuration = WinRmConfiguration.builder()
 			.hostname(HOST_NAME)
@@ -588,24 +586,6 @@ class WinRmExtensionTest {
 			.password(PASSWORD)
 			.timeout(120L)
 			.build();
-
-		doReturn("line 1\nline 2").when(winRmRequestExecutorMock)
-			.readRemoteFile(eq(HOST_NAME), any(WinRmConfiguration.class), eq("C:\\logs\\app.log"));
-		final ObjectNode fileNode = JsonNodeFactory.instance.objectNode();
-		fileNode.set("query", new TextNode("C:\\logs\\app.log"));
-		fileNode.set("queryType", new TextNode("file"));
-		assertEquals("line 1\nline 2", winRmExtension.executeQuery(configuration, fileNode));
-
-		final List<List<String>> files = List.of(List.of("C:\\logs\\app.log", "12", "2026-01-02T03:04:05Z"));
-		doReturn(new ToolTable(List.of("Path", "Size", "LastModified"), files)).when(winRmRequestExecutorMock)
-			.listRemoteFiles(eq(HOST_NAME), any(WinRmConfiguration.class), eq("C:\\logs\\*.log"));
-		final ObjectNode listNode = JsonNodeFactory.instance.objectNode();
-		listNode.set("query", new TextNode("C:\\logs\\*.log"));
-		listNode.set("queryType", new TextNode("ls"));
-		assertEquals(
-			TextTableHelper.generateTextTable(new String[] { "Path", "Size", "LastModified" }, files),
-			winRmExtension.executeQuery(configuration, listNode)
-		);
 
 		// "command", and its deprecated synonym "winremote", run a remote command
 		doReturn("output").when(winRmRequestExecutorMock)
@@ -616,5 +596,9 @@ class WinRmExtensionTest {
 		assertEquals("output", winRmExtension.executeQuery(configuration, commandNode));
 		commandNode.set("queryType", new TextNode("winremote"));
 		assertEquals("output", winRmExtension.executeQuery(configuration, commandNode));
+
+		// The file queries of winremotecli are gone: the readFile and listFiles tools remain
+		commandNode.set("queryType", new TextNode("file"));
+		assertThrows(IllegalArgumentException.class, () -> winRmExtension.executeQuery(configuration, commandNode));
 	}
 }
