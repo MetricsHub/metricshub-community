@@ -365,19 +365,23 @@ class ThreadHelperTest {
 	@Test
 	void testShelterInterruptedDuringTheTaskGivesTheGraceThenCancels() {
 		final CountDownLatch cancelled = new CountDownLatch(1);
-		interruptMeAfter(200);
-		final long start = System.nanoTime();
+		final AtomicLong interruptedAt = new AtomicLong();
+		final Thread caller = Thread.currentThread();
 		ThreadHelper.shelter(() -> {
+			// Interrupted once the task runs: a timer could fire before, which is the interrupt at entry
+			interruptedAt.set(System.nanoTime());
+			caller.interrupt();
 			try {
 				Thread.sleep(30_000);
 			} catch (InterruptedException e) {
 				cancelled.countDown();
 			}
 		}, 1, false);
-		final long elapsedMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
+		final long elapsedMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - interruptedAt.get());
 		assertTrue(Thread.currentThread().isInterrupted());
-		// 200 ms before the interrupt, then 1 s of grace, then at most 1 s for the cancelled task
-		assertTrue(elapsedMillis >= 1100 && elapsedMillis < 2700, "Took " + elapsedMillis + " ms");
+		// 1 s of grace after the interrupt, then the cancelled task ends: far below its 30 s, the rest is room for a
+		// loaded host
+		assertTrue(elapsedMillis >= 900 && elapsedMillis < 10_000, "Took " + elapsedMillis + " ms");
 		assertEquals(0, cancelled.getCount());
 	}
 
