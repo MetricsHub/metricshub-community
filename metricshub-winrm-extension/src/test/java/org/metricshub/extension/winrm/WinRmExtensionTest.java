@@ -614,7 +614,17 @@ class WinRmExtensionTest {
 		assertEquals(
 			TextTableHelper.generateTextTable(
 				FileTools.LIST_FILES_COLUMNS,
-				List.of(List.of("C:\\logs\\app.log", "app.log", "12", "1", "2", "3", "false"))
+				List.of(
+					List.of(
+						"C:\\logs\\app.log",
+						"app.log",
+						"12",
+						"1970-01-01T00:00:01Z",
+						"1970-01-01T00:00:02Z",
+						"1970-01-01T00:00:03Z",
+						"false"
+					)
+				)
 			),
 			winRmExtension.executeQuery(configuration, listNode)
 		);

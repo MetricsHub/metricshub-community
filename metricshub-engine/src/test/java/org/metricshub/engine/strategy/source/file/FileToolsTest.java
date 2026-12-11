@@ -1,7 +1,6 @@
 package org.metricshub.engine.strategy.source.file;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -18,6 +17,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
@@ -144,7 +144,9 @@ class FileToolsTest {
 			table.rows().stream().map(row -> row.get(0)).toList()
 		);
 		assertEquals(List.of("b.log", "2"), table.rows().get(1).subList(1, 3));
-		assertFalse(table.rows().get(0).get(3).isEmpty());
+		// Times in ISO 8601 UTC
+		final long lastModified = Files.getLastModifiedTime(directory.resolve("a.log")).toInstant().getEpochSecond();
+		assertEquals(Instant.ofEpochSecond(lastModified).toString(), table.rows().get(0).get(3));
 
 		final ToolTable recursive = (ToolTable) run(
 			FileTools.LIST_FILES,

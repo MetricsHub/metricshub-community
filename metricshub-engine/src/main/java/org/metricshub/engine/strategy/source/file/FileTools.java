@@ -26,6 +26,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.io.FileNotFoundException;
 import java.io.IOException;
+import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import org.metricshub.engine.common.helpers.FileHelper;
 import org.metricshub.engine.common.helpers.JsonHelper;
@@ -75,6 +77,11 @@ public final class FileTools {
 	 * and the text of the file at once.
 	 */
 	public static final long MAX_SIZE = 64L * 1024 * 1024;
+
+	/**
+	 * The columns of {@link #LIST_FILES_COLUMNS} that hold times: lastModified, lastAccessed and creationTime.
+	 */
+	private static final int[] TIME_COLUMNS = { 3, 4, 5 };
 
 	private static final String PATH = "path";
 	private static final ObjectMapper MAPPER = JsonHelper.buildObjectMapper();
@@ -126,7 +133,7 @@ public final class FileTools {
 					through +
 					", sorted by path, with their " +
 					String.join(", ", LIST_FILES_COLUMNS) +
-					" (size in bytes, times in seconds since the epoch)."
+					" (size in bytes, times in ISO 8601 UTC, on the clock of the host)."
 			)
 				.requiredParameter(
 					PATH,
@@ -291,7 +298,23 @@ public final class FileTools {
 		final SourceResult result = check(
 			FileSourceRunner.listFiles(source, transport, transport.hostType(), System.currentTimeMillis(), hostname)
 		);
-		return new ToolTable(LIST_FILES_COLUMNS, result.getTable());
+		final List<List<String>> rows = new ArrayList<>();
+		for (final List<String> row : result.getTable()) {
+			final List<String> isoRow = new ArrayList<>(row);
+			for (final int column : TIME_COLUMNS) {
+				isoRow.set(column, isoTime(row.get(column)));
+			}
+			rows.add(isoRow);
+		}
+		return new ToolTable(LIST_FILES_COLUMNS, rows);
+	}
+
+	/**
+	 * A time of the <code>listFiles</code> source, in seconds since the epoch, in ISO 8601 UTC, which an assistant
+	 * reads without converting it: <code>2026-12-11T00:12:30Z</code>. Empty when unknown.
+	 */
+	private static String isoTime(final String epochSeconds) {
+		return epochSeconds.isEmpty() ? "" : Instant.ofEpochSecond(Long.parseLong(epochSeconds)).toString();
 	}
 
 	/**
