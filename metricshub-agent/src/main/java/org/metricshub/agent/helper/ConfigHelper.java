@@ -76,7 +76,6 @@ import org.metricshub.agent.context.MetricDefinitions;
 import org.metricshub.agent.security.PasswordEncrypt;
 import org.metricshub.engine.awk.MappingExpression;
 import org.metricshub.engine.common.exception.InvalidConfigurationException;
-import org.metricshub.engine.common.helpers.JsonHelper;
 import org.metricshub.engine.common.helpers.LocalOsHandler;
 import org.metricshub.engine.common.helpers.MetricsHubConstants;
 import org.metricshub.engine.common.helpers.ResourceHelper;
@@ -102,8 +101,8 @@ import org.metricshub.engine.connector.parser.ConnectorStoreComposer;
 import org.metricshub.engine.extension.ExtensionLoader;
 import org.metricshub.engine.extension.ExtensionManager;
 import org.metricshub.engine.security.SecurityManager;
+import org.metricshub.engine.telemetry.HostMetricsDefinitionLoader;
 import org.metricshub.engine.telemetry.TelemetryManager;
-import org.springframework.core.io.ClassPathResource;
 
 /**
  * Helper class for managing configuration-related operations in the MetricsHub agent.
@@ -1263,18 +1262,13 @@ public class ConfigHelper {
 
 	/**
 	 * Read {@link MetricDefinitions} for the root monitor instance (Endpoint)
-	 * which is automatically created by the MetricsHub engine
-	 * This method deserializes the metrics configuration from the "metricshub-host-metrics.yaml" file.
+	 * which is automatically created by the MetricsHub engine.
+	 * The definitions come from the engine's "metricshub-host-metrics.yaml", loaded once by {@link HostMetricsDefinitionLoader}.
 	 *
 	 * @return A new {@link MetricDefinitions} instance representing the host metric definitions.
-	 * @throws IOException If an I/O error occurs while reading the configuration file.
 	 */
-	public static MetricDefinitions readHostMetricDefinitions() throws IOException {
-		return JsonHelper.deserialize(
-			newObjectMapper(),
-			new ClassPathResource("metricshub-host-metrics.yaml").getInputStream(),
-			MetricDefinitions.class
-		);
+	public static MetricDefinitions readHostMetricDefinitions() {
+		return new MetricDefinitions(HostMetricsDefinitionLoader.getInstance().getHostMetricDefinitions());
 	}
 
 	/**
