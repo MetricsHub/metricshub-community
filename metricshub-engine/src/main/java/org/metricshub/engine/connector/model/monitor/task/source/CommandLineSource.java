@@ -107,9 +107,10 @@ public class CommandLineSource extends Source {
 	 */
 	private String separators = WHITE_SPACE_TAB;
 	/**
-	 * The columns to select from the command output.
+	 * The columns to select from the command output, a YAML list such as <code>[ 1, 3-5, 8- ]</code>.
 	 */
-	private String selectColumns;
+	@JsonSetter(contentNulls = FAIL)
+	private List<String> selectColumns;
 
 	/**
 	 * Builder for creating instances of {@code CommandLineSource}.
@@ -147,7 +148,7 @@ public class CommandLineSource extends Source {
 		@JsonProperty("beginAtLineNumber") Integer beginAtLineNumber,
 		@JsonProperty("endAtLineNumber") Integer endAtLineNumber,
 		@JsonProperty("separators") String separators,
-		@JsonProperty("selectColumns") String selectColumns,
+		@JsonProperty("selectColumns") List<String> selectColumns,
 		@JsonProperty("key") String key,
 		@JsonProperty("executeForEachEntryOf") ExecuteForEachEntryOf executeForEachEntryOf
 	) {
@@ -160,7 +161,7 @@ public class CommandLineSource extends Source {
 		this.beginAtLineNumber = beginAtLineNumber;
 		this.endAtLineNumber = endAtLineNumber;
 		this.separators = separators == null ? WHITE_SPACE_TAB : separators;
-		this.selectColumns = selectColumns;
+		this.selectColumns = selectColumns == null ? null : new ArrayList<>(selectColumns);
 	}
 
 	/**
@@ -195,7 +196,9 @@ public class CommandLineSource extends Source {
 		exclude = updater.apply(exclude);
 		keep = updater.apply(keep);
 		separators = updater.apply(separators);
-		selectColumns = updater.apply(selectColumns);
+		if (selectColumns != null) {
+			selectColumns.replaceAll(updater);
+		}
 	}
 
 	@Override

@@ -545,7 +545,7 @@ class MetricsHubExtensionForJawkTest {
 		assertEquals(ContentType.TEXT, get.getValue().getOutputContentType());
 		final ArgumentCaptor<SnmpTableSource> table = ArgumentCaptor.forClass(SnmpTableSource.class);
 		verify(sourceProcessor).process(table.capture());
-		assertEquals("1,2,3", table.getValue().getSelectColumns());
+		assertEquals(List.of("1", "2", "3"), table.getValue().getSelectColumns());
 		final ArgumentCaptor<WbemSource> wbem = ArgumentCaptor.forClass(WbemSource.class);
 		verify(sourceProcessor).process(wbem.capture());
 		assertEquals("SELECT_Name_FROM_Win32_Fan", wbem.getValue().getQuery());

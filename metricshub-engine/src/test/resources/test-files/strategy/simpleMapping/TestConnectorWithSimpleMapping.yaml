@@ -92,7 +92,7 @@ monitors:
         table:
           type: snmpTable
           oid: 1.3.6.1.1
-          selectColumns: "ID,1"
+          selectColumns: [ ID, 1 ]
         vendor:
           type: commandLine
           commandLine: vendor
@@ -111,7 +111,7 @@ monitors:
         table:
           type: snmpTable
           oid: 1.3.6.1.1
-          selectColumns: "ID,1"
+          selectColumns: [ ID, 1 ]
       mapping:
         source: ${source::table}
         attributes:
@@ -124,7 +124,7 @@ monitors:
         source(1):
           type: snmpTable
           oid: 1.3.6.1.1
-          selectColumns: "ID,1"
+          selectColumns: [ ID, 1 ]
       mapping:
         forEachRowOf: ${source::source(1)}
         attributes:
@@ -146,7 +146,7 @@ monitors:
         table:
           type: snmpTable
           oid: 1.3.6.1.1
-          selectColumns: "ID,1"
+          selectColumns: [ ID, 1 ]
       mapping:
         forEachRowOf: ${source::table}
         attributes:
@@ -177,7 +177,7 @@ monitors:
         table:
           type: snmpTable
           oid: 1.3.6.1.1
-          selectColumns: "ID,1"
+          selectColumns: [ ID, 1 ]
         temperatures:
           type: commandLine
           commandLine: temperatures
@@ -198,7 +198,7 @@ monitors:
         table:
           type: snmpTable
           oid: 1.3.6.1.1
-          selectColumns: "ID,1"
+          selectColumns: [ ID, 1 ]
         state:
           type: commandLine
           commandLine: state
@@ -218,7 +218,7 @@ monitors:
         table:
           type: snmpTable
           oid: 1.3.6.1.1
-          selectColumns: "ID,1"
+          selectColumns: [ ID, 1 ]
       mapping:
         forEachRowOf: ${source::table}
         prepare:

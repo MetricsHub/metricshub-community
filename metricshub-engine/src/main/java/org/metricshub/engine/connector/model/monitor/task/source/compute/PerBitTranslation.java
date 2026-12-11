@@ -29,6 +29,8 @@ import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonSetter;
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.StringJoiner;
 import java.util.function.UnaryOperator;
 import lombok.Builder;
@@ -58,11 +60,11 @@ public class PerBitTranslation extends Compute {
 	private Integer column;
 
 	/**
-	 * The bit list associated with the PerBitTranslation task.
+	 * The bits to translate, a YAML list such as <code>[ 0, 1, 2 ]</code>.
 	 */
 	@NonNull
-	@JsonSetter(nulls = FAIL)
-	private String bitList;
+	@JsonSetter(nulls = FAIL, contentNulls = FAIL)
+	private List<Integer> bitList;
 
 	/**
 	 * The translation table used for the PerBitTranslation computation.
@@ -85,12 +87,12 @@ public class PerBitTranslation extends Compute {
 	public PerBitTranslation(
 		@JsonProperty("type") String type,
 		@JsonProperty(value = "column", required = true) @NonNull Integer column,
-		@JsonProperty(value = "bitList", required = true) @NonNull String bitList,
+		@JsonProperty(value = "bitList", required = true) @NonNull List<Integer> bitList,
 		@JsonProperty(value = "translationTable", required = true) @NonNull ITranslationTable translationTable
 	) {
 		super(type);
 		this.column = column;
-		this.bitList = bitList;
+		this.bitList = new ArrayList<>(bitList);
 		this.translationTable = translationTable;
 	}
 

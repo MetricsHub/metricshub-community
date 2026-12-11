@@ -170,7 +170,7 @@ class CollectStrategyTest {
 		// Mock source table information for enclosure
 		final SnmpTableSource enclosureSource = SnmpTableSource.builder()
 			.oid("1.3.6.1.4.1.795.10.1.1.30.1")
-			.selectColumns("ID,1,2")
+			.selectColumns(List.of("ID", "1", "2"))
 			.type("snmpTable")
 			.key("${source::monitors.enclosure.collect.sources.source(1)}")
 			.build();
@@ -180,7 +180,7 @@ class CollectStrategyTest {
 		// Mock source table information for disk_controller
 		final SnmpTableSource diskControllerSource = SnmpTableSource.builder()
 			.oid("1.3.6.1.4.1.795.10.1.1.31.1")
-			.selectColumns("ID,1,2")
+			.selectColumns(List.of("ID", "1", "2"))
 			.type("snmpTable")
 			.key("${source::monitors.disk_controller.collect.sources.source(1)}")
 			.build();

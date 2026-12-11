@@ -100,18 +100,19 @@ public class FilterResultHelper {
 	 * keep only values (from the split result) which index matches with the selected column list
 	 * @param lines The lines (mandatory)
 	 * @param separators The separators
-	 * @param selectColumns The list of the selected columns position.
+	 * @param selectColumns The selected columns: numbers and ranges such as <code>3-5</code> or <code>8-</code>.
 	 *
 	 * @return The lines with the selected columns.
 	 */
 	public static List<String> selectedColumns(
 		@NonNull final List<String> lines,
 		final String separators,
-		final String selectColumns
+		final List<String> selectColumns
 	) {
-		if (separators == null || separators.isEmpty() || selectColumns == null || selectColumns.isBlank()) {
+		if (separators == null || separators.isEmpty() || selectColumns == null || selectColumns.isEmpty()) {
 			return lines;
 		}
+		final String selection = String.join(COMMA, selectColumns);
 
 		return lines.stream().map(line -> {
 			// The selected columns are joined with ";": a ";" that is not one of the separators is replaced by ","
@@ -126,8 +127,8 @@ public class FilterResultHelper {
 		})
 			.map(
 				line -> !separators.contains(TAB) && !separators.contains(WHITE_SPACE)
-					? PslUtils.nthArgf(line, selectColumns, separators, COLUMN_SEPARATOR) // equivalent to ntharg // if separator = tab or simple space, then ignore empty cells
-					: PslUtils.nthArg(line, selectColumns, separators, COLUMN_SEPARATOR)
+					? PslUtils.nthArgf(line, selection, separators, COLUMN_SEPARATOR) // equivalent to ntharg // if separator = tab or simple space, then ignore empty cells
+					: PslUtils.nthArg(line, selection, separators, COLUMN_SEPARATOR)
 			)
 			.collect(Collectors.toList());
 	}

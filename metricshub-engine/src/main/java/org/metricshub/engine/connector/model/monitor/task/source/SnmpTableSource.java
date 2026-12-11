@@ -28,7 +28,6 @@ import static org.metricshub.engine.common.helpers.StringHelper.addNonNull;
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonSetter;
-import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.StringJoiner;
@@ -38,7 +37,6 @@ import lombok.Data;
 import lombok.EqualsAndHashCode;
 import lombok.NoArgsConstructor;
 import lombok.NonNull;
-import org.metricshub.engine.connector.deserializer.custom.NonBlankDeserializer;
 import org.metricshub.engine.connector.model.common.ExecuteForEachEntryOf;
 import org.metricshub.engine.connector.model.monitor.task.source.compute.Compute;
 
@@ -53,12 +51,11 @@ public class SnmpTableSource extends SnmpSource {
 	private static final long serialVersionUID = 1L;
 
 	/**
-	 * The columns to select from the SNMP table.
+	 * The columns to select from the SNMP table, a non-empty YAML list such as <code>[ ID, 1, 3 ]</code>.
 	 */
 	@NonNull
-	@JsonSetter(nulls = FAIL)
-	@JsonDeserialize(using = NonBlankDeserializer.class)
-	private String selectColumns;
+	@JsonSetter(nulls = FAIL, contentNulls = FAIL)
+	private List<String> selectColumns;
 
 	/**
 	 * Constructs a new {@code SnmpTableSource} instance with the provided attributes.
@@ -82,12 +79,15 @@ public class SnmpTableSource extends SnmpSource {
 		@JsonProperty("continueOnFailure") boolean continueOnFailure,
 		@JsonProperty("keyColumns") List<Integer> keyColumns,
 		@JsonProperty(value = "oid", required = true) String oid,
-		@JsonProperty(value = "selectColumns", required = true) @NonNull String selectColumns,
+		@JsonProperty(value = "selectColumns", required = true) @NonNull List<String> selectColumns,
 		@JsonProperty("key") String key,
 		@JsonProperty("executeForEachEntryOf") ExecuteForEachEntryOf executeForEachEntryOf
 	) {
 		super(type, computes, forceSerialization, continueOnFailure, keyColumns, oid, key, executeForEachEntryOf);
-		this.selectColumns = selectColumns;
+		if (selectColumns.isEmpty()) {
+			throw new IllegalArgumentException("The selectColumns of an snmpTable source cannot be empty.");
+		}
+		this.selectColumns = new ArrayList<>(selectColumns);
 	}
 
 	/**
@@ -123,6 +123,8 @@ public class SnmpTableSource extends SnmpSource {
 	@Override
 	public void update(UnaryOperator<String> updater) {
 		super.update(updater);
-		selectColumns = updater.apply(selectColumns);
+		if (selectColumns != null) {
+			selectColumns.replaceAll(updater);
+		}
 	}
 }

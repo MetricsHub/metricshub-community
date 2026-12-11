@@ -52,7 +52,7 @@ monitors:
             properties: [ id, model, device_count, spare_disk_count, cache_size_mb, local ]
           - type: excludeMatchingLines
             column: 6
-            valueList: "false"
+            valueList: [ "false" ]
       mapping:
         source: ${source::source_1}
         attributes:
@@ -102,7 +102,7 @@ monitors:
             properties: [ id, local ]
           - type: excludeMatchingLines
             column: 3
-            valueList: "false"
+            valueList: [ "false" ]
       mapping:
         source: ${source::source_2}
         attributes:

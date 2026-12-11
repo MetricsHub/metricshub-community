@@ -53,7 +53,7 @@ class ForceSerializationHelperTest {
 	private IProtocolExtension protocolExtensionMock;
 
 	private static final String HOST_NAME = "host.test.force.serialization";
-	private static final String SELECT_COLUMNS = "ID,1,3";
+	private static final List<String> SELECT_COLUMNS = List.of("ID", "1", "3");
 	private static final SourceResult EXPECTED_SOURCE_RESULT = SourceResult.ofTable(EXPECTED_SNMP_TABLE_DATA);
 	private static final String DESCRIPTION = "source";
 	private static final String CONNECTOR_ID = "connector";

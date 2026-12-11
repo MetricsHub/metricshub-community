@@ -62,13 +62,11 @@ import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
-import java.util.stream.Stream;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
-import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 import org.metricshub.engine.awk.AwkExecutor;
 import org.metricshub.engine.awk.AwkExitException;
@@ -756,11 +754,12 @@ public class ComputeProcessor implements IComputeProcessor {
 	private void processAbstractMatchingLines(final AbstractMatchingLines abstractMatchingLines) {
 		if (isConsistentMatchingLinesInfo(abstractMatchingLines)) {
 			final int columnIndex = abstractMatchingLines.getColumn() - 1;
-			final String abstractMatchingLinesValueList = abstractMatchingLines.getValueList();
+			final List<String> abstractMatchingLinesValueList = abstractMatchingLines.getValueList();
 			Set<String> valueSet = null;
 
 			if (abstractMatchingLinesValueList != null) {
-				valueSet = buildCaseInsensitiveValueSet(abstractMatchingLinesValueList);
+				valueSet = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+				valueSet.addAll(abstractMatchingLinesValueList);
 			}
 
 			final String pslRegexp = abstractMatchingLines.getRegExp();
@@ -785,30 +784,6 @@ public class ComputeProcessor implements IComputeProcessor {
 
 			sourceResult.setTable(filteredTable);
 		}
-	}
-
-	/**
-	 * Builds a case-insensitive set of values from the given string.
-	 *
-	 * This method takes a string as input and checks if it contains a comma (`,`). If a comma is found,
-	 * it splits the string into multiple values, converts them to a case-insensitive set, and returns the set.
-	 * If no comma is found, it creates a case-insensitive set with the single input value and returns it.
-	 *
-	 * @param value The input string from which to build the case-insensitive set of values.
-	 * @return A case-insensitive set of values extracted from the input string.
-	 * @throws IllegalArgumentException If the input string is {@code null}.
-	 */
-	private Set<String> buildCaseInsensitiveValueSet(@NonNull final String value) {
-		if (value.indexOf(COMMA) >= 0) {
-			return Stream.of(value.split(COMMA))
-				.collect(Collectors.toCollection(() -> new TreeSet<>(String.CASE_INSENSITIVE_ORDER)));
-		}
-
-		final Set<String> singletonSet = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
-
-		singletonSet.add(value);
-
-		return singletonSet;
 	}
 
 	/**
@@ -1223,22 +1198,7 @@ public class ComputeProcessor implements IComputeProcessor {
 			return;
 		}
 
-		List<Integer> columnNumbers = null;
-
-		try {
-			columnNumbers = Stream.of(keepColumns.getColumnNumbers().split(COMMA))
-				.map(Integer::parseInt)
-				.collect(Collectors.toList());
-		} catch (NumberFormatException numberFormatException) {
-			logComputeError(
-				connectorId,
-				String.format(LOG_COMPUTE_KEY_SUFFIX_TEMPLATE, sourceKey, this.index),
-				"KeepColumns",
-				numberFormatException,
-				hostname
-			);
-			return;
-		}
+		List<Integer> columnNumbers = keepColumns.getColumnNumbers();
 
 		if (columnNumbers == null || columnNumbers.isEmpty()) {
 			log.warn(
@@ -1363,23 +1323,7 @@ public class ComputeProcessor implements IComputeProcessor {
 			);
 			return;
 		}
-		final List<Integer> bitList;
-
-		try {
-			bitList = Arrays.asList(perBitTranslation.getBitList().split(COMMA))
-				.stream()
-				.map(Integer::parseInt)
-				.collect(Collectors.toList());
-		} catch (Exception exception) {
-			logComputeError(
-				connectorId,
-				String.format(LOG_COMPUTE_KEY_SUFFIX_TEMPLATE, sourceKey, this.index),
-				"PerBitTranslation",
-				exception,
-				hostname
-			);
-			return;
-		}
+		final List<Integer> bitList = perBitTranslation.getBitList();
 
 		for (List<String> line : sourceResult.getTable()) {
 			if (columnIndex < line.size()) {
@@ -1918,18 +1862,19 @@ public class ComputeProcessor implements IComputeProcessor {
 	}
 
 	/**
-	 * Parses a column selection such as <code>1,3-5,8-</code> into 1-based ranges.
+	 * Parses a column selection such as <code>[ 1, 3-5, 8- ]</code> into 1-based ranges.
 	 *
-	 * @param selectColumns The selection, blank for every column
+	 * @param selectColumns The selection, null or empty for every column
 	 * @return the ranges as <code>{from, to}</code> pairs, <code>to</code> being {@link #OPEN_RANGE} for an open
 	 *         range, or null for every column; a range ending at 0 or below selects nothing
 	 */
-	static List<int[]> columnRanges(final String selectColumns) {
-		if (selectColumns == null || selectColumns.isBlank()) {
+	static List<int[]> columnRanges(final List<String> selectColumns) {
+		if (selectColumns == null || selectColumns.isEmpty()) {
 			return null;
 		}
 		final List<int[]> ranges = new ArrayList<>();
-		for (final String token : selectColumns.replaceAll("\\s+", EMPTY).split(COMMA)) {
+		for (final String item : selectColumns) {
+			final String token = item.replaceAll("\\s+", EMPTY);
 			if (token.isEmpty()) {
 				continue;
 			}

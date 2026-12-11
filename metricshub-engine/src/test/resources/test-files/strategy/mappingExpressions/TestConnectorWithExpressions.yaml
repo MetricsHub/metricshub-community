@@ -24,7 +24,7 @@ monitors:
         disks:                       # id;blocks;status
           type: snmpTable
           oid: 1.3.6.1.1
-          selectColumns: "ID,1,2"
+          selectColumns: [ ID, 1, 2 ]
           computes:
             - type: awk              # reads a constant, a connector variable and an earlier text source
               output: table
@@ -45,7 +45,7 @@ monitors:
         counters:                    # id;bytes;milliwatts
           type: snmpTable
           oid: 1.3.6.1.2
-          selectColumns: "ID,1,2"
+          selectColumns: [ ID, 1, 2 ]
       mapping:
         source: ${source::counters}
         attributes:
@@ -65,7 +65,7 @@ monitors:
         cpus:                        # id;MHz
           type: snmpTable
           oid: 1.3.6.1.3
-          selectColumns: "ID,1"
+          selectColumns: [ ID, 1 ]
       mapping:
         source: ${source::cpus}
         attributes:
@@ -80,7 +80,7 @@ monitors:
         sensors:                     # id
           type: snmpTable
           oid: 1.3.6.1.5
-          selectColumns: "ID"
+          selectColumns: [ ID ]
       mapping:
         source: ${source::sensors}
         attributes:
@@ -94,7 +94,7 @@ monitors:
         one:
           type: snmpTable
           oid: 1.3.6.1.6
-          selectColumns: "ID"
+          selectColumns: [ ID ]
       mapping:
         source: ${source::one}
         attributes:
@@ -108,7 +108,7 @@ monitors:
         fans:                        # id
           type: snmpTable
           oid: 1.3.6.1.7
-          selectColumns: "ID"
+          selectColumns: [ ID ]
       mapping:
         source: ${source::fans}
         attributes:
@@ -119,7 +119,7 @@ monitors:
         speeds:                      # id;speed
           type: snmpTable
           oid: 1.3.6.1.8
-          selectColumns: "ID,1"
+          selectColumns: [ ID, 1 ]
       mapping:
         source: ${source::speeds}
         attributes:
