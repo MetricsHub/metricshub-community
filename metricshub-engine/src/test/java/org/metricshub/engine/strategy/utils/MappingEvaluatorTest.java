@@ -24,6 +24,7 @@ import java.util.Set;
 import java.util.TreeMap;
 import org.junit.jupiter.api.Test;
 import org.metricshub.engine.awk.AwkExecutor;
+import org.metricshub.engine.awk.AwkNames;
 import org.metricshub.engine.awk.MappingExpression;
 import org.metricshub.engine.awk.MappingExtensionForJawk;
 import org.metricshub.engine.awk.MappingExtensionForJawk.NoValue;
@@ -351,6 +352,92 @@ class MappingEvaluatorTest {
 			Map.of("speeds", List.of(List.of("eth0", "1000"), List.of("eth1", "10000")))
 		);
 		assertEquals(Map.of("speed", "10000", "count", "2"), attributesOf(evaluator, "1"));
+	}
+
+	@Test
+	void keyedTableSourceIsAMap() {
+		final Map<String, Object> namedSources = Map.of(
+			"status",
+			AwkNames.tableValue(
+				List.of(
+					List.of("master", "CACHE_SIZE", "1024"),
+					List.of("master", "CACHE_HITS", "90"),
+					List.of("master", "CACHE_READS", "120"),
+					List.of("master", "STATE", "ON")
+				),
+				List.of(1, 2)
+			),
+			"disks",
+			AwkNames.tableValue(List.of(List.of("disk1", "SSD", "500"), List.of("disk2", "HDD", "2000")), List.of(1)),
+			"serials",
+			AwkNames.tableValue(List.of(List.of("3", "SN-3"), List.of("10", "SN-10")), List.of(1))
+		);
+		final MappingEvaluator evaluator = evaluator(
+			Mapping.builder()
+				.attributes(
+					section(
+						"size",
+						"= status[\"master\", \"CACHE_SIZE\"]",
+						"state",
+						"= status[\"master\", \"STATE\"] == \"ON\" ? \"ok\" : \"failed\"",
+						"known",
+						"= ((\"master\", \"TYPO\") in status) ? 1 : 0",
+						"type",
+						"= disks[\"disk2\"][1]",
+						"disks",
+						"= length(disks)",
+						// A key read from the row, and a number key, as AWK writes it
+						"serial",
+						"= serials[$1]",
+						"tenth",
+						"= serials[5 * 2]",
+						// A missing key is the empty text, as an AWK element never set
+						"typo",
+						"= status[\"master\", \"TYPO\"]"
+					)
+				)
+				.metrics(
+					section(
+						"double",
+						"= status[\"master\", \"CACHE_SIZE\"] * 2",
+						"ratio",
+						"= status[\"master\", \"CACHE_HITS\"] / status[\"master\", \"CACHE_READS\"]",
+						"capacity",
+						"= disks[\"disk1\"][2] + disks[\"disk2\"][2]",
+						// Strict numbers: no value
+						"typo",
+						"= status[\"master\", \"TYPO\"] * 2"
+					)
+				)
+				.build(),
+			0L,
+			namedSources
+		);
+		assertEquals(
+			Map.of(
+				"size",
+				"1024",
+				"state",
+				"ok",
+				"known",
+				"0",
+				"type",
+				"HDD",
+				"disks",
+				"2",
+				"serial",
+				"SN-3",
+				"tenth",
+				"SN-10",
+				"typo",
+				""
+			),
+			attributesOf(evaluator, "3")
+		);
+		assertEquals(
+			Map.of("double", "2048", "ratio", "0.75", "capacity", "2500"),
+			evaluator.evaluate(Section.METRICS, Monitor.builder().build())
+		);
 	}
 
 	@Test

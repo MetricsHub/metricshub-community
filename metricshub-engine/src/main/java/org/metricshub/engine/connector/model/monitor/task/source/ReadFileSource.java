@@ -94,6 +94,7 @@ public class ReadFileSource extends Source {
 	 * @param computes              the computes
 	 * @param forceSerialization    whether to force serialization
 	 * @param continueOnFailure     whether a failure of the source lets its job go on
+	 * @param keyColumns            the columns that key the table of the source in AWK, 1-based
 	 * @param path                  the literal path of the file
 	 * @param log                   whether only the lines appended since the previous poll are returned
 	 * @param encoding              auto or the name of a charset; null or blank for auto
@@ -108,6 +109,7 @@ public class ReadFileSource extends Source {
 		@JsonProperty("computes") List<Compute> computes,
 		@JsonProperty("forceSerialization") boolean forceSerialization,
 		@JsonProperty("continueOnFailure") boolean continueOnFailure,
+		@JsonProperty("keyColumns") List<Integer> keyColumns,
 		@JsonProperty("path") String path,
 		@JsonProperty("log") Boolean log,
 		@JsonProperty("encoding") String encoding,
@@ -115,7 +117,7 @@ public class ReadFileSource extends Source {
 		@JsonProperty("key") String key,
 		@JsonProperty("executeForEachEntryOf") ExecuteForEachEntryOf executeForEachEntryOf
 	) {
-		super(type, computes, forceSerialization, continueOnFailure, key, executeForEachEntryOf);
+		super(type, computes, forceSerialization, continueOnFailure, keyColumns, key, executeForEachEntryOf);
 		this.path = path;
 		this.log = Boolean.TRUE.equals(log);
 		this.encoding = encoding == null || encoding.isBlank() ? AUTO_ENCODING : encoding.trim();
@@ -129,6 +131,7 @@ public class ReadFileSource extends Source {
 			.key(key)
 			.forceSerialization(forceSerialization)
 			.continueOnFailure(continueOnFailure)
+			.keyColumns(keyColumns)
 			.computes(getComputes() != null ? new ArrayList<>(getComputes()) : null)
 			.executeForEachEntryOf(executeForEachEntryOf != null ? executeForEachEntryOf.copy() : null)
 			.path(path)

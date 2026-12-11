@@ -27,6 +27,14 @@ class PasswordEncryptTest {
 
 	@Test
 	@EnabledOnOs(OS.WINDOWS)
+	void testKeyStoreFileIsUnderBuildDirectory() {
+		// The surefire configuration redirects ProgramData, so the tests never read the installed agent's keystore
+		final Path keyStore = PasswordEncrypt.getKeyStoreFile(false).toPath();
+		assertTrue(keyStore.startsWith(Path.of("target").toAbsolutePath()), keyStore.toString());
+	}
+
+	@Test
+	@EnabledOnOs(OS.WINDOWS)
 	void testGetKeyStoreFileWindows() throws IOException {
 		{
 			try (final MockedStatic<PasswordEncrypt> mockedPasswordEncrypt = mockStatic(PasswordEncrypt.class)) {

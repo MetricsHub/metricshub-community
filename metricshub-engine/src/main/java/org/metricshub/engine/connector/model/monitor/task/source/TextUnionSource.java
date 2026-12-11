@@ -69,6 +69,7 @@ public class TextUnionSource extends Source {
 	 * @param computes              List of computations to be applied to the source.
 	 * @param forceSerialization    Flag indicating whether to force serialization.
 	 * @param continueOnFailure    whether a failure of the source lets its job go on
+	 * @param keyColumns           the columns that key the table of the source in AWK, 1-based
 	 * @param texts                 The references of the text sources to concatenate.
 	 * @param key                   The key associated with the source.
 	 * @param executeForEachEntryOf The execution context for each entry of the source.
@@ -80,11 +81,12 @@ public class TextUnionSource extends Source {
 		@JsonProperty("computes") List<Compute> computes,
 		@JsonProperty("forceSerialization") boolean forceSerialization,
 		@JsonProperty("continueOnFailure") boolean continueOnFailure,
+		@JsonProperty("keyColumns") List<Integer> keyColumns,
 		@JsonProperty(value = "texts", required = true) @NonNull List<String> texts,
 		@JsonProperty("key") String key,
 		@JsonProperty("executeForEachEntryOf") ExecuteForEachEntryOf executeForEachEntryOf
 	) {
-		super(type, computes, forceSerialization, continueOnFailure, key, executeForEachEntryOf);
+		super(type, computes, forceSerialization, continueOnFailure, keyColumns, key, executeForEachEntryOf);
 		this.texts = texts;
 	}
 
@@ -95,6 +97,7 @@ public class TextUnionSource extends Source {
 			.key(key)
 			.forceSerialization(forceSerialization)
 			.continueOnFailure(continueOnFailure)
+			.keyColumns(keyColumns)
 			.computes(getComputes() != null ? new ArrayList<>(getComputes()) : null)
 			.executeForEachEntryOf(executeForEachEntryOf != null ? executeForEachEntryOf.copy() : null)
 			.texts(new ArrayList<>(texts))

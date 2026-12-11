@@ -71,6 +71,7 @@ import org.metricshub.engine.connector.model.monitor.task.source.TableUnionSourc
 import org.metricshub.engine.connector.model.monitor.task.source.TextUnionSource;
 import org.metricshub.engine.connector.model.monitor.task.source.WbemSource;
 import org.metricshub.engine.connector.model.monitor.task.source.WmiSource;
+import org.metricshub.engine.connector.model.monitor.task.source.compute.Awk;
 import org.metricshub.engine.extension.ExtensionManager;
 import org.metricshub.engine.extension.IProtocolExtension;
 import org.metricshub.engine.extension.TestConfiguration;
@@ -775,6 +776,74 @@ class SourceUpdaterProcessorTest {
 		);
 		assertEquals(1, maxConcurrent.get());
 		assertEquals("result-a\nresult-b\nresult-c\nresult-d", result.getText());
+	}
+
+	/**
+	 * An awk compute of the entries that counts the lines of each entry, and prints the entry with its count.
+	 */
+	private static ExecuteForEachEntryOf countLinesOfEachEntry(final Integer maxParallel) {
+		return ExecuteForEachEntryOf.builder()
+			.source(ENCLOSURE_COLLECT_SOURCE_1)
+			.maxParallel(maxParallel)
+			.computes(
+				List.of(
+					Awk.builder()
+						.script("$0 == \"fail\" { exit 2 } { n++ } END { print entry[0], n + 0 }")
+						.output(ContentType.TABLE)
+						.build()
+				)
+			)
+			.build();
+	}
+
+	/**
+	 * The lines of the entries "a" (2 lines), "b" (none), "c" (1 line) and "d" (3 lines).
+	 */
+	private static final Answer<SourceResult> LINES_OF_EACH_ENTRY = invocation -> switch (invocation
+		.<HttpSource>getArgument(0)
+		.getPath()) {
+		case "a" -> SourceResult.ofText("x\ny");
+		case "b" -> SourceResult.ofText("");
+		case "c" -> SourceResult.ofText("z");
+		default -> SourceResult.ofText("x\ny\nz");
+	};
+
+	@Test
+	void testProcessExecuteForEachEntryComputesRunOnEachEntryBeforeTheConcatenation() {
+		// The awk compute of the entries ends in a table: the list concatenation keeps it
+		final SourceResult expected = SourceResult.ofTable(
+			List.of(List.of("a", "2"), List.of("b", "0"), List.of("c", "1"), List.of("d", "3"))
+		);
+		assertEquals(expected, runForEachEntry(countLinesOfEachEntry(null), false, false, LINES_OF_EACH_ENTRY));
+		assertEquals(expected, runForEachEntry(countLinesOfEachEntry(4), false, false, LINES_OF_EACH_ENTRY));
+	}
+
+	@Test
+	void testProcessExecuteForEachEntryComputeThatFailsAnEntry() {
+		final Answer<SourceResult> failB = invocation -> "b".equals(invocation.<HttpSource>getArgument(0).getPath())
+			? SourceResult.ofText("fail")
+			: LINES_OF_EACH_ENTRY.answer(invocation);
+
+		// The compute fails the entry, which fails the source
+		final SourceResult failed = runForEachEntry(countLinesOfEachEntry(null), false, false, failB);
+		assertTrue(failed.isFailed());
+		assertTrue(failed.getError().startsWith("Entry [b]: Awk compute:"), failed.getError());
+
+		// Unless the source continues on failure: the entry is skipped
+		final SourceResult skipped = runForEachEntry(countLinesOfEachEntry(2), false, false, true, failB);
+		assertEquals(List.of(List.of("a", "2"), List.of("c", "1"), List.of("d", "3")), skipped.getTable());
+		assertTrue(skipped.isPartial());
+	}
+
+	@Test
+	void testWithEntry() {
+		// The entry hides a source of its name, the other sources are kept, and the sources of the job are not changed
+		final Map<String, Object> namedSources = Map.of("entry", "a source", "disks", List.of(List.of("d1")));
+		final Map<String, Object> names = SourceUpdaterProcessor.withEntry(namedSources, List.of("a", "b"));
+		assertEquals(Map.of("entry", List.of("a", "b"), "disks", List.of(List.of("d1"))), names);
+		assertEquals("a source", namedSources.get("entry"));
+
+		assertEquals(Map.of("entry", List.of("a")), SourceUpdaterProcessor.withEntry(null, List.of("a")));
 	}
 
 	@Test

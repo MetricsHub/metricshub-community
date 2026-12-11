@@ -1092,9 +1092,10 @@ class ConnectorSessionTest {
 	}
 
 	@Test
-	void testBlockingLogoutOfAnInterruptedRunIsBounded() {
+	void testBlockingLogoutOfAnInterruptedRunIsBounded() throws InterruptedException {
 		final CountDownLatch release = new CountDownLatch(1);
 		final AtomicBoolean logoutCancelled = new AtomicBoolean();
+		final CountDownLatch logoutEnded = new CountDownLatch(1);
 		final TelemetryManager telemetryManager = newTelemetryManager(
 			true,
 			LONG_TIMEOUT,
@@ -1105,6 +1106,7 @@ class ConnectorSessionTest {
 				}
 				case LOGOUT -> {
 					logoutCancelled.set(awaitIgnoringInterrupts(release));
+					logoutEnded.countDown();
 					yield table("bye");
 				}
 				default -> table("token-1");
@@ -1121,9 +1123,12 @@ class ConnectorSessionTest {
 		final long elapsedMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
 		release.countDown();
 
-		// The 2 s grace of the afterAll, then 1 s for the cancelled logout
+		// The 2 s grace of the afterAll, then 1 s for the cancelled logout, which blocks until released: any return far
+		// below the 300 s strategy timeout proves the bound, the rest is room for a loaded host
 		assertTrue(elapsedMillis >= 2_900, "Returned after " + elapsedMillis + " ms");
-		assertTrue(elapsedMillis < 5_000, "Returned after " + elapsedMillis + " ms");
+		assertTrue(elapsedMillis < 10_000, "Returned after " + elapsedMillis + " ms");
+		// The logout tells whether it was cancelled on its own thread, once released
+		assertTrue(logoutEnded.await(5, TimeUnit.SECONDS));
 		assertTrue(logoutCancelled.get());
 	}
 

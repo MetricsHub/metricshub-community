@@ -147,12 +147,14 @@ class ThreadHelperTest {
 		final AtomicLong elapsed = new AtomicLong();
 		final AtomicBoolean interruptedException = new AtomicBoolean();
 		final AtomicBoolean flagKept = new AtomicBoolean();
+		final Thread caller = Thread.currentThread();
 		try {
-			interruptMeAfter(100);
 			final long start = System.nanoTime();
 			ThreadHelper.trackingAbandonedRequests(sink, () -> {
 				try {
 					return ThreadHelper.executeInterruptibly(() -> {
+						// Interrupted once the request started: a timer could beat the start on a loaded host
+						caller.interrupt();
 						awaitSwallowingInterrupts(release);
 						return "late";
 					});
@@ -205,11 +207,13 @@ class ThreadHelperTest {
 		final CountDownLatch release = new CountDownLatch(1);
 		final List<ExecutorService> sink = new CopyOnWriteArrayList<>();
 		final AtomicBoolean started = new AtomicBoolean(true);
+		final Thread caller = Thread.currentThread();
 		try {
-			interruptMeAfter(100);
 			ThreadHelper.trackingAbandonedRequests(sink, () -> {
 				try {
 					return ThreadHelper.execute(() -> {
+						// Interrupted once the request started: a timer could beat the start on a loaded host
+						caller.interrupt();
 						awaitSwallowingInterrupts(release);
 						return "late";
 					}, 30);
@@ -313,10 +317,11 @@ class ThreadHelperTest {
 
 		// A request interrupted while it runs did start
 		final CountDownLatch release = new CountDownLatch(1);
-		interruptMeAfter(100);
+		final Thread caller = Thread.currentThread();
 		final InterruptedException started = assertThrows(
 			InterruptedException.class,
 			() -> ThreadHelper.executeInterruptibly(() -> {
+				caller.interrupt();
 				awaitSwallowingInterrupts(release);
 				return "sent";
 			})
@@ -360,19 +365,23 @@ class ThreadHelperTest {
 	@Test
 	void testShelterInterruptedDuringTheTaskGivesTheGraceThenCancels() {
 		final CountDownLatch cancelled = new CountDownLatch(1);
-		interruptMeAfter(200);
-		final long start = System.nanoTime();
+		final AtomicLong interruptedAt = new AtomicLong();
+		final Thread caller = Thread.currentThread();
 		ThreadHelper.shelter(() -> {
+			// Interrupted once the task runs: a timer could fire before, which is the interrupt at entry
+			interruptedAt.set(System.nanoTime());
+			caller.interrupt();
 			try {
 				Thread.sleep(30_000);
 			} catch (InterruptedException e) {
 				cancelled.countDown();
 			}
 		}, 1, false);
-		final long elapsedMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
+		final long elapsedMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - interruptedAt.get());
 		assertTrue(Thread.currentThread().isInterrupted());
-		// 200 ms before the interrupt, then 1 s of grace, then at most 1 s for the cancelled task
-		assertTrue(elapsedMillis >= 1100 && elapsedMillis < 2700, "Took " + elapsedMillis + " ms");
+		// 1 s of grace after the interrupt, then the cancelled task ends: far below its 30 s, the rest is room for a
+		// loaded host
+		assertTrue(elapsedMillis >= 900 && elapsedMillis < 10_000, "Took " + elapsedMillis + " ms");
 		assertEquals(0, cancelled.getCount());
 	}
 

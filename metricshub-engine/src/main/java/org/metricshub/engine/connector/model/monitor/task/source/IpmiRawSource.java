@@ -66,6 +66,7 @@ public class IpmiRawSource extends Source {
 	 * @param computes              the list of compute operations to be applied
 	 * @param forceSerialization    ignored: the IPMI sources are always serialized
 	 * @param continueOnFailure    whether a failure of the source lets its job go on
+	 * @param keyColumns           the columns that key the table of the source in AWK, 1-based
 	 * @param netFn                 the network function of the request, an even number from 0x00 to 0x3E
 	 * @param command               the command byte
 	 * @param data                  the request bytes, separated with spaces; may be {@code null}
@@ -79,13 +80,14 @@ public class IpmiRawSource extends Source {
 		@JsonProperty("computes") List<Compute> computes,
 		@JsonProperty("forceSerialization") boolean forceSerialization,
 		@JsonProperty("continueOnFailure") boolean continueOnFailure,
+		@JsonProperty("keyColumns") List<Integer> keyColumns,
 		@JsonProperty(value = "netFn", required = true) String netFn,
 		@JsonProperty(value = "command", required = true) String command,
 		@JsonProperty("data") String data,
 		@JsonProperty("key") String key,
 		@JsonProperty("executeForEachEntryOf") ExecuteForEachEntryOf executeForEachEntryOf
 	) {
-		super(type, computes, forceSerialization, continueOnFailure, key, executeForEachEntryOf);
+		super(type, computes, forceSerialization, continueOnFailure, keyColumns, key, executeForEachEntryOf);
 		this.netFn = netFn;
 		this.command = command;
 		this.data = data;
@@ -106,6 +108,7 @@ public class IpmiRawSource extends Source {
 			.key(key)
 			.forceSerialization(forceSerialization)
 			.continueOnFailure(continueOnFailure)
+			.keyColumns(keyColumns)
 			.computes(getComputes() != null ? new ArrayList<>(getComputes()) : null)
 			.executeForEachEntryOf(executeForEachEntryOf != null ? executeForEachEntryOf.copy() : null)
 			.netFn(netFn)

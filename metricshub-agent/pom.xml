@@ -489,6 +489,10 @@
 						<jacoco-agent.destfile>target/jacoco.exec</jacoco-agent.destfile>
 						<log4j2.configurationFile>log4j2-test.xml</log4j2.configurationFile>
 					</systemPropertyVariables>
+					<!-- Keep the tests away from the MetricsHub agent installed on the machine (security, config) -->
+					<environmentVariables>
+						<ProgramData>${project.build.directory}/programdata</ProgramData>
+					</environmentVariables>
 					<argLine>@{argLine} -javaagent:"${org.mockito:mockito-core:jar}"</argLine>
 				</configuration>
 			</plugin>
