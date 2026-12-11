@@ -22,6 +22,7 @@ package org.metricshub.web.dto.mcp;
  */
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.DoubleSummaryStatistics;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -60,15 +61,37 @@ public class TelemetryResultConverter {
 	 *         or {@code null} if the manager is null or contains no monitors
 	 */
 	public static MonitorsVo toMonitorsVo(final TelemetryManager telemetryManager) {
+		return toMonitorsVo(telemetryManager, null);
+	}
+
+	/**
+	 * Converts the monitors of the given types only, so that the other types are never serialised.
+	 *
+	 * @param telemetryManager the source telemetry manager
+	 * @param monitorTypes     the monitor types to keep, matched exactly; {@code null} or empty keeps every type
+	 * @return MonitorsVo with the kept monitors grouped by type, each list ending with a summary,
+	 *         or {@code null} if no monitor is kept
+	 */
+	public static MonitorsVo toMonitorsVo(
+		final TelemetryManager telemetryManager,
+		final Collection<String> monitorTypes
+	) {
 		if (telemetryManager == null || telemetryManager.getMonitors() == null) {
 			return null;
 		}
+
+		final boolean allTypes = monitorTypes == null || monitorTypes.isEmpty();
 
 		// Step 1: Group MonitorVo by type
 		final Map<String, List<MonitorVo>> monitorsByType = new LinkedHashMap<>();
 
 		telemetryManager.getMonitors().forEach((monitorType, monitorsMap) -> {
-			if (monitorType == null || monitorType.isEmpty() || monitorsMap == null) {
+			if (
+				monitorType == null ||
+					monitorType.isEmpty() ||
+					monitorsMap == null ||
+					(!allTypes && !monitorTypes.contains(monitorType))
+			) {
 				return;
 			}
 

@@ -11,6 +11,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.metricshub.engine.telemetry.Monitor;
 import org.metricshub.engine.telemetry.TelemetryManager;
@@ -440,5 +441,20 @@ class TelemetryResultConverterTest {
 
 		// Last item should be the summary
 		assertTrue(diskItems.get(3) instanceof MonitorTypeSummaryVo);
+	}
+
+	@Test
+	void testMonitorTypesKeepOnlyTheTypesAsked() {
+		final TelemetryManager tm = TelemetryManager.builder().build();
+		tm.getMonitors().put("fan", Map.of("fan-1", Monitor.builder().type("fan").build()));
+		tm.getMonitors().put("cpu", Map.of("cpu-1", Monitor.builder().type("cpu").build()));
+
+		assertEquals(Set.of("fan"), TelemetryResultConverter.toMonitorsVo(tm, List.of("fan")).getMonitors().keySet());
+		assertEquals(
+			Set.of("fan", "cpu"),
+			TelemetryResultConverter.toMonitorsVo(tm, List.of()).getMonitors().keySet(),
+			"empty keeps every type"
+		);
+		assertNull(TelemetryResultConverter.toMonitorsVo(tm, List.of("Fan")), "matched exactly, as Central matches it");
 	}
 }

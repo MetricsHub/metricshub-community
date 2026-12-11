@@ -24,6 +24,7 @@ package org.metricshub.web.mcp;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.TreeSet;
 import org.metricshub.engine.client.ClientsExecutor;
 import org.metricshub.engine.strategy.collect.CollectStrategy;
 import org.metricshub.engine.strategy.collect.PrepareCollectStrategy;
@@ -36,6 +37,7 @@ import org.metricshub.hardware.strategy.HardwareMonitorNameGenerationStrategy;
 import org.metricshub.hardware.strategy.HardwarePostCollectStrategy;
 import org.metricshub.hardware.strategy.HardwarePostDiscoveryStrategy;
 import org.metricshub.web.AgentContextHolder;
+import org.metricshub.web.dto.mcp.MonitorsVo;
 import org.metricshub.web.dto.mcp.TelemetryResult;
 import org.metricshub.web.dto.mcp.TelemetryResultConverter;
 import org.metricshub.web.mcp.ToolAccess.Access;
@@ -80,6 +82,11 @@ public class TroubleshootHostService implements IMCPToolService {
 	protected static final String HOSTNAME_NOT_CONFIGURED_MSG = "The hostname %s is not currently monitored by MetricsHub. Please configure a new resource for this host to begin monitoring.";
 
 	/**
+	 * Message to be returned when none of the requested monitor types is on the host.
+	 */
+	protected static final String NO_MONITOR_OF_TYPES_MSG = "No monitor of type %s on this host. Monitor types present: %s.";
+
+	/**
 	 * Default pool size for troubleshooting operations.
 	 */
 	private static final int DEFAULT_TROUBLESHOOT_POOL_SIZE = 20;
@@ -105,6 +112,7 @@ public class TroubleshootHostService implements IMCPToolService {
 	 *
 	 * @param hostname    the hostname(s) to collect from
 	 * @param connectorId optional connector identifier to use for collection; if absent, selection is automatic
+	 * @param monitorTypes optional monitor types to return; if absent or empty, every type is returned
 	 * @param poolSize    optional pool size for concurrent collection; defaults to {@value #DEFAULT_TROUBLESHOOT_POOL_SIZE} when {@code null} or ≤ 0
 	 * @return a multi-host response mapping each input hostname to one or more {@link TelemetryResult}, or an error message
 	 */
@@ -124,6 +132,10 @@ public class TroubleshootHostService implements IMCPToolService {
 			Optional: The identifier of a specific connector to use for collecting metrics.
 			If not specified, the system will attempt to select an appropriate connector automatically.
 			""", required = false) final String connectorId,
+		@ToolParam(description = """
+			Optional: the monitor types to return, named exactly as in the result (e.g. host, cpu, disk_controller, fan).
+			Other types are left out. If not specified, every monitor type is returned.
+			""", required = false) final List<String> monitorTypes,
 		@ToolParam(
 			description = "Optional pool size for concurrent metric collection. Defaults to 20.",
 			required = false
@@ -146,7 +158,9 @@ public class TroubleshootHostService implements IMCPToolService {
 						.build();
 				}
 				telemetryManagers.forEach(
-					telemetryManager -> telemetryResults.add(collectMetricsForHostInternal(telemetryManager, connectorId))
+					telemetryManager -> telemetryResults.add(
+						collectMetricsForHostInternal(telemetryManager, connectorId, monitorTypes)
+					)
 				);
 				return HostToolResponse.<List<TelemetryResult>>builder().hostname(host).response(telemetryResults).build();
 			},
@@ -161,6 +175,7 @@ public class TroubleshootHostService implements IMCPToolService {
 	 * Returns one result per matching telemetry manager under each hostname, or an error when the hostname is unknown.
 	 *
 	 * @param hostname the hostname(s) whose cached metrics are requested
+	 * @param monitorTypes optional monitor types to return; if absent or empty, every type is returned
 	 * @param poolSize optional pool size for concurrent cache reads; defaults to {@value #DEFAULT_TROUBLESHOOT_POOL_SIZE} when {@code null} or ≤ 0
 	 * @return a multi-host response mapping each input hostname to one or more {@link TelemetryResult}, or an error message
 	 */
@@ -175,6 +190,10 @@ public class TroubleshootHostService implements IMCPToolService {
 			description = "The hostname(s) of the resource we are interested in",
 			required = true
 		) final List<String> hostname,
+		@ToolParam(description = """
+			Optional: the monitor types to return, named exactly as in the result (e.g. host, cpu, disk_controller, fan).
+			Other types are left out. If not specified, every monitor type is returned.
+			""", required = false) final List<String> monitorTypes,
 		@ToolParam(
 			description = "Optional pool size for concurrent cache reads. Defaults to 20.",
 			required = false
@@ -197,7 +216,7 @@ public class TroubleshootHostService implements IMCPToolService {
 						.build();
 				}
 				telemetryManagers.forEach(
-					telemetryManager -> telemetryResults.add(getMetricsFromCacheForHostInternal(telemetryManager))
+					telemetryManager -> telemetryResults.add(toTelemetryResult(telemetryManager, monitorTypes))
 				);
 				return HostToolResponse.<List<TelemetryResult>>builder().hostname(host).response(telemetryResults).build();
 			},
@@ -266,11 +285,13 @@ public class TroubleshootHostService implements IMCPToolService {
 	 *
 	 * @param telemetryManager the manager representing the host context
 	 * @param connectorId      optional connector identifier to narrow the scope
+	 * @param monitorTypes     optional monitor types to return
 	 * @return a {@link TelemetryResult} containing collected metrics
 	 */
 	private TelemetryResult collectMetricsForHostInternal(
 		final TelemetryManager telemetryManager,
-		final String connectorId
+		final String connectorId,
+		final List<String> monitorTypes
 	) {
 		final var newTelemetryManager = MCPConfigHelper.newFrom(telemetryManager, connectorId);
 
@@ -297,17 +318,38 @@ public class TroubleshootHostService implements IMCPToolService {
 			new HardwareMonitorNameGenerationStrategy(newTelemetryManager, collectTime, clientsExecutor, extensionManager)
 		);
 
-		return new TelemetryResult(TelemetryResultConverter.toMonitorsVo(newTelemetryManager));
+		return toTelemetryResult(newTelemetryManager, monitorTypes);
 	}
 
 	/**
-	 * Returns the cached telemetry result for the supplied telemetry manager.
+	 * Converts the monitors of the requested types, so that the other types are never serialised.
+	 * When types are requested and none of them is on the host, the result names the types the host has.
 	 *
 	 * @param telemetryManager the manager representing the host context
-	 * @return a {@link TelemetryResult} populated with the cached value
+	 * @param monitorTypes     optional monitor types to return; if absent or empty, every type is returned
+	 * @return a {@link TelemetryResult} with the kept monitors, or an error naming the types present
 	 */
-	private TelemetryResult getMetricsFromCacheForHostInternal(final TelemetryManager telemetryManager) {
-		return new TelemetryResult(TelemetryResultConverter.toMonitorsVo(telemetryManager));
+	static TelemetryResult toTelemetryResult(final TelemetryManager telemetryManager, final List<String> monitorTypes) {
+		final MonitorsVo monitorsVo = TelemetryResultConverter.toMonitorsVo(telemetryManager, monitorTypes);
+		if (
+			monitorsVo != null ||
+				monitorTypes == null ||
+				monitorTypes.isEmpty() ||
+				telemetryManager == null ||
+				telemetryManager.getMonitors() == null
+		) {
+			return new TelemetryResult(monitorsVo);
+		}
+		final Set<String> present = new TreeSet<>();
+		telemetryManager.getMonitors().forEach((type, monitors) -> {
+			if (type != null && !type.isEmpty() && monitors != null && !monitors.isEmpty()) {
+				present.add(type);
+			}
+		});
+		if (present.isEmpty()) {
+			return new TelemetryResult(monitorsVo);
+		}
+		return new TelemetryResult(NO_MONITOR_OF_TYPES_MSG.formatted(monitorTypes, String.join(", ", present)));
 	}
 
 	/**
