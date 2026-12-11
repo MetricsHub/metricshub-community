@@ -26,7 +26,11 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.MapperFeature;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.databind.json.JsonMapper;
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -52,6 +56,7 @@ import org.metricshub.engine.extension.IFileTransportExtension;
 import org.metricshub.engine.extension.IProtocolExtension;
 import org.metricshub.engine.strategy.detection.CriterionTestResult;
 import org.metricshub.engine.strategy.source.SourceResult;
+import org.metricshub.engine.strategy.source.file.FileTools;
 import org.metricshub.engine.strategy.source.file.FileTransport;
 import org.metricshub.engine.telemetry.TelemetryManager;
 import org.metricshub.engine.tool.ToolDefinition;
@@ -356,8 +361,11 @@ public class WinRmExtension implements IProtocolExtension, IFileTransportExtensi
 		return switch (queryType) {
 			case "wql", "wmi" ->
 				textTable(winRmRequestExecutor.executeWqlQuery(hostname, winRmConfiguration, query, namespace));
-			case "file" -> winRmRequestExecutor.readRemoteFile(hostname, winRmConfiguration, query);
-			case "ls" -> textTable(winRmRequestExecutor.listRemoteFiles(hostname, winRmConfiguration, query));
+			case "file" -> {
+				final ToolResult file = executeFileTool(FileTools.READ_FILE, winRmConfiguration, query);
+				yield ((ToolText) file).text();
+			}
+			case "ls" -> textTable((ToolTable) executeFileTool(FileTools.LIST_FILES, winRmConfiguration, query));
 			case "command", "winremote" ->
 				winRmRequestExecutor.executeWinRemoteCommand(hostname, winRmConfiguration, query, null, null);
 			default ->
@@ -373,7 +381,9 @@ public class WinRmExtension implements IProtocolExtension, IFileTransportExtensi
 
 	@Override
 	public List<ToolDefinition> getTools() {
-		return List.of(
+		final List<ToolDefinition> tools = new ArrayList<>();
+		Collections.addAll(
+			tools,
 			ToolDefinition.builder(
 				"wql",
 				"Runs a WQL query on a Windows host through WinRM and returns the result as a table."
@@ -387,14 +397,16 @@ public class WinRmExtension implements IProtocolExtension, IFileTransportExtensi
 			ToolDefinition.builder(
 				"runCommand",
 				"Runs a Windows command (CMD) on a Windows host through WinRM and returns its output."
-			).requiredParameter("commandLine", "The command line to run").destructive().build(),
-			ToolDefinition.builder("readFile", "Reads a file on a Windows host through WinRM and returns its content.")
-				.requiredParameter("path", "The path of the file, e.g. C:\\Windows\\System32\\drivers\\etc\\hosts")
-				.build(),
-			ToolDefinition.builder("listFiles", "Lists the files matching a path pattern on a Windows host through WinRM.")
-				.requiredParameter("pattern", "The path pattern, e.g. C:\\inetpub\\logs\\LogFiles\\*\\*.log")
-				.build()
+			).requiredParameter("commandLine", "The command line to run").destructive().build()
 		);
+		tools.addAll(
+			FileTools.definitions(
+				"through WinRM",
+				"C:\\Windows\\System32\\drivers\\etc\\hosts",
+				"C:\\inetpub\\logs\\LogFiles\\*\\*.log"
+			)
+		);
+		return tools;
 	}
 
 	@Override
@@ -424,11 +436,45 @@ public class WinRmExtension implements IProtocolExtension, IFileTransportExtensi
 						null
 					)
 				);
-			case "readFile" ->
-				new ToolText(winRmRequestExecutor.readRemoteFile(hostname, winRmConfiguration, arguments.get("path").asText()));
-			case "listFiles" ->
-				winRmRequestExecutor.listRemoteFiles(hostname, winRmConfiguration, arguments.get("pattern").asText());
+			case FileTools.READ_FILE, FileTools.LIST_FILES -> executeFileTool(toolName, winRmConfiguration, arguments);
 			default -> throw new IllegalArgumentException("Unknown WinRM tool: " + toolName);
 		};
+	}
+
+	/**
+	 * Runs a file tool with only a path, as <code>winremotecli --read-file</code> and <code>--list-files</code> do.
+	 *
+	 * @param toolName           {@link FileTools#READ_FILE} or {@link FileTools#LIST_FILES}
+	 * @param winRmConfiguration The configuration of the host
+	 * @param path               The path of the file, or the path patterns
+	 * @return the text of the file, or the table of the files
+	 * @throws IOException When the host cannot be reached, or the file does not exist or cannot be read
+	 */
+	private ToolResult executeFileTool(
+		final String toolName,
+		final WinRmConfiguration winRmConfiguration,
+		final String path
+	) throws IOException {
+		return executeFileTool(toolName, winRmConfiguration, JsonNodeFactory.instance.objectNode().put("path", path));
+	}
+
+	/**
+	 * Runs a file tool over one WinRM connection.
+	 *
+	 * @param toolName           {@link FileTools#READ_FILE} or {@link FileTools#LIST_FILES}
+	 * @param winRmConfiguration The configuration of the host
+	 * @param arguments          The arguments of the tool
+	 * @return the text of the file, or the table of the files
+	 * @throws IOException When the host cannot be reached, or the file does not exist or cannot be read
+	 */
+	private ToolResult executeFileTool(
+		final String toolName,
+		final WinRmConfiguration winRmConfiguration,
+		final JsonNode arguments
+	) throws IOException {
+		final String hostname = winRmConfiguration.getHostname();
+		try (WinRmFileTransport transport = winRmRequestExecutor.openFileTransport(hostname, winRmConfiguration, null)) {
+			return FileTools.execute(toolName, transport, arguments, hostname);
+		}
 	}
 }

@@ -11,6 +11,8 @@ import static org.metricshub.extension.winrm.WinRmExtension.WINRM_TEST_NAMESPACE
 import static org.metricshub.extension.winrm.WinRmExtension.WINRM_TEST_QUERY;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
@@ -19,6 +21,7 @@ import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -27,6 +30,7 @@ import com.fasterxml.jackson.databind.node.IntNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.databind.node.TextNode;
+import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
@@ -60,11 +64,13 @@ import org.metricshub.engine.connector.model.monitor.task.source.WbemSource;
 import org.metricshub.engine.connector.model.monitor.task.source.WmiSource;
 import org.metricshub.engine.strategy.detection.CriterionTestResult;
 import org.metricshub.engine.strategy.source.SourceResult;
+import org.metricshub.engine.strategy.source.file.FileEntry;
+import org.metricshub.engine.strategy.source.file.FileTools;
+import org.metricshub.engine.strategy.source.file.ReadResult;
 import org.metricshub.engine.strategy.utils.OsCommandResult;
 import org.metricshub.engine.telemetry.HostProperties;
 import org.metricshub.engine.telemetry.Monitor;
 import org.metricshub.engine.telemetry.TelemetryManager;
-import org.metricshub.engine.tool.ToolTable;
 import org.metricshub.extension.win.WinCommandService;
 import org.metricshub.extension.win.detection.WmiDetectionService;
 import org.metricshub.winrm.WinRMClient;
@@ -589,23 +595,40 @@ class WinRmExtensionTest {
 			.timeout(120L)
 			.build();
 
-		doReturn("line 1\nline 2").when(winRmRequestExecutorMock)
-			.readRemoteFile(eq(HOST_NAME), any(WinRmConfiguration.class), eq("C:\\logs\\app.log"));
+		// The file queries run the readFile and listFiles tools over one file transport each
+		final WinRmFileTransport transport = mock(WinRmFileTransport.class);
+		doReturn(transport).when(winRmRequestExecutorMock).openFileTransport(eq(HOST_NAME), eq(configuration), isNull());
+		doReturn(DeviceKind.WINDOWS).when(transport).hostType();
+		final byte[] content = "line 1\r\nline 2".getBytes(StandardCharsets.UTF_8);
+		doReturn(Optional.of(new ReadResult(content, content.length))).when(transport)
+			.read(eq("C:\\logs\\app.log"), anyLong(), anyInt());
 		final ObjectNode fileNode = JsonNodeFactory.instance.objectNode();
 		fileNode.set("query", new TextNode("C:\\logs\\app.log"));
 		fileNode.set("queryType", new TextNode("file"));
 		assertEquals("line 1\nline 2", winRmExtension.executeQuery(configuration, fileNode));
 
-		final List<List<String>> files = List.of(List.of("C:\\logs\\app.log", "12", "2026-01-02T03:04:05Z"));
-		doReturn(new ToolTable(List.of("Path", "Size", "LastModified"), files)).when(winRmRequestExecutorMock)
-			.listRemoteFiles(eq(HOST_NAME), any(WinRmConfiguration.class), eq("C:\\logs\\*.log"));
+		doReturn(List.of(new FileEntry("C:\\logs\\app.log", "app.log", 12, 1L, 2L, 3L, false))).when(transport).list(any());
 		final ObjectNode listNode = JsonNodeFactory.instance.objectNode();
 		listNode.set("query", new TextNode("C:\\logs\\*.log"));
 		listNode.set("queryType", new TextNode("ls"));
 		assertEquals(
-			TextTableHelper.generateTextTable(new String[] { "Path", "Size", "LastModified" }, files),
+			TextTableHelper.generateTextTable(
+				FileTools.LIST_FILES_COLUMNS,
+				List.of(
+					List.of(
+						"C:\\logs\\app.log",
+						"app.log",
+						"12",
+						"1970-01-01T00:00:01Z",
+						"1970-01-01T00:00:02Z",
+						"1970-01-01T00:00:03Z",
+						"false"
+					)
+				)
+			),
 			winRmExtension.executeQuery(configuration, listNode)
 		);
+		verify(transport, times(2)).close();
 
 		// "command", and its deprecated synonym "winremote", run a remote command
 		doReturn("output").when(winRmRequestExecutorMock)

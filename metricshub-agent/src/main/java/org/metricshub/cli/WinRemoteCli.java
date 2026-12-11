@@ -118,7 +118,7 @@ public class WinRemoteCli implements IQuery, Callable<Integer> {
 		names = "--read-file",
 		order = 2,
 		paramLabel = "PATH",
-		description = "Reads a file on the remote host through WinRM, e.g. C:\\logs\\app.log (WinRM only)"
+		description = "Reads a file on the remote host through WinRM, its last 5 MB at most, as a readFile source does, e.g. C:\\logs\\app.log (WinRM only)"
 	)
 	private String readFile;
 
@@ -126,7 +126,7 @@ public class WinRemoteCli implements IQuery, Callable<Integer> {
 		names = "--list-files",
 		order = 3,
 		paramLabel = "PATTERN",
-		description = "Lists the files matching a listFiles path pattern, e.g. C:\\logs\\*.log (WinRM only)"
+		description = "Lists the files matching listFiles path patterns, comma-separated, e.g. C:\\logs\\*.log (WinRM only)"
 	)
 	private String listFiles;
 
