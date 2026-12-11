@@ -11,7 +11,6 @@ import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
-import java.io.IOException;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.ScheduledFuture;
@@ -30,7 +29,7 @@ import org.springframework.scheduling.support.PeriodicTrigger;
 class ResourceSchedulingTest {
 
 	@Test
-	void testSchedule() throws IOException {
+	void testSchedule() {
 		TestHelper.configureGlobalLogger();
 		final ResourceConfig resourceConfig = ResourceConfig.builder()
 			.loggerLevel("OFF")
