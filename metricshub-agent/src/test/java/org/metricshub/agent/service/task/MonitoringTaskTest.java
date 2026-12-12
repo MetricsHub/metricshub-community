@@ -356,7 +356,7 @@ class MonitoringTaskTest {
 			.findFirst()
 			.orElseThrow();
 
-		// A cumulative, monotonic sum described by the agent's metricshub-host-metrics.yaml
+		// A cumulative, monotonic sum described by the engine's metricshub-host-metrics.yaml
 		assertTrue(requests.hasSum());
 		assertTrue(requests.getSum().getIsMonotonic());
 		assertEquals(

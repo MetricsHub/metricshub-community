@@ -27,7 +27,8 @@ graph TD
     APP --> PROG
     APP --> EMU
 
-    PROG -. "Requires: jdbc" .-> JDBC
+    PROG -. "Requires: jdbc, http" .-> JDBC
+    PROG -.-> HTTP
     EMU -. "Requires: http, jdbc, ..." .-> HTTP
     EMU -.-> JDBC
 
@@ -56,7 +57,7 @@ ASCII equivalent:
        |          |          |               |                 |
    [snmp]      [jdbc]     [http]   [programmable-config]  [emulation]
                   |                       :                  :   :
-          [isolated driver CL]           Requires ---> jdbc  '---'--> http, jdbc, ...
+          [isolated driver CL]           Requires ---> jdbc, http  '---'--> http, jdbc, ...
 ```
 
 ## 2. Class lookup — `ExtensionClassLoader.loadClass`

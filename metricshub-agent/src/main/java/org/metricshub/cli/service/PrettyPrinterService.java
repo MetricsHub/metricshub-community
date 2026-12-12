@@ -27,7 +27,6 @@ import static org.metricshub.engine.common.helpers.MetricsHubConstants.MONITOR_A
 import static org.metricshub.engine.common.helpers.MetricsHubConstants.MONITOR_ATTRIBUTE_PARENT_ID;
 import static org.metricshub.engine.common.helpers.MetricsHubConstants.WHITE_SPACE;
 
-import java.io.IOException;
 import java.io.PrintWriter;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -105,10 +104,8 @@ public class PrettyPrinterService {
 	 *
 	 * @param telemetryManager The {@code TelemetryManager} instance for retrieving telemetry data.
 	 * @param printWriter      The {@code PrintWriter} instance for writing the formatted output.
-	 * @throws IOException If an I/O error occurs while reading metric definitions for host monitors.
 	 */
-	public PrettyPrinterService(@NonNull TelemetryManager telemetryManager, @NonNull PrintWriter printWriter)
-		throws IOException {
+	public PrettyPrinterService(@NonNull TelemetryManager telemetryManager, @NonNull PrintWriter printWriter) {
 		this.telemetryManager = telemetryManager;
 		this.printWriter = printWriter;
 		hostMetricDefinitions = ConfigHelper.readHostMetricDefinitions();
