@@ -339,6 +339,24 @@ class JawkSourceExtensionTest {
 	 * row (#1511). The deprecated <code>inputFormat</code> is ignored.
 	 */
 	@Test
+	void testHostTimeIsOnTheClockOfTheHost() {
+		final TelemetryManager telemetryManager = TelemetryManager.builder()
+			.hostConfiguration(HostConfiguration.builder().hostname("test-host").hostId("test-host").build())
+			.hostProperties(HostProperties.builder().clockOffset(7200L).build())
+			.build();
+		final JawkSource source = JawkSource.builder().script("BEGIN { printf \"%d\", hostTime() - systime() }").build();
+
+		// systime() is read last, maybe in the next second
+		final String difference = new JawkSourceExtension().processSource(
+			source,
+			CONNECTOR_ID,
+			telemetryManager,
+			sourceProcessorMock
+		).getText();
+		assertTrue(difference.equals("7200") || difference.equals("7199"), difference);
+	}
+
+	@Test
 	void testProcessSourceWithTableInputAndOutput() throws Exception {
 		final String inputRef = "${source::monitors.enclosure.discovery.sources.raw}";
 		final String textRef = "${source::monitors.enclosure.discovery.sources.text}";

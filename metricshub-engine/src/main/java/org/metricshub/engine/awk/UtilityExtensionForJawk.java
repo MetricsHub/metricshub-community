@@ -31,6 +31,7 @@ import java.util.concurrent.TimeUnit;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.EqualsAndHashCode;
+import org.metricshub.engine.telemetry.HostProperties;
 
 /**
  * This class implements the {@link JawkExtension} contract
@@ -41,6 +42,26 @@ import lombok.EqualsAndHashCode;
 public class UtilityExtensionForJawk extends AbstractExtension {
 
 	public static final UtilityExtensionForJawk INSTANCE = new UtilityExtensionForJawk();
+
+	/**
+	 * The properties of the host whose AWK script runs, which hold its clock offset: bound by the engine around the
+	 * run of an <code>awk</code> source or compute, unbound otherwise (<code>hostTime()</code> is then the time of the
+	 * collector).
+	 */
+	public static final ScopedValue<HostProperties> HOST = ScopedValue.newInstance();
+
+	/**
+	 * The current time of the host: <code>systime()</code> on the clock of the host, with its clock offset (none until
+	 * measured). It is the time to compare with the dates that the host writes, in its logs for example.
+	 *
+	 * @return the time of the host, in seconds since the epoch
+	 */
+	@JawkFunction("hostTime")
+	public Long hostTime() {
+		final long now = System.currentTimeMillis();
+		final HostProperties host = HOST.isBound() ? HOST.get() : null;
+		return TimeUnit.MILLISECONDS.toSeconds(host == null ? now : host.toHostTime(now));
+	}
 
 	/**
 	 * The longest pause of one <code>sleep()</code> call, in seconds.

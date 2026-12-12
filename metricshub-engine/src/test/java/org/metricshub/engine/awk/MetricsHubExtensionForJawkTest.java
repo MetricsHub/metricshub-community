@@ -3,7 +3,6 @@ package org.metricshub.engine.awk;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.metricshub.engine.common.helpers.MetricsHubConstants.FILE_PATTERN;
 import static org.mockito.ArgumentMatchers.any;
@@ -29,7 +28,6 @@ import org.metricshub.engine.connector.model.monitor.task.source.WmiSource;
 import org.metricshub.engine.extension.HttpResult;
 import org.metricshub.engine.strategy.source.SourceProcessor;
 import org.metricshub.engine.strategy.source.SourceResult;
-import org.metricshub.engine.telemetry.TelemetryManager;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 
@@ -55,30 +53,9 @@ class MetricsHubExtensionForJawkTest {
 		return run(script, MetricsHubExtensionForJawk.builder().hostname("host").build());
 	}
 
-	@Test
-	void hostTimeIsTheTimeOfTheCollectorWithTheClockOffsetOfTheHost() throws Exception {
-		final TelemetryManager telemetryManager = TelemetryManager.builder().build();
-		final SourceProcessor sourceProcessor = SourceProcessor.builder().telemetryManager(telemetryManager).build();
-		final MetricsHubExtensionForJawk extension = MetricsHubExtensionForJawk.builder()
-			.hostname("host")
-			.sourceProcessor(sourceProcessor)
-			.build();
-		final String script = "BEGIN { printf \"%d\", hostTime() - systime() }";
-
-		final Awk awk = AwkExecutor.newAwk(null, extension);
-
-		// Not measured: the time of the collector (systime() is read last, maybe in the next second)
-		final long notMeasured = Long.parseLong(awk.script(awk.compile(script)).input("").execute());
-		assertTrue(notMeasured == 0 || notMeasured == -1, () -> "hostTime() - systime() = " + notMeasured);
-
-		telemetryManager.getHostProperties().setClockOffset(-3600L);
-		final long measured = Long.parseLong(awk.script(awk.compile(script)).input("").execute());
-		assertTrue(measured == -3600 || measured == -3601, () -> "hostTime() - systime() = " + measured);
-	}
-
 	/**
-	 * An extension whose HTTP requests give the specified result.
-	 */
+		 * An extension whose HTTP requests give the specified result.
+		 */
 	/**
 	 * The response to a HTTP request: its status, a header, the body.
 	 */
