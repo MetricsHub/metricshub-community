@@ -22,6 +22,7 @@ package org.metricshub.engine.common.helpers;
  */
 
 import java.util.function.UnaryOperator;
+import java.util.regex.Pattern;
 import lombok.AllArgsConstructor;
 
 /**
@@ -35,7 +36,7 @@ public enum EscapeType {
 	JSON(MacrosUpdater::escapeJsonSpecialCharacters),
 	XML(MacrosUpdater::escapeXmlSpecialCharacters),
 	URL(MacrosUpdater::escapeUrlSpecialCharacters),
-	REGEX(MacrosUpdater::escapeRegexSpecialCharacters),
+	REGEX(Pattern::quote),
 	WINDOWS(MacrosUpdater::escapeWindowsCmdSpecialCharacters),
 	CMD(MacrosUpdater::escapeWindowsCmdSpecialCharacters),
 	POWERSHELL(MacrosUpdater::escapePowershellSpecialCharacters),

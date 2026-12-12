@@ -331,24 +331,6 @@ public class MacrosUpdater {
 	private static final Pattern DOT_SEGMENT = Pattern.compile("(?<=^|%2F|%5C)\\.+(?=%2F|%5C|$)");
 
 	/**
-	 * Escapes a value for a Java regular expression (keepOnlyMatchingLines, keep, exclude, expectedResult...):
-	 * a backslash before {@code \ ^ $ . | ? * + ( ) [ ] { }}.
-	 *
-	 * @param value the input string that may contain special regex characters
-	 * @return a regular expression matching the value literally
-	 */
-	static String escapeRegexSpecialCharacters(final String value) {
-		final StringBuilder escaped = new StringBuilder(value.length());
-		for (final char c : value.toCharArray()) {
-			if ("\\^$.|?*+()[]{}".indexOf(c) >= 0) {
-				escaped.append('\\');
-			}
-			escaped.append(c);
-		}
-		return escaped.toString();
-	}
-
-	/**
 	 * Escapes special XML characters by replacing them with their corresponding XML entities.
 	 *
 	 * @param value the input string that may contain special XML characters
