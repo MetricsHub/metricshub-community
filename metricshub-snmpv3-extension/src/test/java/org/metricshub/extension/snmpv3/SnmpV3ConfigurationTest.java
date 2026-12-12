@@ -5,10 +5,18 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.metricshub.engine.common.exception.InvalidConfigurationException;
+import org.metricshub.engine.common.helpers.ProtocolPropertyReferenceHelper;
+import org.metricshub.engine.configuration.HostConfiguration;
 import org.metricshub.engine.configuration.IConfiguration;
+import org.metricshub.engine.telemetry.TelemetryManager;
 import org.metricshub.extension.snmpv3.SnmpV3Configuration.AuthType;
 import org.metricshub.extension.snmpv3.SnmpV3Configuration.Privacy;
 
@@ -267,7 +275,45 @@ class SnmpV3ConfigurationTest {
 		assertFalse(snmpConfiguration.isCorrespondingProtocol(null));
 		assertFalse(snmpConfiguration.isCorrespondingProtocol(""));
 		assertFalse(snmpConfiguration.isCorrespondingProtocol("http"));
+		assertFalse(snmpConfiguration.isCorrespondingProtocol("snmp"));
 
-		assertTrue(snmpConfiguration.isCorrespondingProtocol("SNMP"));
+		assertTrue(snmpConfiguration.isCorrespondingProtocol("SNMPv3"));
+	}
+
+	@Test
+	void testProtocolReferencesReadTheSnmpV3ConfigurationOnlyForSnmpV3() {
+		final SnmpV3Configuration v3 = SnmpV3Configuration.builder().username("v3user").build();
+
+		// SNMPv3 only
+		final TelemetryManager v3Only = telemetryManager(Map.of(SnmpV3Configuration.class, v3));
+		assertEquals("v3user", ProtocolPropertyReferenceHelper.getProtocolProperty("snmpv3.username", v3Only));
+		assertNull(ProtocolPropertyReferenceHelper.getProtocolProperty("snmp.username", v3Only));
+
+		// SNMP v2c and v3, in both orders
+		final IConfiguration v2c = mock(IConfiguration.class);
+		when(v2c.isCorrespondingProtocol("snmp")).thenReturn(true);
+		when(v2c.getProperty("community")).thenReturn("public");
+
+		final Map<Class<? extends IConfiguration>, IConfiguration> v2cFirst = new LinkedHashMap<>();
+		v2cFirst.put(v2c.getClass(), v2c);
+		v2cFirst.put(SnmpV3Configuration.class, v3);
+		final Map<Class<? extends IConfiguration>, IConfiguration> v3First = new LinkedHashMap<>();
+		v3First.put(SnmpV3Configuration.class, v3);
+		v3First.put(v2c.getClass(), v2c);
+
+		for (final var configurations : List.of(v2cFirst, v3First)) {
+			final TelemetryManager both = telemetryManager(configurations);
+			assertEquals("v3user", ProtocolPropertyReferenceHelper.getProtocolProperty("snmpv3.username", both));
+			assertNull(ProtocolPropertyReferenceHelper.getProtocolProperty("snmp.username", both));
+			assertEquals("public", ProtocolPropertyReferenceHelper.getProtocolProperty("snmp.community", both));
+		}
+	}
+
+	private static TelemetryManager telemetryManager(
+		final Map<Class<? extends IConfiguration>, IConfiguration> configurations
+	) {
+		return TelemetryManager.builder()
+			.hostConfiguration(HostConfiguration.builder().configurations(configurations).build())
+			.build();
 	}
 }
