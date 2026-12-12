@@ -101,7 +101,7 @@ class WinCommandLineSourceProcessorTest {
 
 		final CommandLineSource commandLineSource = new CommandLineSource();
 		commandLineSource.setCommandLine(COMMAND_LINE);
-		commandLineSource.setKeep("Total\\|Available");
+		commandLineSource.setKeep("Total|Available");
 		commandLineSource.setSeparators(":");
 		commandLineSource.setSelectColumns(List.of("2"));
 		commandLineSource.setExecuteLocally(false);
@@ -163,7 +163,7 @@ class WinCommandLineSourceProcessorTest {
 
 		final CommandLineSource commandLineSource = new CommandLineSource();
 		commandLineSource.setCommandLine(COMMAND_LINE);
-		commandLineSource.setKeep("Total\\|Available");
+		commandLineSource.setKeep("Total|Available");
 		commandLineSource.setSeparators(":");
 		commandLineSource.setSelectColumns(List.of("2"));
 		commandLineSource.setExecuteLocally(false);
