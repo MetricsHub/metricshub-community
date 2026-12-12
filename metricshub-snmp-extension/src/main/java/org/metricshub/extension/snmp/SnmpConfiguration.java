@@ -80,7 +80,7 @@ public class SnmpConfiguration implements ISnmpConfiguration {
 
 	@Override
 	public String toString() {
-		return version.getDisplayName() + " (" + new String(community) + ")";
+		return version.getDisplayName();
 	}
 
 	/**
