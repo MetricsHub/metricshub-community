@@ -30,6 +30,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -531,7 +532,8 @@ public class SourceProcessor implements AutoCloseable {
 				listFilesSource,
 				transport,
 				transport.hostType(),
-				strategyTime(),
+				// modifiedSince is compared with the modification times of the files, on the clock of the host
+				telemetryManager.getHostProperties().toHostTime(strategyTime()),
 				telemetryManager.getHostname()
 			)
 		);
@@ -554,6 +556,7 @@ public class SourceProcessor implements AutoCloseable {
 				transport.hostType(),
 				namespace,
 				strategyTime(),
+				Objects.requireNonNullElse(telemetryManager.getHostProperties().getClockOffset(), 0L),
 				telemetryManager.getHostname()
 			)
 		);

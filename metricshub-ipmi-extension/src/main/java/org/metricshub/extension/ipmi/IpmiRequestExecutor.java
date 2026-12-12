@@ -270,6 +270,26 @@ public class IpmiRequestExecutor {
 	private static final int GET_SEL_ENTRY = 0x43;
 
 	/**
+	 * Get SEL Time (IPMI 2.0 Table 31-2)
+	 */
+	private static final int GET_SEL_TIME = 0x48;
+
+	/**
+	 * Get SEL Time UTC Offset (IPMI 2.0 Table 31-2)
+	 */
+	private static final int GET_SEL_TIME_UTC_OFFSET = 0x5C;
+
+	/**
+	 * The SEL time up to which a time is relative to the initialization of the BMC (IPMI 2.0 section 37.1)
+	 */
+	private static final long LAST_RELATIVE_SEL_TIME = 0x20000000L;
+
+	/**
+	 * Get SEL Time UTC Offset: unspecified
+	 */
+	private static final int UNSPECIFIED_UTC_OFFSET = 0x07FF;
+
+	/**
 	 * Get SEL Entry request for the last entry of the log: no reservation, record ID FFFFh, whole record
 	 */
 	private static final int[] LAST_SEL_ENTRY_REQUEST = { 0x00, 0x00, 0xFF, 0xFF, 0x00, 0xFF };
@@ -297,6 +317,47 @@ public class IpmiRequestExecutor {
 		public static SelCursor of(final SelEntry entry) {
 			return new SelCursor(entry, entry.id(), null);
 		}
+	}
+
+	/**
+	 * Reads the time of the BMC: Get SEL Time, put in UTC with Get SEL Time UTC Offset, as ipmi-java dates the SEL
+	 * entries (an unspecified or unsupported offset is UTC).
+	 *
+	 * @param hostname          The host name or IP address of the BMC
+	 * @param ipmiConfiguration The MetricsHub {@link IpmiConfiguration} instance with required fields for IPMI requests.
+	 * @return the time of the BMC in seconds since the epoch
+	 * @throws IpmiClientException If the BMC refuses the login, does not reply in time, fails the request, or does not
+	 *                             have the time (a time relative to its initialization)
+	 */
+	@WithSpan("IPMI SEL Time")
+	public long executeIpmiSelTime(
+		@SpanAttribute("host.hostname") String hostname,
+		@SpanAttribute("ipmi.config") @NonNull IpmiConfiguration ipmiConfiguration
+	) {
+		final RawResponse time;
+		final RawResponse offset;
+		try (IpmiClient bmc = newClient(hostname, ipmiConfiguration)) {
+			time = bmc.raw(STORAGE_NETFN, GET_SEL_TIME).execute();
+			offset = bmc.raw(STORAGE_NETFN, GET_SEL_TIME_UTC_OFFSET).execute();
+		}
+		// 4 bytes, least significant first
+		final byte[] data = time.data();
+		if (time.rawCompletionCode() != 0 || data.length < 4) {
+			throw new IpmiClientException("Get SEL Time failed: " + time);
+		}
+		final long selTime = (data[0] & 0xFF)
+			| ((data[1] & 0xFF) << 8)
+			| ((data[2] & 0xFF) << 16)
+			| ((long) (data[3] & 0xFF) << 24);
+		if (selTime <= LAST_RELATIVE_SEL_TIME) {
+			throw new IpmiClientException("The BMC does not have the time: SEL time " + selTime);
+		}
+		// Local time = UTC + offset, in minutes, signed, least significant first
+		final byte[] minutes = offset.data();
+		final int utcOffset = offset.rawCompletionCode() == 0 && minutes.length >= 2
+			? (short) ((minutes[0] & 0xFF) | ((minutes[1] & 0xFF) << 8))
+			: 0;
+		return utcOffset == UNSPECIFIED_UTC_OFFSET ? selTime : selTime - utcOffset * 60L;
 	}
 
 	/**

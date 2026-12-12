@@ -142,6 +142,10 @@ public class MetricsHubConstants {
 	 */
 	public static final long DEFAULT_JOB_TIMEOUT = 5 * 60L;
 	/**
+	 * Default period of the measurement of the clock offset of a host, in seconds
+	 */
+	public static final long DEFAULT_CLOCK_OFFSET_PERIOD = 60 * 60L;
+	/**
 	 * Default Lock timeout
 	 */
 	public static final int DEFAULT_LOCK_TIMEOUT = 2 * 60; // 2 minutes

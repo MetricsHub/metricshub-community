@@ -138,6 +138,20 @@ public class WinRmExtension implements IProtocolExtension, IFileTransportExtensi
 	}
 
 	@Override
+	public Optional<Long> getHostTime(final TelemetryManager telemetryManager) {
+		final WinRmConfiguration winRmConfiguration = (WinRmConfiguration) telemetryManager.getHostConfiguration()
+			.getConfigurations()
+			.get(WinRmConfiguration.class);
+		return winRmConfiguration == null
+			? Optional.empty()
+			: winRmRequestExecutor.readHostTime(
+				telemetryManager.getHostname(List.of(WinRmConfiguration.class)),
+				winRmConfiguration,
+				telemetryManager.getRequestStats()
+			);
+	}
+
+	@Override
 	public Optional<Boolean> checkProtocol(TelemetryManager telemetryManager) {
 		// Retrieve WinRM Configuration from the telemetry manager host configuration
 		final WinRmConfiguration winRmConfiguration = (WinRmConfiguration) telemetryManager.getHostConfiguration()
@@ -451,7 +465,14 @@ public class WinRmExtension implements IProtocolExtension, IFileTransportExtensi
 	) throws IOException {
 		final String hostname = winRmConfiguration.getHostname();
 		try (WinRmFileTransport transport = winRmRequestExecutor.openFileTransport(hostname, winRmConfiguration, null)) {
-			return FileTools.execute(toolName, transport, arguments, hostname);
+			return FileTools.execute(
+				toolName,
+				transport,
+				arguments,
+				() -> winRmRequestExecutor.readHostTime(hostname, winRmConfiguration, null)
+					.orElseGet(() -> System.currentTimeMillis() / 1000),
+				hostname
+			);
 		}
 	}
 }

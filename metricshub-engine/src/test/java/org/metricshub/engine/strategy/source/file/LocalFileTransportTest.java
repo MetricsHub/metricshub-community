@@ -174,6 +174,7 @@ class LocalFileTransportTest {
 			DeviceKind.LINUX,
 			new ConnectorNamespace(),
 			0,
+			0,
 			"localhost"
 		);
 		assertTrue(result.getText().startsWith("Name:"), result::getText);

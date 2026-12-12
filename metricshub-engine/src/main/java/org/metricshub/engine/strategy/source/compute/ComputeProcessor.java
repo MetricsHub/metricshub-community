@@ -72,6 +72,7 @@ import org.metricshub.engine.awk.AwkExecutor;
 import org.metricshub.engine.awk.AwkExitException;
 import org.metricshub.engine.awk.AwkVariableHelper;
 import org.metricshub.engine.awk.TableInputSource;
+import org.metricshub.engine.awk.UtilityExtensionForJawk;
 import org.metricshub.engine.client.ClientsExecutor;
 import org.metricshub.engine.common.helpers.FilterResultHelper;
 import org.metricshub.engine.common.helpers.NumberHelper;
@@ -364,6 +365,19 @@ public class ComputeProcessor implements IComputeProcessor {
 	@Override
 	@WithSpan("Compute Awk Exec")
 	public void process(@SpanAttribute("compute.definition") final Awk awk) {
+		// hostTime() on the clock of the host
+		ScopedValue.where(
+			UtilityExtensionForJawk.HOST,
+			telemetryManager == null ? null : telemetryManager.getHostProperties()
+		).run(() -> processAwk(awk));
+	}
+
+	/**
+	 * Runs an <code>awk</code> compute.
+	 *
+	 * @param awk The compute
+	 */
+	private void processAwk(final Awk awk) {
 		if (awk == null) {
 			log.warn("Hostname {} - Compute Operation (Awk) is null, the table remains unchanged.", hostname);
 			return;

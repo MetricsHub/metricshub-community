@@ -28,6 +28,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import io.jawk.AwkProgram;
 import org.metricshub.engine.awk.AwkExecutor;
+import org.metricshub.engine.awk.UtilityExtensionForJawk;
 import org.metricshub.engine.client.ClientsExecutor;
 import org.metricshub.engine.common.helpers.ResourceHelper;
 import org.metricshub.engine.configuration.HostConfiguration;
@@ -2612,6 +2613,25 @@ class ComputeProcessorTest {
 		final List<List<String>> expectedTable = Arrays.asList(Arrays.asList(ID1, NAME1, MANUFACTURER1));
 		assertEquals(SourceResult.ofText(ID1 + ";" + NAME1 + ";" + MANUFACTURER1 + ";\n"), sourceResult);
 		assertEquals(expectedTable, sourceResult.asTable());
+	}
+
+	/**
+	 * <code>hostTime()</code> is <code>systime()</code> on the clock of the host whose compute runs.
+	 */
+	@Test
+	void testProcessInlineAwkHostTime() {
+		sourceResult.setText("");
+		telemetryManager.getHostProperties().setClockOffset(-3600L);
+		computeProcessor.setTelemetryManager(telemetryManager);
+
+		// systime() is read last, maybe in the next second
+		computeProcessor.process(Awk.builder().script("BEGIN { print hostTime() - systime() }").build());
+
+		final String difference = sourceResult.getText().trim();
+		assertTrue(difference.equals("-3600") || difference.equals("-3601"), difference);
+
+		// Outside the run of a script of a host: the time of the collector
+		assertEquals(0, UtilityExtensionForJawk.INSTANCE.hostTime() - System.currentTimeMillis() / 1000, 1);
 	}
 
 	/**

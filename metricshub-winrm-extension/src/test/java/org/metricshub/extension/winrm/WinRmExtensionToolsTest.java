@@ -88,11 +88,13 @@ class WinRmExtensionToolsTest {
 			Optional.of(new ReadResult(content, content.length))
 		);
 		when(transport.list(any())).thenReturn(
-			List.of(new FileEntry("C:\\logs\\a.log", "a.log", 0, null, null, null, null))
+			List.of(new FileEntry("C:\\logs\\a.log", "a.log", 0, 1000L, null, null, null))
 		);
+		// The age of a file is on the current time of the host
+		when(winRmRequestExecutorMock.readHostTime("host", configuration, null)).thenReturn(Optional.of(1600L));
 		final ToolTable files = new ToolTable(
-			FileTools.LIST_FILES_COLUMNS,
-			List.of(List.of("C:\\logs\\a.log", "a.log", "0", "", "", "", ""))
+			FileTools.LIST_FILES_TOOL_COLUMNS,
+			List.of(List.of("C:\\logs\\a.log", "a.log", "0", "1970-01-01T00:16:40Z", "", "", "", "600"))
 		);
 
 		assertEquals(

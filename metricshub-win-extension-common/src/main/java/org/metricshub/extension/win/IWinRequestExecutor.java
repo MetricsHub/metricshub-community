@@ -23,7 +23,10 @@ package org.metricshub.extension.win;
 
 import static org.metricshub.engine.common.helpers.MetricsHubConstants.WMI_DEFAULT_NAMESPACE;
 
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Optional;
 import lombok.NonNull;
 import org.metricshub.engine.common.exception.ClientException;
 import org.metricshub.engine.telemetry.RequestOutcome;
@@ -47,6 +50,11 @@ public interface IWinRequestExecutor {
 	 * WMI error message when the WMI repository is corrupted.
 	 */
 	String WBEM_E_NOT_FOUND = "WBEM_E_NOT_FOUND";
+
+	/**
+	 * The current time of a Windows host, in UTC
+	 */
+	String UTC_TIME_QUERY = "SELECT Year,Month,Day,Hour,Minute,Second FROM Win32_UTCTime";
 
 	/**
 	 * Execute a WMI query
@@ -123,6 +131,43 @@ public interface IWinRequestExecutor {
 			query,
 			executeWmi(hostname, winConfiguration, query, namespace == null ? WMI_DEFAULT_NAMESPACE : namespace, null, null)
 		);
+	}
+
+	/**
+	 * Reads the current time of a Windows host, from <code>Win32_UTCTime</code>.
+	 *
+	 * @param hostname         The hostname of the device where the WMI service is running.
+	 * @param winConfiguration Windows Protocol configuration (credentials, timeout). E.g. WMI or WinRm.
+	 * @param requestStats     The request statistics of the monitored resource, or {@code null} for a tool.
+	 * @return the time of the host in seconds since the epoch, empty when the query fails.
+	 */
+	default Optional<Long> readHostTime(
+		final String hostname,
+		@NonNull final IWinConfiguration winConfiguration,
+		final RequestStats requestStats
+	) {
+		try {
+			final List<String> row = executeWmi(
+				hostname,
+				winConfiguration,
+				UTC_TIME_QUERY,
+				WMI_DEFAULT_NAMESPACE,
+				null,
+				requestStats
+			).get(0);
+			return Optional.of(
+				LocalDateTime.of(
+					Integer.parseInt(row.get(0)),
+					Integer.parseInt(row.get(1)),
+					Integer.parseInt(row.get(2)),
+					Integer.parseInt(row.get(3)),
+					Integer.parseInt(row.get(4)),
+					Integer.parseInt(row.get(5))
+				).toEpochSecond(ZoneOffset.UTC)
+			);
+		} catch (Exception e) {
+			return Optional.empty();
+		}
 	}
 
 	/**

@@ -688,6 +688,11 @@ class ReloadServiceTest {
 				AgentConfig.builder().otelDestinations(noopOtel()).jobTimeout(20L).build()
 			),
 			Arguments.of(
+				"clockOffsetPeriod",
+				AgentConfig.builder().otelDestinations(noopOtel()).clockOffsetPeriod(3600L).build(),
+				AgentConfig.builder().otelDestinations(noopOtel()).clockOffsetPeriod(600L).build()
+			),
+			Arguments.of(
 				"otelCollector",
 				AgentConfig.builder().otelDestinations(noopOtel()).otelCollector(OtelCollectorConfig.builder().build()).build(),
 				AgentConfig.builder()
@@ -869,6 +874,11 @@ class ReloadServiceTest {
 				"jobTimeout",
 				ResourceGroupConfig.builder().jobTimeout(30L).build(),
 				ResourceGroupConfig.builder().jobTimeout(60L).build()
+			),
+			Arguments.of(
+				"clockOffsetPeriod",
+				ResourceGroupConfig.builder().clockOffsetPeriod(3600L).build(),
+				ResourceGroupConfig.builder().clockOffsetPeriod(0L).build()
 			),
 			Arguments.of(
 				"attributes",

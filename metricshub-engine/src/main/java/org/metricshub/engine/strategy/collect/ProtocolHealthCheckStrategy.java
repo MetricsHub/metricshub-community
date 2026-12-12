@@ -21,7 +21,9 @@ package org.metricshub.engine.strategy.collect;
  * ╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱
  */
 
+import java.util.Comparator;
 import java.util.List;
+import java.util.Optional;
 import lombok.Builder;
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
@@ -29,6 +31,7 @@ import org.metricshub.engine.client.ClientsExecutor;
 import org.metricshub.engine.extension.ExtensionManager;
 import org.metricshub.engine.extension.IProtocolExtension;
 import org.metricshub.engine.strategy.AbstractStrategy;
+import org.metricshub.engine.telemetry.HostProperties;
 import org.metricshub.engine.telemetry.MetricFactory;
 import org.metricshub.engine.telemetry.Monitor;
 import org.metricshub.engine.telemetry.TelemetryManager;
@@ -68,6 +71,17 @@ public class ProtocolHealthCheckStrategy extends AbstractStrategy {
 	static final String RESPONSE_TIME_METRIC_FORMAT = "metricshub.host.response_time{protocol=\"%s\"}";
 
 	/**
+	 * Clock offset metric
+	 */
+	static final String CLOCK_OFFSET_METRIC = "metricshub.host.clock_offset";
+
+	/**
+	 * The protocols that read the clock offset, by preference: the clock of the operating system before the one of a
+	 * management controller (HTTP is often a BMC's REST API). The others come last.
+	 */
+	static final List<String> CLOCK_PROTOCOLS = List.of("ssh", "winrm", "wmi", "wbem", "snmp", "snmpv3", "http", "ipmi");
+
+	/**
 	 * Constructs a new {@code HealthCheckStrategy} using the provided telemetry
 	 * manager, strategy time, and clients executor.
 	 *
@@ -105,6 +119,7 @@ public class ProtocolHealthCheckStrategy extends AbstractStrategy {
 			}
 		}
 		collectHostObserved(observed ? UP : DOWN);
+		measureClockOffset(protocolExtensions);
 		// Export the requests of the health checks now: the collect strategies do not run when no connector is detected
 		collectRequestMetrics();
 	}
@@ -146,6 +161,84 @@ public class ProtocolHealthCheckStrategy extends AbstractStrategy {
 			metricFactory.collectNumberMetric(endpointHostMonitor, UP_METRIC_FORMAT.formatted(identifier), up, strategyTime);
 			return Boolean.TRUE.equals(isUp);
 		}).orElse(false);
+	}
+
+	/**
+	 * Measures the clock offset of the host when it was never measured or its period elapsed, with the first protocol
+	 * that reads the time of the host, and collects it. The offset is the time of the host minus the middle of its
+	 * request, the time of the host being rounded down to the second. A host whose time no protocol reads keeps its
+	 * previous offset, none at first, and is not asked again before the next period.
+	 *
+	 * @param protocolExtensions the extensions of the protocols of the host
+	 */
+	void measureClockOffset(final List<IProtocolExtension> protocolExtensions) {
+		final HostProperties hostProperties = telemetryManager.getHostProperties();
+		final long period = telemetryManager.getHostConfiguration().getClockOffsetPeriod();
+		// The collector reads the files and runs the commands of localhost itself: no offset
+		if (period <= 0 || hostProperties.isLocalhost()) {
+			return;
+		}
+		final Long measuredAt = hostProperties.getClockOffsetMeasuredAt();
+		if (measuredAt == null || System.currentTimeMillis() - measuredAt >= period * 1000) {
+			final String hostname = telemetryManager.getHostname();
+			for (final IProtocolExtension extension : protocolExtensions.stream()
+				.sorted(Comparator.comparingInt(extension -> clockPreference(extension.getIdentifier(telemetryManager))))
+				.toList()) {
+				if (isInterrupted()) {
+					return;
+				}
+				final long start = System.currentTimeMillis();
+				final Optional<Long> hostTime = readHostTime(extension);
+				if (hostTime.isPresent()) {
+					final long middle = (start + System.currentTimeMillis()) / 2;
+					hostProperties.setClockOffset(Math.round((hostTime.get() * 1000 + 500 - middle) / 1000.0));
+					log.info(
+						"Hostname {} - Clock offset {} s, read through {}.",
+						hostname,
+						hostProperties.getClockOffset(),
+						extension.getIdentifier(telemetryManager)
+					);
+					break;
+				}
+			}
+			// Measured or not: no protocol is asked again before the next period, the offset kept
+			hostProperties.setClockOffsetMeasuredAt(System.currentTimeMillis());
+		}
+		if (hostProperties.getClockOffset() != null) {
+			new MetricFactory(telemetryManager.getHostname(), telemetryManager.getConnectorStore()).collectNumberMetric(
+				telemetryManager.getEndpointHostMonitor(),
+				CLOCK_OFFSET_METRIC,
+				(double) hostProperties.getClockOffset(),
+				telemetryManager.getStrategyTime()
+			);
+		}
+	}
+
+	/**
+	 * @param identifier the identifier of a protocol
+	 * @return its rank in {@link #CLOCK_PROTOCOLS}, the others last
+	 */
+	private static int clockPreference(final String identifier) {
+		final int rank = CLOCK_PROTOCOLS.indexOf(identifier);
+		return rank < 0 ? CLOCK_PROTOCOLS.size() : rank;
+	}
+
+	/**
+	 * @param extension a protocol extension
+	 * @return the time of the host in seconds, empty when the extension cannot read it or fails
+	 */
+	private Optional<Long> readHostTime(final IProtocolExtension extension) {
+		try {
+			return extension.getHostTime(telemetryManager);
+		} catch (Exception e) {
+			log.debug(
+				"Hostname {} - Unable to read the time of the host through {}: {}",
+				telemetryManager.getHostname(),
+				extension.getIdentifier(telemetryManager),
+				e.getMessage()
+			);
+			return Optional.empty();
+		}
 	}
 
 	@Override

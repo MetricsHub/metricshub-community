@@ -200,6 +200,7 @@ public class ReloadService {
 			runningConf.isResolveHostnameToFqdn() != newConf.isResolveHostnameToFqdn() ||
 			!Objects.equals(runningConf.getMonitorFilters(), newConf.getMonitorFilters()) ||
 			runningConf.getJobTimeout() != newConf.getJobTimeout() ||
+			runningConf.getClockOffsetPeriod() != newConf.getClockOffsetPeriod() ||
 			!Objects.equals(runningConf.getOtelCollector(), newConf.getOtelCollector()) ||
 			!Objects.equals(runningConf.getOtelDestinations(), newConf.getOtelDestinations()) ||
 			!Objects.equals(runningConf.getAttributes(), newConf.getAttributes()) ||
@@ -565,6 +566,10 @@ public class ReloadService {
 			) ||
 			!Objects.equals(runningResourceGroupConfig.getMonitorFilters(), newResourceGroupConfig.getMonitorFilters()) ||
 			!Objects.equals(runningResourceGroupConfig.getJobTimeout(), newResourceGroupConfig.getJobTimeout()) ||
+			!Objects.equals(
+				runningResourceGroupConfig.getClockOffsetPeriod(),
+				newResourceGroupConfig.getClockOffsetPeriod()
+			) ||
 			!Objects.equals(runningResourceGroupConfig.getAttributes(), newResourceGroupConfig.getAttributes()) ||
 			!Objects.equals(runningResourceGroupConfig.getMetrics(), newResourceGroupConfig.getMetrics()) ||
 			!Objects.equals(
