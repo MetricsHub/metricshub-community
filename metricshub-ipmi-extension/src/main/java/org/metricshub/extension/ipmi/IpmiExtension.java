@@ -125,6 +125,28 @@ public class IpmiExtension implements IProtocolExtension {
 		return Set.of(IpmiCriterion.class);
 	}
 
+	/**
+	 * Reads the time of the BMC: its SEL time, in UTC.
+	 */
+	@Override
+	public Optional<Long> getHostTime(final TelemetryManager telemetryManager) {
+		final IpmiConfiguration ipmiConfiguration = (IpmiConfiguration) telemetryManager.getHostConfiguration()
+			.getConfigurations()
+			.get(IpmiConfiguration.class);
+		if (ipmiConfiguration == null) {
+			return Optional.empty();
+		}
+		final String hostname = telemetryManager.getHostname(List.of(IpmiConfiguration.class));
+		try {
+			return Optional.of(
+				send(telemetryManager, () -> ipmiRequestExecutor.executeIpmiSelTime(hostname, ipmiConfiguration))
+			);
+		} catch (Exception e) {
+			log.debug("Hostname {} - Unable to read the time of the BMC: {}", hostname, e.getMessage());
+			return Optional.empty();
+		}
+	}
+
 	@Override
 	public Optional<Boolean> checkProtocol(TelemetryManager telemetryManager) {
 		// Retrieve the hostname from the IpmiConfiguration, otherwise from the telemetryManager
@@ -565,11 +587,28 @@ public class IpmiExtension implements IProtocolExtension {
 		final SelRead read = ipmiRequestExecutor.executeIpmiSel(hostname, ipmiConfiguration, null, true, 0);
 		List<SelEntry> entries = read.entries();
 		if (since != null && !since.isBlank()) {
-			// An entry logged before the BMC had the time cannot be dated: it is left out
-			final Instant from = Instant.now().minusSeconds(TimeDeserializer.interpretValueOf(since.trim()));
+			// On the clock of the BMC, which dates the entries. An entry logged before the BMC had the time cannot be
+			// dated: it is left out
+			final Instant from = bmcTime(hostname, ipmiConfiguration).minusSeconds(
+				TimeDeserializer.interpretValueOf(since.trim())
+			);
 			entries = entries.stream().filter(entry -> entry.timestamp().map(from::isBefore).orElse(false)).toList();
 		}
 		return IpmiResultConverter.convertSel(entries, read.sensors());
+	}
+
+	/**
+	 * @param hostname          The host name or IP address of the BMC
+	 * @param ipmiConfiguration The IPMI configuration of the host
+	 * @return the time of the BMC, the time of the collector when the BMC does not tell it
+	 */
+	private Instant bmcTime(final String hostname, final IpmiConfiguration ipmiConfiguration) {
+		try {
+			return Instant.ofEpochSecond(ipmiRequestExecutor.executeIpmiSelTime(hostname, ipmiConfiguration));
+		} catch (IpmiClientException e) {
+			log.debug("Hostname {} - Unable to read the time of the BMC: {}", hostname, e.getMessage());
+			return Instant.now();
+		}
 	}
 
 	/**
@@ -633,7 +672,8 @@ public class IpmiExtension implements IProtocolExtension {
 			)
 				.parameter(
 					"since",
-					"Only the entries of the last duration, e.g. 30m, 1h, 2d, or seconds. Default: the whole log."
+					"Only the entries of the last duration on the clock of the BMC, e.g. 30m, 1h, 2d, or seconds." +
+						" Default: the whole log."
 				)
 				.build(),
 			ToolDefinition.builder("chassisStatus", "Reads the power state of a server's chassis through IPMI.").build(),
