@@ -125,6 +125,7 @@ class WbemConfigurationTest {
 		assertNull(wbemConfiguration.getProperty(null));
 		assertNull(wbemConfiguration.getProperty(""));
 		assertNull(wbemConfiguration.getProperty("badProperty"));
+		assertNull(WbemConfiguration.builder().build().getProperty("password"));
 
 		assertEquals("myPassword", wbemConfiguration.getProperty("password"));
 		assertEquals("myNamespace", wbemConfiguration.getProperty("namespace"));

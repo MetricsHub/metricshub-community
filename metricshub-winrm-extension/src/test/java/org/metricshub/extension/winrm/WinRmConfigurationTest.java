@@ -96,6 +96,7 @@ class WinRmConfigurationTest {
 		assertNull(winRmConfiguration.getProperty(null));
 		assertNull(winRmConfiguration.getProperty(""));
 		assertNull(winRmConfiguration.getProperty("badProperty"));
+		assertNull(WinRmConfiguration.builder().build().getProperty("password"));
 
 		assertEquals("myPassword", winRmConfiguration.getProperty("password"));
 		assertEquals("myNamespace", winRmConfiguration.getProperty("namespace"));

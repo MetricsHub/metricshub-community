@@ -258,6 +258,9 @@ class JdbcConfigurationTest {
 		assertNull(jdbcConfiguration.getProperty(null));
 		assertNull(jdbcConfiguration.getProperty(""));
 		assertNull(jdbcConfiguration.getProperty("badProperty"));
+		assertNull(JdbcConfiguration.builder().build().getProperty("password"));
+		assertNull(JdbcConfiguration.builder().build().getProperty("url"));
+		assertNull(JdbcConfiguration.builder().build().getProperty("port"));
 
 		assertEquals("myUrl", jdbcConfiguration.getProperty("url"));
 		assertEquals("myPassword", jdbcConfiguration.getProperty("password"));

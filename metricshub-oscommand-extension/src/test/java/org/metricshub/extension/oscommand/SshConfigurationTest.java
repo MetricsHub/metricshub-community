@@ -2,6 +2,7 @@ package org.metricshub.extension.oscommand;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.util.Set;
@@ -34,6 +35,11 @@ class SshConfigurationTest {
 		assertEquals(SSH_SUDO_COMMAND, sshConfiguration.getSudoCommand());
 		assertEquals(SSH_CONFIGURATION_TIMEOUT, sshConfiguration.getTimeout());
 		assertEquals(true, sshConfiguration.isUseSudo());
+	}
+
+	@Test
+	void testGetPropertyUnsetPassword() {
+		assertNull(new SshConfiguration().getProperty("password"));
 	}
 
 	@Test

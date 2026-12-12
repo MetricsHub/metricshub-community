@@ -256,6 +256,10 @@ class SnmpV3ConfigurationTest {
 		assertNull(snmpConfiguration.getProperty(null));
 		assertNull(snmpConfiguration.getProperty(""));
 		assertNull(snmpConfiguration.getProperty("badProperty"));
+		assertNull(SnmpV3Configuration.builder().build().getProperty("authtype"));
+		assertNull(SnmpV3Configuration.builder().build().getProperty("password"));
+		assertNull(SnmpV3Configuration.builder().build().getProperty("privacy"));
+		assertNull(SnmpV3Configuration.builder().build().getProperty("privacypassword"));
 
 		assertEquals("myPassword", snmpConfiguration.getProperty("password"));
 		assertEquals("myPrivacyPassword", snmpConfiguration.getProperty("privacypassword"));

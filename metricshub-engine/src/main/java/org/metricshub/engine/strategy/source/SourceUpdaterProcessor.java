@@ -920,6 +920,8 @@ public class SourceUpdaterProcessor {
 
 	/**
 	 * Replaces <code>${protocol::PROPERTY}</code> references using the given telemetry manager.
+	 * A reference that does not resolve (unknown property, protocol not configured for the host, value not set)
+	 * is left as is.
 	 *
 	 * @param key              the value to update
 	 * @param telemetryManager the telemetry manager holding the configurations
@@ -934,15 +936,11 @@ public class SourceUpdaterProcessor {
 
 		final StringBuilder sb = new StringBuilder();
 		while (matcher.find()) {
-			final String protocolPropertyValue = matcher.group(1);
-			if (protocolPropertyValue != null) {
-				matcher.appendReplacement(
-					sb,
-					Matcher.quoteReplacement(
-						ProtocolPropertyReferenceHelper.getProtocolProperty(protocolPropertyValue, telemetryManager)
-					)
-				);
+			final String property = ProtocolPropertyReferenceHelper.getProtocolProperty(matcher.group(1), telemetryManager);
+			if (property == null) {
+				log.warn("Hostname {} - {} does not resolve: left as is.", telemetryManager.getHostname(), matcher.group());
 			}
+			matcher.appendReplacement(sb, Matcher.quoteReplacement(property != null ? property : matcher.group()));
 		}
 		matcher.appendTail(sb);
 
