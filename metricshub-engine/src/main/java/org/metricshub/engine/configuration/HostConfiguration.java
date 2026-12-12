@@ -157,6 +157,7 @@ public class HostConfiguration {
 			.sequential(sequential)
 			.enableSelfMonitoring(enableSelfMonitoring)
 			.logFileSourceDetails(logFileSourceDetails)
+			.clockOffsetPeriod(clockOffsetPeriod)
 			.alertTrigger(alertTrigger)
 			.retryDelay(retryDelay)
 			.includedMonitors(includedMonitors)
