@@ -1,7 +1,6 @@
 package org.metricshub.engine.telemetry;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Map;
@@ -128,6 +127,7 @@ class ConnectorNamespaceCursorRollbackTest {
 	void rollsBackTheCursorsThePollMoved() {
 		final ConnectorNamespace namespace = new ConnectorNamespace();
 		namespace.setEventLogCursor(KEY, 10);
+		namespace.setSourceCursor(KEY, "sel-10");
 		namespace.getFileCursors(KEY).put("a.log", cursor(100));
 		final long poll = namespace.beginPoll(KEY);
 		final SourceCursors before = namespace.getSourceCursors(KEY);
@@ -142,8 +142,21 @@ class ConnectorNamespaceCursorRollbackTest {
 		namespace.rollBackSourceCursors(KEY, poll, before, after);
 
 		assertEquals(10, namespace.getEventLogCursor(KEY));
-		assertNull(namespace.getSourceCursor(KEY));
+		assertEquals("sel-10", namespace.getSourceCursor(KEY));
 		assertEquals(Map.of("a.log", cursor(100)), namespace.getFileCursors(KEY));
+	}
+
+	@Test
+	void keepsTheSourceCursorTheFirstPollCreated() {
+		final ConnectorNamespace namespace = new ConnectorNamespace();
+		final long poll = namespace.beginPoll(KEY);
+		final SourceCursors before = namespace.getSourceCursors(KEY);
+		namespace.setSourceCursor(KEY, "sel-20");
+
+		// A first poll returns nothing: the cursor it created stays, so that the next poll is not a first poll again
+		namespace.rollBackSourceCursors(KEY, poll, before, namespace.getSourceCursors(KEY));
+
+		assertEquals("sel-20", namespace.getSourceCursor(KEY));
 	}
 
 	@Test
