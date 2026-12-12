@@ -49,13 +49,16 @@ public abstract class SourceConnectorUpdateChain extends AbstractConnectorUpdate
 	 * @param sources       The sources map defined in the monitor's task or under the pre section.
 	 * @param context       Context pattern
 	 * @param sourceGroup  The index of a capturing source identifier group in the matcher's context pattern
+	 * @param path          The path of the sources in the connector, such as <code>monitors.enclosure.discovery.sources</code>
 	 * @return A list of source levels. Structure example: [ [Source1, Source2], [Source3] ]. The sources of a level
 	 * are in the order of the sources map, that is the order in which they are declared.
+	 * @throws IllegalStateException when the sources reference each other in a cycle
 	 */
 	protected List<Set<String>> updateSourceDependency(
 		final Map<String, Source> sources,
 		final Pattern context,
-		final int sourceGroup
+		final int sourceGroup,
+		final String path
 	) {
 		if (sources.isEmpty()) {
 			return new ArrayList<>();
@@ -119,6 +122,13 @@ public abstract class SourceConnectorUpdateChain extends AbstractConnectorUpdate
 					// let's add the source at the first level
 					addSourceIdToLevel(mapLevels, sourceId, 1, processedSourceIds);
 				}
+			}
+
+			// A pass that places no source leaves sources that are in a cycle or depend on one: they never get a level
+			if (processedSourceIds.isEmpty()) {
+				final Set<String> cycle = new LinkedHashSet<>(sources.keySet());
+				cycle.retainAll(pendingSourceIds);
+				throw new IllegalStateException("Source dependency cycle in " + path + ": " + String.join(", ", cycle));
 			}
 
 			// Remove processed sources, so that we continue the loop on the pending source identifiers

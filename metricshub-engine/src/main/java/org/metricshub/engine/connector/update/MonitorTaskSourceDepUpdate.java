@@ -55,7 +55,8 @@ public class MonitorTaskSourceDepUpdate extends SourceConnectorUpdateChain {
 						),
 						Pattern.MULTILINE
 					),
-					4
+					4,
+					"tools." + entry.getKey() + ".sources"
 				)
 			);
 		}
@@ -79,7 +80,8 @@ public class MonitorTaskSourceDepUpdate extends SourceConnectorUpdateChain {
 								),
 								Pattern.MULTILINE
 							),
-							4
+							4,
+							"monitors." + jobName + ".discovery.sources"
 						)
 					);
 				}
@@ -99,7 +101,8 @@ public class MonitorTaskSourceDepUpdate extends SourceConnectorUpdateChain {
 								),
 								Pattern.MULTILINE
 							),
-							4
+							4,
+							"monitors." + jobName + ".collect.sources"
 						)
 					);
 				}
@@ -120,7 +123,8 @@ public class MonitorTaskSourceDepUpdate extends SourceConnectorUpdateChain {
 								),
 								Pattern.MULTILINE
 							),
-							4
+							4,
+							"monitors." + jobName + ".simple.sources"
 						)
 					);
 				}
