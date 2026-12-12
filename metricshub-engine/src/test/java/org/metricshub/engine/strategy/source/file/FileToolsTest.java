@@ -162,6 +162,15 @@ class FileToolsTest {
 	}
 
 	@Test
+	void testListFilesRejectsLastPoll() {
+		final String pattern = directory + File.separator + "*.log";
+		assertThrows(
+			IllegalArgumentException.class,
+			() -> run(FileTools.LIST_FILES, arguments(pattern).put("modifiedSince", "lastPoll"))
+		);
+	}
+
+	@Test
 	void testListFilesRejectsRelativePatterns() {
 		final String patterns = directory + File.separator + "*.log,logs/*.log";
 		assertThrows(IllegalArgumentException.class, () -> run(FileTools.LIST_FILES, arguments(patterns)));

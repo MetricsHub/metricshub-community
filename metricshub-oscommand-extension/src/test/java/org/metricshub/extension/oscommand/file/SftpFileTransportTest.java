@@ -26,6 +26,7 @@ import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.NoSuchFileException;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -39,9 +40,12 @@ import org.metricshub.engine.common.helpers.FileHelper;
 import org.metricshub.engine.common.helpers.FileHelper.PathPattern;
 import org.metricshub.engine.configuration.HostConfiguration;
 import org.metricshub.engine.connector.model.common.DeviceKind;
+import org.metricshub.engine.connector.model.monitor.task.source.ListFilesSource;
 import org.metricshub.engine.strategy.source.file.FileEntry;
 import org.metricshub.engine.strategy.source.file.FileQuery;
+import org.metricshub.engine.strategy.source.file.FileSourceRunner;
 import org.metricshub.engine.strategy.source.file.ReadResult;
+import org.metricshub.engine.telemetry.ConnectorNamespace;
 import org.metricshub.engine.telemetry.HostProperties;
 import org.metricshub.engine.telemetry.RequestOutcome;
 import org.metricshub.engine.telemetry.RequestStats;
@@ -573,6 +577,43 @@ class SftpFileTransportTest {
 		assertEquals(
 			List.of("/logs/new.log"),
 			list(DeviceKind.LINUX, "/logs/*.log", false, 100L).stream().map(FileEntry::path).toList()
+		);
+	}
+
+	@Test
+	void listFilesSinceLastPollKeepsTheFilesOfTheMarksSecondNotListedYet() throws IOException {
+		final ListFilesSource source = ListFilesSource.builder()
+			.key("${source::changes}")
+			.path(new LinkedHashSet<>(List.of("/drop/*")))
+			.modifiedSince(ListFilesSource.LAST_POLL)
+			.build();
+		final ConnectorNamespace namespace = new ConnectorNamespace();
+		final SftpFileTransport transport = transport(DeviceKind.LINUX);
+		when(sshClient.listFiles(eq("/drop"), anyString(), eq(1))).thenReturn(
+			List.of(entry("/drop/a.csv", 100, 1, 0100644))
+		)
+			.thenReturn(
+				List.of(
+					entry("/drop/old.csv", 98, 1, 0100644),
+					entry("/drop/a.csv", 100, 1, 0100644),
+					entry("/drop/b.csv", 100, 1, 0100644)
+				)
+			);
+
+		// First poll: the mark; then the files at or after it less the duration of the listing (at least one second, the
+		// resolution of mtime), except a.csv already seen with the same mtime and size
+		assertEquals(
+			List.of(),
+			FileSourceRunner.listFilesSinceLastPoll(source, transport, DeviceKind.LINUX, namespace, 60_000, HOSTNAME)
+				.getTable()
+		);
+		assertEquals(
+			List.of("/drop/b.csv"),
+			FileSourceRunner.listFilesSinceLastPoll(source, transport, DeviceKind.LINUX, namespace, 120_000, HOSTNAME)
+				.getTable()
+				.stream()
+				.map(row -> row.get(0))
+				.toList()
 		);
 	}
 
