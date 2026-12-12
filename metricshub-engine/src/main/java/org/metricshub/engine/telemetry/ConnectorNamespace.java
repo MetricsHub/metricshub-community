@@ -319,8 +319,9 @@ public class ConnectorNamespace {
 	 * poll of the source began, and a cursor that changed since the poll (moved by another run) is left as it is. The
 	 * poll returned no line of a file it started at its end, or left to start there: such a cursor stays, as do the files
 	 * to start at their end, also when another instance of the same first poll keeps the source past its first poll.
-	 * Likewise, the cursor of an extension or of a listFiles source that the poll created stays: a first poll returns
-	 * nothing.
+	 * Likewise, the cursor of an extension or of a listFiles source that the first poll of the source created (no cursor
+	 * nor poll time before it) stays: a first poll returns nothing. A cursor created by a later poll (the first entry of
+	 * an executeForEachEntryOf without entry at the first poll) is removed.
 	 *
 	 * @param sourceKey the source key
 	 * @param poll      the number of the poll, returned by {@link #beginPoll}
@@ -337,7 +338,7 @@ public class ConnectorNamespace {
 			return;
 		}
 		rollBack(eventLogSourceCursors, sourceKey, before.eventLog(), after.eventLog());
-		if (before.source() != null) {
+		if (before.source() != null || before.pollTimes() != null) {
 			rollBack(sourceCursors, sourceKey, before.source(), after.source());
 		}
 		rollBack(pollTimes, sourceKey, before.pollTimes(), after.pollTimes());

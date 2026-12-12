@@ -160,6 +160,22 @@ class ConnectorNamespaceCursorRollbackTest {
 	}
 
 	@Test
+	void removesTheSourceCursorALaterPollCreated() {
+		// The first poll created no cursor (an executeForEachEntryOf without entry), a later one did and returned data
+		final ConnectorNamespace namespace = new ConnectorNamespace();
+		namespace.beginPoll(KEY);
+		namespace.beginPollAt(KEY, 1000L);
+		final long poll = namespace.beginPoll(KEY);
+		final SourceCursors before = namespace.getSourceCursors(KEY);
+		namespace.beginPollAt(KEY, 2000L);
+		namespace.setSourceCursor(KEY, "marks");
+
+		namespace.rollBackSourceCursors(KEY, poll, before, namespace.getSourceCursors(KEY));
+
+		assertEquals(null, namespace.getSourceCursor(KEY));
+	}
+
+	@Test
 	void leavesTheCursorsAnotherRunMoved() {
 		final ConnectorNamespace namespace = new ConnectorNamespace();
 		namespace.setEventLogCursor(KEY, 10);
