@@ -19,7 +19,8 @@ LAUNCHER_AS_SERVICE_SCRIPTS
 
 case "$1" in
     install|upgrade)
-if [ -n "$2" ]; then
+# Stop the service of the upgraded package only when systemd runs (see postinst)
+if [ -n "$2" ] && [ -d /run/systemd/system ]; then
   :; LAUNCHER_AS_SERVICE_COMMANDS_UNINSTALL
 fi
     ;;
