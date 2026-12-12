@@ -106,6 +106,13 @@
 		</fileSet>
 
 		<fileSet>
+			<directory>src/main/resources/windows/setup</directory>
+			<outputDirectory>/jpackage/assets/setup</outputDirectory>
+			<fileMode>0644</fileMode>
+			<filtered>false</filtered>
+		</fileSet>
+
+		<fileSet>
 			<directory>${project.build.directory}/jpackage</directory>
 			<outputDirectory>/jpackage</outputDirectory>
 			<fileMode>0644</fileMode>

@@ -83,15 +83,26 @@
     <CustomAction Id="JpSetARPCONTACT" Property="ARPCONTACT" Value="$(var.JpAppVendor)" />
     <CustomAction Id="JpSetARPSIZE" Property="ARPSIZE" Value="$(var.JpAppSizeKb)" />
 
-    <!-- Initialize metricshub-encrypt using WixQuietExecCmdLine. See https://wixtoolset.org/docs/v3/customactions/qtexec/ -->
-    <CustomAction Id="WixQuietExecEncryptInit_Cmd" Property="WixQuietExecCmdLine" Value="&quot;[INSTALLDIR]metricshub-encrypt.exe&quot; init-key-store" />
-    <CustomAction Id="WixQuietExecEncryptInit" BinaryKey="WixCA" DllEntry="WixQuietExec" Execute="immediate" Return="ignore"/>
+    <!-- Protect C:\ProgramData\MetricsHub as security-windows-contract.md says, as SYSTEM, after the program files are
+         copied and before the service starts. setup\metricshub-protect-data.ps1 moves to a quarantine folder the files
+         an account that is not an administrator owns, and the links; then Users read the tree at most, and security\ is
+         for SYSTEM and Administrators only. It fails the installation only when it cannot make safe what the agent
+         loads. WixQuietExec64: the 64-bit PowerShell, not the redirected 32-bit one. Invoke-Expression: a Group Policy
+         execution policy does not block it. The script path is the last argument, read from the command line and
+         never parsed as PowerShell: an installation directory may hold an apostrophe or a $. When a policy (WDAC,
+         AppLocker) constrains PowerShell, the script cannot run: failing would leave an upgraded computer without
+         the agent, so icacls gives security\ and its files to SYSTEM and Administrators only, unless a link leads
+         there, and the installation log says what was done. security\ is reset, and so inherits from its parent for
+         an instant, only when it holds an entry of its own that the grant did not replace. [\[], [\]], [\{] and [\}]
+         are the MSI escapes of [, ], { and } -->
+    <CustomAction Id="ProtectData_Cmd" Property="ProtectData" Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -Command &quot;if ($ExecutionContext.SessionState.LanguageMode -eq 'FullLanguage') [\{] Invoke-Expression (Get-Content -Raw -LiteralPath ([\[]Environment[\]]::GetCommandLineArgs()[\[]-1[\]])) [\}] else [\{] $r = $env:ProgramData + '\MetricsHub'; $d = $r + '\security'; $link = $false; foreach ($f in $r, $d) [\{] if (-not $link) [\{] New-Item -ItemType Directory -Force -Path $f | Out-Null; $link = (Get-Item -LiteralPath $f -Force).Attributes -match 'ReparsePoint' [\}] [\}]; if ($link) [\{] 'MetricsHub setup: a policy constrains PowerShell on this computer and ' + $f + ' is a link. Nothing is protected.' [\}] else [\{] $p = [\{] icacls.exe $d /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' /L /Q | Out-Null [\}]; &amp; $p; if ((Get-Acl -LiteralPath $d).Access.Count -ne 2) [\{] icacls.exe $d /reset /L /Q | Out-Null; &amp; $p [\}]; icacls.exe ($d + '\*') /reset /L /C /Q 2&gt;$null | Out-Null; $a = Get-Acl -LiteralPath $d; if ($a.AreAccessRulesProtected -and $a.Access.Count -eq 2) [\{] 'MetricsHub setup: a policy constrains PowerShell on this computer. Only ' + $d + ' is protected: the rest of the MetricsHub data folder was not examined.' [\}] else [\{] 'MetricsHub setup: a policy constrains PowerShell on this computer and ' + $d + ' could not be protected. Nothing was examined.' [\}] [\}] [\}] #&quot; &quot;[INSTALLDIR]setup\metricshub-protect-data.ps1&quot;" />
+    <CustomAction Id="ProtectData" BinaryKey="WixCA" DllEntry="WixQuietExec64" Execute="deferred" Impersonate="no" Return="check"/>
 
-    <!-- Restrict the KeyStore to SYSTEM and Administrators (SIDs, any Windows language). Each operation only narrows the
-         access, so the KeyStore is never readable by more accounts meanwhile. Creating the KeyStore writes it twice and the
-         second write copies the entries inherited from ProgramData as explicit ones: BUILTIN\Users is removed by SID -->
-    <CustomAction Id="WixQuietExecSetAdminRightsToKeyStore_Cmd" Property="WixQuietExecCmdLine" Value="&quot;icacls&quot; &quot;[CommonAppDataFolder]MetricsHub\security\metricshub-keystore.p12&quot; /inheritance:r /remove:g *S-1-5-32-545 /grant:r *S-1-5-18:F *S-1-5-32-544:F" />
-    <CustomAction Id="WixQuietExecSetAdminRightsToKeyStore" BinaryKey="WixCA" DllEntry="WixQuietExec" Execute="immediate" Return="ignore"/>
+    <!-- Create the KeyStore as SYSTEM, whoever runs the setup, in the protected security\ folder whose access it inherits.
+         metricshub-encrypt encrypts its argument, and creates the KeyStore when missing to do so. WixSilentExec: the
+         encrypted value it prints must not reach the installation log, which Users may read -->
+    <CustomAction Id="EncryptInit_Cmd" Property="EncryptInit" Value="&quot;[INSTALLDIR]metricshub-encrypt.exe&quot; init-key-store" />
+    <CustomAction Id="EncryptInit" BinaryKey="WixCA" DllEntry="WixSilentExec" Execute="deferred" Impersonate="no" Return="ignore"/>
 
     <?ifdef JpHelpURL ?>
       <CustomAction Id="JpSetARPHELPLINK" Property="ARPHELPLINK" Value="$(var.JpHelpURL)" />
@@ -140,10 +151,10 @@
       <?endif?>
       <RemoveExistingProducts Before="CostInitialize"/>
       <Custom Action="JpFindRelatedProducts" After="FindRelatedProducts"/>
-      <Custom Action="WixQuietExecEncryptInit_Cmd" Before="WixQuietExecEncryptInit"/>
-      <Custom Action="WixQuietExecEncryptInit" Before="WixQuietExecSetAdminRightsToKeyStore_Cmd"/>
-      <Custom Action="WixQuietExecSetAdminRightsToKeyStore_Cmd" Before="WixQuietExecSetAdminRightsToKeyStore"/>
-      <Custom Action="WixQuietExecSetAdminRightsToKeyStore" After="InstallFinalize"/>
+      <Custom Action="ProtectData_Cmd" Before="ProtectData">NOT REMOVE~="ALL"</Custom>
+      <Custom Action="ProtectData" After="InstallFiles">NOT REMOVE~="ALL"</Custom>
+      <Custom Action="EncryptInit_Cmd" Before="EncryptInit">NOT REMOVE~="ALL"</Custom>
+      <Custom Action="EncryptInit" After="ProtectData">NOT REMOVE~="ALL"</Custom>
     </InstallExecuteSequence>
 
     <InstallUISequence>
