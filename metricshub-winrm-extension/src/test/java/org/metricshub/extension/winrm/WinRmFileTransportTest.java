@@ -40,6 +40,7 @@ import java.io.IOException;
 import java.net.ConnectException;
 import java.nio.file.NoSuchFileException;
 import java.time.Instant;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.regex.Pattern;
@@ -47,9 +48,12 @@ import org.junit.jupiter.api.Test;
 import org.metricshub.engine.common.helpers.FileHelper;
 import org.metricshub.engine.common.helpers.FileHelper.PathPattern;
 import org.metricshub.engine.connector.model.common.DeviceKind;
+import org.metricshub.engine.connector.model.monitor.task.source.ListFilesSource;
 import org.metricshub.engine.strategy.source.file.FileEntry;
 import org.metricshub.engine.strategy.source.file.FileQuery;
+import org.metricshub.engine.strategy.source.file.FileSourceRunner;
 import org.metricshub.engine.strategy.source.file.ReadResult;
+import org.metricshub.engine.telemetry.ConnectorNamespace;
 import org.metricshub.engine.telemetry.RequestOutcome;
 import org.metricshub.engine.telemetry.RequestStats;
 import org.metricshub.winrm.RemoteDirectoryListing;
@@ -153,6 +157,44 @@ class WinRmFileTransportTest {
 		verify(listing).maxDepth(3);
 		// One FileTime tick earlier: winrm-java's bound is exclusive, the files modified at that second are kept
 		verify(listing).modifiedAfter(Instant.ofEpochSecond(1_700_000_000L).minusNanos(100));
+	}
+
+	@Test
+	void testListFilesSinceLastPollKeepsTheFilesOfTheMarksSecondNotListedYet() {
+		final ListFilesSource source = ListFilesSource.builder()
+			.key("${source::changes}")
+			.path(new LinkedHashSet<>(List.of("C:\\drop\\*")))
+			.modifiedSince(ListFilesSource.LAST_POLL)
+			.build();
+		final ConnectorNamespace namespace = new ConnectorNamespace();
+		final WinRMClient client = mock(WinRMClient.class);
+		final WinRmFileTransport transport = new WinRmFileTransport(client, "host", null);
+
+		// First poll: a.csv, modified at 1000.9 s (one-second resolution: 1000), sets the mark
+		listing(client, "C:\\drop", info("C:\\drop\\a.csv", 1));
+		assertEquals(
+			List.of(),
+			FileSourceRunner.listFilesSinceLastPoll(source, transport, DeviceKind.WINDOWS, namespace, 60_000, "host")
+				.getTable()
+		);
+
+		// Then the files modified since, except A.CSV (a.csv on Windows) already listed with the same time and size
+		final RemoteDirectoryListing listing = listing(
+			client,
+			"C:\\drop",
+			info("C:\\drop\\A.CSV", 1),
+			info("C:\\drop\\b.csv", 2)
+		);
+		assertEquals(
+			List.of("C:\\drop\\b.csv"),
+			FileSourceRunner.listFilesSinceLastPoll(source, transport, DeviceKind.WINDOWS, namespace, 120_000, "host")
+				.getTable()
+				.stream()
+				.map(row -> row.get(0))
+				.toList()
+		);
+		// The mark less the duration of the listing, at least one second
+		verify(listing).modifiedAfter(Instant.ofEpochSecond(999L).minusNanos(100));
 	}
 
 	@Test

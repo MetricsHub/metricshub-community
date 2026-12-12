@@ -29,6 +29,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.UnaryOperator;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Builder.Default;
@@ -95,8 +96,9 @@ public class ConnectorNamespace {
 	private Map<String, Set<String>> filesToStartAtEnd = new ConcurrentHashMap<>();
 
 	/**
-	 * The cursor of each incremental source handled by an extension (the ipmiSel source, for one), by source key.
-	 * The extension owns the type of the cursor.
+	 * The cursor of each incremental source handled by an extension (the ipmiSel source, for one), or the marks of a
+	 * listFiles source with <code>modifiedSince: lastPoll</code>, by source key. The code that runs the source owns the
+	 * type of the cursor, immutable: a rollback compares it with the one the poll left.
 	 */
 	@Default
 	private Map<String, Object> sourceCursors = new ConcurrentHashMap<>();
@@ -259,6 +261,17 @@ public class ConnectorNamespace {
 	}
 
 	/**
+	 * Replaces the cursor of the specified incremental source atomically, for the entries of a source that run in
+	 * parallel.
+	 *
+	 * @param sourceKey the source key
+	 * @param update    gives the new cursor from the current one (null before the first poll)
+	 */
+	public void updateSourceCursor(@NonNull String sourceKey, @NonNull UnaryOperator<Object> update) {
+		sourceCursors.compute(sourceKey, (_, cursor) -> update.apply(cursor));
+	}
+
+	/**
 	 * The cursors of an incremental source at one point in time: its event log cursor, the cursor its extension owns
 	 * its readFile cursors and its poll times.
 	 *
@@ -306,6 +319,8 @@ public class ConnectorNamespace {
 	 * poll of the source began, and a cursor that changed since the poll (moved by another run) is left as it is. The
 	 * poll returned no line of a file it started at its end, or left to start there: such a cursor stays, as do the files
 	 * to start at their end, also when another instance of the same first poll keeps the source past its first poll.
+	 * Likewise, the cursor of an extension or of a listFiles source that the poll created stays: a first poll returns
+	 * nothing.
 	 *
 	 * @param sourceKey the source key
 	 * @param poll      the number of the poll, returned by {@link #beginPoll}
@@ -322,7 +337,9 @@ public class ConnectorNamespace {
 			return;
 		}
 		rollBack(eventLogSourceCursors, sourceKey, before.eventLog(), after.eventLog());
-		rollBack(sourceCursors, sourceKey, before.source(), after.source());
+		if (before.source() != null) {
+			rollBack(sourceCursors, sourceKey, before.source(), after.source());
+		}
 		rollBack(pollTimes, sourceKey, before.pollTimes(), after.pollTimes());
 		// A cursor the poll created is removed, a cursor it pruned comes back
 		final Map<String, FileCursor> cursors = getFileCursors(sourceKey);

@@ -201,7 +201,7 @@ public final class FileTools {
 	 * @throws IOException              When an argument cannot be read, the host cannot be reached, or the file does
 	 *                                  not exist or cannot be read
 	 * @throws IllegalArgumentException When there is no path pattern or one is not absolute, maxSize is larger than
-	 *                                  {@link #MAX_SIZE}, or the tool is not a file tool
+	 *                                  {@link #MAX_SIZE}, modifiedSince is lastPoll, or the tool is not a file tool
 	 */
 	public static ToolResult execute(
 		final String toolName,
@@ -289,6 +289,9 @@ public final class FileTools {
 	) throws IOException {
 		if (source.getPath().isEmpty()) {
 			throw new IllegalArgumentException("No path pattern.");
+		}
+		if (source.isModifiedSinceLastPoll()) {
+			throw new IllegalArgumentException("modifiedSince: lastPoll needs the polls of a source. Give a duration.");
 		}
 		for (final String path : source.getPath()) {
 			if (FileHelper.parsePathPattern(path, transport.hostType()) == null) {
