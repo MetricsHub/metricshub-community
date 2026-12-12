@@ -28,6 +28,8 @@ import {
 	upsertConnectorDirective,
 } from "./connector-utils";
 import { HOST_TYPES, formatHostTypeLabel } from "./protocol-definitions";
+import { buildHostPayloadFromForm, hostConfigToFormState } from "./host-config-utils";
+import { hostConfigToTableRow } from "./HostsResourceTable";
 
 const linuxSshConnector = {
 	id: "Linux",
@@ -424,6 +426,74 @@ describe("connectorDocumentationUrl", () => {
 	it("encodes special characters in connector ids", () => {
 		expect(connectorDocumentationUrl("my connector")).toBe(
 			"https://metricshub.com/docs/latest/connectors/my%20connector",
+		);
+	});
+});
+
+const windowsWmiConnector = {
+	id: "WindowsOS",
+	displayName: "Windows",
+	appliesToHostTypes: ["windows"],
+	connectionTypes: ["REMOTE", "LOCAL"],
+	requiredProtocols: ["wmi", "winrm"],
+};
+
+describe("automatic host.type detection (no host.type)", () => {
+	it("labels an empty host.type as Automatic", () => {
+		expect(formatHostTypeLabel("")).toBe("Automatic");
+	});
+
+	it("offers vms and tru64, accepted by the engine", () => {
+		expect(HOST_TYPES).toEqual(expect.arrayContaining(["vms", "tru64"]));
+	});
+
+	it("treats every connector as type-compatible, protocols still apply", () => {
+		const annotated = annotateConnectorCatalog(
+			[tapeLibrarySnmpConnector, diskArraySnmpConnector, linuxSshConnector],
+			{ hostType: "", protocols: ["snmp"] },
+		);
+		expect(annotated.filter((item) => item.compatible).map((item) => item.id)).toEqual([
+			"DellTL2000",
+			"SomeDiskArray",
+		]);
+	});
+
+	it("takes the host as Windows when WMI or WinRM is configured", () => {
+		const annotated = annotateConnectorCatalog(
+			[windowsWmiConnector, linuxSshConnector, diskArraySnmpConnector],
+			{ hostType: "", protocols: ["winrm", "ssh", "snmp"] },
+		);
+		expect(annotated.filter((item) => item.compatible).map((item) => item.id)).toEqual([
+			"WindowsOS",
+		]);
+	});
+
+	it("rejects an unknown declared host.type", () => {
+		const result = evaluateConnectorCompatibility(linuxSshConnector, {
+			hostType: "nope",
+			protocols: ["ssh"],
+		});
+		expect(result.compatible).toBe(false);
+		expect(result.incompatibilityReasons[0]).toContain("Invalid host.type: nope");
+	});
+
+	it("shows the host.type inherited from the resource group, Automatic otherwise", () => {
+		const resource = { attributes: { "host.name": "srv" } };
+		expect(hostConfigToTableRow("srv", resource, "storage").hostType).toBe("storage");
+		expect(hostConfigToTableRow("srv", resource).hostType).toBe("Automatic");
+		expect(
+			hostConfigToTableRow("srv", { attributes: { "host.type": "linux" } }, "storage").hostType,
+		).toBe("linux");
+	});
+
+	it("omits host.type from the payload, and removes an existing one", () => {
+		const state = hostConfigToFormState("srv", {
+			attributes: { "host.name": "srv", "host.type": "linux" },
+		});
+		expect(state.hostType).toBe("linux");
+		expect(buildHostPayloadFromForm(state).attributes["host.type"]).toBe("linux");
+		expect(buildHostPayloadFromForm({ ...state, hostType: "" }).attributes).not.toHaveProperty(
+			"host.type",
 		);
 	});
 });

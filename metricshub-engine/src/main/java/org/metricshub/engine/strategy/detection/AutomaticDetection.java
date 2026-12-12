@@ -100,7 +100,8 @@ public class AutomaticDetection extends AbstractConnectorProcessor {
 			return Collections.emptyList();
 		}
 
-		final DeviceKind deviceKind = hostConfiguration.getHostType();
+		// The declared type, or the types the host may be
+		final Set<DeviceKind> hostTypes = hostConfiguration.getHostTypes();
 
 		final boolean isLocalhost = telemetryManager.getHostProperties().isLocalhost();
 		final Set<Class<? extends Source>> acceptedSources = hostConfiguration.determineAcceptedSources(
@@ -121,7 +122,13 @@ public class AutomaticDetection extends AbstractConnectorProcessor {
 			// No Auto Detection Filtering
 			.filter(connector -> !connector.getConnectorIdentity().getDetection().isDisableAutoDetection())
 			// DeviceKind Filtering
-			.filter(connector -> connector.getConnectorIdentity().getDetection().getAppliesTo().contains(deviceKind))
+			.filter(
+				connector -> connector.getConnectorIdentity()
+					.getDetection()
+					.getAppliesTo()
+					.stream()
+					.anyMatch(hostTypes::contains)
+			)
 			// ConnectionType Filtering
 			.filter(connector -> hasSameConnectionTypeAsHost(connector, isLocalhost))
 			// Accepted Sources Filtering
@@ -153,6 +160,15 @@ public class AutomaticDetection extends AbstractConnectorProcessor {
 		filterLastResortConnectors(connectorTestResults, hostname);
 
 		return connectorTestResults;
+	}
+
+	/**
+	 * A connector that fails a criterion does not match: its next criteria are not tested, which spares the host the
+	 * requests of the connectors of other products.
+	 */
+	@Override
+	protected boolean stopsAtFirstFailedCriterion() {
+		return true;
 	}
 
 	/**

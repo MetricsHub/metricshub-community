@@ -1,6 +1,10 @@
 import { uiConfigApi } from "../../api/ui-config";
 import { compareLocale, sortConnectorSummaries } from "../../utils/alphabetic-sort";
-import { HOST_TYPE_LABELS, formatHostTypeLabel } from "./protocol-definitions";
+import {
+	HOST_TYPE_LABELS,
+	WINDOWS_ONLY_PROTOCOL_IDS,
+	formatHostTypeLabel,
+} from "./protocol-definitions";
 import { getOrderedSelectedProtocols } from "./host-config-sections";
 
 /** @type {Promise<object[]> | null} */
@@ -700,16 +704,19 @@ export const evaluateConnectorCompatibility = (
 	/** @type {string[]} */
 	const reasons = [];
 	const hostTypeInput = String(hostType ?? "").trim();
-	const normalizedHostType = hostTypeInput.toLowerCase();
 	const configuredProtocols = getOrderedSelectedProtocols(protocols);
 	const configuredSet = new Set(configuredProtocols);
+	// Without host.type, the engine detects the type: WMI or WinRM mean Windows, otherwise
+	// it tests the connectors of the detected types, so any type is compatible here.
+	const normalizedHostType =
+		hostTypeInput.toLowerCase() ||
+		(WINDOWS_ONLY_PROTOCOL_IDS.some((id) => configuredSet.has(id)) ? "windows" : "");
 
-	if (!hostTypeInput) {
-		reasons.push(`Invalid or missing host.type: ${hostTypeInput}`);
-		return { compatible: false, incompatibilityReasons: reasons };
-	}
-	if (!Object.prototype.hasOwnProperty.call(HOST_TYPE_LABELS, normalizedHostType)) {
-		reasons.push(`Invalid or missing host.type: ${hostTypeInput}`);
+	if (
+		hostTypeInput &&
+		!Object.prototype.hasOwnProperty.call(HOST_TYPE_LABELS, normalizedHostType)
+	) {
+		reasons.push(`Invalid host.type: ${hostTypeInput}`);
 		return { compatible: false, incompatibilityReasons: reasons };
 	}
 	if (configuredProtocols.length === 0) {
@@ -724,7 +731,7 @@ export const evaluateConnectorCompatibility = (
 		reasons.push("Connector has no detection definition.");
 		return { compatible: false, incompatibilityReasons: reasons };
 	}
-	if (!appliesToHostTypes.includes(normalizedHostType)) {
+	if (normalizedHostType && !appliesToHostTypes.includes(normalizedHostType)) {
 		reasons.push(
 			`Requires host.type ${formatConnectorAppliesTo(connector)} (current: ${formatHostTypeLabel(normalizedHostType)} / ${normalizedHostType}).`,
 		);

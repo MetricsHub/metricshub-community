@@ -21,9 +21,12 @@ import static org.metricshub.engine.constants.Constants.HOST_ID;
 import static org.metricshub.engine.constants.Constants.LOCALHOST;
 import static org.metricshub.engine.strategy.AbstractStrategy.CONNECTOR_ID_FORMAT;
 import static org.metricshub.engine.strategy.AbstractStrategy.HOST_OBSERVED_METRIC_NAME;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.io.IOException;
@@ -51,10 +54,12 @@ import org.metricshub.engine.connector.model.common.DeviceKind;
 import org.metricshub.engine.connector.model.identity.ConnectorIdentity;
 import org.metricshub.engine.connector.model.identity.Detection;
 import org.metricshub.engine.connector.model.identity.criterion.CommandLineCriterion;
+import org.metricshub.engine.connector.model.identity.criterion.DeviceTypeCriterion;
 import org.metricshub.engine.connector.model.metric.MetricDefinition;
 import org.metricshub.engine.connector.model.metric.MetricType;
 import org.metricshub.engine.connector.model.monitor.task.source.CommandLineSource;
 import org.metricshub.engine.extension.ExtensionManager;
+import org.metricshub.engine.extension.IProtocolExtension;
 import org.metricshub.engine.extension.TestConfiguration;
 import org.metricshub.engine.strategy.collect.ProtocolHealthCheckStrategy;
 import org.metricshub.engine.telemetry.Monitor;
@@ -69,6 +74,7 @@ class DetectionStrategyTest {
 	private static final String METRICS_HUB_CONFIGURED_CONNECTOR_ID = "MetricsHub-Configured-Connector";
 	private static final String METRICS_HUB_CONFIGURED_CONNECTOR_NAME = "MetricsHub-Configured-Connector-Name";
 	private static final long CURRENT_TIME_MILLIS = System.currentTimeMillis();
+	private static final Set<DeviceKind> LINUX_OR_DEVICE = HostTypeDetector.fromSystemDescription("Linux");
 
 	Connector getConnector() throws IOException {
 		// Retrieve connectors from connectors directory
@@ -624,5 +630,221 @@ class DetectionStrategyTest {
 		final Monitor hostMonitor = telemetryManager.getEndpointHostMonitor();
 		assertNotNull(hostMonitor);
 		assertEquals(0.0, hostMonitor.getMetric(HOST_OBSERVED_METRIC_NAME, NumberMetric.class).getValue());
+	}
+
+	/**
+	 * A protocol extension, valid for any configuration, that tells the given host types.
+	 */
+	private static IProtocolExtension hostTypeExtension(final Set<DeviceKind> answer) {
+		final IProtocolExtension extension = mock(IProtocolExtension.class);
+		when(extension.isValidConfiguration(any())).thenReturn(true);
+		when(extension.detectHostTypes(any())).thenReturn(answer);
+		return extension;
+	}
+
+	private static HostConfiguration remoteHost(final DeviceKind hostType, final Set<DeviceKind> detectedHostTypes) {
+		return HostConfiguration.builder()
+			.hostId(HOST_ID)
+			.hostname(HOSTNAME)
+			.hostType(hostType)
+			.detectedHostTypes(detectedHostTypes)
+			.configurations(Map.of(TestConfiguration.class, TestConfiguration.builder().build()))
+			.build();
+	}
+
+	private static DetectionStrategy detectionStrategy(
+		final HostConfiguration hostConfiguration,
+		final ExtensionManager extensionManager
+	) {
+		final TelemetryManager telemetryManager = TelemetryManager.builder()
+			.hostConfiguration(hostConfiguration)
+			.connectorStore(new ConnectorStore())
+			.build();
+		return new DetectionStrategy(
+			telemetryManager,
+			new Date().getTime(),
+			new ClientsExecutor(telemetryManager),
+			extensionManager
+		);
+	}
+
+	private static ExtensionManager extensionManager(final IProtocolExtension extension) {
+		return ExtensionManager.builder().withProtocolExtensions(List.of(extension)).build();
+	}
+
+	@Test
+	void testDetectHostTypesLeavesADeclaredTypeAlone() {
+		final IProtocolExtension extension = hostTypeExtension(Set.of(DeviceKind.WINDOWS));
+		final HostConfiguration hostConfiguration = remoteHost(DeviceKind.LINUX, null);
+
+		detectionStrategy(hostConfiguration, extensionManager(extension)).detectHostTypes();
+
+		assertNull(hostConfiguration.getDetectedHostTypes());
+		verify(extension, never()).detectHostTypes(any());
+	}
+
+	@Test
+	void testDetectHostTypesStoresTheDetection() {
+		final HostConfiguration hostConfiguration = remoteHost(null, null);
+
+		detectionStrategy(hostConfiguration, extensionManager(hostTypeExtension(Set.of(DeviceKind.AIX)))).detectHostTypes();
+
+		assertEquals(Set.of(DeviceKind.AIX), hostConfiguration.getDetectedHostTypes());
+	}
+
+	@Test
+	void testDetectHostTypesKeepsAPreviousDetection() {
+		final IProtocolExtension extension = hostTypeExtension(Set.of(DeviceKind.AIX));
+		final HostConfiguration hostConfiguration = remoteHost(null, Set.of(DeviceKind.LINUX, DeviceKind.STORAGE));
+
+		detectionStrategy(hostConfiguration, extensionManager(extension)).detectHostTypes();
+
+		assertEquals(Set.of(DeviceKind.LINUX, DeviceKind.STORAGE), hostConfiguration.getDetectedHostTypes());
+		verify(extension, never()).detectHostTypes(any());
+	}
+
+	@Test
+	void testDetectHostTypesStoresNothingWhenNoProtocolTells() {
+		final HostConfiguration hostConfiguration = remoteHost(null, null);
+
+		detectionStrategy(hostConfiguration, extensionManager(hostTypeExtension(Set.of()))).detectHostTypes();
+
+		// Probed again at the next discovery
+		assertNull(hostConfiguration.getDetectedHostTypes());
+	}
+
+	private static ConnectorTestResult connectorTestResult(final boolean success, final DeviceKind... appliesTo) {
+		return ConnectorTestResult.builder()
+			.connector(
+				Connector.builder()
+					.connectorIdentity(
+						ConnectorIdentity.builder().detection(Detection.builder().appliesTo(Set.of(appliesTo)).build()).build()
+					)
+					.build()
+			)
+			.criterionTestResults(List.of(CriterionTestResult.builder().success(success).build()))
+			.build();
+	}
+
+	@Test
+	void testNarrowHostTypesKeepsTheTypeEveryMatchedConnectorAppliesTo() {
+		final HostConfiguration hostConfiguration = remoteHost(null, LINUX_OR_DEVICE);
+
+		detectionStrategy(hostConfiguration, ExtensionManager.empty()).narrowHostTypes(
+			List.of(
+				connectorTestResult(true, DeviceKind.LINUX, DeviceKind.WINDOWS),
+				connectorTestResult(true, DeviceKind.LINUX),
+				// A connector that failed tells nothing
+				connectorTestResult(false, DeviceKind.STORAGE)
+			)
+		);
+
+		assertEquals(Set.of(DeviceKind.LINUX), hostConfiguration.getDetectedHostTypes());
+		assertEquals(DeviceKind.LINUX, hostConfiguration.getEffectiveHostType());
+	}
+
+	@Test
+	void testNarrowHostTypesKeepsTheCandidatesWhenTheConnectorsDisagree() {
+		final HostConfiguration hostConfiguration = remoteHost(null, LINUX_OR_DEVICE);
+		final DetectionStrategy detectionStrategy = detectionStrategy(hostConfiguration, ExtensionManager.empty());
+
+		detectionStrategy.narrowHostTypes(
+			List.of(connectorTestResult(true, DeviceKind.LINUX), connectorTestResult(true, DeviceKind.STORAGE))
+		);
+		assertEquals(LINUX_OR_DEVICE, hostConfiguration.getDetectedHostTypes());
+
+		// A connector that applies to two of the candidates does not choose
+		detectionStrategy.narrowHostTypes(List.of(connectorTestResult(true, DeviceKind.LINUX, DeviceKind.STORAGE)));
+		assertEquals(LINUX_OR_DEVICE, hostConfiguration.getDetectedHostTypes());
+	}
+
+	@Test
+	void testNarrowHostTypesKeepsTheCandidatesWhenNoConnectorMatched() {
+		final HostConfiguration hostConfiguration = remoteHost(null, LINUX_OR_DEVICE);
+		final DetectionStrategy detectionStrategy = detectionStrategy(hostConfiguration, ExtensionManager.empty());
+
+		detectionStrategy.narrowHostTypes(List.of(connectorTestResult(false, DeviceKind.LINUX)));
+		assertEquals(LINUX_OR_DEVICE, hostConfiguration.getDetectedHostTypes());
+
+		detectionStrategy.narrowHostTypes(List.of());
+		assertEquals(LINUX_OR_DEVICE, hostConfiguration.getDetectedHostTypes());
+	}
+
+	@Test
+	void testNarrowHostTypesLeavesADeclaredTypeAlone() {
+		final HostConfiguration hostConfiguration = remoteHost(DeviceKind.LINUX, null);
+
+		detectionStrategy(hostConfiguration, ExtensionManager.empty()).narrowHostTypes(
+			List.of(connectorTestResult(true, DeviceKind.STORAGE))
+		);
+
+		assertNull(hostConfiguration.getDetectedHostTypes());
+		assertEquals(DeviceKind.LINUX, hostConfiguration.getEffectiveHostType());
+	}
+
+	@Test
+	void testNarrowHostTypesWaitsForTheDetection() {
+		// The probes did not answer yet: the connector of a management card beside the system must not decide the type
+		final HostConfiguration hostConfiguration = remoteHost(null, null);
+
+		detectionStrategy(hostConfiguration, ExtensionManager.empty()).narrowHostTypes(
+			List.of(connectorTestResult(true, DeviceKind.OOB))
+		);
+
+		assertNull(hostConfiguration.getDetectedHostTypes());
+		assertNull(hostConfiguration.getEffectiveHostType());
+	}
+
+	@Test
+	void testRunNamesTheNarrowedTypeOnTheHostMonitor() {
+		// A remote host that says it runs Linux: a server or an appliance
+		final IProtocolExtension ssh = hostTypeExtension(LINUX_OR_DEVICE);
+		when(ssh.getConfigurationToSourceMapping()).thenReturn(
+			Map.of(TestConfiguration.class, Set.of(CommandLineSource.class))
+		);
+		final IConfiguration configuration = mock(IConfiguration.class);
+		when(configuration.getHostname()).thenReturn("remote-host.invalid");
+		when(configuration.resolvesHostname()).thenReturn(false);
+
+		// The connector that matches applies to Linux servers only
+		final Connector connector = Connector.builder()
+			.connectorIdentity(
+				ConnectorIdentity.builder()
+					.compiledFilename("LinuxConnector")
+					.detection(
+						Detection.builder()
+							.appliesTo(Set.of(DeviceKind.LINUX))
+							.criteria(
+								List.of(DeviceTypeCriterion.builder().type("deviceType").keep(Set.of(DeviceKind.LINUX)).build())
+							)
+							.build()
+					)
+					.build()
+			)
+			.sourceTypes(Set.of(CommandLineSource.class))
+			.build();
+		final ConnectorStore connectorStore = new ConnectorStore();
+		connectorStore.setStore(Map.of("LinuxConnector", connector));
+		final HostConfiguration hostConfiguration = HostConfiguration.builder()
+			.hostId(HOST_ID)
+			.hostname("remote-host.invalid")
+			.configurations(Map.of(TestConfiguration.class, configuration))
+			.build();
+		final TelemetryManager telemetryManager = TelemetryManager.builder()
+			.hostConfiguration(hostConfiguration)
+			.connectorStore(connectorStore)
+			.build();
+
+		new DetectionStrategy(
+			telemetryManager,
+			new Date().getTime(),
+			new ClientsExecutor(telemetryManager),
+			extensionManager(ssh)
+		).run();
+
+		assertEquals(Set.of(DeviceKind.LINUX), hostConfiguration.getDetectedHostTypes());
+		final Monitor hostMonitor = telemetryManager.getEndpointHostMonitor();
+		assertEquals("linux", hostMonitor.getAttribute("os.type"));
+		assertEquals("compute", hostMonitor.getAttribute("host.type"));
 	}
 }

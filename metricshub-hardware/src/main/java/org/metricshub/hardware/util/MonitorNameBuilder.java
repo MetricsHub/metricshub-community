@@ -574,7 +574,9 @@ public class MonitorNameBuilder {
 	 * @return the formatted enclosure name
 	 */
 	public static String buildEnclosureName(final TelemetryManager telemetryManager, final Monitor monitor) {
-		final DeviceKind deviceKind = telemetryManager.getHostConfiguration().getHostType();
+		// The type of the host, "other" while it is not known
+		final DeviceKind effectiveHostType = telemetryManager.getHostConfiguration().getEffectiveHostType();
+		final DeviceKind deviceKind = effectiveHostType != null ? effectiveHostType : DeviceKind.OTHER;
 
 		final Monitor hostMonitor = telemetryManager.getEndpointHostMonitor();
 

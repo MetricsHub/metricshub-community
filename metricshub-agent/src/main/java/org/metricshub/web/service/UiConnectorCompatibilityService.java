@@ -178,7 +178,7 @@ public class UiConnectorCompatibilityService {
 		final List<String> reasons
 	) {
 		if (probe.invalidHostType) {
-			reasons.add("Invalid or missing host.type: " + probe.hostTypeInput);
+			reasons.add("Invalid host.type: " + probe.hostTypeInput);
 			return false;
 		}
 		if (probe.configuredProtocols.isEmpty()) {
@@ -197,14 +197,20 @@ public class UiConnectorCompatibilityService {
 			reasons.add("Connector has no detection definition.");
 			return false;
 		}
-		if (probe.deviceKind == null || !summary.getAppliesToHostTypes().contains(deviceKindKey(probe.deviceKind))) {
+		// The declared type, otherwise the types the protocols allow: the engine detects the type
+		final Set<DeviceKind> hostTypes = probe.hostConfiguration.getHostTypes();
+		if (
+			hostTypes.stream()
+				.map(UiConnectorCompatibilityService::deviceKindKey)
+				.noneMatch(summary.getAppliesToHostTypes()::contains)
+		) {
+			final DeviceKind hostType = probe.hostConfiguration.getEffectiveHostType();
 			reasons.add(
 				"Requires host.type " +
 					formatDisplayHostTypes(summary) +
 					" (current: " +
-					(probe.deviceKind != null ? probe.deviceKind.getDisplayName() : probe.hostTypeInput) +
-					" / " +
-					(probe.deviceKind != null ? deviceKindKey(probe.deviceKind) : probe.hostTypeInput) +
+					(hostType != null ? hostType.getDisplayName() + " / " + deviceKindKey(hostType) : probe.hostTypeInput) +
+					(probe.deviceKind == null ? ", detected from the protocols" : "") +
 					")."
 			);
 			return false;
@@ -494,8 +500,16 @@ public class UiConnectorCompatibilityService {
 
 		HostConfiguration hostConfiguration = null;
 		Set<Class<? extends Source>> acceptedSources = Set.of();
-		if (deviceKind != null && !invalidHostType) {
+		if (!invalidHostType) {
 			hostConfiguration = HostConfiguration.builder().hostType(deviceKind).configurations(configurations).build();
+			// Without a declared type, WMI and WinRM tell a Windows host, as they do to the engine
+			if (
+				deviceKind == null &&
+					configuredProtocols.stream()
+						.anyMatch(protocol -> "wmi".equalsIgnoreCase(protocol) || "winrm".equalsIgnoreCase(protocol))
+			) {
+				hostConfiguration.setDetectedHostTypes(Set.of(DeviceKind.WINDOWS));
+			}
 			acceptedSources = hostConfiguration.determineAcceptedSources(false, extensionManager);
 		}
 

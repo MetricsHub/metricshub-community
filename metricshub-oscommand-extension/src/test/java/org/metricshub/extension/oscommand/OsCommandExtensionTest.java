@@ -16,7 +16,9 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 import com.fasterxml.jackson.databind.node.BooleanNode;
 import com.fasterxml.jackson.databind.node.IntNode;
@@ -46,10 +48,12 @@ import org.metricshub.engine.connector.model.monitor.task.source.CommandLineSour
 import org.metricshub.engine.connector.model.monitor.task.source.ListFilesSource;
 import org.metricshub.engine.connector.model.monitor.task.source.ReadFileSource;
 import org.metricshub.engine.strategy.detection.CriterionTestResult;
+import org.metricshub.engine.strategy.detection.HostTypeDetector;
 import org.metricshub.engine.strategy.source.SourceResult;
 import org.metricshub.engine.strategy.utils.OsCommandResult;
 import org.metricshub.engine.telemetry.HostProperties;
 import org.metricshub.engine.telemetry.Monitor;
+import org.metricshub.engine.telemetry.RequestOutcome;
 import org.metricshub.engine.telemetry.TelemetryManager;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -1077,5 +1081,165 @@ class OsCommandExtensionTest {
 
 		// Assert the result
 		assertThrows(ClientException.class, () -> osCommandExtension.executeQuery(sshConfiguration, queryNode));
+	}
+
+	/**
+	 * Stubs the answer of a command of the SSH probe of the host type.
+	 */
+	private static void stubSshProbe(final OsCommandService osCommandService, final String command, final String answer)
+		throws Exception {
+		doReturn(answer).when(osCommandService)
+			.runSshCommand(eq(command), anyString(), any(SshConfiguration.class), anyLong(), any(), any(), any());
+	}
+
+	@Test
+	void testDetectHostTypesLinuxOverSsh() throws Exception {
+		final OsCommandService osCommandService = mock(OsCommandService.class);
+		stubSshProbe(osCommandService, OsCommandExtension.UNIX_NAME_COMMAND, "Linux\n");
+
+		final TelemetryManager telemetryManager = createTelemetryManagerWithSshConfig();
+		final Set<DeviceKind> hostTypes = new OsCommandExtension(osCommandService).detectHostTypes(telemetryManager);
+
+		// Appliances run Linux too
+		assertTrue(hostTypes.contains(DeviceKind.LINUX));
+		assertTrue(hostTypes.containsAll(HostTypeDetector.DEVICE_TYPES));
+		verify(osCommandService, never()).runSshCommand(
+			eq(OsCommandExtension.WINDOWS_VERSION_COMMAND),
+			anyString(),
+			any(SshConfiguration.class),
+			anyLong(),
+			any(),
+			any(),
+			any()
+		);
+		// The probe is counted in the SSH requests of the host
+		assertEquals(
+			1L,
+			telemetryManager.getRequestStats().snapshot().get(OsCommandExtension.SSH_IDENTIFIER).get(RequestOutcome.COMPLETED)
+		);
+	}
+
+	@Test
+	void testDetectHostTypesSolarisOverSsh() throws Exception {
+		final OsCommandService osCommandService = mock(OsCommandService.class);
+		stubSshProbe(osCommandService, OsCommandExtension.UNIX_NAME_COMMAND, "SunOS\n");
+
+		assertEquals(
+			Set.of(DeviceKind.SOLARIS),
+			new OsCommandExtension(osCommandService).detectHostTypes(createTelemetryManagerWithSshConfig())
+		);
+	}
+
+	@Test
+	void testDetectHostTypesWindowsOverSshWhenUnameFails() throws Exception {
+		final OsCommandService osCommandService = mock(OsCommandService.class);
+		stubSshProbe(
+			osCommandService,
+			OsCommandExtension.UNIX_NAME_COMMAND,
+			"'uname' is not recognized as an internal or external command"
+		);
+		stubSshProbe(
+			osCommandService,
+			OsCommandExtension.WINDOWS_VERSION_COMMAND,
+			"\r\nMicrosoft Windows [Version 10.0.20348.2340]\r\n"
+		);
+
+		assertEquals(
+			Set.of(DeviceKind.WINDOWS),
+			new OsCommandExtension(osCommandService).detectHostTypes(createTelemetryManagerWithSshConfig())
+		);
+	}
+
+	@Test
+	void testDetectHostTypesDeviceWhenNeitherCommandNamesAnOs() throws Exception {
+		final OsCommandService osCommandService = mock(OsCommandService.class);
+		stubSshProbe(osCommandService, OsCommandExtension.UNIX_NAME_COMMAND, "Invalid command: uname");
+		stubSshProbe(osCommandService, OsCommandExtension.WINDOWS_VERSION_COMMAND, "Invalid command: cmd");
+
+		assertEquals(
+			HostTypeDetector.DEVICE_TYPES,
+			new OsCommandExtension(osCommandService).detectHostTypes(createTelemetryManagerWithSshConfig())
+		);
+	}
+
+	@Test
+	void testDetectHostTypesNullWhenBothCommandsAnswerNothing() throws Exception {
+		final OsCommandService osCommandService = mock(OsCommandService.class);
+		stubSshProbe(osCommandService, OsCommandExtension.UNIX_NAME_COMMAND, null);
+		stubSshProbe(osCommandService, OsCommandExtension.WINDOWS_VERSION_COMMAND, null);
+
+		assertNull(new OsCommandExtension(osCommandService).detectHostTypes(createTelemetryManagerWithSshConfig()));
+	}
+
+	@Test
+	void testDetectHostTypesNullWhenSshFails() throws Exception {
+		final OsCommandService osCommandService = mock(OsCommandService.class);
+		doThrow(new ClientException("Connection refused")).when(osCommandService)
+			.runSshCommand(anyString(), anyString(), any(SshConfiguration.class), anyLong(), any(), any(), any());
+
+		assertNull(new OsCommandExtension(osCommandService).detectHostTypes(createTelemetryManagerWithSshConfig()));
+		assertFalse(Thread.currentThread().isInterrupted());
+	}
+
+	@Test
+	void testDetectHostTypesRunsCmdExeVer() throws Exception {
+		// Windows OpenSSH mangles "cmd /c ver" into ver"
+		assertEquals("cmd.exe /c ver", OsCommandExtension.WINDOWS_VERSION_COMMAND);
+		final OsCommandService osCommandService = mock(OsCommandService.class);
+		stubSshProbe(osCommandService, OsCommandExtension.UNIX_NAME_COMMAND, null);
+		stubSshProbe(osCommandService, OsCommandExtension.WINDOWS_VERSION_COMMAND, "Microsoft Windows [Version 10.0]");
+
+		assertEquals(
+			Set.of(DeviceKind.WINDOWS),
+			new OsCommandExtension(osCommandService).detectHostTypes(createTelemetryManagerWithSshConfig())
+		);
+		verify(osCommandService).runSshCommand(
+			eq("cmd.exe /c ver"),
+			anyString(),
+			any(SshConfiguration.class),
+			anyLong(),
+			any(),
+			eq("cmd.exe /c ver"),
+			any()
+		);
+	}
+
+	@Test
+	void testDetectHostTypesLinuxAfterShellStartupLines() throws Exception {
+		final OsCommandService osCommandService = mock(OsCommandService.class);
+		stubSshProbe(
+			osCommandService,
+			OsCommandExtension.UNIX_NAME_COMMAND,
+			"stty: standard input: Inappropriate ioctl for device\nLinux\n"
+		);
+
+		assertTrue(
+			new OsCommandExtension(osCommandService).detectHostTypes(createTelemetryManagerWithSshConfig())
+				.contains(DeviceKind.LINUX)
+		);
+	}
+
+	@Test
+	void testDetectHostTypesWithoutSshConfigurationRunsNoCommand() {
+		final OsCommandService osCommandService = mock(OsCommandService.class);
+
+		assertTrue(
+			new OsCommandExtension(osCommandService).detectHostTypes(createTelemetryManagerWithoutConfig()).isEmpty()
+		);
+		verifyNoInteractions(osCommandService);
+	}
+
+	@Test
+	void testDetectHostTypesInterruptedKeepsTheInterrupt() throws Exception {
+		final OsCommandService osCommandService = mock(OsCommandService.class);
+		doThrow(new InterruptedException()).when(osCommandService)
+			.runSshCommand(anyString(), anyString(), any(SshConfiguration.class), anyLong(), any(), any(), any());
+
+		try {
+			assertNull(new OsCommandExtension(osCommandService).detectHostTypes(createTelemetryManagerWithSshConfig()));
+			assertTrue(Thread.currentThread().isInterrupted());
+		} finally {
+			Thread.interrupted();
+		}
 	}
 }

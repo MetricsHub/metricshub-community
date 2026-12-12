@@ -41,8 +41,10 @@ import org.metricshub.engine.connector.model.identity.ConnectionType;
 import org.metricshub.engine.connector.model.identity.ConnectorIdentity;
 import org.metricshub.engine.connector.model.identity.Detection;
 import org.metricshub.engine.connector.model.monitor.task.source.CommandLineSource;
+import org.metricshub.engine.connector.model.monitor.task.source.WmiSource;
 import org.metricshub.engine.extension.ExtensionManager;
 import org.metricshub.extension.oscommand.OsCommandExtension;
+import org.metricshub.extension.wmi.WmiExtension;
 import org.metricshub.web.dto.uiconfig.UiConnectorSummaryDto;
 
 class UiConnectorCompatibilityServiceTest {
@@ -235,7 +237,80 @@ class UiConnectorCompatibilityServiceTest {
 		assertTrue(
 			all.stream()
 				.flatMap(item -> item.getIncompatibilityReasons().stream())
-				.anyMatch(reason -> reason.contains("Invalid or missing host.type"))
+				.anyMatch(reason -> reason.contains("Invalid host.type: not-a-host-type"))
+		);
+	}
+
+	@Test
+	void testListConnectorsWithoutHostTypeAcceptsConnectorsTheProtocolsFit() {
+		final List<UiConnectorSummaryDto> all = service.listConnectors(
+			"  ",
+			List.of("ssh"),
+			true,
+			connectorStore,
+			extensionManager
+		);
+
+		// SSH does not tell the type: every connector that runs over SSH may match
+		assertEquals(3, all.size());
+		assertTrue(all.stream().allMatch(UiConnectorSummaryDto::isCompatible));
+	}
+
+	/**
+	 * Builds a remote connector that runs WMI queries.
+	 *
+	 * @param appliesTo The type of host the connector applies to.
+	 * @return A new connector
+	 */
+	private static Connector wmiConnector(final DeviceKind appliesTo) {
+		return Connector.builder()
+			.connectorIdentity(
+				ConnectorIdentity.builder()
+					.displayName(appliesTo.getDisplayName() + " WMI")
+					.detection(
+						Detection.builder().appliesTo(Set.of(appliesTo)).connectionTypes(Set.of(ConnectionType.REMOTE)).build()
+					)
+					.build()
+			)
+			.sourceTypes(Set.of(WmiSource.class))
+			.build();
+	}
+
+	@Test
+	void testListConnectorsWithoutHostTypeOverWmiIsWindows() {
+		final ExtensionManager windowsExtensionManager = ExtensionManager.builder()
+			.withProtocolExtensions(List.of(new WmiExtension()))
+			.build();
+
+		// Two WMI connectors: one for Windows, one (hypothetical) for Linux
+		final ConnectorStore wmiStore = new ConnectorStore();
+		wmiStore.setStore(
+			Map.of(WINDOWS_CONNECTOR_ID, wmiConnector(DeviceKind.WINDOWS), LINUX_CONNECTOR_ID, wmiConnector(DeviceKind.LINUX))
+		);
+
+		final List<UiConnectorSummaryDto> all = service.listConnectors(
+			null,
+			List.of("wmi"),
+			true,
+			wmiStore,
+			windowsExtensionManager
+		);
+
+		final UiConnectorSummaryDto windows = all.stream()
+			.filter(item -> WINDOWS_CONNECTOR_ID.equals(item.getId()))
+			.findFirst()
+			.orElseThrow();
+		assertTrue(windows.isCompatible(), () -> windows.getIncompatibilityReasons().toString());
+
+		// WMI tells a Windows host
+		final UiConnectorSummaryDto linux = all.stream()
+			.filter(item -> LINUX_CONNECTOR_ID.equals(item.getId()))
+			.findFirst()
+			.orElseThrow();
+		assertFalse(linux.isCompatible());
+		assertTrue(
+			linux.getIncompatibilityReasons().stream().anyMatch(reason -> reason.contains("detected from the protocols")),
+			() -> linux.getIncompatibilityReasons().toString()
 		);
 	}
 

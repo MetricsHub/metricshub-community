@@ -19,6 +19,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 import org.metricshub.engine.client.ClientsExecutor;
 import org.metricshub.engine.common.helpers.KnownMonitorType;
@@ -449,6 +450,101 @@ class AutomaticDetectionTest {
 
 		assertEquals(1, results.size());
 		assertTrue(results.get(0).isSuccess());
+	}
+
+	/**
+	 * A connector of the given types, detected by the given criteria, that runs commands.
+	 */
+	private static Connector connector(final String id, final Set<DeviceKind> appliesTo, final Criterion... criteria) {
+		return Connector.builder()
+			.connectorIdentity(
+				ConnectorIdentity.builder()
+					.compiledFilename(id)
+					.detection(Detection.builder().appliesTo(appliesTo).criteria(List.of(criteria)).build())
+					.build()
+			)
+			.sourceTypes(Set.of(CommandLineSource.class))
+			.build();
+	}
+
+	private static TelemetryManager localTelemetryManager(
+		final HostConfiguration hostConfiguration,
+		final Connector... connectors
+	) {
+		final ConnectorStore connectorStore = new ConnectorStore();
+		final Map<String, Connector> store = new HashMap<>();
+		for (final Connector connector : connectors) {
+			store.put(connector.getCompiledFilename(), connector);
+		}
+		connectorStore.setStore(store);
+		return TelemetryManager.builder()
+			.hostConfiguration(hostConfiguration)
+			.hostProperties(HostProperties.builder().isLocalhost(true).build())
+			.connectorStore(connectorStore)
+			.build();
+	}
+
+	@Test
+	void testCandidateConnectorsApplyToOneOfTheDetectedTypes() {
+		final Criterion anyType = DeviceTypeCriterion.builder().type("deviceType").build();
+		final HostConfiguration hostConfiguration = HostConfiguration.builder()
+			.hostname(LOCALHOST)
+			.hostId("hostId")
+			.detectedHostTypes(Set.of(DeviceKind.LINUX, DeviceKind.STORAGE))
+			.sequential(true)
+			.build();
+		final TelemetryManager telemetryManager = localTelemetryManager(
+			hostConfiguration,
+			connector("windows", Set.of(DeviceKind.WINDOWS), anyType),
+			connector("linux", Set.of(DeviceKind.LINUX), anyType),
+			connector("storage", Set.of(DeviceKind.STORAGE, DeviceKind.NETWORK), anyType)
+		);
+
+		final List<ConnectorTestResult> results = new AutomaticDetection(
+			telemetryManager,
+			new ClientsExecutor(telemetryManager),
+			Set.of("windows", "linux", "storage"),
+			ExtensionManager.empty()
+		).run();
+
+		assertEquals(
+			Set.of("linux", "storage"),
+			results.stream().map(result -> result.getConnector().getCompiledFilename()).collect(Collectors.toSet())
+		);
+	}
+
+	@Test
+	void testDetectionStopsAtTheFirstFailedCriterion() {
+		final HostConfiguration hostConfiguration = HostConfiguration.builder()
+			.hostname(LOCALHOST)
+			.hostId("hostId")
+			.hostType(DeviceKind.LINUX)
+			.build();
+		final Connector connector = connector(
+			CONNECTOR,
+			Set.of(DeviceKind.LINUX),
+			DeviceTypeCriterion.builder().type("deviceType").keep(Set.of(DeviceKind.WINDOWS)).build(),
+			DeviceTypeCriterion.builder().type("deviceType").keep(Set.of(DeviceKind.LINUX)).build()
+		);
+		final TelemetryManager telemetryManager = localTelemetryManager(hostConfiguration, connector);
+		final ClientsExecutor clientsExecutor = new ClientsExecutor(telemetryManager);
+
+		final ConnectorTestResult result = new AutomaticDetection(
+			telemetryManager,
+			clientsExecutor,
+			Set.of(CONNECTOR),
+			ExtensionManager.empty()
+		).runConnectorDetectionCriteria(connector, LOCALHOST);
+		assertEquals(1, result.getCriterionTestResults().size());
+
+		// A forced connector reports every criterion
+		final ConnectorTestResult forcedResult = new ConnectorSelection(
+			telemetryManager,
+			clientsExecutor,
+			Set.of(CONNECTOR),
+			ExtensionManager.empty()
+		).runConnectorDetectionCriteria(connector, LOCALHOST);
+		assertEquals(2, forcedResult.getCriterionTestResults().size());
 	}
 
 	@Test

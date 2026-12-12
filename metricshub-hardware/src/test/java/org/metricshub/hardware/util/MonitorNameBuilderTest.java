@@ -61,6 +61,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.BeforeAll;
@@ -313,7 +314,7 @@ class MonitorNameBuilderTest {
 	void testBuildEnclosureName() {
 		// Initialize the mocks
 		when(telemetryManager.getHostConfiguration()).thenReturn(hostConfiguration);
-		when(hostConfiguration.getHostType()).thenReturn(DeviceKind.LINUX);
+		when(hostConfiguration.getEffectiveHostType()).thenReturn(DeviceKind.LINUX);
 
 		Map<String, String> localhostAttributes = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
 		localhostAttributes.put(LOCATION, LOCALHOST);
@@ -338,6 +339,33 @@ class MonitorNameBuilderTest {
 		enclosureAttributes.put(ENCLOSURE_TYPE, COMPUTER);
 		enclosure = Monitor.builder().attributes(enclosureAttributes).build();
 		assertEquals("Computer: PowerEdge 54dsf (2200 Dell)", buildEnclosureName(telemetryManager, enclosure));
+	}
+
+	@Test
+	void testBuildEnclosureNameWithoutHostType() {
+		// No declared type, nothing detected yet: the type of the host is not known
+		final Monitor hostMonitor = Monitor.builder()
+			.type(KnownMonitorType.HOST.getKey())
+			.isEndpoint(true)
+			.attributes(new HashMap<>(Map.of(LOCATION, "remote")))
+			.build();
+		final TelemetryManager remoteHost = TelemetryManager.builder()
+			.hostConfiguration(HostConfiguration.builder().hostname("remote-host").build())
+			.monitors(new HashMap<>(Map.of(KnownMonitorType.HOST.getKey(), Map.of("remote-host", hostMonitor))))
+			.build();
+
+		final Map<String, String> enclosureAttributes = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+		enclosureAttributes.put(DEVICE_ID, "1.1");
+		enclosureAttributes.put(ID_COUNT, "0");
+		enclosureAttributes.put(ENCLOSURE_TYPE, COMPUTER);
+		final Monitor enclosure = Monitor.builder().attributes(enclosureAttributes).build();
+
+		// Named as a host of type "other": no system name
+		assertEquals("Computer: 1.1", buildEnclosureName(remoteHost, enclosure));
+
+		// Once detected, the type names the computer
+		remoteHost.getHostConfiguration().setDetectedHostTypes(Set.of(DeviceKind.LINUX));
+		assertEquals("Computer: Linux Computer", buildEnclosureName(remoteHost, enclosure));
 	}
 
 	@Test

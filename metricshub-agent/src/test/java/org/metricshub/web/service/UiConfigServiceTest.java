@@ -24,6 +24,7 @@ package org.metricshub.web.service;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
@@ -35,6 +36,7 @@ import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -45,6 +47,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.metricshub.agent.config.AgentConfig;
 import org.metricshub.agent.context.AgentContext;
 import org.metricshub.configuration.YamlConfigurationProvider;
 import org.metricshub.engine.common.helpers.JsonHelper;
@@ -434,6 +437,49 @@ class UiConfigServiceTest {
 			"Renaming to an existing group name should throw ResponseStatusException"
 		);
 		assertEquals(409, ex.getStatusCode().value(), "HTTP status should be 409 Conflict");
+	}
+
+	// -------------------------------------------------------------------------
+	// getResourceDefaults
+	// -------------------------------------------------------------------------
+
+	@Test
+	void testGetResourceDefaultsHostTypeFromAgentAttributesOverriddenByGroup() throws IOException {
+		final AgentContext agentContext = Mockito.mock(AgentContext.class, Mockito.RETURNS_DEEP_STUBS);
+		when(agentContext.getConfigDirectory()).thenReturn(tempDir);
+		when(agentContext.getExtensionManager()).thenReturn(ExtensionManager.builder().build());
+		when(agentContext.getAgentConfig()).thenReturn(
+			AgentConfig.builder().attributes(new HashMap<>(Map.of("host.type", "Linux"))).build()
+		);
+		final AgentContextHolder agentContextHolder = mock(AgentContextHolder.class);
+		when(agentContextHolder.getAgentContext()).thenReturn(agentContext);
+		final UiConfigService defaultsService = new UiConfigService(
+			agentContextHolder,
+			mock(UiConnectorCompatibilityService.class),
+			new ConnectorStore()
+		);
+		Files.writeString(tempDir.resolve("metricshub-ui.yaml"), """
+			resourceGroups:
+			  windows-group:
+			    attributes:
+			      host.type: win
+			  other-group:
+			    attributes:
+			      site: paris
+			  unknown-group:
+			    attributes:
+			      host.type: toaster
+			""");
+
+		assertEquals("linux", defaultsService.getResourceDefaults(null).getHostType());
+		assertEquals("windows", defaultsService.getResourceDefaults("windows-group").getHostType());
+		assertEquals("linux", defaultsService.getResourceDefaults("other-group").getHostType());
+		assertNull(defaultsService.getResourceDefaults("unknown-group").getHostType());
+	}
+
+	@Test
+	void testGetResourceDefaultsNoHostType() {
+		assertNull(service.getResourceDefaults(null).getHostType());
 	}
 
 	// -------------------------------------------------------------------------
