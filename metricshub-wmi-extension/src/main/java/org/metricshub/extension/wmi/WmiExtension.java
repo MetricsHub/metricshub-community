@@ -123,6 +123,20 @@ public class WmiExtension implements IProtocolExtension {
 	}
 
 	@Override
+	public Optional<Long> getHostTime(final TelemetryManager telemetryManager) {
+		final WmiConfiguration wmiConfiguration = (WmiConfiguration) telemetryManager.getHostConfiguration()
+			.getConfigurations()
+			.get(WmiConfiguration.class);
+		return wmiConfiguration == null
+			? Optional.empty()
+			: wmiRequestExecutor.readHostTime(
+				telemetryManager.getHostname(List.of(WmiConfiguration.class)),
+				wmiConfiguration,
+				telemetryManager.getRequestStats()
+			);
+	}
+
+	@Override
 	public Optional<Boolean> checkProtocol(TelemetryManager telemetryManager) {
 		// Create and set the WMI result to null
 		List<List<String>> wmiResult = null;

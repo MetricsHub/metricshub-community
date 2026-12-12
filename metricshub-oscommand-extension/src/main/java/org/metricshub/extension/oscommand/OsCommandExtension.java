@@ -107,6 +107,16 @@ public class OsCommandExtension implements IProtocolExtension, IFileTransportExt
 	public static final String SSH_TEST_COMMAND = "echo test";
 
 	/**
+	 * Prints the current time of a Unix host, in seconds since the epoch
+	 */
+	static final String UNIX_TIME_COMMAND = "date -u +%s";
+
+	/**
+	 * Prints the current time of a Windows host, in seconds since the epoch, whether OpenSSH runs cmd.exe or PowerShell
+	 */
+	static final String WINDOWS_TIME_COMMAND = "powershell -NoProfile -Command [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()";
+
+	/**
 	 * Identifier reported for the SSH protocol health check, and {@code operation_type} of the requests sent over SSH
 	 * (remote commands, SSH health check, SFTP file operations)
 	 */
@@ -187,6 +197,61 @@ public class OsCommandExtension implements IProtocolExtension, IFileTransportExt
 		}
 
 		return Optional.of(UP.equals(sshResult));
+	}
+
+	/**
+	 * Reads the time of the host with an SSH command. None on localhost, whose commands the collector runs itself.
+	 */
+	@Override
+	public Optional<Long> getHostTime(final TelemetryManager telemetryManager) {
+		final SshConfiguration sshConfiguration = (SshConfiguration) telemetryManager.getHostConfiguration()
+			.getConfigurations()
+			.get(SshConfiguration.class);
+		if (sshConfiguration == null || telemetryManager.getHostProperties().isLocalhost()) {
+			return Optional.empty();
+		}
+		return readHostTime(
+			telemetryManager.getHostname(List.of(SshConfiguration.class)),
+			sshConfiguration,
+			telemetryManager.getHostConfiguration().getHostType(),
+			telemetryManager.getRequestStats()
+		);
+	}
+
+	/**
+	 * Reads the time of a host with an SSH command.
+	 *
+	 * @param hostname         The host
+	 * @param sshConfiguration Its SSH configuration
+	 * @param hostType         Its type: a Windows host runs PowerShell
+	 * @param requestStats     The request statistics of the host, where the command is recorded, null for a tool
+	 * @return the time of the host in seconds since the epoch, empty when the command fails
+	 */
+	private Optional<Long> readHostTime(
+		final String hostname,
+		final SshConfiguration sshConfiguration,
+		final DeviceKind hostType,
+		final RequestStats requestStats
+	) {
+		try {
+			final String output = OsCommandService.recordSshCommand(
+				requestStats,
+				() -> osCommandService.runSshCommand(
+					DeviceKind.WINDOWS == hostType ? WINDOWS_TIME_COMMAND : UNIX_TIME_COMMAND,
+					hostname,
+					sshConfiguration,
+					resolveTimeout(sshConfiguration),
+					null,
+					null,
+					hostType
+				)
+			);
+			return Optional.of(Long.parseLong(output.trim()));
+		} catch (Exception e) {
+			OsCommandService.restoreInterrupt(e);
+			log.debug("Hostname {} - Unable to read the time of the host through SSH: {}", hostname, e.getMessage());
+			return Optional.empty();
+		}
 	}
 
 	/**
@@ -519,8 +584,17 @@ public class OsCommandExtension implements IProtocolExtension, IFileTransportExt
 		try {
 			return ThreadHelper.execute(() -> {
 				// A tool does not know the type of the host: its path tells it
-				try (FileTransport transport = openSftp(hostname, sshConfiguration, FileTools.hostTypeOf(arguments))) {
-					return FileTools.execute(toolName, transport, arguments, hostname);
+				final DeviceKind hostType = FileTools.hostTypeOf(arguments);
+				try (FileTransport transport = openSftp(hostname, sshConfiguration, hostType)) {
+					return FileTools.execute(
+						toolName,
+						transport,
+						arguments,
+						() -> readHostTime(hostname, sshConfiguration, hostType, null).orElseGet(
+							() -> System.currentTimeMillis() / 1000
+						),
+						hostname
+					);
 				}
 			}, timeout);
 		} catch (TimeoutException e) {

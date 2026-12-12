@@ -21,6 +21,7 @@ package org.metricshub.engine.configuration;
  * ╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱
  */
 
+import static org.metricshub.engine.common.helpers.MetricsHubConstants.DEFAULT_CLOCK_OFFSET_PERIOD;
 import static org.metricshub.engine.common.helpers.MetricsHubConstants.DEFAULT_JOB_TIMEOUT;
 
 import java.util.HashMap;
@@ -61,6 +62,10 @@ public class HostConfiguration {
 
 	@Default
 	private long strategyTimeout = DEFAULT_JOB_TIMEOUT;
+
+	// Period of the measurement of the clock offset of the host, in seconds; 0 disables it
+	@Default
+	private long clockOffsetPeriod = DEFAULT_CLOCK_OFFSET_PERIOD;
 
 	private Set<String> connectors;
 	private boolean sequential;

@@ -39,7 +39,7 @@ class FileToolsTest {
 	}
 
 	private Object run(final String tool, final ObjectNode arguments) throws IOException {
-		return FileTools.execute(tool, transport, arguments, "localhost");
+		return FileTools.execute(tool, transport, arguments, () -> System.currentTimeMillis() / 1000, "localhost");
 	}
 
 	@Test
@@ -72,7 +72,7 @@ class FileToolsTest {
 		);
 		assertEquals(
 			new ToolText("line\n"),
-			FileTools.execute(FileTools.READ_FILE, windows, arguments("C:/logs/app.log"), "host")
+			FileTools.execute(FileTools.READ_FILE, windows, arguments("C:/logs/app.log"), () -> 0, "host")
 		);
 	}
 
@@ -138,7 +138,7 @@ class FileToolsTest {
 		final String pattern = directory + File.separator + "*.log";
 
 		final ToolTable table = (ToolTable) run(FileTools.LIST_FILES, arguments(pattern));
-		assertEquals(FileTools.LIST_FILES_COLUMNS, table.columns());
+		assertEquals(FileTools.LIST_FILES_TOOL_COLUMNS, table.columns());
 		assertEquals(
 			List.of(directory.resolve("a.log").toString(), directory.resolve("b.log").toString()),
 			table.rows().stream().map(row -> row.get(0)).toList()
@@ -153,6 +153,33 @@ class FileToolsTest {
 			arguments(pattern).put("recursive", true).put("maxDepth", 2).put("modifiedSince", "1d")
 		);
 		assertEquals(3, recursive.rows().size());
+	}
+
+	@Test
+	void testListFilesOnTheClockOfTheHost() throws IOException {
+		final Path file = directory.resolve("app.log");
+		Files.writeString(file, "1");
+		final long lastModified = Files.getLastModifiedTime(file).toInstant().getEpochSecond();
+		final String pattern = directory + File.separator + "*.log";
+
+		// A host whose clock reads 2 days after the modification: the file is 2 days old, not modified within 1 day
+		final long hostTime = lastModified + 2 * 86400;
+		final ToolTable table = (ToolTable) FileTools.execute(
+			FileTools.LIST_FILES,
+			transport,
+			arguments(pattern),
+			() -> hostTime,
+			"host"
+		);
+		assertEquals(String.valueOf(2 * 86400), table.rows().get(0).get(FileTools.LIST_FILES_TOOL_COLUMNS.indexOf("age")));
+		final ToolTable recent = (ToolTable) FileTools.execute(
+			FileTools.LIST_FILES,
+			transport,
+			arguments(pattern).put("modifiedSince", "1d"),
+			() -> hostTime,
+			"host"
+		);
+		assertTrue(recent.rows().isEmpty());
 	}
 
 	@Test

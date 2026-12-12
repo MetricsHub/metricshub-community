@@ -40,6 +40,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.TreeMap;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 import java.util.stream.LongStream;
 import lombok.AllArgsConstructor;
@@ -125,6 +126,19 @@ public class MetricsHubExtensionForJawk extends AbstractExtension {
 	@Override
 	public String getExtensionName() {
 		return "MetricsHub";
+	}
+
+	/**
+	 * The current time of the host: <code>systime()</code> on the clock of the host, with its clock offset (none until
+	 * measured). It is the time to compare with the dates that the host writes, in its logs for example.
+	 *
+	 * @return the time of the host, in seconds since the epoch
+	 */
+	@JawkFunction("hostTime")
+	public Long hostTime() {
+		return TimeUnit.MILLISECONDS.toSeconds(
+			sourceProcessor.getTelemetryManager().getHostProperties().toHostTime(System.currentTimeMillis())
+		);
 	}
 
 	/**
