@@ -16,6 +16,18 @@ class FilterResultHelperTest {
 	private static final List<String> LINE_RAW_DATA = List.of(LINE1, LINE2, LINE3);
 
 	@Test
+	void testFilterLinesJavaRegexCaseInsensitive() {
+		// Java syntax: | alternates and ( ) group, \| is a literal |
+		assertEquals(List.of(LINE1, LINE3), FilterResultHelper.filterLines(LINE_RAW_DATA, null, null, null, "^(foo|baz);"));
+		assertEquals(List.of(LINE2), FilterResultHelper.filterLines(LINE_RAW_DATA, null, null, "^(?:foo|baz)", null));
+		assertEquals(List.of(), FilterResultHelper.filterLines(LINE_RAW_DATA, null, null, null, "FOO\\|BAR"));
+		assertEquals(List.of("a|b"), FilterResultHelper.filterLines(List.of("a|b", "a"), null, null, null, "a\\|b"));
+
+		// (?-i) makes it case-sensitive again
+		assertEquals(List.of(), FilterResultHelper.filterLines(LINE_RAW_DATA, null, null, null, "(?-i)^foo"));
+	}
+
+	@Test
 	void testFilterLines() {
 		assertThrows(IllegalArgumentException.class, () -> FilterResultHelper.filterLines(null, 1, 1, "^BAR", "^FOO"));
 

@@ -31,7 +31,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.metricshub.engine.connector.model.identity.criterion.WmiCriterion;
 import org.metricshub.engine.strategy.detection.CriterionTestResult;
 import org.metricshub.engine.strategy.source.SourceResult;
-import org.metricshub.engine.strategy.utils.PslUtils;
 import org.metricshub.engine.telemetry.RequestStats;
 import org.metricshub.extension.win.IWinConfiguration;
 import org.metricshub.extension.win.IWinRequestExecutor;
@@ -122,7 +121,7 @@ public class WmiDetectionService {
 
 		// Search for the expected result
 		final Matcher matcher = Pattern.compile(
-			PslUtils.psl2JavaRegex(wmiCriterion.getExpectedResult()),
+			wmiCriterion.getExpectedResult(),
 			Pattern.CASE_INSENSITIVE | Pattern.MULTILINE
 		).matcher(actualResult);
 

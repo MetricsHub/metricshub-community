@@ -331,17 +331,16 @@ public class MacrosUpdater {
 	private static final Pattern DOT_SEGMENT = Pattern.compile("(?<=^|%2F|%5C)\\.+(?=%2F|%5C|$)");
 
 	/**
-	 * Escapes a value for a regular expression as the connectors write them, in the PSL syntax converted by
-	 * {@code PslUtils.psl2JavaRegex} (keepOnlyMatchingLines, keep, exclude...): a backslash before
-	 * {@code ^ $ . * + ? [ ] \}, while {@code ( ) | { }} are literal in PSL already.
+	 * Escapes a value for a Java regular expression (keepOnlyMatchingLines, keep, exclude, expectedResult...):
+	 * a backslash before {@code \ ^ $ . | ? * + ( ) [ ] { }}.
 	 *
 	 * @param value the input string that may contain special regex characters
-	 * @return a PSL regular expression matching the value literally
+	 * @return a regular expression matching the value literally
 	 */
 	static String escapeRegexSpecialCharacters(final String value) {
 		final StringBuilder escaped = new StringBuilder(value.length());
 		for (final char c : value.toCharArray()) {
-			if ("^$.*+?[]\\".indexOf(c) >= 0) {
+			if ("\\^$.|?*+()[]{}".indexOf(c) >= 0) {
 				escaped.append('\\');
 			}
 			escaped.append(c);

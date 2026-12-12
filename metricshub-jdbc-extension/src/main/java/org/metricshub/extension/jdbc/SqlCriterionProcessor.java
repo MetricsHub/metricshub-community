@@ -28,7 +28,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.metricshub.engine.connector.model.identity.criterion.SqlCriterion;
 import org.metricshub.engine.strategy.detection.CriterionTestResult;
 import org.metricshub.engine.strategy.source.SourceResult;
-import org.metricshub.engine.strategy.utils.PslUtils;
 import org.metricshub.engine.telemetry.TelemetryManager;
 import org.metricshub.extension.jdbc.driver.JdbcDriverSelection;
 
@@ -187,8 +186,7 @@ public class SqlCriterionProcessor {
 				success = true;
 			}
 		} else {
-			// We convert the PSL regex from the expected result into a Java regex to be able to compile and test it
-			final Pattern pattern = Pattern.compile(PslUtils.psl2JavaRegex(expectedResult), Pattern.CASE_INSENSITIVE);
+			final Pattern pattern = Pattern.compile(expectedResult, Pattern.CASE_INSENSITIVE);
 			if (result != null && pattern.matcher(result).find()) {
 				message = String.format(SQL_TEST_SUCCESS, hostname, result);
 				success = true;

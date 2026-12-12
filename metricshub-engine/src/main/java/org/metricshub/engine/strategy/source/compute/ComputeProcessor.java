@@ -762,10 +762,10 @@ public class ComputeProcessor implements IComputeProcessor {
 				valueSet.addAll(abstractMatchingLinesValueList);
 			}
 
-			final String pslRegexp = abstractMatchingLines.getRegExp();
+			final String regex = abstractMatchingLines.getRegExp();
 
-			final Predicate<String> pslPredicate = pslRegexp != null && !pslRegexp.isEmpty()
-				? getPredicate(pslRegexp, abstractMatchingLines)
+			final Predicate<String> regexPredicate = regex != null && !regex.isEmpty()
+				? getPredicate(regex, abstractMatchingLines)
 				: null;
 
 			final Predicate<String> valuePredicate = valueSet != null && !valueSet.isEmpty()
@@ -777,7 +777,7 @@ public class ComputeProcessor implements IComputeProcessor {
 				.stream()
 				.filter(
 					line -> columnIndex < line.size() &&
-						(pslPredicate == null || pslPredicate.test(line.get(columnIndex))) &&
+						(regexPredicate == null || regexPredicate.test(line.get(columnIndex))) &&
 						(valuePredicate == null || valuePredicate.test(line.get(columnIndex)))
 				)
 				.collect(Collectors.toList());
@@ -801,7 +801,7 @@ public class ComputeProcessor implements IComputeProcessor {
 	}
 
 	/**
-	 * @param pslRegexp				The PSL regular expression used to filter the lines in the {@link SourceResult}.
+	 * @param regex					The regular expression used to filter the lines in the {@link SourceResult}.
 	 * @param abstractMatchingLines	The {@link AbstractMatchingLines}
 	 *                              describing the rules
 	 *                              regarding which lines should be kept or removed in/from the {@link SourceResult}.
@@ -811,8 +811,8 @@ public class ComputeProcessor implements IComputeProcessor {
 	 * 								and the concrete type of the given {@link AbstractMatchingLines},
 	 * 								that can be used to filter the lines in the {@link SourceResult}.
 	 */
-	private Predicate<String> getPredicate(final String pslRegexp, final AbstractMatchingLines abstractMatchingLines) {
-		Pattern pattern = Pattern.compile(PslUtils.psl2JavaRegex(pslRegexp), Pattern.CASE_INSENSITIVE);
+	private Predicate<String> getPredicate(final String regex, final AbstractMatchingLines abstractMatchingLines) {
+		final Pattern pattern = Pattern.compile(regex, Pattern.CASE_INSENSITIVE);
 
 		return abstractMatchingLines instanceof KeepOnlyMatchingLines
 			? value -> pattern.matcher(value).find()

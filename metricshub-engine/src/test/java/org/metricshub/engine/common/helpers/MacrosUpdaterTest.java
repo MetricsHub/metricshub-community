@@ -8,7 +8,6 @@ import static org.metricshub.engine.common.helpers.MetricsHubConstants.EMPTY;
 import java.util.List;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
-import org.metricshub.engine.strategy.utils.PslUtils;
 
 /**
  * Unit tests for the {@link MacrosUpdater} utility class.
@@ -215,16 +214,13 @@ class MacrosUpdaterTest {
 	 */
 	@Test
 	void testEscapeRegexSpecialCharacters() {
-		// PSL syntax: ( ) | { } are literal already
 		assertEquals("\\^\\$\\.\\*\\+\\?\\[\\]\\\\", MacrosUpdater.escapeRegexSpecialCharacters("^$.*+?[]\\"));
-		assertEquals("(a\\*b\\+c)|{d}/", MacrosUpdater.escapeRegexSpecialCharacters("(a*b+c)|{d}/"));
+		assertEquals("\\(a\\*b\\+c\\)\\|\\{d\\}/", MacrosUpdater.escapeRegexSpecialCharacters("(a*b+c)|{d}/"));
 		assertEquals("", MacrosUpdater.escapeRegexSpecialCharacters(""));
 
-		// Once converted by PslUtils, the escaped value matches itself and only itself
+		// The escaped value matches itself and only itself
 		for (final String value : List.of("abc(def)[ghi].", "a|b", "x{2}", "[", "\\Q.*\\E", "^$", "a\\<b")) {
-			final Pattern pattern = Pattern.compile(
-				PslUtils.psl2JavaRegex(MacrosUpdater.escapeRegexSpecialCharacters(value))
-			);
+			final Pattern pattern = Pattern.compile(MacrosUpdater.escapeRegexSpecialCharacters(value));
 			assertTrue(pattern.matcher(value).matches(), value);
 			assertFalse(pattern.matcher(value + "x").matches(), value);
 		}
@@ -315,7 +311,7 @@ class MacrosUpdaterTest {
 		final String expectedXml = "auth@token#123$%^&amp;*()_+|~`"; // XML escape
 		final String expectedSql = "auth@token#123$%^&*()_+|~`"; // SQL escape (no change needed)
 		final String expectedUrl = "auth%40token%23123%24%25%5E%26*%28%29_%2B%7C%7E%60"; // URL-encoded
-		final String expectedRegex = "auth@token#123\\$%\\^&\\*()_\\+|~`"; // PSL regex escape
+		final String expectedRegex = "auth@token#123\\$%\\^&\\*\\(\\)_\\+\\|~`"; // Regex escape
 		final String expectedWindowsCmd = "auth@token#123$^%^^^&*^(^)_+^|~`"; // Windows CMD escape
 		final String expectedPowershell = authToken; // No single quote to double
 		final String expectedBash = "echo '" + authToken + "'"; // Bash escape: a whole single-quoted argument
@@ -515,7 +511,7 @@ class MacrosUpdaterTest {
 		// Base64 encoding of "p@55w0rd!#^&*()_+|~`"
 		final String encodedPasswordCommon = "cEA1NXcwcmQhI14mKigpXyt8fmA=";
 		final String encodedPasswordUrl = "cEA1NXcwcmQhI14mKigpXyt8fmA%3D"; // Base64 encoding for URL context remains the same
-		final String encodedPasswordRegex = "cEA1NXcwcmQhI14mKigpXyt8fmA="; // No PSL regex special character
+		final String encodedPasswordRegex = "cEA1NXcwcmQhI14mKigpXyt8fmA="; // No regex special character
 
 		// Test JSON escape
 		{
