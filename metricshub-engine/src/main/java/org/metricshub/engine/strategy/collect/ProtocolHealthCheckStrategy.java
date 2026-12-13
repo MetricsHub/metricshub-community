@@ -77,9 +77,20 @@ public class ProtocolHealthCheckStrategy extends AbstractStrategy {
 
 	/**
 	 * The protocols that read the clock offset, by preference: the clock of the operating system before the one of a
-	 * management controller (HTTP is often a BMC's REST API). The others come last.
+	 * management controller (HTTP is often a BMC's REST API), then the clock of a database server or a JVM.
 	 */
-	static final List<String> CLOCK_PROTOCOLS = List.of("ssh", "winrm", "wmi", "wbem", "snmp", "snmpv3", "http", "ipmi");
+	static final List<String> CLOCK_PROTOCOLS = List.of(
+		"ssh",
+		"winrm",
+		"wmi",
+		"wbem",
+		"snmp",
+		"snmpv3",
+		"http",
+		"ipmi",
+		"jdbc",
+		"jmx"
+	);
 
 	/**
 	 * Constructs a new {@code HealthCheckStrategy} using the provided telemetry
