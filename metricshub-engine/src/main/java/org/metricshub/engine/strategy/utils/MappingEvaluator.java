@@ -62,6 +62,7 @@ import org.metricshub.engine.connector.model.Connector;
 import org.metricshub.engine.connector.model.common.ContentType;
 import org.metricshub.engine.connector.model.monitor.task.Mapping;
 import org.metricshub.engine.strategy.source.SourceResult;
+import org.metricshub.engine.telemetry.HostProperties;
 import org.metricshub.engine.telemetry.Monitor;
 import org.metricshub.engine.telemetry.TelemetryManager;
 
@@ -188,6 +189,10 @@ public class MappingEvaluator {
 	private final boolean awk;
 	private final Map<String, Object> injected = new HashMap<>();
 	private final MappingExtensionForJawk extension;
+	/**
+	 * The host, for hostTime(): bound while the prepare script and the values run
+	 */
+	private final HostProperties host;
 	private final Set<String> warned = new HashSet<>();
 	private AVM avm;
 	private boolean failedPrepare;
@@ -216,6 +221,7 @@ public class MappingEvaluator {
 		final Map<String, Object> namedSources
 	) {
 		this.jobInfo = jobInfo;
+		this.host = telemetryManager.getHostProperties();
 		this.extension = new MappingExtensionForJawk(telemetryManager, jobInfo.getHostname(), collectTime);
 
 		final Compiled compiled = mapping.getCompiled();
@@ -309,7 +315,10 @@ public class MappingEvaluator {
 		runtime.setStrictNumbers(false);
 		// The AVM has no sink: what the script prints goes nowhere
 		try {
-			runtime.execute(program, input);
+			ScopedValue.where(UtilityExtensionForJawk.HOST, host).call(() -> {
+				runtime.execute(program, input);
+				return null;
+			});
 		} catch (ExitException e) {
 			// Jawk throws for exit and exit 0 too, which end a script normally
 			if (e.getCode() != 0) {
@@ -428,7 +437,9 @@ public class MappingEvaluator {
 			case EVAL:
 				extension.prepare(section == Section.METRICS ? monitor : null, key);
 				try {
-					text = MappingExpression.toText(avm.eval(expression.getExpression()));
+					text = MappingExpression.toText(
+						ScopedValue.where(UtilityExtensionForJawk.HOST, host).call(() -> avm.eval(expression.getExpression()))
+					);
 				} catch (Exception e) {
 					logFailure(section, key, e);
 					return null;
