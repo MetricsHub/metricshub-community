@@ -51,6 +51,8 @@ public class UpdateResourceGroupRequestDto implements UiResourceGroupConfigField
 
 	private String jobTimeout;
 
+	private String clockOffsetPeriod;
+
 	private String stateSetCompression;
 
 	private Boolean sequential;
