@@ -30,12 +30,14 @@ import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.function.UnaryOperator;
+import java.util.regex.Pattern;
 import lombok.extern.slf4j.Slf4j;
 import org.metricshub.engine.common.exception.InvalidConfigurationException;
 import org.metricshub.engine.common.helpers.KnownMonitorType;
@@ -115,9 +117,10 @@ public class JdbcExtension implements IProtocolExtension {
 	}
 
 	/**
-	 * Opens a TCP connection to the database port, without logging in. Empty when no port is configured (a URL-only
-	 * configuration) and for MySQL and MariaDB, whose server counts a bare connection toward
-	 * {@code max_connect_errors} and then blocks the host: {@link #checkProtocol} reports their connectivity.
+	 * Opens a TCP connection to the database port, without logging in. Empty when the URL does not connect to the
+	 * configured hostname and port (a URL-only configuration, a URL to another host or port), and for MySQL and
+	 * MariaDB, whose server counts a bare connection toward {@code max_connect_errors} and then blocks the host:
+	 * {@link #checkProtocol} reports their connectivity.
 	 *
 	 * @param telemetryManager The telemetry manager of the host.
 	 * @return Whether the database port accepts a connection, or empty when there is no probe.
@@ -129,9 +132,7 @@ public class JdbcExtension implements IProtocolExtension {
 		if (!hasConnectivityProbe(jdbcConfiguration) || Thread.currentThread().isInterrupted()) {
 			return Optional.empty();
 		}
-		final String hostname = jdbcConfiguration.getHostname() != null
-			? jdbcConfiguration.getHostname()
-			: telemetryManager.getHostname();
+		final String hostname = jdbcConfiguration.getHostname();
 		final int port = jdbcConfiguration.getPort();
 		final int timeoutMillis = (int) Math.min(
 			Integer.MAX_VALUE,
@@ -217,22 +218,40 @@ public class JdbcExtension implements IProtocolExtension {
 	}
 
 	/**
-	 * Whether {@link #checkConnectivity} probes this configuration: it has a valid port (the port of a configuration with
-	 * a URL is not validated), and it is neither MySQL nor MariaDB (by type or by URL).
+	 * Whether {@link #checkConnectivity} probes this configuration:
+	 * <ul>
+	 * <li>its URL connects to its hostname and port, as a generated URL always does: the port of a configuration
+	 * with a URL is not validated and may not be the one the URL uses;</li>
+	 * <li>it is neither MySQL nor MariaDB, by type or by a URL scheme that names them
+	 * ({@code jdbc:mysql+srv:}, {@code jdbc:aws-wrapper:mysql:}...).</li>
+	 * </ul>
 	 *
 	 * @param jdbcConfiguration The JDBC configuration, may be {@code null}.
 	 * @return {@code true} when the database port is probed.
 	 */
 	static boolean hasConnectivityProbe(final JdbcConfiguration jdbcConfiguration) {
-		final Integer port = jdbcConfiguration == null ? null : jdbcConfiguration.getPort();
-		if (port == null || port < 1 || port > 65535) {
+		if (
+			jdbcConfiguration == null ||
+				jdbcConfiguration.getHostname() == null ||
+				jdbcConfiguration.getPort() == null ||
+				jdbcConfiguration.getPort() < 1 ||
+				jdbcConfiguration.getPort() > 65535 ||
+				jdbcConfiguration.getUrl() == null
+		) {
 			return false;
 		}
-		final String type = jdbcConfiguration.getType() == null ? "" : jdbcConfiguration.getType().toLowerCase();
-		final char[] url = jdbcConfiguration.getUrl();
-		final String jdbcUrl = url == null ? "" : String.valueOf(url).toLowerCase();
-		return (!MYSQL_TYPES.contains(type) &&
-			MYSQL_TYPES.stream().noneMatch(mysqlType -> jdbcUrl.startsWith("jdbc:" + mysqlType + ":")));
+		final String jdbcUrl = String.valueOf(jdbcConfiguration.getUrl()).toLowerCase(Locale.ROOT);
+		final String hostAndPort = (jdbcConfiguration.getHostname() + ":" + jdbcConfiguration.getPort()).toLowerCase(
+			Locale.ROOT
+		);
+		// The host and port, not inside a longer host name or port number
+		final boolean urlUsesHostAndPort = Pattern.compile("(?<![\\w.-])" + Pattern.quote(hostAndPort) + "(?!\\d)")
+			.matcher(jdbcUrl)
+			.find();
+		final String type = jdbcConfiguration.getType() == null ? "" : jdbcConfiguration.getType().toLowerCase(Locale.ROOT);
+		final int schemeEnd = jdbcUrl.indexOf("//");
+		final String scheme = schemeEnd < 0 ? jdbcUrl : jdbcUrl.substring(0, schemeEnd);
+		return urlUsesHostAndPort && !MYSQL_TYPES.contains(type) && MYSQL_TYPES.stream().noneMatch(scheme::contains);
 	}
 
 	@Override

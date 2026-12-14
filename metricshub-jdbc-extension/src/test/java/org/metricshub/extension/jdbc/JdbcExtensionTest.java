@@ -165,11 +165,14 @@ class JdbcExtensionTest {
 			assertEquals(Optional.of(false), jdbcExtension.checkProtocol(telemetryManager));
 
 			// An unknown host is no verdict on the credentials
-			configuration.setUrl("jdbc:h2:tcp://unknown-host.invalid/mem:checks".toCharArray());
+			configuration.setHostname("unknown-host.invalid");
+			configuration.setUrl(("jdbc:h2:tcp://unknown-host.invalid:" + port + "/mem:checks").toCharArray());
 			assertEquals(Optional.empty(), jdbcExtension.checkProtocol(telemetryManager));
 		} finally {
 			server.stop();
 		}
+		jdbcConfiguration().setHostname("localhost");
+		jdbcConfiguration().setUrl(("jdbc:h2:tcp://localhost:" + port + "/mem:checks").toCharArray());
 
 		// The port is closed
 		assertEquals(Optional.of(false), jdbcExtension.checkConnectivity(telemetryManager));
@@ -196,14 +199,22 @@ class JdbcExtensionTest {
 	void testMysqlAndMariadbHaveNoConnectivityProbe() {
 		initSql("jdbc:mysql://localhost:3306/db");
 		final JdbcConfiguration configuration = jdbcConfiguration();
+		configuration.setHostname("localhost");
 		configuration.setPort(3306);
 		assertEquals(Optional.empty(), jdbcExtension.checkConnectivity(telemetryManager));
 		assertEquals(Map.of(), telemetryManager.getRequestStats().snapshot());
 
 		assertFalse(JdbcExtension.hasConnectivityProbe(configuration));
-		configuration.setUrl("JDBC:MariaDB://localhost:3306/db".toCharArray());
-		assertFalse(JdbcExtension.hasConnectivityProbe(configuration));
-		configuration.setUrl("jdbc:postgresql://localhost:5432/db".toCharArray());
+		for (final String url : List.of(
+			"JDBC:MariaDB://localhost:3306/db",
+			"jdbc:mysql+srv://localhost:3306/db",
+			"jdbc:aws-wrapper:mysql://localhost:3306/db",
+			"jdbc:mysql:loadbalance://localhost:3306,other:3306/db"
+		)) {
+			configuration.setUrl(url.toCharArray());
+			assertFalse(JdbcExtension.hasConnectivityProbe(configuration), url);
+		}
+		configuration.setUrl("jdbc:postgresql://localhost:3306/db".toCharArray());
 		assertTrue(JdbcExtension.hasConnectivityProbe(configuration));
 		configuration.setType("MySQL");
 		assertFalse(JdbcExtension.hasConnectivityProbe(configuration));
@@ -211,15 +222,70 @@ class JdbcExtensionTest {
 		assertFalse(JdbcExtension.hasConnectivityProbe(configuration));
 		configuration.setType("postgresql");
 		assertTrue(JdbcExtension.hasConnectivityProbe(configuration));
+		assertFalse(JdbcExtension.hasConnectivityProbe(null));
+	}
+
+	@Test
+	void testNoConnectivityProbeWhenTheUrlUsesAnotherEndpoint() {
+		initSql("jdbc:postgresql://db.example.com:5432/postgres");
+		final JdbcConfiguration configuration = jdbcConfiguration();
+		configuration.setHostname("db.example.com");
+		configuration.setPort(5432);
+		assertTrue(JdbcExtension.hasConnectivityProbe(configuration));
+		configuration.setHostname("DB.example.com");
+		assertTrue(JdbcExtension.hasConnectivityProbe(configuration));
+		configuration.setUrl("jdbc:oracle:thin:@db.example.com:5432:ORCL".toCharArray());
+		assertTrue(JdbcExtension.hasConnectivityProbe(configuration));
+
+		// Another port, another host, a longer host name or port number, no URL
+		for (final String url : List.of(
+			"jdbc:postgresql://db.example.com:5433/postgres",
+			"jdbc:postgresql://vip.example.com:5432/postgres",
+			"jdbc:postgresql://mydb.example.com:5432/postgres",
+			"jdbc:postgresql://db.example.com:54320/postgres"
+		)) {
+			configuration.setUrl(url.toCharArray());
+			assertFalse(JdbcExtension.hasConnectivityProbe(configuration), url);
+		}
+		configuration.setUrl(null);
+		assertFalse(JdbcExtension.hasConnectivityProbe(configuration));
+
 		// The port of a configuration with a URL is not validated
+		configuration.setUrl("jdbc:postgresql://db.example.com:0/postgres".toCharArray());
 		configuration.setPort(0);
 		assertFalse(JdbcExtension.hasConnectivityProbe(configuration));
+		configuration.setUrl("jdbc:postgresql://db.example.com:65536/postgres".toCharArray());
 		configuration.setPort(65536);
 		assertFalse(JdbcExtension.hasConnectivityProbe(configuration));
 		// A URL-only configuration has no port to probe
 		configuration.setPort(null);
 		assertFalse(JdbcExtension.hasConnectivityProbe(configuration));
-		assertFalse(JdbcExtension.hasConnectivityProbe(null));
+	}
+
+	@Test
+	void testConnectivityOnAnInterruptedThreadSendsAndCountsNothing() throws Exception {
+		try (ServerSocket listener = new ServerSocket(0)) {
+			initSql("jdbc:h2:tcp://localhost:" + listener.getLocalPort() + "/mem:interrupted");
+			final JdbcConfiguration configuration = jdbcConfiguration();
+			configuration.setHostname("localhost");
+			configuration.setPort(listener.getLocalPort());
+			assertEquals(Optional.of(true), jdbcExtension.checkConnectivity(telemetryManager));
+
+			Thread.currentThread().interrupt();
+			try {
+				assertEquals(Optional.empty(), jdbcExtension.checkConnectivity(telemetryManager));
+				assertTrue(Thread.currentThread().isInterrupted());
+			} finally {
+				Thread.interrupted();
+			}
+		}
+		assertEquals(
+			Map.of(
+				SqlRequestExecutor.OPERATION_TYPE,
+				Map.of(RequestOutcome.COMPLETED, 1L, RequestOutcome.TIMEOUT, 0L, RequestOutcome.FAILED, 0L)
+			),
+			telemetryManager.getRequestStats().snapshot()
+		);
 	}
 
 	/**
