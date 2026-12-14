@@ -56,7 +56,7 @@ import { scrollbarThumbSx } from "../split-screen/SplitScreen";
  * @param {string | null} [props.defaultResourceGroup]
  * @param {object} [props.initialState]
  * @param {{ groups: Record<string, string[]>; standalone: string[] }} [props.existingHostIdScopes]
- * @param {Record<string, 0 | 1 | null>} [props.protocolHealth] live host.up per protocol (single-host edit)
+ * @param {Record<string, import("../../utils/host-protocol-health").ProtocolStatus>} [props.protocolHealth] live protocol statuses (single-host edit)
  * @param {boolean} [props.busy]
  * @param {string} [props.sessionPathname]
  * @param {(dirty: boolean) => void} [props.onUnsavedChangesChange]

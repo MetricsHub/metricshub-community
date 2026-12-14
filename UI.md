@@ -69,7 +69,7 @@ This is the page your example URL opens. It is a **single scrollable page** with
 | `resource-config-fields.js` / `resource-config-utils.js` | Field metadata + mapping for the resource-level Advanced options (defaults, host-node ↔ form conversion, payload building). |
 | `hosts-filter-utils.js` | Search/sort predicates for the browse views (group and host matching, sort orders). |
 | `host-drag.js` | Drag-and-drop payload helpers for moving hosts between resource groups. Currently only the drag *source* is wired (see CODE_REVIEW.md §6.6). |
-| `hooks/use-hosts-protocol-health.js` + `utils/host-protocol-health.js` | Polls the backend for per-host protocol health (`host.up` style metrics) and exposes it to the browse views/edit panel as chip statuses. |
+| `hooks/use-hosts-protocol-health.js` + `utils/host-protocol-health.js` | Polls the backend for per-host protocol health: reads the connectivity and authentication series of `metricshub.host.up` and reduces them to one status per protocol (answers, configured access refused, does not answer, unknown), shown as chip statuses in the browse views and edit panel. |
 | `utils/password-encrypt.js` | Client-side orchestration of password encryption: finds password-type fields per protocol via `PROTOCOL_FIELDS` and calls the backend encrypt endpoint on save. |
 | `utils/alphabetic-sort.js` | Locale-aware comparison (`compareLocale`) and connector-summary sorting used everywhere lists are sorted. |
 | `utils/host-name-overrides.js` | Positional (non-deduplicating) helpers for the multi-host protocol hostname override: split/align slots to the `host.name` entries, blank-fill the payload array (`buildProtocolHostnamePayload`), and realign overrides when host.name entries change. Unit-tested. |
