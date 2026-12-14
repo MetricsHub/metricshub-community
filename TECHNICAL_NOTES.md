@@ -92,7 +92,14 @@ For SSH-configured local resources, MetricsHub preserves the local command execu
 
 The protocol label identifies the configured protocol being checked, not necessarily the transport used by the local execution optimization. When both SSH and OS Command are configured for collection, the shared extension follows the SSH health-check path.
 
-A performed check reports `metricshub.host.up{protocol="oscommand"}` or `metricshub.host.up{protocol="ssh"}` as `1` on success and `0` on failure. A successful OS Command check therefore contributes to `metricshub.host.observed=1`, just like any other successful protocol check. The observed metric is `0` if no protocol check succeeds.
+A performed check reports `metricshub.host.up{protocol="oscommand", check="connectivity"}` or `metricshub.host.up{protocol="ssh", check="connectivity"}` as `1` on success and `0` on failure. A successful OS Command check therefore contributes to `metricshub.host.observed=1`, just like any other successful protocol check. The observed metric is `0` if no protocol check succeeds.
+
+Every protocol check reports these two series of `metricshub.host.up`:
+
+* `check="connectivity"`: the service answers. An extension with a connectivity probe sends it without credentials; an extension without one runs its usual check, credentials included, and reports it under this series.
+* `check="authentication"`: the configured credentials are accepted. It is emitted only when the extension gives an authentication verdict after a successful connectivity probe; it is absent when the credentials were not checked, and never emitted when the service does not answer.
+
+`metricshub.host.observed` follows the connectivity series only.
 
 For a remote resource configured only with OS Command, the health check is skipped: no OS Command host-up metric is emitted, and the skipped check does not count as a successful observation. Running a command on the MetricsHub machine cannot establish the health of a remote host.
 
