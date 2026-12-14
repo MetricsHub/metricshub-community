@@ -155,18 +155,16 @@ class WmiExtensionRequestStatsTest {
 	}
 
 	/**
-	 * The connectivity verdict of the WMI health check, its TCP connection to port 135 of the protocol hostname being
-	 * sent to the given local port instead.
+	 * The connectivity verdict of the WMI health check, its TCP connection to port 135 of the protocol hostname, with
+	 * the configured timeout, answering as a real connection to the given local port does.
 	 */
 	private static Optional<Boolean> checkConnectivityOnLocalPort(
 		final TelemetryManager telemetryManager,
 		final int port
 	) {
-		try (MockedStatic<NetworkHelper> network = mockStatic(NetworkHelper.class, CALLS_REAL_METHODS)) {
-			network.when(() -> NetworkHelper.connectTcp(PROTOCOL_HOSTNAME, 135, 30_000))
-				.thenAnswer(
-					invocation -> NetworkHelper.connectTcp(InetAddress.getLoopbackAddress().getHostAddress(), port, 30_000)
-				);
+		final boolean accepted = NetworkHelper.connectTcp(InetAddress.getLoopbackAddress().getHostAddress(), port, 30_000);
+		try (MockedStatic<NetworkHelper> network = mockStatic(NetworkHelper.class)) {
+			network.when(() -> NetworkHelper.connectTcp(PROTOCOL_HOSTNAME, 135, 30_000)).thenReturn(accepted);
 			return new WmiExtension().checkConnectivity(telemetryManager);
 		}
 	}
