@@ -16,6 +16,7 @@ import java.io.IOException;
 import java.net.InetAddress;
 import java.net.MalformedURLException;
 import java.net.NetworkInterface;
+import java.net.ServerSocket;
 import java.net.SocketException;
 import java.net.URL;
 import java.net.UnknownHostException;
@@ -260,5 +261,26 @@ class NetworkHelperTest {
 			os.when(LocalOsHandler::getOS).thenReturn(Optional.of(LocalOsHandler.WINDOWS));
 			assertEquals(Optional.empty(), NetworkHelper.getKernelHostname());
 		}
+	}
+
+	@Test
+	void testConnectTcpAccepted() throws IOException {
+		try (ServerSocket server = new ServerSocket(0)) {
+			assertTrue(NetworkHelper.connectTcp("127.0.0.1", server.getLocalPort(), 2000));
+		}
+	}
+
+	@Test
+	void testConnectTcpRefused() throws IOException {
+		final int port;
+		try (ServerSocket server = new ServerSocket(0)) {
+			port = server.getLocalPort();
+		}
+		assertFalse(NetworkHelper.connectTcp("127.0.0.1", port, 2000));
+	}
+
+	@Test
+	void testConnectTcpUnknownHost() {
+		assertFalse(NetworkHelper.connectTcp("unknown-host-" + UUID.randomUUID() + ".invalid", 135, 2000));
 	}
 }
