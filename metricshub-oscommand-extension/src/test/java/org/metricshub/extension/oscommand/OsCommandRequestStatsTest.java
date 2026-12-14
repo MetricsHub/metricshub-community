@@ -34,6 +34,7 @@ import java.net.SocketTimeoutException;
 import java.net.UnknownHostException;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
@@ -634,24 +635,74 @@ class OsCommandRequestStatsTest {
 		final OsCommandExtension extension = new OsCommandExtension(osCommandService);
 		final TelemetryManager telemetryManager = sshHealthCheckTelemetryManager(false, true);
 
+		// Each check is the connectivity probe, then the authentication check
 		doReturn("test").when(osCommandService)
 			.runSshCommand(anyString(), anyString(), any(SshConfiguration.class), anyLong(), any(), any(), any());
-		assertTrue(extension.checkProtocol(telemetryManager).get());
+		assertEquals(Optional.of(true), extension.checkConnectivity(telemetryManager));
+		assertEquals(Optional.of(true), extension.checkProtocol(telemetryManager));
 
 		doThrow(new ClientException("timed out", new TimeoutException("Timeout (5 seconds)"))).when(osCommandService)
 			.runSshCommand(anyString(), anyString(), any(SshConfiguration.class), anyLong(), any(), any(), any());
-		assertFalse(extension.checkProtocol(telemetryManager).get());
+		assertEquals(Optional.of(true), extension.checkConnectivity(telemetryManager));
+		assertEquals(Optional.empty(), extension.checkProtocol(telemetryManager));
 
-		doThrow(new ClientException("refused")).when(osCommandService)
+		// An error that is not a refusal: no verdict
+		doThrow(new ClientException("failed")).when(osCommandService)
 			.runSshCommand(anyString(), anyString(), any(SshConfiguration.class), anyLong(), any(), any(), any());
-		assertFalse(extension.checkProtocol(telemetryManager).get());
+		assertEquals(Optional.of(true), extension.checkConnectivity(telemetryManager));
+		assertEquals(Optional.empty(), extension.checkProtocol(telemetryManager));
 
-		// No permit: nothing sent, nothing recorded, the check is still down
+		doThrow(new SshAuthenticationException("refused")).when(osCommandService)
+			.runSshCommand(anyString(), anyString(), any(SshConfiguration.class), anyLong(), any(), any(), any());
+		assertEquals(Optional.of(true), extension.checkConnectivity(telemetryManager));
+		assertEquals(Optional.of(false), extension.checkProtocol(telemetryManager));
+
+		// No permit: nothing sent, nothing recorded, no verdict
 		doThrow(new ControlledSshException("no permit")).when(osCommandService)
 			.runSshCommand(anyString(), anyString(), any(SshConfiguration.class), anyLong(), any(), any(), any());
-		assertFalse(extension.checkProtocol(telemetryManager).get());
+		assertEquals(Optional.of(true), extension.checkConnectivity(telemetryManager));
+		assertEquals(Optional.empty(), extension.checkProtocol(telemetryManager));
 
-		assertEquals(counts(SSH_IDENTIFIER, 1, 1, 1), telemetryManager.getRequestStats().snapshot());
+		// The server does not answer the probe
+		doThrow(new ClientException("refused", new IOException("Connection refused"))).when(osCommandService)
+			.checkSshConnection(anyString(), any(SshConfiguration.class), anyLong());
+		assertEquals(Optional.of(false), extension.checkConnectivity(telemetryManager));
+
+		// Probes: 5 completed, 1 failed; checks: 1 completed, 1 timeout, 2 failed
+		assertEquals(counts(SSH_IDENTIFIER, 6, 1, 3), telemetryManager.getRequestStats().snapshot());
+	}
+
+	@Test
+	void testSshProbeAndAuthenticationCheckThroughTheSshClient() throws Exception {
+		final TelemetryManager telemetryManager = sshHealthCheckTelemetryManager(false, true);
+		final SshClient sshClient = sshClient(executed("test", 0));
+		try (
+			MockedStatic<OsCommandRequestExecutor> executor = mockStatic(OsCommandRequestExecutor.class, CALLS_REAL_METHODS)
+		) {
+			executor.when(() -> OsCommandRequestExecutor.createSshClientInstance(anyString())).thenReturn(sshClient);
+			final OsCommandExtension extension = new OsCommandExtension(onTheCallingThread());
+
+			// The probe connects and sends no credentials
+			assertEquals(Optional.of(true), extension.checkConnectivity(telemetryManager));
+			verify(sshClient).connect(5000, SshConfiguration.DEFAULT_PORT);
+			verify(sshClient, never()).authenticate(anyString());
+			verify(sshClient, never()).authenticate(anyString(), any(char[].class));
+			assertEquals(counts(SSH_IDENTIFIER, 1, 0, 0), telemetryManager.getRequestStats().snapshot());
+
+			assertEquals(Optional.of(true), extension.checkProtocol(telemetryManager));
+			assertEquals(counts(SSH_IDENTIFIER, 2, 0, 0), telemetryManager.getRequestStats().snapshot());
+
+			// The server refuses the credentials
+			when(sshClient.authenticate(anyString(), any(char[].class))).thenReturn(false);
+			assertEquals(Optional.of(false), extension.checkProtocol(telemetryManager));
+
+			// An error on the command is not a refusal
+			when(sshClient.authenticate(anyString(), any(char[].class))).thenReturn(true);
+			when(sshClient.executeCommand(anyString(), anyInt())).thenThrow(new IOException("Connection reset"));
+			assertEquals(Optional.empty(), extension.checkProtocol(telemetryManager));
+		}
+
+		assertEquals(counts(SSH_IDENTIFIER, 2, 0, 2), telemetryManager.getRequestStats().snapshot());
 	}
 
 	@Test
