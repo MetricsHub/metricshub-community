@@ -22,6 +22,8 @@ package org.metricshub.engine.common.helpers;
  */
 
 import java.io.IOException;
+import java.net.Authenticator;
+import java.net.HttpURLConnection;
 import java.net.InetAddress;
 import java.net.MalformedURLException;
 import java.net.NetworkInterface;
@@ -32,12 +34,19 @@ import java.net.URL;
 import java.net.UnknownHostException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.GeneralSecurityException;
+import java.security.cert.X509Certificate;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.UnaryOperator;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
+import javax.net.ssl.HttpsURLConnection;
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLSocketFactory;
+import javax.net.ssl.TrustManager;
+import javax.net.ssl.X509TrustManager;
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 
@@ -68,6 +77,32 @@ public class NetworkHelper {
 	 * Linux kernel hostname, readable even when the HOSTNAME variable is not exported (services)
 	 */
 	private static final Path KERNEL_HOSTNAME_PATH = Path.of("/proc/sys/kernel/hostname");
+
+	/**
+	 * Authenticator that answers no challenge: set on a connection, it keeps any default {@link Authenticator}
+	 * installed by a library from sending credentials.
+	 */
+	private static final Authenticator NO_CREDENTIALS = new Authenticator() {};
+
+	/**
+	 * Trust manager that accepts any certificate, for requests that send nothing secret.
+	 */
+	private static final X509TrustManager TRUST_ALL = new X509TrustManager() {
+		@Override
+		public void checkClientTrusted(final X509Certificate[] chain, final String authType) {
+			// Trusts any client
+		}
+
+		@Override
+		public void checkServerTrusted(final X509Certificate[] chain, final String authType) {
+			// Trusts any server: nothing secret is sent
+		}
+
+		@Override
+		public X509Certificate[] getAcceptedIssuers() {
+			return new X509Certificate[0];
+		}
+	};
 
 	private NetworkHelper() {}
 
@@ -282,5 +317,56 @@ public class NetworkHelper {
 
 		// Format the URI and convert to URL
 		return new URI(String.format("%s://%s:%d", protocol, uriHost, portNumber)).toURL();
+	}
+
+	/**
+	 * Sends a {@code POST} with an empty body and without credentials, and returns the HTTP status of the answer. A
+	 * challenge (401) is returned as is: no authenticator answers it, and no redirect is followed. Nothing is counted:
+	 * the caller records the request.
+	 *
+	 * @param uri                  The HTTP or HTTPS URI to post to
+	 * @param timeoutMs            The connect and read timeout, in milliseconds
+	 * @param trustAllCertificates Whether an HTTPS server is accepted whatever its certificate and hostname (for
+	 *                             this connection only)
+	 * @return The HTTP status code, or -1 when the answer is not valid HTTP
+	 * @throws IOException when the server does not answer: connection refused, timeout, failed TLS handshake
+	 */
+	public static int postWithoutCredentials(final URI uri, final long timeoutMs, final boolean trustAllCertificates)
+		throws IOException {
+		final HttpURLConnection connection = (HttpURLConnection) uri.toURL().openConnection();
+		try {
+			connection.setRequestMethod("POST");
+			connection.setDoOutput(true);
+			connection.setFixedLengthStreamingMode(0);
+			connection.setInstanceFollowRedirects(false);
+			connection.setAuthenticator(NO_CREDENTIALS);
+			final int timeout = (int) Math.min(timeoutMs, Integer.MAX_VALUE);
+			connection.setConnectTimeout(timeout);
+			connection.setReadTimeout(timeout);
+			if (trustAllCertificates && connection instanceof HttpsURLConnection httpsConnection) {
+				httpsConnection.setSSLSocketFactory(trustAllSocketFactory());
+				httpsConnection.setHostnameVerifier((hostname, session) -> true); // NOSONAR nothing secret is sent
+			}
+			connection.getOutputStream().close();
+			return connection.getResponseCode();
+		} finally {
+			connection.disconnect();
+		}
+	}
+
+	/**
+	 * Creates a socket factory that accepts any server certificate.
+	 *
+	 * @return A new {@link SSLSocketFactory}
+	 */
+	private static SSLSocketFactory trustAllSocketFactory() {
+		try {
+			final SSLContext sslContext = SSLContext.getInstance("TLS");
+			sslContext.init(null, new TrustManager[] { TRUST_ALL }, null);
+			return sslContext.getSocketFactory();
+		} catch (GeneralSecurityException e) {
+			// The JDK always provides TLS
+			throw new IllegalStateException("Cannot create a TLS context", e);
+		}
 	}
 }
