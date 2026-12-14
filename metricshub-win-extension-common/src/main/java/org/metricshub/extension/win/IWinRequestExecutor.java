@@ -92,7 +92,8 @@ public interface IWinRequestExecutor {
 	 * again would only be refused again, and count toward the lockout of the account.
 	 *
 	 * @param t Throwable to verify.
-	 * @return {@code true} only for an unambiguous refusal of the credentials; {@code false} by default.
+	 * @return {@code true} only when the host refused the configured account (wrong password, locked, disabled, or not
+	 *         allowed to use the service); {@code false} by default.
 	 */
 	default boolean isAuthenticationRefused(final Throwable t) {
 		return false;
