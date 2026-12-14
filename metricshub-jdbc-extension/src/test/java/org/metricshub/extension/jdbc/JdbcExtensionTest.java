@@ -2,6 +2,7 @@ package org.metricshub.extension.jdbc;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -14,6 +15,8 @@ import com.fasterxml.jackson.databind.node.IntNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.databind.node.TextNode;
+import java.io.IOException;
+import java.net.ServerSocket;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
@@ -22,6 +25,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import org.h2.tools.Server;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
@@ -37,6 +41,7 @@ import org.metricshub.engine.connector.model.identity.criterion.SqlCriterion;
 import org.metricshub.engine.connector.model.identity.criterion.WbemCriterion;
 import org.metricshub.engine.connector.model.monitor.task.source.SqlSource;
 import org.metricshub.engine.connector.model.monitor.task.source.WbemSource;
+import org.metricshub.engine.strategy.collect.ProtocolCheckResult;
 import org.metricshub.engine.strategy.detection.CriterionTestResult;
 import org.metricshub.engine.telemetry.Monitor;
 import org.metricshub.engine.telemetry.RequestOutcome;
@@ -141,6 +146,101 @@ class JdbcExtensionTest {
 		final Optional<Boolean> result = jdbcExtension.checkProtocol(telemetryManager);
 		assertFalse(result.get());
 		assertEquals(Map.of(), telemetryManager.getRequestStats().snapshot());
+	}
+
+	@Test
+	void testH2TcpServerChecks() throws Exception {
+		final Server server = Server.createTcpServer("-tcpPort", String.valueOf(freePort()), "-ifNotExists").start();
+		final int port = server.getPort();
+		try {
+			initSql("jdbc:h2:tcp://localhost:" + port + "/mem:checks;DB_CLOSE_DELAY=-1");
+			final JdbcConfiguration configuration = jdbcConfiguration();
+			configuration.setHostname("localhost");
+			configuration.setPort(port);
+			assertEquals(Optional.of(true), jdbcExtension.checkConnectivity(telemetryManager));
+			assertEquals(Optional.of(true), jdbcExtension.checkProtocol(telemetryManager));
+
+			// H2 refuses a wrong password with SQLState 28000
+			configuration.setPassword("wrong".toCharArray());
+			assertEquals(Optional.of(false), jdbcExtension.checkProtocol(telemetryManager));
+
+			// An unknown host is no verdict on the credentials
+			configuration.setUrl("jdbc:h2:tcp://unknown-host.invalid/mem:checks".toCharArray());
+			assertEquals(Optional.empty(), jdbcExtension.checkProtocol(telemetryManager));
+		} finally {
+			server.stop();
+		}
+
+		// The port is closed
+		assertEquals(Optional.of(false), jdbcExtension.checkConnectivity(telemetryManager));
+		assertEquals(
+			Map.of(
+				SqlRequestExecutor.OPERATION_TYPE,
+				Map.of(RequestOutcome.COMPLETED, 2L, RequestOutcome.TIMEOUT, 0L, RequestOutcome.FAILED, 3L)
+			),
+			telemetryManager.getRequestStats().snapshot()
+		);
+	}
+
+	@Test
+	void testUrlOnlyDatabaseDownIsConnectivityZeroWithoutAuthentication() throws Exception {
+		initSql("jdbc:h2:tcp://localhost:" + freePort() + "/mem:down");
+		assertEquals(Optional.empty(), jdbcExtension.checkConnectivity(telemetryManager));
+
+		final ProtocolCheckResult result = ProtocolCheckResult.check(jdbcExtension, telemetryManager);
+		assertEquals(false, result.connectivity());
+		assertNull(result.authentication());
+	}
+
+	@Test
+	void testMysqlAndMariadbHaveNoConnectivityProbe() {
+		initSql("jdbc:mysql://localhost:3306/db");
+		final JdbcConfiguration configuration = jdbcConfiguration();
+		configuration.setPort(3306);
+		assertEquals(Optional.empty(), jdbcExtension.checkConnectivity(telemetryManager));
+		assertEquals(Map.of(), telemetryManager.getRequestStats().snapshot());
+
+		assertFalse(JdbcExtension.hasConnectivityProbe(configuration));
+		configuration.setUrl("JDBC:MariaDB://localhost:3306/db".toCharArray());
+		assertFalse(JdbcExtension.hasConnectivityProbe(configuration));
+		configuration.setUrl("jdbc:postgresql://localhost:5432/db".toCharArray());
+		assertTrue(JdbcExtension.hasConnectivityProbe(configuration));
+		configuration.setType("MySQL");
+		assertFalse(JdbcExtension.hasConnectivityProbe(configuration));
+		configuration.setType("mariadb");
+		assertFalse(JdbcExtension.hasConnectivityProbe(configuration));
+		configuration.setType("postgresql");
+		assertTrue(JdbcExtension.hasConnectivityProbe(configuration));
+		// The port of a configuration with a URL is not validated
+		configuration.setPort(0);
+		assertFalse(JdbcExtension.hasConnectivityProbe(configuration));
+		configuration.setPort(65536);
+		assertFalse(JdbcExtension.hasConnectivityProbe(configuration));
+		// A URL-only configuration has no port to probe
+		configuration.setPort(null);
+		assertFalse(JdbcExtension.hasConnectivityProbe(configuration));
+		assertFalse(JdbcExtension.hasConnectivityProbe(null));
+	}
+
+	/**
+	 * Gets the JDBC configuration of the host.
+	 *
+	 * @return The JDBC configuration.
+	 */
+	private JdbcConfiguration jdbcConfiguration() {
+		return (JdbcConfiguration) telemetryManager.getHostConfiguration().getConfigurations().get(JdbcConfiguration.class);
+	}
+
+	/**
+	 * Finds a TCP port that nothing listens on.
+	 *
+	 * @return The port.
+	 * @throws IOException when no port can be opened
+	 */
+	private static int freePort() throws IOException {
+		try (ServerSocket socket = new ServerSocket(0)) {
+			return socket.getLocalPort();
+		}
 	}
 
 	@Test
