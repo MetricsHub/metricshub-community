@@ -31,6 +31,7 @@ import org.metricshub.engine.telemetry.RequestOutcome;
 import org.metricshub.engine.telemetry.RequestStats;
 import org.metricshub.engine.telemetry.TelemetryManager;
 import org.metricshub.engine.tool.ToolTable;
+import org.slf4j.LoggerFactory;
 
 /**
  * Interface defining the contract for executing Windows Management Instrumentation (WMI) requests
@@ -129,6 +130,8 @@ public interface IWinRequestExecutor {
 			if (isAcceptableException(e)) {
 				return Optional.of(true);
 			}
+			LoggerFactory.getLogger(IWinRequestExecutor.class)
+				.debug("Hostname {} - The WQL query of the authentication check failed:", hostname, e);
 			return isAuthenticationRefused(e) ? Optional.of(false) : Optional.empty();
 		}
 	}

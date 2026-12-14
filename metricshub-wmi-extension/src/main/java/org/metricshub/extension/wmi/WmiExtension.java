@@ -31,6 +31,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import java.util.function.UnaryOperator;
@@ -39,6 +40,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.metricshub.engine.common.exception.InvalidConfigurationException;
 import org.metricshub.engine.common.helpers.NetworkHelper;
 import org.metricshub.engine.common.helpers.TextTableHelper;
+import org.metricshub.engine.common.helpers.ThreadHelper;
 import org.metricshub.engine.configuration.IConfiguration;
 import org.metricshub.engine.connector.model.identity.criterion.CommandLineCriterion;
 import org.metricshub.engine.connector.model.identity.criterion.Criterion;
@@ -123,7 +125,9 @@ public class WmiExtension implements IProtocolExtension {
 
 	/**
 	 * Whether the DCOM endpoint mapper accepts a TCP connection on port {@value #DCOM_PORT}, counted under
-	 * {@value #IDENTIFIER}. WMI calls also use dynamic ports, which a firewall may still block.
+	 * {@value #IDENTIFIER}: completed when accepted, timeout when the configured timeout elapsed, failed otherwise.
+	 * WMI calls also use dynamic ports, which a firewall may still block. A job that runs out of time gets no verdict
+	 * and counts nothing.
 	 */
 	@Override
 	public Optional<Boolean> checkConnectivity(final TelemetryManager telemetryManager) {
@@ -136,17 +140,40 @@ public class WmiExtension implements IProtocolExtension {
 
 		final String hostname = telemetryManager.getHostname(List.of(WmiConfiguration.class));
 		log.info("Hostname {} - Checking WMI connectivity. Connecting to TCP port {}.", hostname, DCOM_PORT);
-		final boolean accepted = NetworkHelper.connectTcp(
-			hostname,
-			DCOM_PORT,
-			(int) TimeUnit.SECONDS.toMillis(wmiConfiguration.getTimeout())
-		);
-		IWinRequestExecutor.record(
-			telemetryManager.getRequestStats(),
-			IDENTIFIER,
-			accepted ? RequestOutcome.COMPLETED : RequestOutcome.FAILED
-		);
+		final int timeoutMillis = (int) TimeUnit.SECONDS.toMillis(wmiConfiguration.getTimeout());
+		final long start = System.nanoTime();
+		boolean accepted;
+		try {
+			// A connection ignores interrupts: a job that runs out of time stops waiting for it
+			accepted = ThreadHelper.executeInterruptibly(() -> connectToEndpointMapper(hostname, timeoutMillis));
+		} catch (InterruptedException e) {
+			// Not started, or given up by its job: no verdict
+			return Optional.empty();
+		} catch (ExecutionException e) {
+			accepted = false;
+		}
+		final RequestOutcome outcome;
+		if (accepted) {
+			outcome = RequestOutcome.COMPLETED;
+		} else {
+			// ponytail: connectTcp tells no timeout from a refusal; elapsed time does, a typed result if it ever matters
+			outcome = System.nanoTime() - start >= TimeUnit.MILLISECONDS.toNanos(timeoutMillis)
+				? RequestOutcome.TIMEOUT
+				: RequestOutcome.FAILED;
+		}
+		IWinRequestExecutor.record(telemetryManager.getRequestStats(), IDENTIFIER, outcome);
 		return Optional.of(accepted);
+	}
+
+	/**
+	 * Opens a TCP connection to the DCOM endpoint mapper of a host and closes it, without sending anything.
+	 *
+	 * @param hostname      The host
+	 * @param timeoutMillis The connection timeout, in milliseconds
+	 * @return whether the connection was accepted
+	 */
+	boolean connectToEndpointMapper(final String hostname, final int timeoutMillis) {
+		return NetworkHelper.connectTcp(hostname, DCOM_PORT, timeoutMillis);
 	}
 
 	@Override

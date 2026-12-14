@@ -2,15 +2,21 @@ package org.metricshub.extension.wmi;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mockConstruction;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.withSettings;
 
 import com.sun.jna.platform.win32.COM.COMException;
@@ -31,8 +37,8 @@ import org.metricshub.engine.telemetry.RequestOutcome;
 import org.metricshub.engine.telemetry.TelemetryManager;
 import org.metricshub.wmi.exceptions.WmiComException;
 import org.mockito.MockedConstruction;
-import org.mockito.MockedStatic;
 import org.mockito.MockedConstruction.MockInitializer;
+import org.mockito.MockedStatic;
 
 /**
  * The WMI requests of a monitored resource are counted in the request statistics of its {@link TelemetryManager}.
@@ -155,26 +161,26 @@ class WmiExtensionRequestStatsTest {
 	}
 
 	/**
-	 * The connectivity verdict of the WMI health check, its TCP connection to port 135 of the protocol hostname, with
-	 * the configured timeout, answering as a real connection to the given local port does.
+	 * A WMI extension whose TCP connection to the DCOM endpoint mapper of the protocol hostname, with the configured
+	 * timeout, goes to the given local port instead.
 	 */
-	private static Optional<Boolean> checkConnectivityOnLocalPort(
-		final TelemetryManager telemetryManager,
-		final int port
-	) {
-		final boolean accepted = NetworkHelper.connectTcp(InetAddress.getLoopbackAddress().getHostAddress(), port, 30_000);
-		try (MockedStatic<NetworkHelper> network = mockStatic(NetworkHelper.class)) {
-			network.when(() -> NetworkHelper.connectTcp(PROTOCOL_HOSTNAME, 135, 30_000)).thenReturn(accepted);
-			return new WmiExtension().checkConnectivity(telemetryManager);
-		}
+	private static WmiExtension connectingToLocalPort(final int port) {
+		final WmiExtension extension = spy(new WmiExtension());
+		doAnswer(invocation -> NetworkHelper.connectTcp(InetAddress.getLoopbackAddress().getHostAddress(), port, 30_000))
+			.when(extension)
+			.connectToEndpointMapper(PROTOCOL_HOSTNAME, 30_000);
+		return extension;
 	}
 
 	@Test
-	void testCheckConnectivityConnectsToTcp135WithoutCredentials() throws IOException {
+	void testCheckConnectivityConnectsWithoutCredentials() throws IOException {
 		final TelemetryManager telemetryManager = newTelemetryManager();
+		final WmiExtension extension;
 		try (ServerSocket server = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
-			assertEquals(Optional.of(true), checkConnectivityOnLocalPort(telemetryManager, server.getLocalPort()));
+			extension = connectingToLocalPort(server.getLocalPort());
+			assertEquals(Optional.of(true), extension.checkConnectivity(telemetryManager));
 		}
+		verify(extension).connectToEndpointMapper(PROTOCOL_HOSTNAME, 30_000);
 		// The TCP connection only: a WMI query would be counted too
 		assertEquals(List.of(1L, 0L, 0L), wmiCounts(telemetryManager));
 	}
@@ -187,8 +193,46 @@ class WmiExtensionRequestStatsTest {
 		}
 		final TelemetryManager telemetryManager = newTelemetryManager();
 
-		assertEquals(Optional.of(false), checkConnectivityOnLocalPort(telemetryManager, closedPort));
+		assertEquals(Optional.of(false), connectingToLocalPort(closedPort).checkConnectivity(telemetryManager));
 		assertEquals(List.of(0L, 0L, 1L), wmiCounts(telemetryManager));
+	}
+
+	@Test
+	void testCheckConnectivityCountsATimeout() {
+		final TelemetryManager telemetryManager = newTelemetryManager();
+		((WmiConfiguration) telemetryManager.getHostConfiguration().getConfigurations().get(WmiConfiguration.class))
+			.setTimeout(1L);
+		final WmiExtension extension = spy(new WmiExtension());
+		// No answer within the timeout
+		doAnswer(invocation -> {
+			Thread.sleep(1_000);
+			return false;
+		}).when(extension).connectToEndpointMapper(PROTOCOL_HOSTNAME, 1_000);
+
+		assertEquals(Optional.of(false), extension.checkConnectivity(telemetryManager));
+		assertEquals(List.of(0L, 1L, 0L), wmiCounts(telemetryManager));
+	}
+
+	@Test
+	void testCheckConnectivityOfACancelledJobConnectsToNothing() {
+		final TelemetryManager telemetryManager = newTelemetryManager();
+		final WmiExtension extension = spy(new WmiExtension());
+		Thread.currentThread().interrupt();
+		try {
+			assertEquals(Optional.empty(), extension.checkConnectivity(telemetryManager));
+		} finally {
+			Thread.interrupted();
+		}
+		verify(extension, never()).connectToEndpointMapper(any(), anyInt());
+		assertEquals(List.of(0L, 0L, 0L), wmiCounts(telemetryManager));
+	}
+
+	@Test
+	void testConnectToEndpointMapperConnectsToTcp135() {
+		try (MockedStatic<NetworkHelper> network = mockStatic(NetworkHelper.class)) {
+			network.when(() -> NetworkHelper.connectTcp("host", 135, 5_000)).thenReturn(true);
+			assertTrue(new WmiExtension().connectToEndpointMapper("host", 5_000));
+		}
 	}
 
 	@Test
