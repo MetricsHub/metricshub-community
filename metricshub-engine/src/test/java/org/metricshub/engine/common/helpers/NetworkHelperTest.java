@@ -15,8 +15,11 @@ import static org.mockito.Mockito.times;
 import com.sun.net.httpserver.HttpServer;
 import com.sun.net.httpserver.HttpsConfigurator;
 import com.sun.net.httpserver.HttpsServer;
+import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.InterruptedIOException;
 import java.net.Authenticator;
 import java.net.HttpURLConnection;
 import java.net.InetAddress;
@@ -24,11 +27,14 @@ import java.net.InetSocketAddress;
 import java.net.MalformedURLException;
 import java.net.NetworkInterface;
 import java.net.PasswordAuthentication;
+import java.net.ProtocolException;
 import java.net.ServerSocket;
+import java.net.Socket;
 import java.net.SocketException;
 import java.net.URI;
 import java.net.URL;
 import java.net.UnknownHostException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.KeyStore;
@@ -352,6 +358,62 @@ class NetworkHelperTest {
 			server.stop(0);
 		}
 		assertEquals(List.of("POST null"), requests);
+	}
+
+	@Test
+	void testPostWithoutCredentialsNotHttp() throws Exception {
+		try (ServerSocket server = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
+			// Reads the request, then answers something that is not HTTP
+			final Thread answer = new Thread(() -> {
+				try (Socket socket = server.accept()) {
+					final BufferedReader reader = new BufferedReader(
+						new InputStreamReader(socket.getInputStream(), StandardCharsets.US_ASCII)
+					);
+					String line;
+					do {
+						line = reader.readLine();
+					} while (line != null && !line.isEmpty());
+					socket.getOutputStream().write("NOT HTTP\r\n\r\n".getBytes(StandardCharsets.US_ASCII));
+					socket.shutdownOutput();
+				} catch (IOException e) {
+					// The test fails on its assertion
+				}
+			});
+			answer.start();
+			final URI uri = cimomUri("http", (InetSocketAddress) server.getLocalSocketAddress());
+			assertThrows(ProtocolException.class, () -> NetworkHelper.postWithoutCredentials(uri, 5000, false));
+			answer.join(5000);
+		}
+	}
+
+	@Test
+	void testPostWithoutCredentialsInterrupted() throws Exception {
+		// Accepts the connection (backlog) and never answers
+		try (ServerSocket silent = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
+			final URI uri = cimomUri("http", (InetSocketAddress) silent.getLocalSocketAddress());
+			final Thread caller = Thread.currentThread();
+			final Thread interrupter = new Thread(() -> {
+				try {
+					Thread.sleep(500);
+				} catch (InterruptedException e) {
+					Thread.currentThread().interrupt();
+				}
+				caller.interrupt();
+			});
+			interrupter.start();
+			try {
+				// Not the read timeout (a SocketTimeoutException): the interruption
+				final InterruptedIOException exception = assertThrows(
+					InterruptedIOException.class,
+					() -> NetworkHelper.postWithoutCredentials(uri, 5000, false)
+				);
+				assertEquals(InterruptedIOException.class, exception.getClass());
+				assertTrue(Thread.currentThread().isInterrupted());
+			} finally {
+				interrupter.join();
+				Thread.interrupted();
+			}
+		}
 	}
 
 	@Test
