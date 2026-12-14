@@ -31,7 +31,6 @@ import org.awaitility.Durations;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.metricshub.agent.config.AgentConfig;
-import org.metricshub.agent.config.CentralAuthConfig;
 import org.metricshub.agent.config.CentralConfig;
 import org.metricshub.agent.config.CentralMetricsConfig;
 import org.metricshub.agent.config.otel.OtelCollectorConfig;
@@ -86,10 +85,7 @@ class OtelCollectorProcessServiceTest {
 	 * @return a {@code central} whose metrics the agent sends itself
 	 */
 	private static CentralConfig exporting() {
-		return CentralConfig.builder()
-			.enabled(true)
-			.auth(CentralAuthConfig.builder().issuerUrl("https://central.example").build())
-			.build();
+		return CentralConfig.builder().enabled(true).issuerUrl("https://central.example").build();
 	}
 
 	@Test

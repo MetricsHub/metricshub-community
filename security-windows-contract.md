@@ -181,7 +181,7 @@ Both need a program of an account that is not trusted, running during the instal
 
 ## Limits
 
-- This contract covers the Windows MSI of MetricsHub Community. The Windows ZIP package, Linux and Docker are not covered here.
+- This contract covers the Windows MSI of MetricsHub Community and of MetricsHub Enterprise. The Windows ZIP package, Linux and Docker are not covered here.
 - The protection is applied at installation and upgrade. Between two of them, the agent does not check the owner of the files it loads.
 - On 3.9.08 and before, any user of the computer could already make the agent run a configuration file as SYSTEM. The upgrade closes that door from then on; it cannot undo what such a user did before.
 - A user who is not an administrator and has a program running during the upgrade may keep an access the installer cannot see: a folder they owned and still have open, a file an administrator owns that they had open for writing, a file created in a pending NTFS transaction. Restart the host before the upgrade when such a user is not trusted.

@@ -179,16 +179,15 @@ public class AgentContext implements AutoCloseable {
 		// Read the agent configuration file (Default: metricshub.yaml)
 		agentConfig = loadConfiguration(configNode);
 
-		// The files the install command leaves in the security directory: the enrollment key, then Central's bootstrap.
-		// Located without creating the directory
+		// The bootstrap the enroll command leaves in the security directory. Located without creating the directory
 		final CentralBootstrap.Bootstrap bootstrap = CentralBootstrap.apply(
 			agentConfig.getCentral(),
 			configNode,
 			new AgentCredentialStore(PasswordEncrypt.getKeyStoreFile(false).toPath().toAbsolutePath().getParent())
 		);
 
-		// A central.auth the agent cannot run with refuses the startup, naming the key to fix
-		EnrollmentCoordinator.checkConfiguration(agentConfig.getCentral(), AgentCredentialStore::standard);
+		// A configuration an enrolled agent cannot run with refuses the startup, naming the key to fix
+		EnrollmentCoordinator.checkConfiguration(agentConfig.getCentral());
 
 		// A central.metrics the agent cannot run with refuses the startup
 		MetricsExporter.checkConfiguration(agentConfig.getCentral());
@@ -213,9 +212,9 @@ public class AgentContext implements AutoCloseable {
 		// Build the Host Metric Definitions
 		hostMetricDefinitions = ConfigHelper.readHostMetricDefinitions();
 
-		// Build the Metrics Exporter: the Central destination once enrolled, then otel: and the otel/<id> ones. With
-		// central.auth and central.metrics not disabled (enrolled or not), or with an otel/<id> block, otel: is a
-		// destination only when it sets a protocol or an endpoint: no default localhost:4317
+		// Build the Metrics Exporter: the Central destination of an enrolled agent, then otel: and the otel/<id> ones.
+		// Enrolled with central.metrics not disabled, or with an otel/<id> block, otel: is a destination only when it
+		// sets a protocol or an endpoint: no default localhost:4317
 		final CentralConfig central = agentConfig.getCentral();
 		final LinkedHashMap<String, Map<String, String>> destinations = new LinkedHashMap<>(
 			agentConfig.getOtelDestinations()
