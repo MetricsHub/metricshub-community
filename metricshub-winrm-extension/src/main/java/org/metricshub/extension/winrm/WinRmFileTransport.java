@@ -56,6 +56,7 @@ import org.metricshub.winrm.exceptions.WinRMClientException;
  * reported.</li>
  * <li>A read is one PowerShell launch that returns the bytes and the size of the file.</li>
  * <li>Each listing and read is one request, counted in the request statistics given at construction.</li>
+ * <li>Once the credentials are refused, the later listings and reads fail at once, without sending them again.</li>
  * <li>The entries of a source share the transport: its requests run one at a time, over the one shell of the
  * client.</li>
  * </ul>
@@ -221,7 +222,7 @@ public class WinRmFileTransport implements FileTransport {
 	 */
 	private <T> T execute(final Supplier<T> request) {
 		if (refusal != null) {
-			throw refusal;
+			throw new WinRMClientException("Not sent: the credentials were refused by an earlier request", refusal);
 		}
 		try {
 			return WinRmRequestExecutor.executeRecorded(request, requestStats);

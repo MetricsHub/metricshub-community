@@ -417,6 +417,10 @@ class WinRmRequestExecutorTest {
 			)
 		);
 
+		// KDC_ERR_CLIENT_REVOKED (locked or disabled account) and KDC_ERR_KEY_EXPIRED (expired password)
+		assertTrue(executor.isAuthenticationRefused(kerberosLoginFailure(18)));
+		assertTrue(executor.isAuthenticationRefused(kerberosLoginFailure(23)));
+
 		// A WMI fault, a timeout, an unknown Kerberos principal or a KDC that cannot be reached are no refusal
 		assertFalse(
 			executor.isAuthenticationRefused(
