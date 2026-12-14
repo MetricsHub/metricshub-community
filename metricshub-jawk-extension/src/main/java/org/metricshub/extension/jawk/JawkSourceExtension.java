@@ -34,7 +34,6 @@ import org.metricshub.engine.awk.AwkExitException;
 import org.metricshub.engine.awk.AwkVariableHelper;
 import org.metricshub.engine.awk.MetricsHubExtensionForJawk;
 import org.metricshub.engine.awk.TableInputSource;
-import org.metricshub.engine.awk.UtilityExtensionForJawk;
 import org.metricshub.engine.common.helpers.LoggingHelper;
 import org.metricshub.engine.connector.model.common.ContentType;
 import org.metricshub.engine.connector.model.common.EmbeddedFile;
@@ -61,26 +60,6 @@ public class JawkSourceExtension implements ICompositeSourceScriptExtension {
 
 	@Override
 	public SourceResult processSource(
-		final Source source,
-		final String connectorId,
-		final TelemetryManager telemetryManager,
-		final SourceProcessor sourceProcessor
-	) {
-		// hostTime() on the clock of the host
-		return ScopedValue.where(UtilityExtensionForJawk.HOST, telemetryManager.getHostProperties())
-			.call(() -> runSource(source, connectorId, telemetryManager, sourceProcessor));
-	}
-
-	/**
-	 * Runs an <code>awk</code> source.
-	 *
-	 * @param source           The source
-	 * @param connectorId      The connector of the source
-	 * @param telemetryManager The telemetry manager of the host
-	 * @param sourceProcessor  The source processor, which runs the sources that the script calls
-	 * @return the result of the script
-	 */
-	private SourceResult runSource(
 		final Source source,
 		final String connectorId,
 		final TelemetryManager telemetryManager,
@@ -154,7 +133,7 @@ public class JawkSourceExtension implements ICompositeSourceScriptExtension {
 
 		// Execute
 		try {
-			Awk awkEngine = AwkExecutor.newAwk(null, extension);
+			Awk awkEngine = AwkExecutor.newAwk(null, telemetryManager.getHostProperties(), extension);
 
 			// Resolve the variables declared on the source, in one pass: every textual reference is substituted and a
 			// variable referencing a source is exposed to the script as an array holding that source's table. The

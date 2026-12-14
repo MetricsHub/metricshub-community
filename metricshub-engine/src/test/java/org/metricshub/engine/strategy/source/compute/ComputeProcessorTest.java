@@ -2630,7 +2630,16 @@ class ComputeProcessorTest {
 		final String difference = sourceResult.getText().trim();
 		assertTrue(difference.equals("-3600") || difference.equals("-3601"), difference);
 
-		// Outside the run of a script of a host: the time of the collector
+		// The same script, compiled once, on another host: its own clock
+		final TelemetryManager other = TelemetryManager.builder().build();
+		other.getHostProperties().setClockOffset(3600L);
+		computeProcessor.setTelemetryManager(other);
+		sourceResult.setText("");
+		computeProcessor.process(Awk.builder().script("BEGIN { print hostTime() - systime() }").build());
+		final String otherDifference = sourceResult.getText().trim();
+		assertTrue(otherDifference.equals("3600") || otherDifference.equals("3599"), otherDifference);
+
+		// A script that runs for no host: the time of the collector
 		assertEquals(0, UtilityExtensionForJawk.INSTANCE.hostTime() - System.currentTimeMillis() / 1000, 1);
 	}
 

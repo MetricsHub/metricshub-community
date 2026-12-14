@@ -31,6 +31,7 @@ import java.util.concurrent.TimeUnit;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.EqualsAndHashCode;
+import lombok.NoArgsConstructor;
 import org.metricshub.engine.telemetry.HostProperties;
 
 /**
@@ -39,16 +40,19 @@ import org.metricshub.engine.telemetry.HostProperties;
 @Builder
 @EqualsAndHashCode(callSuper = false)
 @AllArgsConstructor
+@NoArgsConstructor(force = true)
 public class UtilityExtensionForJawk extends AbstractExtension {
 
+	/**
+	 * The extension of the scripts that run for no host: <code>hostTime()</code> is the time of the collector.
+	 */
 	public static final UtilityExtensionForJawk INSTANCE = new UtilityExtensionForJawk();
 
 	/**
-	 * The properties of the host whose AWK script runs, which hold its clock offset: bound by the engine around the
-	 * run of an <code>awk</code> source or compute, unbound otherwise (<code>hostTime()</code> is then the time of the
-	 * collector).
+	 * The properties of the host whose AWK scripts this extension runs, which hold its clock offset, or
+	 * <code>null</code> for none.
 	 */
-	public static final ScopedValue<HostProperties> HOST = ScopedValue.newInstance();
+	private final HostProperties host;
 
 	/**
 	 * The current time of the host: <code>systime()</code> on the clock of the host, with its clock offset (none until
@@ -59,7 +63,6 @@ public class UtilityExtensionForJawk extends AbstractExtension {
 	@JawkFunction("hostTime")
 	public Long hostTime() {
 		final long now = System.currentTimeMillis();
-		final HostProperties host = HOST.isBound() ? HOST.get() : null;
 		return TimeUnit.MILLISECONDS.toSeconds(host == null ? now : host.toHostTime(now));
 	}
 

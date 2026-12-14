@@ -334,9 +334,7 @@ class JawkSourceExtensionTest {
 	}
 
 	/**
-	 * An input that is a single source reference is read as that source is (#1559): a table structured (a ";"
-	 * inside a cell stays in its field), a text the traditional way; with <code>output: table</code> each print is a
-	 * row (#1511). The deprecated <code>inputFormat</code> is ignored.
+	 * <code>hostTime()</code> is <code>systime()</code> on the clock of the host whose source runs.
 	 */
 	@Test
 	void testHostTimeIsOnTheClockOfTheHost() {
@@ -356,6 +354,11 @@ class JawkSourceExtensionTest {
 		assertTrue(difference.equals("7200") || difference.equals("7199"), difference);
 	}
 
+	/**
+	 * An input that is a single source reference is read as that source is (#1559): a table structured (a ";"
+	 * inside a cell stays in its field), a text the traditional way; with <code>output: table</code> each print is a
+	 * row (#1511). The deprecated <code>inputFormat</code> is ignored.
+	 */
 	@Test
 	void testProcessSourceWithTableInputAndOutput() throws Exception {
 		final String inputRef = "${source::monitors.enclosure.discovery.sources.raw}";

@@ -190,7 +190,7 @@ public class MappingEvaluator {
 	private final Map<String, Object> injected = new HashMap<>();
 	private final MappingExtensionForJawk extension;
 	/**
-	 * The host, for hostTime(): bound while the prepare script and the values run
+	 * The host, for hostTime()
 	 */
 	private final HostProperties host;
 	private final Set<String> warned = new HashSet<>();
@@ -315,10 +315,7 @@ public class MappingEvaluator {
 		runtime.setStrictNumbers(false);
 		// The AVM has no sink: what the script prints goes nowhere
 		try {
-			ScopedValue.where(UtilityExtensionForJawk.HOST, host).call(() -> {
-				runtime.execute(program, input);
-				return null;
-			});
+			runtime.execute(program, input);
 		} catch (ExitException e) {
 			// Jawk throws for exit and exit 0 too, which end a script normally
 			if (e.getCode() != 0) {
@@ -437,9 +434,7 @@ public class MappingEvaluator {
 			case EVAL:
 				extension.prepare(section == Section.METRICS ? monitor : null, key);
 				try {
-					text = MappingExpression.toText(
-						ScopedValue.where(UtilityExtensionForJawk.HOST, host).call(() -> avm.eval(expression.getExpression()))
-					);
+					text = MappingExpression.toText(avm.eval(expression.getExpression()));
 				} catch (Exception e) {
 					logFailure(section, key, e);
 					return null;
@@ -472,7 +467,7 @@ public class MappingEvaluator {
 					MappingExtensionForJawk.class.getName(),
 					extension,
 					UtilityExtensionForJawk.class.getName(),
-					UtilityExtensionForJawk.INSTANCE,
+					new UtilityExtensionForJawk(host),
 					GawkExtension.class.getName(),
 					GAWK
 				)
