@@ -157,7 +157,7 @@ public class WbemRequestExecutor {
 		try {
 			return doWbemQuery(hostname, vCenterWbemConfig, query, namespace, requestStats);
 		} catch (ClientException e) {
-			if (isRefreshTicketNeeded(e.getCause())) {
+			if (isAccessDenied(e.getCause())) {
 				ticket = refreshVCenterTicket(
 					wbemConfig.getVCenter(),
 					wbemConfig.getUsername(),
@@ -281,13 +281,14 @@ public class WbemRequestExecutor {
 	}
 
 	/**
-	 * Assess whether the exception (or any of its causes) is an access denied error saying that we must refresh the vCenter ticket.
-	 * <br>
+	 * Assess whether the exception (or any of its causes) is an access denied error ({@code CIM_ERR_ACCESS_DENIED}):
+	 * the CIM server refused the credentials. It tells the vCenter mode to refresh its ticket, and the protocol check
+	 * to stop sending a refused login.
 	 *
 	 * @param t Exception to verify
-	 * @return whether specified exception tells us that the ticket needs to be refreshed
+	 * @return whether the specified exception is an access denied error
 	 */
-	private static boolean isRefreshTicketNeeded(Throwable t) {
+	public boolean isAccessDenied(Throwable t) {
 		if (t == null) {
 			return false;
 		}
@@ -298,7 +299,7 @@ public class WbemRequestExecutor {
 		}
 
 		// Now check recursively the cause
-		return isRefreshTicketNeeded(t.getCause());
+		return isAccessDenied(t.getCause());
 	}
 
 	/**

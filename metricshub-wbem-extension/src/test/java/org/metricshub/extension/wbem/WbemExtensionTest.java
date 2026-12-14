@@ -140,20 +140,6 @@ class WbemExtensionTest {
 		}
 	}
 
-	@Test
-	void testCheckWbemDownHealth() throws ClientException {
-		initWbem();
-
-		// Mock null WBEM protocol health check response
-		doReturn(null).when(wbemRequestExecutorSpy)
-			.doWbemQuery(anyString(), any(WbemConfiguration.class), anyString(), anyString(), any());
-
-		// Start the WBEM Health Check strategy
-		Optional<Boolean> result = wbemExtension.checkProtocol(telemetryManager);
-
-		assertFalse(result.get());
-	}
-
 	/**
 	 * Returns the WBEM request counts of the telemetry manager, by outcome.
 	 *
@@ -174,16 +160,47 @@ class WbemExtensionTest {
 	}
 
 	@Test
-	void testCheckProtocolCountsEveryQuery() {
+	void testCheckProtocolStopsAtTheFirstAnswer() {
 		initWbem();
 		try (MockedStatic<WbemExecutor> wbemExecutorMock = mockStatic(WbemExecutor.class)) {
 			whenExecuteWql(wbemExecutorMock).thenReturn(new WbemQueryResult(List.of("Name"), List.of(List.of("value"))));
 
 			assertTrue(wbemExtension.checkProtocol(telemetryManager).get());
 		}
-		// One query per tested namespace
+		// The first namespace answered: one query
 		assertEquals(
-			Map.of(RequestOutcome.COMPLETED, 4L, RequestOutcome.TIMEOUT, 0L, RequestOutcome.FAILED, 0L),
+			Map.of(RequestOutcome.COMPLETED, 1L, RequestOutcome.TIMEOUT, 0L, RequestOutcome.FAILED, 0L),
+			wbemRequestCounts()
+		);
+	}
+
+	@Test
+	void testCheckProtocolStopsAtTheFirstRefusedLogin() {
+		initWbem();
+		try (MockedStatic<WbemExecutor> wbemExecutorMock = mockStatic(WbemExecutor.class)) {
+			whenExecuteWql(wbemExecutorMock).thenThrow(new WBEMException(WBEMException.CIM_ERR_ACCESS_DENIED));
+
+			assertFalse(wbemExtension.checkProtocol(telemetryManager).get());
+		}
+		// The login is refused on every namespace: sent once
+		assertEquals(
+			Map.of(RequestOutcome.COMPLETED, 0L, RequestOutcome.TIMEOUT, 0L, RequestOutcome.FAILED, 1L),
+			wbemRequestCounts()
+		);
+	}
+
+	@Test
+	void testCheckProtocolTriesTheNextNamespaceAfterAnotherError() {
+		initWbem();
+		try (MockedStatic<WbemExecutor> wbemExecutorMock = mockStatic(WbemExecutor.class)) {
+			whenExecuteWql(wbemExecutorMock).thenThrow(new WBEMException(WBEMException.CIM_ERR_FAILED))
+				.thenReturn(new WbemQueryResult(List.of("Name"), List.of(List.of("value"))));
+
+			assertTrue(wbemExtension.checkProtocol(telemetryManager).get());
+		}
+		// The first namespace failed, the second answered
+		assertEquals(
+			Map.of(RequestOutcome.COMPLETED, 1L, RequestOutcome.TIMEOUT, 0L, RequestOutcome.FAILED, 1L),
 			wbemRequestCounts()
 		);
 	}
@@ -211,6 +228,7 @@ class WbemExtensionTest {
 
 			assertFalse(wbemExtension.checkProtocol(telemetryManager).get());
 		}
+		// An error other than a refused login does not stop the check: every namespace is queried
 		assertEquals(
 			Map.of(RequestOutcome.COMPLETED, 0L, RequestOutcome.TIMEOUT, 0L, RequestOutcome.FAILED, 4L),
 			wbemRequestCounts()

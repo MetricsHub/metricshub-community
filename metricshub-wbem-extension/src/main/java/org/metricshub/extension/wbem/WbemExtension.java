@@ -115,9 +115,6 @@ public class WbemExtension implements IProtocolExtension {
 		// Retrieve the hostname from the WbemConfiguration, otherwise from the telemetryManager.
 		final String hostname = telemetryManager.getHostname(List.of(WbemConfiguration.class));
 
-		// Create and set the WBEM result to null
-		List<List<String>> wbemResult = null;
-
 		// Retrieve WBEM configuration from the telemetry manager
 		final WbemConfiguration wbemConfiguration = (WbemConfiguration) telemetryManager.getHostConfiguration()
 			.getConfigurations()
@@ -141,14 +138,9 @@ public class WbemExtension implements IProtocolExtension {
 					hostname,
 					wbemNamespace
 				);
-				// The query on the WBEM namespace returned a result
-				wbemResult = wbemRequestExecutor.executeWbem(
-					hostname,
-					wbemConfiguration,
-					WBEM_TEST_QUERY,
-					wbemNamespace,
-					telemetryManager
-				);
+				wbemRequestExecutor.executeWbem(hostname, wbemConfiguration, WBEM_TEST_QUERY, wbemNamespace, telemetryManager);
+				// The CIM server answered: no other namespace to query
+				return Optional.of(true);
 			} catch (Exception e) {
 				if (wbemRequestExecutor.isAcceptableException(e)) {
 					return Optional.of(true);
@@ -159,9 +151,13 @@ public class WbemExtension implements IProtocolExtension {
 					wbemNamespace,
 					e
 				);
+				// A refused login is refused on every namespace: do not send it again
+				if (wbemRequestExecutor.isAccessDenied(e)) {
+					return Optional.of(false);
+				}
 			}
 		}
-		return Optional.of(wbemResult != null);
+		return Optional.of(false);
 	}
 
 	@Override
