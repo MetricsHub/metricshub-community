@@ -56,6 +56,7 @@ import org.metricshub.winrm.WinRMHttpProtocolEnum;
 import org.metricshub.winrm.WqlRequest;
 import org.metricshub.winrm.WqlResult;
 import org.metricshub.winrm.WqlRow;
+import org.metricshub.winrm.exceptions.WinRMAuthenticationException;
 import org.metricshub.winrm.exceptions.WinRMClientException;
 import org.metricshub.winrm.exceptions.WinRMFaultException;
 import org.metricshub.winrm.exceptions.WinRMTimeoutException;
@@ -90,6 +91,16 @@ public class WinRmRequestExecutor implements IWinRequestExecutor {
 	 * 0x80338029): the fault winrm-java reports when a WQL enumeration exceeds its OperationTimeout.
 	 */
 	static final String FAULT_OPERATION_TIMEOUT = "2150858793";
+
+	/**
+	 * The class of the JDK's Kerberos errors, internal to the {@code java.security.jgss} module.
+	 */
+	private static final String KRB_EXCEPTION = "sun.security.krb5.KrbException";
+
+	/**
+	 * How a {@code KrbException} message ends its error text for KDC_ERR_PREAUTH_FAILED (24).
+	 */
+	private static final String KDC_ERR_PREAUTH_FAILED = "(24)";
 
 	/**
 	 * Idle clients per host and configuration, most recently used first. A client is a serial
@@ -422,6 +433,41 @@ public class WinRmRequestExecutor implements IWinRequestExecutor {
 
 		// Now check recursively the cause
 		return isAcceptableException(t.getCause());
+	}
+
+	@Override
+	public boolean isAuthenticationRefused(final Throwable t) {
+		return isCredentialRefusal(t);
+	}
+
+	/**
+	 * Whether an exception (or any of its causes) is a refusal of the credentials: the host answered HTTP 401 to every
+	 * configured scheme ({@link WinRMAuthenticationException}), or the KDC refused the Kerberos pre-authentication
+	 * (KDC_ERR_PREAUTH_FAILED, a wrong password).
+	 *
+	 * @param t Throwable to verify
+	 * @return {@code true} for a refusal
+	 */
+	static boolean isCredentialRefusal(final Throwable t) {
+		for (Throwable cause = t; cause != null; cause = cause.getCause()) {
+			if (cause instanceof WinRMAuthenticationException || isPreAuthenticationFailure(cause)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Whether a throwable is the JDK's {@code KrbException} for KDC_ERR_PREAUTH_FAILED, which Krb5LoginModule wraps in
+	 * a {@code LoginException}. The class is internal to the JDK: its return code is read from its message, which ends
+	 * the error text with it, as in "Pre-authentication information was invalid (24)".
+	 *
+	 * @param t Throwable to verify
+	 * @return {@code true} for a refused pre-authentication
+	 */
+	private static boolean isPreAuthenticationFailure(final Throwable t) {
+		return KRB_EXCEPTION.equals(t.getClass().getName()) &&
+			String.valueOf(t.getMessage()).contains(KDC_ERR_PREAUTH_FAILED);
 	}
 
 	@Override

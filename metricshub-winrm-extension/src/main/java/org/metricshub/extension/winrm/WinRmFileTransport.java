@@ -28,6 +28,7 @@ import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import org.metricshub.engine.common.helpers.FileHelper;
 import org.metricshub.engine.common.helpers.FileHelper.PathPattern;
@@ -43,7 +44,6 @@ import org.metricshub.winrm.RemoteDirectoryListing;
 import org.metricshub.winrm.RemoteFile;
 import org.metricshub.winrm.RemoteFileInfo;
 import org.metricshub.winrm.WinRMClient;
-import org.metricshub.winrm.exceptions.WinRMAuthenticationException;
 import org.metricshub.winrm.exceptions.WinRMClientException;
 
 /**
@@ -69,6 +69,12 @@ public class WinRmFileTransport implements FileTransport {
 	 * The request statistics of the monitored resource, or {@code null} to count nothing.
 	 */
 	private final RequestStats requestStats;
+
+	/**
+	 * The refusal of the credentials by an earlier request of this transport: every later request fails with it at
+	 * once, so a source poll sends refused credentials once, not once per listing or read.
+	 */
+	private RuntimeException refusal;
 
 	/**
 	 * Wraps a client, owned by this instance and closed with it.
@@ -107,7 +113,7 @@ public class WinRmFileTransport implements FileTransport {
 		}
 		final String rootPrefix = rootPrefix(pattern);
 		try {
-			return WinRmRequestExecutor.executeRecorded(() -> {
+			return execute(() -> {
 				try {
 					return listing.execute().entries();
 				} catch (WinRMClientException e) {
@@ -121,8 +127,7 @@ public class WinRmFileTransport implements FileTransport {
 					}
 					throw e;
 				}
-			}, requestStats)
-				.stream()
+			}).stream()
 				.filter(entry -> matches(rootPrefix, globs, query.recursive(), entry.path()))
 				.map(WinRmFileTransport::toFileEntry)
 				.toList();
@@ -139,7 +144,7 @@ public class WinRmFileTransport implements FileTransport {
 	 * @return whether to ask the host if the directory exists
 	 */
 	private static boolean mayBeMissing(final WinRMClientException e) {
-		if (e instanceof WinRMAuthenticationException || WinRmRequestExecutor.outcomeOf(e) == RequestOutcome.TIMEOUT) {
+		if (WinRmRequestExecutor.isCredentialRefusal(e) || WinRmRequestExecutor.outcomeOf(e) == RequestOutcome.TIMEOUT) {
 			return false;
 		}
 		for (Throwable cause = e.getCause(); cause != null; cause = cause.getCause()) {
@@ -159,9 +164,7 @@ public class WinRmFileTransport implements FileTransport {
 	 * @throws WinRMClientException When the host cannot tell
 	 */
 	private boolean isDirectory(final String path) {
-		return WinRmRequestExecutor.executeRecorded(client.file(path)::info, requestStats)
-			.map(RemoteFileInfo::isDirectory)
-			.orElse(false);
+		return execute(client.file(path)::info).map(RemoteFileInfo::isDirectory).orElse(false);
 	}
 
 	/**
@@ -195,16 +198,38 @@ public class WinRmFileTransport implements FileTransport {
 		throws IOException {
 		final RemoteFile file = client.file(path).offset(offset).length(length);
 		try {
-			return WinRmRequestExecutor.executeRecorded(() -> {
+			return execute(() -> {
 				try {
 					final RemoteFile.Range range = file.readRange();
 					return Optional.of(new ReadResult(range.bytes(), range.size()));
 				} catch (NoSuchFileException e) {
 					return Optional.<ReadResult>empty();
 				}
-			}, requestStats);
+			});
 		} catch (WinRMClientException e) {
 			throw new IOException("Failed to read %s from offset %d on %s".formatted(path, offset, hostname), e);
+		}
+	}
+
+	/**
+	 * Runs one request of this transport, counted in its request statistics, unless an earlier request had the
+	 * credentials refused: then it fails with that refusal, without sending anything.
+	 *
+	 * @param <T>     The type of the request's result
+	 * @param request The request, a blocking winrm-java call
+	 * @return The result of the request
+	 */
+	private <T> T execute(final Supplier<T> request) {
+		if (refusal != null) {
+			throw refusal;
+		}
+		try {
+			return WinRmRequestExecutor.executeRecorded(request, requestStats);
+		} catch (RuntimeException e) {
+			if (WinRmRequestExecutor.isCredentialRefusal(e)) {
+				refusal = e;
+			}
+			throw e;
 		}
 	}
 

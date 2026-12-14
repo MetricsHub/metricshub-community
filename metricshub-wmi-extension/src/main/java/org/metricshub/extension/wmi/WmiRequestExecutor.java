@@ -81,6 +81,19 @@ public class WmiRequestExecutor implements IWinRequestExecutor {
 	private static final Set<Integer> TIMEOUT_HRESULTS = Set.of(0x80041069, 0x80041088, 0x8001011F, 0x800705B4);
 
 	/**
+	 * The HRESULTs of a COM call whose credentials were refused: HRESULT_FROM_WIN32 of ERROR_LOGON_FAILURE,
+	 * ERROR_ACCOUNT_LOCKED_OUT, ERROR_PASSWORD_EXPIRED and ERROR_ACCOUNT_DISABLED, and E_ACCESSDENIED, which DCOM
+	 * returns for a wrong password and for an account that may not use DCOM or WMI.
+	 */
+	private static final Set<Integer> AUTH_REFUSED_HRESULTS = Set.of(
+		0x8007052E,
+		0x80070775,
+		0x80070532,
+		0x80070533,
+		0x80070005
+	);
+
+	/**
 	 * Maximum number of causes visited when classifying a failure, a guard against cause chains that loop.
 	 */
 	private static final int MAX_CAUSE_DEPTH = 32;
@@ -371,24 +384,43 @@ public class WmiRequestExecutor implements IWinRequestExecutor {
 	 * @return {@link RequestOutcome#TIMEOUT} or {@link RequestOutcome#FAILED}
 	 */
 	static RequestOutcome outcomeOf(final Throwable e) {
-		Throwable current = e;
-		for (int depth = 0; current != null && depth < MAX_CAUSE_DEPTH; depth++) {
-			if (current instanceof COMException comException && isTimeout(comException.getHresult())) {
-				return RequestOutcome.TIMEOUT;
-			}
-			current = current.getCause();
-		}
-		return RequestOutcome.of(e);
+		return isIn(TIMEOUT_HRESULTS, hresultOf(e)) ? RequestOutcome.TIMEOUT : RequestOutcome.of(e);
 	}
 
 	/**
-	 * Whether the HRESULT of a failed COM call reports a timeout.
+	 * The HRESULT of the first {@link COMException} that carries one in the cause chain of an exception.
 	 *
-	 * @param hResult The HRESULT, possibly {@code null}
-	 * @return {@code true} for one of the {@link #TIMEOUT_HRESULTS}
+	 * @param e The exception thrown by the request
+	 * @return the HRESULT, {@code null} when no cause carries one
 	 */
-	private static boolean isTimeout(final HRESULT hResult) {
-		return hResult != null && TIMEOUT_HRESULTS.contains(hResult.intValue());
+	private static HRESULT hresultOf(final Throwable e) {
+		Throwable current = e;
+		for (int depth = 0; current != null && depth < MAX_CAUSE_DEPTH; depth++) {
+			if (current instanceof COMException comException && comException.getHresult() != null) {
+				return comException.getHresult();
+			}
+			current = current.getCause();
+		}
+		return null;
+	}
+
+	/**
+	 * Whether an HRESULT is one of the given codes.
+	 *
+	 * @param hResults The codes
+	 * @param hResult  The HRESULT, possibly {@code null}
+	 * @return {@code true} when the HRESULT is not {@code null} and is one of the codes
+	 */
+	private static boolean isIn(final Set<Integer> hResults, final HRESULT hResult) {
+		return hResult != null && hResults.contains(hResult.intValue());
+	}
+
+	/**
+	 * A refusal is a COM call that failed with one of the {@link #AUTH_REFUSED_HRESULTS}.
+	 */
+	@Override
+	public boolean isAuthenticationRefused(final Throwable t) {
+		return isIn(AUTH_REFUSED_HRESULTS, hresultOf(t));
 	}
 
 	/**
