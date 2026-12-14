@@ -33,6 +33,11 @@ import org.mockito.MockedStatic;
 
 class JdbcClientTest {
 
+	/**
+	 * URL parameters that make a client fail instead of waiting forever for a server that stopped answering.
+	 */
+	private static final String TIMEOUTS = "connectTimeout=5000&socketTimeout=5000";
+
 	private static final JdbcDriverSelection H2_SELECTION = new JdbcDriverSelection("org.h2.Driver", null);
 
 	@Test
@@ -143,11 +148,27 @@ class JdbcClientTest {
 		try (RefusingServer server = new RefusingServer()) {
 			final String host = "127.0.0.1:" + server.port();
 			// Without its options, the MySQL driver sends this refused login 3 times
-			assertRefusedOnce(server, "jdbc:mysql://" + host + "/db?autoReconnect=true", "com.mysql.cj.jdbc.Driver");
+			assertRefusedOnce(
+				server,
+				"jdbc:mysql://" + host + "/db?autoReconnect=true&" + TIMEOUTS,
+				"com.mysql.cj.jdbc.Driver"
+			);
 			// MariaDB Connector/J never retries a refused login, even with failover hosts
-			assertRefusedOnce(server, "jdbc:mariadb:sequential://" + host + "," + host + "/db", "org.mariadb.jdbc.Driver");
-			assertRefusedOnce(server, "jdbc:mariadb:failover://" + host + "," + host + "/db", "org.mariadb.jdbc.Driver");
-			assertRefusedOnce(server, "jdbc:mariadb:loadbalance://" + host + "," + host + "/db", "org.mariadb.jdbc.Driver");
+			assertRefusedOnce(
+				server,
+				"jdbc:mariadb:sequential://" + host + "," + host + "/db?" + TIMEOUTS,
+				"org.mariadb.jdbc.Driver"
+			);
+			assertRefusedOnce(
+				server,
+				"jdbc:mariadb:failover://" + host + "," + host + "/db?" + TIMEOUTS,
+				"org.mariadb.jdbc.Driver"
+			);
+			assertRefusedOnce(
+				server,
+				"jdbc:mariadb:loadbalance://" + host + "," + host + "/db?" + TIMEOUTS,
+				"org.mariadb.jdbc.Driver"
+			);
 		}
 	}
 
@@ -235,6 +256,10 @@ class JdbcClientTest {
 					// The login of the client
 					final InputStream input = socket.getInputStream();
 					final byte[] header = input.readNBytes(4);
+					if (header.length < 4) {
+						// The client gave up before logging in
+						continue;
+					}
 					input.readNBytes((header[0] & 0xff) | (header[1] & 0xff) << 8 | (header[2] & 0xff) << 16);
 					logins.incrementAndGet();
 

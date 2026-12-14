@@ -163,10 +163,12 @@ class SqlRequestExecutorTest {
 
 	/**
 	 * Replaces the driver registry with one whose resolved driver is the given one. The connection is opened on the
-	 * thread of the request, where a static mock does not apply, so the singleton itself is replaced.
+	 * thread of the request, where a static mock does not apply, so the singleton itself is replaced. The real
+	 * registry is kept, not closed: closing it would deregister the H2 driver from {@link DriverManager} for the
+	 * other tests of the JVM.
 	 *
 	 * @param driver The driver.
-	 * @return What restores the registry, to close.
+	 * @return What restores the previous registry, to close.
 	 * @throws ReflectiveOperationException never
 	 */
 	@SuppressWarnings("unchecked")
@@ -175,9 +177,9 @@ class SqlRequestExecutorTest {
 		when(registry.resolve(anyString(), any())).thenReturn(new LoadedDriver(driver, null, null));
 		final Field instance = JdbcDriverRegistryHolder.class.getDeclaredField("INSTANCE");
 		instance.setAccessible(true);
-		JdbcDriverRegistryHolder.resetForTests();
-		((AtomicReference<JdbcDriverRegistry>) instance.get(null)).set(registry);
-		return JdbcDriverRegistryHolder::resetForTests;
+		final AtomicReference<JdbcDriverRegistry> holder = (AtomicReference<JdbcDriverRegistry>) instance.get(null);
+		final JdbcDriverRegistry previous = holder.getAndSet(registry);
+		return () -> holder.set(previous);
 	}
 
 	/**
