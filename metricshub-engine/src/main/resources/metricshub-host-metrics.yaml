@@ -25,7 +25,7 @@ metrics:
     type: UpDownCounter
 
   metricshub.host.observed:
-    description: Whether the host is observed through at least one configured protocol.
+    description: Whether at least one configured protocol answers and its credentials are not refused.
     type: UpDownCounter
 
   metricshub.host.up:

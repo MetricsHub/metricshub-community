@@ -41,7 +41,8 @@ import org.metricshub.engine.telemetry.TelemetryManager;
  * The health check is performed at the beginning of each data collection cycle. For each protocol,
  * {@code metricshub.host.up{check="connectivity"}} reports whether the service answers and, when the
  * extension can tell, {@code metricshub.host.up{check="authentication"}} reports whether it accepts the
- * credentials (see {@link ProtocolCheckResult}). The host is observed when at least one service answers.
+ * credentials (see {@link ProtocolCheckResult}). The host is observed when at least one service answers and
+ * its credentials are not refused.
  * </p>
  */
 @Slf4j
@@ -123,7 +124,8 @@ public class ProtocolHealthCheckStrategy extends AbstractStrategy {
 	 * Executes the protocol checks and collects the metricshub.host.up and metricshub.host.response_time metrics.
 	 *
 	 * @param protocolExtension the protocol extension to check and collect metrics for
-	 * @return {@code true} when the service answers, {@code false} otherwise
+	 * @return {@code true} when the service answers and its credentials are not refused (no authentication verdict
+	 *         counts as not refused), {@code false} otherwise
 	 */
 	private boolean checkAndCollectProtocolMetrics(final IProtocolExtension protocolExtension) {
 		final ProtocolCheckResult result = ProtocolCheckResult.check(protocolExtension, telemetryManager);
@@ -165,7 +167,8 @@ public class ProtocolHealthCheckStrategy extends AbstractStrategy {
 				strategyTime
 			);
 		}
-		return answers;
+		// A protocol whose credentials are refused collects nothing: it does not make the host observed
+		return answers && !Boolean.FALSE.equals(result.authentication());
 	}
 
 	@Override

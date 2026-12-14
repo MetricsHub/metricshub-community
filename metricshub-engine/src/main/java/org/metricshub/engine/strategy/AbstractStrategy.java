@@ -1413,7 +1413,8 @@ public abstract class AbstractStrategy implements IStrategy {
 	/**
 	 * Collects the host observed metric.
 	 *
-	 * @param observed Whether the host is observed or not.
+	 * @param observed {@code 1.0} when at least one configured protocol answers and its credentials are not refused,
+	 *                 {@code 0.0} otherwise.
 	 */
 	protected void collectHostObserved(final Double observed) {
 		if (isInterrupted()) {
