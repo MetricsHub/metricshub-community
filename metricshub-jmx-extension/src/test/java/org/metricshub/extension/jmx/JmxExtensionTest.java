@@ -13,6 +13,8 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.same;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -21,6 +23,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.TimeoutException;
 import java.util.function.UnaryOperator;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -102,7 +105,11 @@ class JmxExtensionTest {
 	void testShouldReturnTrueOnValidJmxConfiguration() throws Exception {
 		final TelemetryManager telemetryManager = mock(TelemetryManager.class);
 		when(telemetryManager.getHostConfiguration()).thenReturn(mock(HostConfiguration.class));
-		final JmxConfiguration jmxConfiguration = JmxConfiguration.builder().hostname("localhost").port(1099).build();
+		final JmxConfiguration jmxConfiguration = JmxConfiguration.builder()
+			.hostname("localhost")
+			.port(1099)
+			.username("admin")
+			.build();
 		when(telemetryManager.getHostConfiguration().getConfigurations()).thenReturn(
 			Map.of(JmxConfiguration.class, jmxConfiguration)
 		);
@@ -116,20 +123,63 @@ class JmxExtensionTest {
 
 	@Test
 	void testCheckProtocolPassesTheResourceRequestStats() throws Exception {
-		final JmxConfiguration jmxConfiguration = JmxConfiguration.builder().hostname("jmx-host").port(1099).build();
-		final TelemetryManager telemetryManager = TelemetryManager.builder()
-			.hostConfiguration(
-				HostConfiguration.builder()
-					.hostname("resource-host")
-					.configurations(Map.of(JmxConfiguration.class, jmxConfiguration))
-					.build()
-			)
+		final JmxConfiguration jmxConfiguration = JmxConfiguration.builder()
+			.hostname("jmx-host")
+			.port(1099)
+			.username("admin")
 			.build();
+		final TelemetryManager telemetryManager = telemetryManager(jmxConfiguration);
 
 		when(jmxRequestExecutorMock.checkConnection(any(), any())).thenReturn(true);
 
 		assertEquals(Optional.of(true), jmxExtension.checkProtocol(telemetryManager));
 		verify(jmxRequestExecutorMock).checkConnection(same(jmxConfiguration), same(telemetryManager.getRequestStats()));
+	}
+
+	@Test
+	void testCheckProtocolWithoutUsernameIsEmpty() throws Exception {
+		final TelemetryManager telemetryManager = telemetryManager(
+			JmxConfiguration.builder().hostname("jmx-host").port(1099).build()
+		);
+
+		assertEquals(Optional.empty(), jmxExtension.checkProtocol(telemetryManager));
+		verify(jmxRequestExecutorMock, never()).checkConnection(any(), any());
+	}
+
+	@Test
+	void testCheckConnectivity() throws Exception {
+		final JmxConfiguration jmxConfiguration = JmxConfiguration.builder().hostname("jmx-host").port(1099).build();
+		final TelemetryManager telemetryManager = telemetryManager(jmxConfiguration);
+
+		when(jmxRequestExecutorMock.checkConnectivity(any(), any())).thenReturn(true, false);
+		assertEquals(Optional.of(true), jmxExtension.checkConnectivity(telemetryManager));
+		assertEquals(Optional.of(false), jmxExtension.checkConnectivity(telemetryManager));
+		verify(jmxRequestExecutorMock, times(2)).checkConnectivity(
+			same(jmxConfiguration),
+			same(telemetryManager.getRequestStats())
+		);
+
+		when(jmxRequestExecutorMock.checkConnectivity(any(), any())).thenThrow(new TimeoutException());
+		assertEquals(Optional.of(false), jmxExtension.checkConnectivity(telemetryManager));
+
+		assertEquals(Optional.empty(), jmxExtension.checkConnectivity(telemetryManager(null)));
+	}
+
+	/**
+	 * Builds the telemetry manager of a host with the given JMX configuration.
+	 *
+	 * @param jmxConfiguration the JMX configuration, or {@code null} for none
+	 * @return the telemetry manager
+	 */
+	private static TelemetryManager telemetryManager(final JmxConfiguration jmxConfiguration) {
+		return TelemetryManager.builder()
+			.hostConfiguration(
+				HostConfiguration.builder()
+					.hostname("resource-host")
+					.configurations(jmxConfiguration == null ? Map.of() : Map.of(JmxConfiguration.class, jmxConfiguration))
+					.build()
+			)
+			.build();
 	}
 
 	@Test
@@ -296,18 +346,20 @@ class JmxExtensionTest {
 	}
 
 	@Test
-	void testShouldReturnFalseWhenCheckProtocolThrows() throws Exception {
+	void testShouldReturnEmptyWhenCheckProtocolThrows() throws Exception {
 		final TelemetryManager telemetryManager = mock(TelemetryManager.class);
-		final JmxConfiguration jmxConfiguration = JmxConfiguration.builder().hostname("failhost").port(1099).build();
+		final JmxConfiguration jmxConfiguration = JmxConfiguration.builder()
+			.hostname("failhost")
+			.port(1099)
+			.username("admin")
+			.build();
 		final HostConfiguration hostConfig = mock(HostConfiguration.class);
 		when(hostConfig.getConfigurations()).thenReturn(Map.of(JmxConfiguration.class, jmxConfiguration));
 		when(telemetryManager.getHostConfiguration()).thenReturn(hostConfig);
 
 		when(jmxRequestExecutorMock.checkConnection(any(), any())).thenThrow(new RuntimeException("Connection failed"));
 
-		final Optional<Boolean> result = jmxExtension.checkProtocol(telemetryManager);
-		assertTrue(result.isPresent(), "Expected Optional<Boolean> with false on exception");
-		assertFalse(result.get(), "Expected false when health check throws");
+		assertEquals(Optional.empty(), jmxExtension.checkProtocol(telemetryManager));
 	}
 
 	@Test

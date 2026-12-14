@@ -89,25 +89,51 @@ public class JmxExtension implements IProtocolExtension {
 	}
 
 	@Override
-	public Optional<Boolean> checkProtocol(final TelemetryManager telemetryManager) {
-		final JmxConfiguration configuration = (JmxConfiguration) telemetryManager.getHostConfiguration()
-			.getConfigurations()
-			.get(JmxConfiguration.class);
-
-		// Stop the health check if there is not an JMX configuration
+	public Optional<Boolean> checkConnectivity(final TelemetryManager telemetryManager) {
+		final JmxConfiguration configuration = getConfiguration(telemetryManager);
 		if (configuration == null) {
 			return Optional.empty();
 		}
 
-		log.info("Hostname {} - Performing {} protocol health check.", configuration.getHostname(), getIdentifier());
+		log.info("Hostname {} - Performing {} connectivity check.", configuration.getHostname(), getIdentifier());
+
+		try {
+			return Optional.of(jmxRequestExecutor.checkConnectivity(configuration, telemetryManager.getRequestStats()));
+		} catch (Exception e) {
+			log.error("Hostname {} - JMX connectivity check failed: {}", configuration.getHostname(), e.getMessage());
+			log.debug("Hostname {} - JMX connectivity check failed.", configuration.getHostname(), e);
+			return Optional.of(false);
+		}
+	}
+
+	@Override
+	public Optional<Boolean> checkProtocol(final TelemetryManager telemetryManager) {
+		final JmxConfiguration configuration = getConfiguration(telemetryManager);
+
+		// No credentials, nothing to authenticate
+		if (configuration == null || configuration.getUsername() == null) {
+			return Optional.empty();
+		}
+
+		log.info("Hostname {} - Performing {} authentication check.", configuration.getHostname(), getIdentifier());
 
 		try {
 			return Optional.of(jmxRequestExecutor.checkConnection(configuration, telemetryManager.getRequestStats()));
 		} catch (Exception e) {
-			log.error("Hostname {} - JMX protocol check failed: {}", configuration.getHostname(), e.getMessage());
-			log.debug("Hostname {} - JMX protocol check failed.", configuration.getHostname(), e);
-			return Optional.of(false);
+			log.error("Hostname {} - JMX authentication check failed: {}", configuration.getHostname(), e.getMessage());
+			log.debug("Hostname {} - JMX authentication check failed.", configuration.getHostname(), e);
+			return Optional.empty();
 		}
+	}
+
+	/**
+	 * Returns the JMX configuration of the host.
+	 *
+	 * @param telemetryManager the telemetry manager of the host
+	 * @return the JMX configuration, or {@code null} when the host has none
+	 */
+	private static JmxConfiguration getConfiguration(final TelemetryManager telemetryManager) {
+		return (JmxConfiguration) telemetryManager.getHostConfiguration().getConfigurations().get(JmxConfiguration.class);
 	}
 
 	@Override
