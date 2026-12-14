@@ -241,7 +241,7 @@ public class ProtocolHealthCheckService {
 				.hostname(hostname)
 				.isReachable(true)
 				.authentication(result.authentication())
-				.responseTime(result.responseTimeMillis())
+				.responseTime(result.connectivityTimeMillis())
 				.build();
 		}
 

@@ -74,9 +74,9 @@ public class ProtocolHealthCheckStrategy extends AbstractStrategy {
 	static final String AUTHENTICATION = "authentication";
 
 	/**
-	 * Protocol response time metric format
+	 * Protocol response time metric format: the protocol, then the check that was timed
 	 */
-	static final String RESPONSE_TIME_METRIC_FORMAT = "metricshub.host.response_time{protocol=\"%s\"}";
+	static final String RESPONSE_TIME_METRIC_FORMAT = "metricshub.host.response_time{protocol=\"%s\", check=\"%s\"}";
 
 	/**
 	 * Constructs a new {@code HealthCheckStrategy} using the provided telemetry
@@ -147,8 +147,8 @@ public class ProtocolHealthCheckStrategy extends AbstractStrategy {
 		if (answers) {
 			metricFactory.collectNumberMetric(
 				endpointHostMonitor,
-				RESPONSE_TIME_METRIC_FORMAT.formatted(identifier),
-				result.responseTimeMillis() / 1000.0,
+				RESPONSE_TIME_METRIC_FORMAT.formatted(identifier, CONNECTIVITY),
+				result.connectivityTimeMillis() / 1000.0,
 				strategyTime
 			);
 		}
@@ -164,6 +164,12 @@ public class ProtocolHealthCheckStrategy extends AbstractStrategy {
 				endpointHostMonitor,
 				UP_METRIC_FORMAT.formatted(identifier, AUTHENTICATION),
 				result.authentication() ? UP : DOWN,
+				strategyTime
+			);
+			metricFactory.collectNumberMetric(
+				endpointHostMonitor,
+				RESPONSE_TIME_METRIC_FORMAT.formatted(identifier, AUTHENTICATION),
+				result.authenticationTimeMillis() / 1000.0,
 				strategyTime
 			);
 		}
