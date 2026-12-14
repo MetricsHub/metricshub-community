@@ -222,6 +222,8 @@ public class JdbcExtension implements IProtocolExtension {
 	 * <ul>
 	 * <li>its URL connects to its hostname and port, as a generated URL always does: the port of a configuration
 	 * with a URL is not validated and may not be the one the URL uses;</li>
+	 * <li>its URL names no other endpoint (a comma, as in {@code //primary:5432,standby:5432}, or a SQL Server
+	 * {@code failoverPartner}): the driver could connect through another host when this one is down;</li>
 	 * <li>it is neither MySQL nor MariaDB, by type or by a URL scheme that names them
 	 * ({@code jdbc:mysql+srv:}, {@code jdbc:aws-wrapper:mysql:}...).</li>
 	 * </ul>
@@ -251,7 +253,11 @@ public class JdbcExtension implements IProtocolExtension {
 		final String type = jdbcConfiguration.getType() == null ? "" : jdbcConfiguration.getType().toLowerCase(Locale.ROOT);
 		final int schemeEnd = jdbcUrl.indexOf("//");
 		final String scheme = schemeEnd < 0 ? jdbcUrl : jdbcUrl.substring(0, schemeEnd);
-		return urlUsesHostAndPort && !MYSQL_TYPES.contains(type) && MYSQL_TYPES.stream().noneMatch(scheme::contains);
+		final boolean singleEndpoint = jdbcUrl.indexOf(',') < 0 && !jdbcUrl.contains("failoverpartner=");
+		return (urlUsesHostAndPort &&
+			singleEndpoint &&
+			!MYSQL_TYPES.contains(type) &&
+			MYSQL_TYPES.stream().noneMatch(scheme::contains));
 	}
 
 	@Override

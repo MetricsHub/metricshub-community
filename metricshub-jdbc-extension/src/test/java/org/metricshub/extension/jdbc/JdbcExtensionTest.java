@@ -237,8 +237,10 @@ class JdbcExtensionTest {
 		configuration.setUrl("jdbc:oracle:thin:@db.example.com:5432:ORCL".toCharArray());
 		assertTrue(JdbcExtension.hasConnectivityProbe(configuration));
 
-		// Another port, another host, a longer host name or port number, no URL
+		// Another port, another host, a longer host name or port number, another endpoint to fail over to, no URL
 		for (final String url : List.of(
+			"jdbc:postgresql://db.example.com:5432,standby.example.com:5432/postgres",
+			"jdbc:sqlserver://db.example.com:5432;failoverPartner=standby.example.com",
 			"jdbc:postgresql://db.example.com:5433/postgres",
 			"jdbc:postgresql://vip.example.com:5432/postgres",
 			"jdbc:postgresql://mydb.example.com:5432/postgres",
