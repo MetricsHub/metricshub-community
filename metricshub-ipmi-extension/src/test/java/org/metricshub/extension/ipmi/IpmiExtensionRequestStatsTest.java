@@ -40,10 +40,13 @@ import org.metricshub.ipmi.client.IpmiAuthenticationException;
 import org.metricshub.ipmi.client.IpmiClient;
 import org.metricshub.ipmi.client.IpmiClientException;
 import org.metricshub.ipmi.client.IpmiClientResults;
+import org.metricshub.ipmi.client.IpmiCompletionCodeException;
 import org.metricshub.ipmi.client.IpmiConnectionException;
 import org.metricshub.ipmi.client.IpmiTimeoutException;
 import org.metricshub.ipmi.client.SelEntry;
 import org.metricshub.ipmi.client.SensorsRequest;
+import org.metricshub.ipmi.core.coding.payload.CompletionCode;
+import org.metricshub.ipmi.core.coding.payload.lan.IPMIException;
 import org.mockito.InjectMocks;
 import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -209,10 +212,12 @@ class IpmiExtensionRequestStatsTest {
 
 	@Test
 	void testSensorsWithoutChassisStatusCompleted() {
-		// The session reads FRUs and sensors although Get Chassis Status got no reply: a partial result
+		// The session reads FRUs and sensors although the BMC refused Get Chassis Status: a partial result
 		final IpmiClient bmc = mock(IpmiClient.class);
 		doReturn(bmc).when(ipmiRequestExecutor).newClient(HOST_NAME, configuration);
-		when(bmc.chassisStatus()).thenThrow(new IpmiTimeoutException("No reply"));
+		when(bmc.chassisStatus()).thenThrow(
+			new IpmiCompletionCodeException("Invalid command", new IPMIException(CompletionCode.InvalidCommand))
+		);
 		final FrusRequest frusRequest = mock(FrusRequest.class);
 		when(frusRequest.execute()).thenReturn(IpmiClientResults.fruList(IpmiResultConverterTest.buildSystemBoardFrus()));
 		when(bmc.frus()).thenReturn(frusRequest);

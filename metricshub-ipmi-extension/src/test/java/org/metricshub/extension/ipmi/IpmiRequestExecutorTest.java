@@ -21,13 +21,18 @@ import java.util.Collections;
 import java.util.List;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.metricshub.engine.connector.model.monitor.task.source.IpmiRawSource;
 import org.metricshub.extension.ipmi.IpmiRequestExecutor.SelCursor;
 import org.metricshub.extension.ipmi.IpmiRequestExecutor.SelRead;
 import org.metricshub.ipmi.client.FrusRequest;
+import org.metricshub.ipmi.client.IpmiAuthenticationException;
 import org.metricshub.ipmi.client.IpmiClient;
 import org.metricshub.ipmi.client.IpmiClientException;
 import org.metricshub.ipmi.client.IpmiClientResults;
+import org.metricshub.ipmi.client.IpmiCompletionCodeException;
+import org.metricshub.ipmi.client.IpmiConnectionException;
 import org.metricshub.ipmi.client.IpmiTimeoutException;
 import org.metricshub.ipmi.client.RawRequest;
 import org.metricshub.ipmi.client.SelEntry;
@@ -37,6 +42,8 @@ import org.metricshub.ipmi.client.SensorList;
 import org.metricshub.ipmi.client.SensorsRequest;
 import org.metricshub.ipmi.core.coding.commands.PrivilegeLevel;
 import org.metricshub.ipmi.core.coding.commands.chassis.PowerCommand;
+import org.metricshub.ipmi.core.coding.payload.CompletionCode;
+import org.metricshub.ipmi.core.coding.payload.lan.IPMIException;
 import org.mockito.MockedStatic;
 
 class IpmiRequestExecutorTest {
@@ -116,7 +123,7 @@ class IpmiRequestExecutorTest {
 		final SensorsRequest sensorsRequest = mock(SensorsRequest.class);
 		when(sensorsRequest.execute()).thenReturn(IpmiClientResults.sensorList(Collections.emptyList(), "OEM record"));
 		when(bmc.sensors()).thenReturn(sensorsRequest);
-		when(bmc.chassisStatus()).thenThrow(new IpmiTimeoutException("No reply"));
+		when(bmc.chassisStatus()).thenThrow(invalidCommand());
 
 		// The FRUs and the sensors are still collected, without the Chassis line
 		assertEquals(
@@ -124,6 +131,40 @@ class IpmiRequestExecutorTest {
 			executor().executeIpmiGetSensors(HOSTNAME, ipmiConfiguration)
 		);
 		verify(bmc).close();
+	}
+
+	/**
+	 * @return the session failures that fail the request at once
+	 */
+	static Stream<IpmiClientException> sessionFailures() {
+		return Stream.of(
+			new IpmiAuthenticationException("Login refused", null),
+			new IpmiConnectionException("Unreachable", null),
+			new IpmiTimeoutException("No reply")
+		);
+	}
+
+	@ParameterizedTest
+	@MethodSource("sessionFailures")
+	void testExecuteIpmiGetSensorsSessionFailure(final IpmiClientException failure) {
+		when(bmc.chassisStatus()).thenThrow(failure);
+
+		// No second session for the FRUs
+		final IpmiRequestExecutor executor = executor();
+		assertSame(
+			failure,
+			assertThrows(IpmiClientException.class, () -> executor.executeIpmiGetSensors(HOSTNAME, ipmiConfiguration))
+		);
+		verify(bmc, never()).frus();
+		verify(bmc, never()).sensors();
+		verify(bmc).close();
+	}
+
+	/**
+	 * @return the answer of a BMC that does not implement the command
+	 */
+	private static IpmiCompletionCodeException invalidCommand() {
+		return new IpmiCompletionCodeException("Invalid command", new IPMIException(CompletionCode.InvalidCommand));
 	}
 
 	@Test
@@ -191,13 +232,32 @@ class IpmiRequestExecutorTest {
 		when(selRequest.execute()).thenReturn(entries);
 		when(bmc.sel()).thenReturn(selRequest);
 		final SensorsRequest sensorsRequest = mock(SensorsRequest.class);
-		when(sensorsRequest.execute()).thenThrow(new IpmiTimeoutException("No reply"));
+		when(sensorsRequest.execute()).thenThrow(invalidCommand());
 		when(bmc.sensors()).thenReturn(sensorsRequest);
 
 		final SelRead read = executor().executeIpmiSel(HOSTNAME, ipmiConfiguration, null, true, 0);
 
 		assertSame(entries, read.entries());
 		assertNull(read.sensors());
+		verify(bmc).close();
+	}
+
+	@ParameterizedTest
+	@MethodSource("sessionFailures")
+	void testExecuteIpmiSelSensorsSessionFailure(final IpmiClientException failure) {
+		final SelEntryList entries = IpmiClientResults.selEntryList(List.of(IpmiResultConverterTest.psuFailure(6)), null);
+		final SelRequest selRequest = mock(SelRequest.class, RETURNS_SELF);
+		when(selRequest.execute()).thenReturn(entries);
+		when(bmc.sel()).thenReturn(selRequest);
+		final SensorsRequest sensorsRequest = mock(SensorsRequest.class);
+		when(sensorsRequest.execute()).thenThrow(failure);
+		when(bmc.sensors()).thenReturn(sensorsRequest);
+
+		final IpmiRequestExecutor executor = executor();
+		assertSame(
+			failure,
+			assertThrows(IpmiClientException.class, () -> executor.executeIpmiSel(HOSTNAME, ipmiConfiguration, null, true, 0))
+		);
 		verify(bmc).close();
 	}
 
