@@ -38,10 +38,10 @@ import org.metricshub.engine.telemetry.TelemetryManager;
  * (HTTP, SNMP, IPMI, ...).
  *
  * <p>
- * This aims to report the responsiveness of configured protocols on a resource.
- * The health check is performed at the beginning of each data collection cycle,
- * and a metric is generated for each protocol indicating whether it is
- * responding or not.
+ * The health check is performed at the beginning of each data collection cycle. For each protocol,
+ * {@code metricshub.host.up{check="connectivity"}} reports whether the service answers and, when the
+ * extension can tell, {@code metricshub.host.up{check="authentication"}} reports whether it accepts the
+ * credentials (see {@link ProtocolCheckResult}). The host is observed when at least one service answers.
  * </p>
  */
 @Slf4j
@@ -58,9 +58,19 @@ public class ProtocolHealthCheckStrategy extends AbstractStrategy {
 	static final Double DOWN = 0.0;
 
 	/**
-	 * Protocol up metric format
+	 * Protocol up metric format: the protocol, then the check ({@link #CONNECTIVITY} or {@link #AUTHENTICATION})
 	 */
-	static final String UP_METRIC_FORMAT = "metricshub.host.up{protocol=\"%s\"}";
+	static final String UP_METRIC_FORMAT = "metricshub.host.up{protocol=\"%s\", check=\"%s\"}";
+
+	/**
+	 * The check of the service answering, without credentials
+	 */
+	static final String CONNECTIVITY = "connectivity";
+
+	/**
+	 * The check of the credentials being accepted
+	 */
+	static final String AUTHENTICATION = "authentication";
 
 	/**
 	 * Protocol response time metric format
@@ -110,42 +120,52 @@ public class ProtocolHealthCheckStrategy extends AbstractStrategy {
 	}
 
 	/**
-	 * Executes the protocol check and collects metricshub.host.up and metricshub.host.response_time metrics.
+	 * Executes the protocol checks and collects the metricshub.host.up and metricshub.host.response_time metrics.
 	 *
 	 * @param protocolExtension the protocol extension to check and collect metrics for
-	 * @return {@code true} when the protocol check reports the host as up, {@code false} otherwise
+	 * @return {@code true} when the service answers, {@code false} otherwise
 	 */
 	private boolean checkAndCollectProtocolMetrics(final IProtocolExtension protocolExtension) {
-		// Record the start time before launching protocol checks
-		final long startTime = System.currentTimeMillis();
-		return protocolExtension.checkProtocol(telemetryManager).filter(isUp -> !isInterrupted()).map(isUp -> {
-			final Double responseTime = (System.currentTimeMillis() - startTime) / 1000.0;
-			final Monitor endpointHostMonitor = telemetryManager.getEndpointHostMonitor();
-			final Long strategyTime = telemetryManager.getStrategyTime();
-			final MetricFactory metricFactory = new MetricFactory(
-				telemetryManager.getHostname(),
-				telemetryManager.getConnectorStore()
+		final ProtocolCheckResult result = ProtocolCheckResult.check(protocolExtension, telemetryManager);
+		if (result.connectivity() == null) {
+			return false;
+		}
+
+		final Monitor endpointHostMonitor = telemetryManager.getEndpointHostMonitor();
+		final Long strategyTime = telemetryManager.getStrategyTime();
+		final MetricFactory metricFactory = new MetricFactory(
+			telemetryManager.getHostname(),
+			telemetryManager.getConnectorStore()
+		);
+		// The protocol that was really checked: an extension handling several protocols
+		// reports the one it exercised for this host
+		final String identifier = protocolExtension.getIdentifier(telemetryManager);
+
+		final boolean answers = result.connectivity();
+		if (answers) {
+			metricFactory.collectNumberMetric(
+				endpointHostMonitor,
+				RESPONSE_TIME_METRIC_FORMAT.formatted(identifier),
+				result.responseTimeMillis() / 1000.0,
+				strategyTime
 			);
-			// The protocol that was really checked: an extension handling several protocols
-			// reports the one it exercised for this host
-			final String identifier = protocolExtension.getIdentifier(telemetryManager);
+		}
+		metricFactory.collectNumberMetric(
+			endpointHostMonitor,
+			UP_METRIC_FORMAT.formatted(identifier, CONNECTIVITY),
+			answers ? UP : DOWN,
+			strategyTime
+		);
 
-			Double up = DOWN;
-			if (Boolean.TRUE.equals(isUp)) {
-				up = UP;
-				// Collect protocol check response time metric if response up is true
-				metricFactory.collectNumberMetric(
-					endpointHostMonitor,
-					RESPONSE_TIME_METRIC_FORMAT.formatted(identifier),
-					responseTime,
-					strategyTime
-				);
-			}
-
-			// Collect protocol check metric
-			metricFactory.collectNumberMetric(endpointHostMonitor, UP_METRIC_FORMAT.formatted(identifier), up, strategyTime);
-			return Boolean.TRUE.equals(isUp);
-		}).orElse(false);
+		if (result.authentication() != null) {
+			metricFactory.collectNumberMetric(
+				endpointHostMonitor,
+				UP_METRIC_FORMAT.formatted(identifier, AUTHENTICATION),
+				result.authentication() ? UP : DOWN,
+				strategyTime
+			);
+		}
+		return answers;
 	}
 
 	@Override

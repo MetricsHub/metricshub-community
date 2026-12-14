@@ -29,7 +29,7 @@ metrics:
     type: UpDownCounter
 
   metricshub.host.up:
-    description: Whether the configured protocol (http, ipmi, snmp, ssh, wbem, winrm and wmi) is up (1) or not (0).	
+    description: 'Whether the configured protocol (http, ipmi, jdbc, jmx, oscommand, ping, snmp, snmpv3, ssh, wbem, winrm or wmi) passes the check (1) or not (0): check="connectivity" when the service answers, check="authentication" when it accepts the credentials (for http, through the criterion of the connector named by connector_id).'
     type: UpDownCounter
 
   hw.status:
@@ -41,7 +41,7 @@ metrics:
       - ok
 
   metricshub.host.response_time:
-    description: Response time for protocol check.
+    description: Response time of the connectivity check of the protocol.
     type: Gauge
     unit: s
 

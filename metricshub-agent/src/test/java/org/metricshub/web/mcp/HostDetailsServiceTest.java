@@ -106,12 +106,12 @@ class HostDetailsServiceTest {
 
 		// Create host up metrics
 		Map<String, AbstractMetric> snmpMetrics = Map.of(
-			"metricshub.host.up{protocol=\"snmp\"}",
-			NumberMetric.builder().attributes(Map.of("protocol", "snmp")).build()
+			"metricshub.host.up{protocol=\"snmp\", check=\"connectivity\"}",
+			NumberMetric.builder().attributes(Map.of("protocol", "snmp", "check", "connectivity")).build()
 		);
 		Map<String, AbstractMetric> sshMetrics = Map.of(
-			"metricshub.host.up{protocol=\"ssh\"}",
-			NumberMetric.builder().attributes(Map.of("protocol", "ssh")).build()
+			"metricshub.host.up{protocol=\"ssh\", check=\"connectivity\"}",
+			NumberMetric.builder().attributes(Map.of("protocol", "ssh", "check", "connectivity")).build()
 		);
 
 		// Create two connector monitors and an endpoint monitor

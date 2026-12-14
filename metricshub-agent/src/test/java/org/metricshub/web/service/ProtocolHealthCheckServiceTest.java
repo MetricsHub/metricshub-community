@@ -311,9 +311,13 @@ class ProtocolHealthCheckServiceTest {
 
 			new ProtocolHealthCheckStrategy(telemetryManager, 1L, mock(ClientsExecutor.class), extensionManager).run();
 
-			assertEquals(1.0, monitor.getMetric("metricshub.host.up{protocol=\"oscommand\"}", NumberMetric.class).getValue());
+			assertEquals(
+				1.0,
+				monitor.getMetric("metricshub.host.up{protocol=\"oscommand\", check=\"connectivity\"}", NumberMetric.class)
+					.getValue()
+			);
 			assertEquals(1.0, monitor.getMetric("metricshub.host.observed", NumberMetric.class).getValue());
-			assertNull(monitor.getMetric("metricshub.host.up{protocol=\"ssh\"}", NumberMetric.class));
+			assertNull(monitor.getMetric("metricshub.host.up{protocol=\"ssh\", check=\"connectivity\"}", NumberMetric.class));
 			verify(construction.constructed().getFirst()).runLocalCommand("echo test", 5L, null);
 		}
 	}
