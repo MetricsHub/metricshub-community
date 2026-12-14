@@ -3,6 +3,7 @@ package org.metricshub.extension.snmp;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -14,6 +15,8 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 import org.metricshub.engine.telemetry.RequestOutcome;
@@ -115,6 +118,32 @@ class SnmpDiscoveryProbeTest {
 			}
 		}
 		assertEquals(List.of(RequestOutcome.TIMEOUT, RequestOutcome.TIMEOUT), outcomes);
+	}
+
+	@Test
+	void testInterruptStopsTheProbe() throws Exception {
+		final List<RequestOutcome> outcomes = new CopyOnWriteArrayList<>();
+		try (DatagramSocket agent = silentAgent()) {
+			final AtomicBoolean answered = new AtomicBoolean(true);
+			final Thread probe = new Thread(
+				() -> answered.set(SnmpDiscoveryProbe.answers(LOOPBACK, agent.getLocalPort(), outcomes::add))
+			);
+			probe.start();
+
+			// Interrupted while it waits for the answer to its first message
+			final DatagramPacket packet = new DatagramPacket(new byte[1024], 1024);
+			agent.setSoTimeout(5000);
+			agent.receive(packet);
+			probe.interrupt();
+			probe.join(5000);
+			assertFalse(probe.isAlive());
+			assertFalse(answered.get());
+
+			// No second message
+			agent.setSoTimeout(SnmpDiscoveryProbe.WAIT_MILLIS);
+			assertThrows(SocketTimeoutException.class, () -> agent.receive(packet));
+		}
+		assertEquals(List.of(RequestOutcome.TIMEOUT), outcomes);
 	}
 
 	@Test

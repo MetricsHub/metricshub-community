@@ -26,10 +26,12 @@ import java.net.DatagramPacket;
 import java.net.DatagramSocket;
 import java.net.InetSocketAddress;
 import java.net.SocketTimeoutException;
+import java.nio.channels.DatagramChannel;
 import java.util.HexFormat;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.Consumer;
 import lombok.extern.slf4j.Slf4j;
+import org.metricshub.engine.common.helpers.ThreadHelper;
 import org.metricshub.engine.telemetry.RequestOutcome;
 
 /**
@@ -78,7 +80,7 @@ final class SnmpDiscoveryProbe {
 	 * @param port     The UDP port of the SNMP agent.
 	 * @param recorder Receives the outcome of each message sent (one or two), to count it as an SNMP request.
 	 * @return {@code true} when a datagram came back, {@code false} on a timeout, a refused port (ICMP port
-	 *         unreachable), an unreachable network or an unknown host.
+	 *         unreachable), an unreachable network, an unknown host or a cancellation of the current job.
 	 */
 	static boolean answers(final String hostname, final int port, final Consumer<RequestOutcome> recorder) {
 		final byte[] message = HexFormat.of().parseHex(DISCOVERY_MESSAGE);
@@ -87,7 +89,12 @@ final class SnmpDiscoveryProbe {
 		final DatagramPacket request = new DatagramPacket(message, message.length);
 		final DatagramPacket answer = new DatagramPacket(new byte[512], 512);
 
-		try (DatagramSocket socket = new DatagramSocket()) {
+		if (ThreadHelper.isCancelled()) {
+			return false;
+		}
+
+		// The socket of a channel: an interrupt (job timeout) ends a pending receive and refuses any further send
+		try (DatagramSocket socket = DatagramChannel.open().socket()) {
 			// connect(SocketAddress) throws a SocketException, where connect(InetAddress, int) throws an unchecked one
 			socket.connect(new InetSocketAddress(hostname, port));
 			socket.send(request);
@@ -105,8 +112,9 @@ final class SnmpDiscoveryProbe {
 			recorder.accept(RequestOutcome.COMPLETED);
 			return true;
 		} catch (IOException | IllegalArgumentException e) {
-			// SocketTimeoutException, PortUnreachableException, other SocketException, unresolved host, invalid port
-			recorder.accept(RequestOutcome.of(e));
+			// SocketTimeoutException, PortUnreachableException, other SocketException, unresolved host, invalid port. An
+			// interrupted wait counts as a timeout, as any request of a job that ran out of time
+			recorder.accept(ThreadHelper.isCancelled() ? RequestOutcome.TIMEOUT : RequestOutcome.of(e));
 			log.debug("Hostname {} - The SNMP discovery message got no answer on port {}: {}", hostname, port, e.toString());
 			return false;
 		}
