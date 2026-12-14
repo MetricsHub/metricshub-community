@@ -514,6 +514,23 @@ class SnmpV3ExtensionTest {
 	}
 
 	@Test
+	void testCheckSnmpAnswerWithoutValueIsUp() throws InterruptedException, ExecutionException, TimeoutException {
+		initSnmp();
+
+		// noSuchName, noSuchObject and endOfMibView come back as null: the agent answered
+		doReturn(null).when(snmpv3RequestExecutorMock)
+			.executeSNMPGetNext(
+				eq(SnmpV3Extension.SNMP_OID),
+				any(SnmpV3Configuration.class),
+				anyString(),
+				anyBoolean(),
+				any()
+			);
+
+		assertTrue(snmpV3Extension.checkProtocol(telemetryManager).get());
+	}
+
+	@Test
 	void testCheckSnmpDownHealth() throws InterruptedException, ExecutionException, TimeoutException {
 		// Create a telemetry manager using an SNMP HostConfiguration.
 		initSnmp();
