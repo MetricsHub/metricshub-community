@@ -430,6 +430,36 @@ class WinRmRequestStatsTest {
 		assertEquals(List.of(0L, 0L, 1L), winRmCounts(telemetryManager.getRequestStats()));
 	}
 
+	/**
+	 * The authentication verdict of the WinRM health check when its WQL request throws the given exception.
+	 */
+	private static Optional<Boolean> checkProtocolFailingWith(final RuntimeException exception) {
+		final WinRMClient client = failingWqlClient(exception);
+		try (MockedStatic<WinRmRequestExecutor> statics = mockStatic(WinRmRequestExecutor.class, CALLS_REAL_METHODS)) {
+			statics.when(() -> WinRmRequestExecutor.newClient(any(), any())).thenReturn(client);
+			final WinRmExtension extension = new WinRmExtension();
+			try {
+				return extension.checkProtocol(newTelemetryManager());
+			} finally {
+				extension.onShutdown();
+			}
+		}
+	}
+
+	@Test
+	void testCheckProtocolVerdicts() throws Exception {
+		// HTTP 401 to every configured scheme, and a wrong Kerberos password: refused
+		assertEquals(Optional.of(false), checkProtocolFailingWith(new WinRMAuthenticationException("denied")));
+		assertEquals(
+			Optional.of(false),
+			checkProtocolFailingWith(
+				new WinRMClientException("Kerberos login failed", WinRmRequestExecutorTest.kerberosLoginFailure(24))
+			)
+		);
+		// A timeout tells nothing about the credentials
+		assertEquals(Optional.empty(), checkProtocolFailingWith(new WinRMTimeoutException("timed out", null)));
+	}
+
 	@Test
 	void testEventLogSourceIsCountedAsWinRm() {
 		final TelemetryManager telemetryManager = newTelemetryManager();

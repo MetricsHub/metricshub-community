@@ -81,16 +81,6 @@ import org.metricshub.extension.win.source.WmiSourceProcessor;
 public class WinRmExtension implements IProtocolExtension, IFileTransportExtension {
 
 	/**
-	 * WinRm Test Query
-	 */
-	public static final String WINRM_TEST_QUERY = "Select Name FROM Win32_ComputerSystem";
-
-	/**
-	 * WinRm namespace
-	 */
-	public static final String WINRM_TEST_NAMESPACE = "root\\cimv2";
-
-	/**
 	 * The identifier for the WinRm protocol.
 	 */
 	public static final String IDENTIFIER = "winrm";
@@ -138,52 +128,17 @@ public class WinRmExtension implements IProtocolExtension, IFileTransportExtensi
 	}
 
 	@Override
-	public Optional<Boolean> checkProtocol(TelemetryManager telemetryManager) {
-		// Retrieve WinRM Configuration from the telemetry manager host configuration
+	public Optional<Boolean> checkProtocol(final TelemetryManager telemetryManager) {
 		final WinRmConfiguration winRmConfiguration = (WinRmConfiguration) telemetryManager.getHostConfiguration()
 			.getConfigurations()
 			.get(WinRmConfiguration.class);
-
-		// Stop the health check if there is not an WinRM configuration
 		if (winRmConfiguration == null) {
 			return Optional.empty();
 		}
 
-		// Create and set the WinRM result to null
-		List<List<String>> winRmResult = null;
-
-		// Retrieve the hostname from the WinRmConfiguration, otherwise from the telemetryManager
 		final String hostname = telemetryManager.getHostname(List.of(WinRmConfiguration.class));
-
-		log.info("Hostname {} - Performing {} protocol health check.", hostname, getIdentifier());
-		log.info(
-			"Hostname {} - Checking WinRM protocol status. Sending a WQL SELECT request on {} namespace.",
-			hostname,
-			WINRM_TEST_NAMESPACE
-		);
-
-		try {
-			winRmResult = winRmRequestExecutor.executeWmi(
-				hostname,
-				winRmConfiguration,
-				WINRM_TEST_QUERY,
-				WINRM_TEST_NAMESPACE,
-				telemetryManager.getRecordOutputDirectory(),
-				telemetryManager.getRequestStats()
-			);
-		} catch (Exception e) {
-			if (winRmRequestExecutor.isAcceptableException(e)) {
-				return Optional.of(true);
-			}
-			log.debug(
-				"Hostname {} - Checking WinRM protocol status. WinRM exception when performing a WQL SELECT request on {} namespace: ",
-				hostname,
-				WINRM_TEST_NAMESPACE,
-				e
-			);
-		}
-
-		return Optional.of(winRmResult != null);
+		log.info("Hostname {} - Checking WinRM authentication. Sending a WQL SELECT request.", hostname);
+		return winRmRequestExecutor.checkWqlCredentials(hostname, winRmConfiguration, telemetryManager);
 	}
 
 	@Override
