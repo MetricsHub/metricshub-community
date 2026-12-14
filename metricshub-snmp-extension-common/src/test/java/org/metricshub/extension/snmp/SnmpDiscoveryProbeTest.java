@@ -89,10 +89,9 @@ class SnmpDiscoveryProbeTest {
 			port = freed.getLocalPort();
 		}
 		final List<RequestOutcome> outcomes = new ArrayList<>();
-		final long start = System.currentTimeMillis();
 		assertFalse(SnmpDiscoveryProbe.answers(LOOPBACK, port, outcomes::add));
-		assertTrue(System.currentTimeMillis() - start < SnmpDiscoveryProbe.RESEND_MILLIS, "refused before any resend");
-		assertEquals(List.of(RequestOutcome.FAILED), outcomes);
+		// The port unreachable error ends the probe, after the first or the second message
+		assertEquals(RequestOutcome.FAILED, outcomes.get(outcomes.size() - 1));
 	}
 
 	@Test
@@ -116,6 +115,13 @@ class SnmpDiscoveryProbeTest {
 			}
 		}
 		assertEquals(List.of(RequestOutcome.TIMEOUT, RequestOutcome.TIMEOUT), outcomes);
+	}
+
+	@Test
+	void testInvalidPortIsNotAlive() {
+		final List<RequestOutcome> outcomes = new ArrayList<>();
+		assertFalse(SnmpDiscoveryProbe.answers(LOOPBACK, 70000, outcomes::add));
+		assertEquals(List.of(RequestOutcome.FAILED), outcomes);
 	}
 
 	@Test

@@ -24,7 +24,7 @@ package org.metricshub.extension.snmp;
 import java.io.IOException;
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
-import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.net.SocketTimeoutException;
 import java.util.HexFormat;
 import java.util.concurrent.ThreadLocalRandom;
@@ -88,7 +88,8 @@ final class SnmpDiscoveryProbe {
 		final DatagramPacket answer = new DatagramPacket(new byte[512], 512);
 
 		try (DatagramSocket socket = new DatagramSocket()) {
-			socket.connect(InetAddress.getByName(hostname), port);
+			// connect(SocketAddress) throws a SocketException, where connect(InetAddress, int) throws an unchecked one
+			socket.connect(new InetSocketAddress(hostname, port));
 			socket.send(request);
 			socket.setSoTimeout(RESEND_MILLIS);
 			try {
@@ -103,8 +104,8 @@ final class SnmpDiscoveryProbe {
 			socket.receive(answer);
 			recorder.accept(RequestOutcome.COMPLETED);
 			return true;
-		} catch (IOException e) {
-			// SocketTimeoutException, PortUnreachableException, other SocketException, UnknownHostException
+		} catch (IOException | IllegalArgumentException e) {
+			// SocketTimeoutException, PortUnreachableException, other SocketException, unresolved host, invalid port
 			recorder.accept(RequestOutcome.of(e));
 			log.debug("Hostname {} - The SNMP discovery message got no answer on port {}: {}", hostname, port, e.toString());
 			return false;
