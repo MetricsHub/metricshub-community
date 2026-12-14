@@ -146,8 +146,7 @@ class WinRmExtensionTest {
 	void testCheckProtocolSendsTheSharedWqlQuery() throws ClientException {
 		initWinRm();
 		doCallRealMethod().when(winRmRequestExecutorMock).checkWqlCredentials(any(), any(), any());
-		doReturn(WQL_SUCCESS_RESPONSE)
-			.when(winRmRequestExecutorMock)
+		doReturn(WQL_SUCCESS_RESPONSE).when(winRmRequestExecutorMock)
 			.executeWmi(
 				anyString(),
 				any(WinRmConfiguration.class),

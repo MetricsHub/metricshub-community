@@ -15,14 +15,20 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.when;
 
+import com.sun.net.httpserver.HttpHandler;
+import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.net.ConnectException;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.ServerSocket;
 import java.nio.file.NoSuchFileException;
 import java.time.Duration;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.Test;
@@ -458,6 +464,111 @@ class WinRmRequestStatsTest {
 		);
 		// A timeout tells nothing about the credentials
 		assertEquals(Optional.empty(), checkProtocolFailingWith(new WinRMTimeoutException("timed out", null)));
+	}
+
+	/**
+	 * A resource whose WinRM service is the given local port, over HTTP.
+	 */
+	private static TelemetryManager localTelemetryManager(final int port, final long timeout) {
+		final WinRmConfiguration configuration = WinRmConfiguration.builder()
+			.hostname(InetAddress.getLoopbackAddress().getHostAddress())
+			.port(port)
+			.username("user")
+			.password("pass".toCharArray())
+			.timeout(timeout)
+			.build();
+		return TelemetryManager.builder()
+			.hostConfiguration(
+				HostConfiguration.builder()
+					.hostname("192.0.2.10")
+					.hostId("192.0.2.10")
+					.hostType(DeviceKind.WINDOWS)
+					.configurations(Map.of(WinRmConfiguration.class, configuration))
+					.build()
+			)
+			.build();
+	}
+
+	/**
+	 * A local server whose {@code /wsman} runs the given handler.
+	 */
+	private static HttpServer wsmanServer(final HttpHandler handler) throws IOException {
+		final HttpServer server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+		server.createContext("/wsman", handler);
+		server.start();
+		return server;
+	}
+
+	@Test
+	void testCheckConnectivityPostsToWsmanWithoutCredentials() throws IOException {
+		final List<String> requests = new CopyOnWriteArrayList<>();
+		final HttpServer server = wsmanServer(exchange -> {
+			requests.add(exchange.getRequestMethod() + " " + exchange.getRequestHeaders().getFirst("Authorization"));
+			exchange.getResponseHeaders().add("WWW-Authenticate", "Negotiate");
+			exchange.sendResponseHeaders(401, -1);
+			exchange.close();
+		});
+		final TelemetryManager telemetryManager = localTelemetryManager(server.getAddress().getPort(), 30L);
+		try {
+			// A challenge is an answer
+			assertEquals(Optional.of(true), new WinRmExtension().checkConnectivity(telemetryManager));
+		} finally {
+			server.stop(0);
+		}
+		// One POST, without credentials
+		assertEquals(List.of("POST null"), requests);
+		assertEquals(List.of(1L, 0L, 0L), winRmCounts(telemetryManager.getRequestStats()));
+	}
+
+	@Test
+	void testCheckConnectivityOfAClosedPortIsFalse() throws IOException {
+		final int closedPort;
+		try (ServerSocket socket = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
+			closedPort = socket.getLocalPort();
+		}
+		final TelemetryManager telemetryManager = localTelemetryManager(closedPort, 30L);
+
+		assertEquals(Optional.of(false), new WinRmExtension().checkConnectivity(telemetryManager));
+		assertEquals(List.of(0L, 0L, 1L), winRmCounts(telemetryManager.getRequestStats()));
+	}
+
+	@Test
+	void testCheckConnectivityCountsATimeout() throws IOException {
+		final HttpServer server = wsmanServer(exchange -> {
+			try {
+				Thread.sleep(3_000);
+			} catch (InterruptedException e) {
+				Thread.currentThread().interrupt();
+			}
+			exchange.close();
+		});
+		final TelemetryManager telemetryManager = localTelemetryManager(server.getAddress().getPort(), 1L);
+		try {
+			assertEquals(Optional.of(false), new WinRmExtension().checkConnectivity(telemetryManager));
+		} finally {
+			server.stop(0);
+		}
+		assertEquals(List.of(0L, 1L, 0L), winRmCounts(telemetryManager.getRequestStats()));
+	}
+
+	@Test
+	void testCheckConnectivityOfACancelledJobSendsNothing() throws IOException {
+		final List<String> requests = new CopyOnWriteArrayList<>();
+		final HttpServer server = wsmanServer(exchange -> {
+			requests.add(exchange.getRequestMethod());
+			exchange.sendResponseHeaders(401, -1);
+			exchange.close();
+		});
+		final TelemetryManager telemetryManager = localTelemetryManager(server.getAddress().getPort(), 30L);
+		Thread.currentThread().interrupt();
+		try {
+			assertEquals(Optional.empty(), new WinRmExtension().checkConnectivity(telemetryManager));
+		} finally {
+			Thread.interrupted();
+			server.stop(0);
+		}
+		assertEquals(List.of(), requests);
+		assertEquals(List.of(0L, 0L, 0L), winRmCounts(telemetryManager.getRequestStats()));
 	}
 
 	@Test

@@ -34,12 +34,16 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import java.util.function.UnaryOperator;
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 import org.metricshub.engine.common.exception.InvalidConfigurationException;
+import org.metricshub.engine.common.helpers.NetworkHelper;
 import org.metricshub.engine.common.helpers.TextTableHelper;
+import org.metricshub.engine.common.helpers.ThreadHelper;
 import org.metricshub.engine.configuration.IConfiguration;
 import org.metricshub.engine.connector.model.identity.criterion.CommandLineCriterion;
 import org.metricshub.engine.connector.model.identity.criterion.Criterion;
@@ -57,12 +61,14 @@ import org.metricshub.engine.strategy.detection.CriterionTestResult;
 import org.metricshub.engine.strategy.source.SourceResult;
 import org.metricshub.engine.strategy.source.file.FileTools;
 import org.metricshub.engine.strategy.source.file.FileTransport;
+import org.metricshub.engine.telemetry.RequestOutcome;
 import org.metricshub.engine.telemetry.TelemetryManager;
 import org.metricshub.engine.tool.ToolDefinition;
 import org.metricshub.engine.tool.ToolResult;
 import org.metricshub.engine.tool.ToolTable;
 import org.metricshub.engine.tool.ToolText;
 import org.metricshub.extension.win.IWinConfiguration;
+import org.metricshub.extension.win.IWinRequestExecutor;
 import org.metricshub.extension.win.WinCommandService;
 import org.metricshub.extension.win.WmiRecorder;
 import org.metricshub.extension.win.detection.WinCommandLineCriterionProcessor;
@@ -125,6 +131,47 @@ public class WinRmExtension implements IProtocolExtension, IFileTransportExtensi
 	@Override
 	public Set<Class<? extends Criterion>> getSupportedCriteria() {
 		return Set.of(WmiCriterion.class, ServiceCriterion.class, CommandLineCriterion.class);
+	}
+
+	/**
+	 * Whether the WinRM service answers a {@code POST /wsman} sent without credentials: any HTTP status, 401
+	 * included, means it answers. The configured {@code trustAllCertificates} applies, so a strict TLS configuration
+	 * that cannot be met reads as not answering. Counted under {@value #IDENTIFIER}. A job that runs out of time gets
+	 * no verdict and counts nothing.
+	 */
+	@Override
+	public Optional<Boolean> checkConnectivity(final TelemetryManager telemetryManager) {
+		final WinRmConfiguration winRmConfiguration = (WinRmConfiguration) telemetryManager.getHostConfiguration()
+			.getConfigurations()
+			.get(WinRmConfiguration.class);
+		if (winRmConfiguration == null) {
+			return Optional.empty();
+		}
+
+		final String hostname = telemetryManager.getHostname(List.of(WinRmConfiguration.class));
+		log.info("Hostname {} - Checking WinRM connectivity. Sending POST /wsman without credentials.", hostname);
+		try {
+			// A connection ignores interrupts: a job that runs out of time stops waiting for it
+			final int status = ThreadHelper.executeInterruptibly(
+				() -> NetworkHelper.postWithoutCredentials(
+					NetworkHelper.createUrl(winRmConfiguration.getProtocol().toString(), hostname, winRmConfiguration.getPort())
+						.toURI()
+						.resolve("/wsman"),
+					TimeUnit.SECONDS.toMillis(winRmConfiguration.getTimeout()),
+					winRmConfiguration.isTrustAllCertificates()
+				)
+			);
+			IWinRequestExecutor.record(telemetryManager.getRequestStats(), IDENTIFIER, RequestOutcome.COMPLETED);
+			log.debug("Hostname {} - Checking WinRM connectivity. HTTP status {}.", hostname, status);
+			return Optional.of(true);
+		} catch (InterruptedException e) {
+			// Not started, or given up by its job: no verdict
+			return Optional.empty();
+		} catch (ExecutionException e) {
+			IWinRequestExecutor.record(telemetryManager.getRequestStats(), IDENTIFIER, RequestOutcome.of(e.getCause()));
+			log.debug("Hostname {} - Checking WinRM connectivity. No answer to POST /wsman: ", hostname, e.getCause());
+			return Optional.of(false);
+		}
 	}
 
 	@Override
