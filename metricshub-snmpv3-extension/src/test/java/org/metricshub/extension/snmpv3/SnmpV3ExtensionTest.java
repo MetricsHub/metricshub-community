@@ -46,6 +46,7 @@ import org.metricshub.extension.snmpv3.SnmpV3Configuration.Privacy;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import uk.co.westhawk.snmp.stack.AgentException;
 
 @ExtendWith(MockitoExtension.class)
 class SnmpV3ExtensionTest {
@@ -518,7 +519,7 @@ class SnmpV3ExtensionTest {
 		initSnmp();
 
 		// Mock SNMP protocol health check response
-		doReturn(null).when(snmpv3RequestExecutorMock)
+		doThrow(new ExecutionException(new AgentException("Timed out"))).when(snmpv3RequestExecutorMock)
 			.executeSNMPGetNext(
 				eq(SnmpV3Extension.SNMP_OID),
 				any(SnmpV3Configuration.class),

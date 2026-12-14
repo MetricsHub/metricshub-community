@@ -16,6 +16,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeoutException;
 import java.util.function.UnaryOperator;
 import org.junit.jupiter.api.BeforeEach;
@@ -33,6 +34,7 @@ import org.metricshub.engine.strategy.source.SourceResult;
 import org.metricshub.engine.telemetry.TelemetryManager;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import uk.co.westhawk.snmp.stack.AgentException;
 
 @ExtendWith(MockitoExtension.class)
 class AbstractSnmpExtensionTest {
@@ -148,6 +150,51 @@ class AbstractSnmpExtensionTest {
 		final Optional<Boolean> result = extension.checkProtocol(telemetryManager);
 		assertTrue(result.isPresent());
 		assertFalse(result.get());
+	}
+
+	/**
+	 * Runs {@code checkProtocol} with a GETNEXT that throws the given exception, or returns {@code null} when it is
+	 * {@code null}.
+	 *
+	 * @param error The exception thrown by the GETNEXT, or {@code null} for an answer without a value.
+	 * @return The result of {@code checkProtocol}.
+	 */
+	private Optional<Boolean> checkProtocolWithGetNext(final Exception error) throws Exception {
+		when(snmpConfiguration.getHostname()).thenReturn(HOSTNAME);
+		final TelemetryManager telemetryManager = createTelemetryManager(snmpConfiguration);
+		final var getNext = when(requestExecutor.executeSNMPGetNext(anyString(), any(), anyString(), anyBoolean(), any()));
+		if (error == null) {
+			getNext.thenReturn(null);
+		} else {
+			getNext.thenThrow(error);
+		}
+		return extension.checkProtocol(telemetryManager);
+	}
+
+	@Test
+	void testCheckProtocolAnswerWithoutValueIsUp() throws Exception {
+		assertEquals(Optional.of(true), checkProtocolWithGetNext(null));
+	}
+
+	@Test
+	void testCheckProtocolAgentErrorStatusIsUp() throws Exception {
+		assertEquals(
+			Optional.of(true),
+			checkProtocolWithGetNext(new ExecutionException(new AgentException("General error")))
+		);
+	}
+
+	@Test
+	void testCheckProtocolAgentTimeoutIsDown() throws Exception {
+		assertEquals(Optional.of(false), checkProtocolWithGetNext(new ExecutionException(new AgentException("Timed out"))));
+	}
+
+	@Test
+	void testCheckProtocolLocalErrorIsDown() throws Exception {
+		assertEquals(
+			Optional.of(false),
+			checkProtocolWithGetNext(new ExecutionException(new IllegalStateException("local")))
+		);
 	}
 
 	@Test
