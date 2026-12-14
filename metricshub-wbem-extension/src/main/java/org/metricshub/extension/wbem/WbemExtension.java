@@ -39,6 +39,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.metricshub.engine.common.exception.InvalidConfigurationException;
 import org.metricshub.engine.common.helpers.NetworkHelper;
 import org.metricshub.engine.common.helpers.TextTableHelper;
+import org.metricshub.engine.common.helpers.ThreadHelper;
 import org.metricshub.engine.configuration.IConfiguration;
 import org.metricshub.engine.connector.model.identity.criterion.Criterion;
 import org.metricshub.engine.connector.model.identity.criterion.WbemCriterion;
@@ -151,7 +152,10 @@ public class WbemExtension implements IProtocolExtension {
 			log.debug("Hostname {} - Checking WBEM connectivity. HTTP status {}.", hostname, status);
 			return Optional.of(true);
 		} catch (IOException e) {
-			WbemRequestExecutor.record(telemetryManager.getRequestStats(), RequestOutcome.of(e));
+			// A probe cancelled before it started sent nothing
+			if (!ThreadHelper.neverStarted(e)) {
+				WbemRequestExecutor.record(telemetryManager.getRequestStats(), RequestOutcome.of(e));
+			}
 			log.debug("Hostname {} - Checking WBEM connectivity. No answer to POST {}: ", hostname, uri, e);
 			return Optional.of(false);
 		}

@@ -22,12 +22,14 @@ package org.metricshub.engine.common.helpers;
  */
 
 import java.io.IOException;
+import java.io.InterruptedIOException;
 import java.net.Authenticator;
 import java.net.HttpURLConnection;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.MalformedURLException;
 import java.net.NetworkInterface;
+import java.net.ProtocolException;
 import java.net.Socket;
 import java.net.SocketException;
 import java.net.URI;
@@ -41,6 +43,7 @@ import java.security.cert.X509Certificate;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.ExecutionException;
 import java.util.function.UnaryOperator;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -342,18 +345,52 @@ public class NetworkHelper {
 
 	/**
 	 * Sends a {@code POST} with an empty body and without credentials, and returns the HTTP status of the answer. A
-	 * challenge (401) is returned as is: no authenticator answers it, and no redirect is followed. Nothing is counted:
-	 * the caller records the request.
+	 * challenge (401) is returned as is: no authenticator answers it, and no redirect is followed. The request runs on
+	 * a thread of its own, so an interrupted caller does not wait for it (see {@link ThreadHelper#executeInterruptibly}).
+	 * Nothing is counted: the caller records the request.
 	 *
 	 * @param uri                  The HTTP or HTTPS URI to post to
 	 * @param timeoutMs            The connect and read timeout, in milliseconds
 	 * @param trustAllCertificates Whether an HTTPS server is accepted whatever its certificate and hostname (for
 	 *                             this connection only)
-	 * @return The HTTP status code, or -1 when the answer is not valid HTTP
-	 * @throws IOException when the server does not answer: connection refused, timeout, failed TLS handshake
+	 * @return The HTTP status code
+	 * @throws IOException when no HTTP answer was read: connection refused, timeout, failed TLS handshake, an answer
+	 *                     that is not HTTP ({@link ProtocolException}), or an {@link InterruptedIOException} when the
+	 *                     caller is interrupted (its interrupt status is kept)
 	 */
 	public static int postWithoutCredentials(final URI uri, final long timeoutMs, final boolean trustAllCertificates)
 		throws IOException {
+		try {
+			return ThreadHelper.executeInterruptibly(() -> post(uri, timeoutMs, trustAllCertificates));
+		} catch (InterruptedException e) {
+			final InterruptedIOException interrupted = new InterruptedIOException("POST " + uri + " interrupted");
+			interrupted.initCause(e);
+			throw interrupted;
+		} catch (ExecutionException e) {
+			final Throwable cause = e.getCause();
+			if (cause instanceof IOException ioException) {
+				throw ioException;
+			}
+			if (cause instanceof RuntimeException runtimeException) {
+				throw runtimeException;
+			}
+			if (cause instanceof Error error) {
+				throw error;
+			}
+			throw new IOException(cause);
+		}
+	}
+
+	/**
+	 * Sends the request of {@link #postWithoutCredentials(URI, long, boolean)} on the current thread.
+	 *
+	 * @param uri                  The HTTP or HTTPS URI to post to
+	 * @param timeoutMs            The connect and read timeout, in milliseconds
+	 * @param trustAllCertificates Whether an HTTPS server is accepted whatever its certificate and hostname
+	 * @return The HTTP status code
+	 * @throws IOException when no HTTP answer was read
+	 */
+	private static int post(final URI uri, final long timeoutMs, final boolean trustAllCertificates) throws IOException {
 		final HttpURLConnection connection = (HttpURLConnection) uri.toURL().openConnection();
 		try {
 			connection.setRequestMethod("POST");
@@ -369,7 +406,12 @@ public class NetworkHelper {
 				httpsConnection.setHostnameVerifier((hostname, session) -> true); // NOSONAR nothing secret is sent
 			}
 			connection.getOutputStream().close();
-			return connection.getResponseCode();
+			final int status = connection.getResponseCode();
+			// -1: something answered, but not HTTP
+			if (status == -1) {
+				throw new ProtocolException("Not an HTTP response from " + uri);
+			}
+			return status;
 		} finally {
 			connection.disconnect();
 		}
