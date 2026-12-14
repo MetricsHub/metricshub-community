@@ -236,15 +236,21 @@ class JdbcExtensionTest {
 		assertTrue(JdbcExtension.hasConnectivityProbe(configuration));
 		configuration.setUrl("jdbc:oracle:thin:@db.example.com:5432:ORCL".toCharArray());
 		assertTrue(JdbcExtension.hasConnectivityProbe(configuration));
+		configuration.setUrl("jdbc:oracle:thin:@//db.example.com:5432/service".toCharArray());
+		assertTrue(JdbcExtension.hasConnectivityProbe(configuration));
+		configuration.setUrl("jdbc:postgresql://user@db.example.com:5432/postgres".toCharArray());
+		assertTrue(JdbcExtension.hasConnectivityProbe(configuration));
 
-		// Another port, another host, a longer host name or port number, another endpoint to fail over to, no URL
+		// Another port, another host, a longer host name or port number, the endpoint in a parameter, another endpoint
+		// to fail over to, no URL
 		for (final String url : List.of(
 			"jdbc:postgresql://db.example.com:5432,standby.example.com:5432/postgres",
 			"jdbc:sqlserver://db.example.com:5432;failoverPartner=standby.example.com",
 			"jdbc:postgresql://db.example.com:5433/postgres",
 			"jdbc:postgresql://vip.example.com:5432/postgres",
 			"jdbc:postgresql://mydb.example.com:5432/postgres",
-			"jdbc:postgresql://db.example.com:54320/postgres"
+			"jdbc:postgresql://db.example.com:54320/postgres",
+			"jdbc:postgresql://vip.example.com:5432/postgres?ApplicationName=db.example.com:5432"
 		)) {
 			configuration.setUrl(url.toCharArray());
 			assertFalse(JdbcExtension.hasConnectivityProbe(configuration), url);

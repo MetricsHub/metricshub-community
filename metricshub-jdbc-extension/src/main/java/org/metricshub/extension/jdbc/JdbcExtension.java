@@ -246,8 +246,8 @@ public class JdbcExtension implements IProtocolExtension {
 		final String hostAndPort = (jdbcConfiguration.getHostname() + ":" + jdbcConfiguration.getPort()).toLowerCase(
 			Locale.ROOT
 		);
-		// The host and port, not inside a longer host name or port number
-		final boolean urlUsesHostAndPort = Pattern.compile("(?<![\\w.-])" + Pattern.quote(hostAndPort) + "(?!\\d)")
+		// The address of the URL (after "//", or "@" for Oracle thin) is the host and port, not a longer port number
+		final boolean urlUsesHostAndPort = Pattern.compile("(?<=//|@)" + Pattern.quote(hostAndPort) + "(?!\\d)")
 			.matcher(jdbcUrl)
 			.find();
 		final String type = jdbcConfiguration.getType() == null ? "" : jdbcConfiguration.getType().toLowerCase(Locale.ROOT);
