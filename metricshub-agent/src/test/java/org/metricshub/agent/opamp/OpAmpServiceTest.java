@@ -25,7 +25,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.metricshub.agent.config.AgentConfig;
-import org.metricshub.agent.config.CentralAuthConfig;
 import org.metricshub.agent.config.CentralConfig;
 import org.metricshub.agent.config.OpAmpConfig;
 import org.metricshub.agent.config.UpgradeConfig;
@@ -33,9 +32,6 @@ import org.metricshub.agent.context.AgentContext;
 import org.metricshub.agent.context.AgentInfo;
 import org.metricshub.agent.fleet.AgentCredentialStore;
 import org.metricshub.agent.fleet.AgentInstanceUid;
-import org.metricshub.agent.fleet.AgentStatus;
-import org.metricshub.agent.fleet.AgentStatus.Channel;
-import org.metricshub.agent.fleet.AgentStatus.ChannelState;
 import org.metricshub.agent.fleet.EnrollmentCoordinator;
 import org.metricshub.agent.upgrade.runner.DeploymentDetector;
 import org.metricshub.opamp.client.OpampClient;
@@ -180,78 +176,29 @@ class OpAmpServiceTest {
 	}
 
 	@Test
-	void anIdentityFoundEnrolledWhenStartingShouldNotReconnectAtTheNextTick() {
-		final EnrollmentCoordinator enrollment = mock(EnrollmentCoordinator.class);
-		// Not ready when the state is computed, found ready while starting (an identity already persisted)
-		when(enrollment.isReady()).thenReturn(false, true);
-		when(enrollment.ready(agentContext)).thenReturn(true);
-		opAmpService.setEnrollment(enrollment);
-		agentConfig.setCentral(
-			CentralConfig.builder()
-				.enabled(true)
-				.opamp(enabledConfig(ENDPOINT))
-				.auth(CentralAuthConfig.builder().issuerUrl("https://issuer.example.com").enrollmentKey("used").build())
-				.build()
-		);
-
-		opAmpService.supervise();
-		opAmpService.supervise();
-
-		assertEquals(1, factoryInvocations);
-		verify(client, never()).stop(any());
-	}
-
-	@Test
-	void aNewEnrollmentKeyOnceEnrolledShouldNotReconnect() {
-		final EnrollmentCoordinator enrollment = mock(EnrollmentCoordinator.class);
-		when(enrollment.ready(agentContext)).thenReturn(true);
-		when(enrollment.isReady()).thenReturn(true);
-		opAmpService.setEnrollment(enrollment);
-		agentConfig.setCentral(
-			CentralConfig.builder()
-				.enabled(true)
-				.opamp(enabledConfig(ENDPOINT))
-				.auth(CentralAuthConfig.builder().issuerUrl("https://issuer.example.com").enrollmentKey("first").build())
-				.build()
-		);
-		opAmpService.supervise();
-
-		// The key is consumed: removing or replacing it changes nothing
-		agentConfig.getCentral().getAuth().setEnrollmentKey(null);
-		opAmpService.supervise();
-
-		assertEquals(1, factoryInvocations);
-		verify(client, never()).stop(any());
-	}
-
-	@Test
-	void aNewKeyOrCertificateShouldReachTheEnrollmentWhateverTheChannel() {
+	void aNewCertificateShouldReachTheCoordinatorWhateverTheChannel() {
 		final EnrollmentCoordinator enrollment = mock(EnrollmentCoordinator.class);
 		opAmpService.setEnrollment(enrollment);
 		agentConfig.setCentral(
 			CentralConfig.builder()
 				.enabled(true)
 				.opamp(OpAmpConfig.builder().build())
-				.auth(CentralAuthConfig.builder().issuerUrl("https://issuer.example.com").enrollmentKey("refused").build())
+				.issuerUrl("https://issuer.example.com")
 				.build()
 		);
 		opAmpService.supervise();
 
-		// Not enrolled: a new key is reconciled, the channel disabled
-		agentConfig.getCentral().getAuth().setEnrollmentKey("new");
-		opAmpService.supervise();
-		verify(enrollment, times(2)).ready(agentContext);
-
-		// Enrolled: Central's certificate, which the token provider uses whatever the channels override
-		when(enrollment.isReady()).thenReturn(true);
-		opAmpService.supervise();
+		// Central's certificate, which the token provider uses whatever the channels override: reconciled, the
+		// channel disabled
 		agentConfig.getCentral().setCertificateFile("/tmp/central-ca.pem");
 		opAmpService.supervise();
-		verify(enrollment, times(4)).ready(agentContext);
+		opAmpService.supervise();
+
+		verify(enrollment, times(2)).ready(agentContext);
 	}
 
 	@Test
-	void aDisabledChannelShouldStillReconcileTheEnrollment() {
+	void aDisabledChannelShouldStillReconcileTheCoordinator() {
 		final EnrollmentCoordinator enrollment = mock(EnrollmentCoordinator.class);
 		opAmpService.setEnrollment(enrollment);
 		agentConfig.setCentral(CentralConfig.builder().enabled(true).opamp(OpAmpConfig.builder().build()).build());
@@ -263,7 +210,7 @@ class OpAmpServiceTest {
 	}
 
 	@Test
-	void aReloadAddingCentralAuthShouldWaitForTheEnrollment() {
+	void aReloadThatFindsTheAgentEnrolledShouldWaitForItsIdentity() {
 		final EnrollmentCoordinator enrollment = mock(EnrollmentCoordinator.class);
 		when(enrollment.ready(agentContext)).thenReturn(true, false, true);
 		opAmpService.setEnrollment(enrollment);
@@ -271,11 +218,11 @@ class OpAmpServiceTest {
 		opAmpService.supervise();
 		assertEquals(1, factoryInvocations);
 
-		// Same channel settings, a new central.auth
-		agentConfig.getCentral().setAuth(CentralAuthConfig.builder().issuerUrl("https://issuer.example.com").build());
+		// Same channel settings, and the issuer of an agent enrolled meanwhile
+		agentConfig.getCentral().setIssuerUrl("https://issuer.example.com");
 		opAmpService.supervise();
 		verify(client, times(1)).stop(any());
-		assertEquals(1, factoryInvocations, "nothing connects before the enrollment");
+		assertEquals(1, factoryInvocations, "nothing connects before the identity is read");
 
 		opAmpService.supervise();
 		assertEquals(2, factoryInvocations);
@@ -308,60 +255,6 @@ class OpAmpServiceTest {
 
 		opAmpService.supervise();
 		assertEquals(1, factoryInvocations);
-	}
-
-	@Test
-	void theStatusFileShouldFollowWhatTheSupervisorDoes() {
-		final AgentStatus status = mock(AgentStatus.class);
-		opAmpService.setStatus(status);
-		final EnrollmentCoordinator enrollment = mock(EnrollmentCoordinator.class);
-		// Not enrolled for the first three ticks
-		when(enrollment.ready(agentContext)).thenReturn(false, false, false, true);
-		opAmpService.setEnrollment(enrollment);
-
-		opAmpService.supervise();
-		verify(status).set(Channel.OPAMP, null, ChannelState.DISABLED);
-
-		agentConfig.setCentral(
-			CentralConfig.builder().enabled(true).opamp(OpAmpConfig.builder().enabled(true).build()).build()
-		);
-		opAmpService.supervise();
-		verify(status).set(Channel.OPAMP, null, ChannelState.NO_ENDPOINT);
-
-		agentConfig.setCentral(CentralConfig.builder().enabled(true).opamp(enabledConfig(ENDPOINT)).build());
-		opAmpService.supervise();
-		verify(status).set(Channel.OPAMP, null, ChannelState.WAITING);
-
-		opAmpService.supervise();
-		// Before the start: a callback of the new client is never ignored
-		final InOrder order = inOrder(status, client);
-		order.verify(status).set(Channel.OPAMP, capturedSettings.get(), ChannelState.CONNECTING);
-		order.verify(client).start();
-	}
-
-	@Test
-	void theCallbacksShouldReportForTheirOwnClientOnly() {
-		final AgentStatus status = mock(AgentStatus.class);
-		opAmpService.setStatus(status);
-		agentConfig.setCentral(CentralConfig.builder().enabled(true).opamp(enabledConfig(ENDPOINT)).build());
-		opAmpService.supervise();
-		final OpampClientSettings former = capturedSettings.get();
-		agentConfig.setCentral(
-			CentralConfig.builder().enabled(true).opamp(enabledConfig("https://other.example.com/v1/opamp")).build()
-		);
-		opAmpService.supervise();
-		final OpampClientSettings current = capturedSettings.get();
-
-		final OpAmpService.LoggingCallbacks callbacks = new OpAmpService.LoggingCallbacks(status, current);
-		callbacks.onConnect();
-		callbacks.onConnectFailed(new IllegalStateException("refused"), Duration.ofSeconds(1));
-
-		verify(status).set(Channel.OPAMP, former, ChannelState.CONNECTING);
-		verify(status).set(Channel.OPAMP, current, ChannelState.CONNECTING);
-		verify(status).report(Channel.OPAMP, current, ChannelState.CONNECTED);
-		verify(status).report(Channel.OPAMP, current, ChannelState.CONNECTING);
-		// The former client's callbacks name another client than the one the status file follows now
-		assertFalse(former == current);
 	}
 
 	@Test
@@ -421,14 +314,10 @@ class OpAmpServiceTest {
 			throw new IllegalStateException("Simulated client creation failure");
 		});
 		stubDeploymentDetection(failingService);
-		final AgentStatus status = mock(AgentStatus.class);
-		failingService.setStatus(status);
 
 		failingService.supervise();
 
 		verify(client, never()).start();
-		// Never the value of the client it replaces: retried at the next tick
-		verify(status).set(Channel.OPAMP, null, ChannelState.CONNECTING);
 	}
 
 	@Test
