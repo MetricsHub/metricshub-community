@@ -22,6 +22,7 @@ package org.metricshub.extension.http;
  */
 
 import static java.net.HttpURLConnection.HTTP_BAD_REQUEST;
+import static java.net.HttpURLConnection.HTTP_UNAUTHORIZED;
 import static org.metricshub.engine.common.helpers.MetricsHubConstants.EMPTY;
 import static org.springframework.util.Assert.notNull;
 
@@ -318,7 +319,8 @@ public class HttpRequestExecutor {
 					protocol,
 					fullUrl,
 					retriedResponse,
-					telemetryManager.getRequestStats()
+					telemetryManager.getRequestStats(),
+					httpRequest.isConnectivityCheck()
 				)
 			);
 
@@ -380,6 +382,7 @@ public class HttpRequestExecutor {
 	 * @param retriedResponse        Receives the response of a request that is retried
 	 * @param requestStats           The request counters of the monitored resource, which receive the outcome of the
 	 *                               attempt
+	 * @param connectivityCheck      Whether the request is the connectivity probe, sent without credentials
 	 * @return The response
 	 * @throws UncheckedIOException When the attempt got no response
 	 */
@@ -400,7 +403,8 @@ public class HttpRequestExecutor {
 		final String protocol,
 		final String fullUrl,
 		final AtomicReference<HttpResult> retriedResponse,
-		final RequestStats requestStats
+		final RequestStats requestStats,
+		final boolean connectivityCheck
 	) {
 		// The response of a previous attempt is not the response of this one
 		retriedResponse.set(null);
@@ -416,7 +420,8 @@ public class HttpRequestExecutor {
 				headerContent,
 				bodyContent,
 				httpConfiguration.getTimeout().intValue(),
-				requestStats
+				requestStats,
+				connectivityCheck
 			);
 
 			// Compute the response time
@@ -425,8 +430,10 @@ public class HttpRequestExecutor {
 			final int statusCode = httpResponse.getStatusCode();
 			final HttpResult result = new HttpResult(statusCode, httpResponse.getHeader(), httpResponse.getBody());
 
-			// The request returned an error
-			if (statusCode >= HTTP_BAD_REQUEST) {
+			// The probe sent no credentials: a 401 is the expected answer of a protected service
+			if (connectivityCheck && statusCode == HTTP_UNAUTHORIZED) {
+				log.debug("Hostname {} - HTTP request {} {} answered {}.", hostname, method, fullUrl, statusCode);
+			} else if (statusCode >= HTTP_BAD_REQUEST) {
 				log.warn("Hostname {} - Bad response for HTTP request {} {}: {}.", hostname, method, fullUrl, statusCode);
 
 				// Retry the request when receiving the following HTTP statuses
@@ -434,7 +441,8 @@ public class HttpRequestExecutor {
 				// 503 Service Unavailable
 				// 504 Gateway Timeout
 				// 507 Insufficient Storage
-				if (statusCode == 500 || statusCode == 503 || statusCode == 504 || statusCode == 507) {
+				// The probe is not retried: any answer proves the service answers
+				if (!connectivityCheck && (statusCode == 500 || statusCode == 503 || statusCode == 504 || statusCode == 507)) {
 					retriedResponse.set(result);
 					throw new RetryableException();
 				}
@@ -494,6 +502,7 @@ public class HttpRequestExecutor {
 	 * @param bodyContent   The body as a plain text.
 	 * @param timeout       The timeout of the request.
 	 * @param requestStats  The request counters of the monitored resource, which receive the outcome of the attempt.
+	 * @param connectivityCheck Whether the request is the connectivity probe, whose 401 counts as completed.
 	 * @return The {@link HttpResponse} returned by the server.
 	 * @throws IOException If a reading or writing operation fails, an {@link InterruptedIOException} when the caller
 	 *                     is interrupted.
@@ -506,7 +515,8 @@ public class HttpRequestExecutor {
 		Map<String, String> headerContent,
 		String bodyContent,
 		int timeout,
-		final RequestStats requestStats
+		final RequestStats requestStats,
+		final boolean connectivityCheck
 	) throws IOException {
 		// A thread already interrupted (an expired deadline of its job) sends nothing and counts nothing:
 		// HttpURLConnection connects and sends without looking at the interrupt
@@ -529,7 +539,12 @@ public class HttpRequestExecutor {
 			requestStats.record(OPERATION_TYPE, RequestOutcome.FAILED);
 			throw e;
 		}
-		requestStats.record(OPERATION_TYPE, outcomeOf(httpResponse.getStatusCode()));
+		// The probe sent no credentials, so its 401 refused nothing: the server answered
+		final int statusCode = httpResponse.getStatusCode();
+		requestStats.record(
+			OPERATION_TYPE,
+			connectivityCheck && statusCode == HTTP_UNAUTHORIZED ? RequestOutcome.COMPLETED : outcomeOf(statusCode)
+		);
 		return httpResponse;
 	}
 

@@ -68,6 +68,12 @@ public class HttpRequest {
 	private String authenticationToken;
 
 	/**
+	 * Whether the request is the connectivity probe, sent without credentials: an answer with an error status is not
+	 * retried, and a 401 counts as completed.
+	 */
+	private boolean connectivityCheck;
+
+	/**
 	 * Builder for creating instances of {@code HttpRequest}.
 	 */
 	public static class HttpRequestBuilder {

@@ -17,10 +17,15 @@ import com.fasterxml.jackson.databind.node.IntNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.databind.node.TextNode;
+import com.sun.net.httpserver.HttpServer;
+import java.io.IOException;
+import java.net.InetSocketAddress;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.metricshub.engine.common.exception.InvalidConfigurationException;
@@ -101,11 +106,11 @@ class HttpExtensionTest {
 	void testCheckHttpDownHealth() {
 		initHttp();
 
-		// Mock HTTP protocol health check response
+		// Mock the response of the connectivity probe
 		doReturn(null).when(httpRequestExecutorMock)
 			.executeHttp(any(HttpRequest.class), anyBoolean(), any(TelemetryManager.class));
 
-		Optional<Boolean> result = httpExtension.checkProtocol(telemetryManager);
+		Optional<Boolean> result = httpExtension.checkConnectivity(telemetryManager);
 
 		// Assert the result
 		assertFalse(result.get());
@@ -115,14 +120,61 @@ class HttpExtensionTest {
 	void testCheckHttpUpHealth() {
 		initHttp();
 
-		// Mock HTTP protocol health check response
+		// Mock the response of the connectivity probe
 		doReturn("success").when(httpRequestExecutorMock)
 			.executeHttp(any(HttpRequest.class), anyBoolean(), any(TelemetryManager.class));
 
-		Optional<Boolean> result = httpExtension.checkProtocol(telemetryManager);
+		Optional<Boolean> result = httpExtension.checkConnectivity(telemetryManager);
 
 		// Assert the result
 		assertTrue(result.get());
+	}
+
+	@Test
+	void testCheckConnectivitySendsNoAuthorizationHeader() throws IOException {
+		final List<String> authorizations = new CopyOnWriteArrayList<>();
+		final HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+		server.createContext("/", exchange -> {
+			authorizations.add(String.valueOf(exchange.getRequestHeaders().getFirst("Authorization")));
+			exchange.getResponseHeaders().add("WWW-Authenticate", "Basic realm=\"device\"");
+			exchange.sendResponseHeaders(401, -1);
+			exchange.close();
+		});
+		server.start();
+		try {
+			final HttpConfiguration httpConfiguration = HttpConfiguration.builder()
+				.hostname("127.0.0.1")
+				.https(false)
+				.port(server.getAddress().getPort())
+				.username("user")
+				.password("secret".toCharArray())
+				.build();
+			final TelemetryManager manager = TelemetryManager.builder()
+				.hostConfiguration(
+					HostConfiguration.builder()
+						.hostname("127.0.0.1")
+						.hostId("127.0.0.1")
+						.hostType(DeviceKind.LINUX)
+						.configurations(Map.of(HttpConfiguration.class, httpConfiguration))
+						.build()
+				)
+				.build();
+
+			// The 401 is an answer: the service answers
+			assertEquals(Optional.of(true), new HttpExtension(new HttpRequestExecutor()).checkConnectivity(manager));
+
+			// One request, without an Authorization header, although the configuration has credentials
+			assertEquals(List.of("null"), authorizations);
+		} finally {
+			server.stop(0);
+		}
+	}
+
+	@Test
+	void testCheckProtocolGivesNoVerdict() {
+		initHttp();
+
+		assertEquals(Optional.empty(), httpExtension.checkProtocol(telemetryManager));
 	}
 
 	@Test
