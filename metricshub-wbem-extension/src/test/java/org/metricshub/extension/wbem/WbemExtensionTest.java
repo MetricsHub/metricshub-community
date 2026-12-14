@@ -22,6 +22,11 @@ import com.fasterxml.jackson.databind.node.BooleanNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.databind.node.TextNode;
+import com.sun.net.httpserver.HttpServer;
+import java.io.IOException;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.ServerSocket;
 import java.net.URL;
 import java.util.Arrays;
 import java.util.Collections;
@@ -31,6 +36,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.TimeoutException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.metricshub.engine.common.exception.ClientException;
@@ -84,17 +91,15 @@ class WbemExtensionTest {
 	private TelemetryManager telemetryManager;
 
 	private void initWbem() {
+		initWbem(WbemConfiguration.builder().username(USERNAME).password(PASSWORD.toCharArray()).timeout(120L).build());
+	}
+
+	private void initWbem(final WbemConfiguration wbemConfiguration) {
 		final Monitor hostMonitor = Monitor.builder().type(HOST.getKey()).isEndpoint(true).build();
 
 		final Map<String, Map<String, Monitor>> monitors = new HashMap<>(
 			Map.of(HOST.getKey(), Map.of(HOST_NAME, hostMonitor))
 		);
-
-		final WbemConfiguration wbemConfiguration = WbemConfiguration.builder()
-			.username(USERNAME)
-			.password(PASSWORD.toCharArray())
-			.timeout(120L)
-			.build();
 
 		telemetryManager = TelemetryManager.builder()
 			.monitors(monitors)
@@ -140,20 +145,6 @@ class WbemExtensionTest {
 		}
 	}
 
-	@Test
-	void testCheckWbemDownHealth() throws ClientException {
-		initWbem();
-
-		// Mock null WBEM protocol health check response
-		doReturn(null).when(wbemRequestExecutorSpy)
-			.doWbemQuery(anyString(), any(WbemConfiguration.class), anyString(), anyString(), any());
-
-		// Start the WBEM Health Check strategy
-		Optional<Boolean> result = wbemExtension.checkProtocol(telemetryManager);
-
-		assertFalse(result.get());
-	}
-
 	/**
 	 * Returns the WBEM request counts of the telemetry manager, by outcome.
 	 *
@@ -174,16 +165,67 @@ class WbemExtensionTest {
 	}
 
 	@Test
-	void testCheckProtocolCountsEveryQuery() {
+	void testCheckProtocolStopsAtTheFirstAnswer() {
 		initWbem();
 		try (MockedStatic<WbemExecutor> wbemExecutorMock = mockStatic(WbemExecutor.class)) {
 			whenExecuteWql(wbemExecutorMock).thenReturn(new WbemQueryResult(List.of("Name"), List.of(List.of("value"))));
 
 			assertTrue(wbemExtension.checkProtocol(telemetryManager).get());
 		}
-		// One query per tested namespace
+		// The first namespace answered: one query
 		assertEquals(
-			Map.of(RequestOutcome.COMPLETED, 4L, RequestOutcome.TIMEOUT, 0L, RequestOutcome.FAILED, 0L),
+			Map.of(RequestOutcome.COMPLETED, 1L, RequestOutcome.TIMEOUT, 0L, RequestOutcome.FAILED, 0L),
+			wbemRequestCounts()
+		);
+	}
+
+	@Test
+	void testCheckProtocolStopsAtTheFirstRefusedLogin() {
+		initWbem();
+		try (MockedStatic<WbemExecutor> wbemExecutorMock = mockStatic(WbemExecutor.class)) {
+			// How wbem-java reports an HTTP 401
+			whenExecuteWql(wbemExecutorMock).thenThrow(
+				new WBEMException(WBEMException.CIM_ERR_ACCESS_DENIED, "HTTP401 - Unauthorized")
+			);
+
+			assertFalse(wbemExtension.checkProtocol(telemetryManager).get());
+		}
+		// The login is refused on every namespace: sent once
+		assertEquals(
+			Map.of(RequestOutcome.COMPLETED, 0L, RequestOutcome.TIMEOUT, 0L, RequestOutcome.FAILED, 1L),
+			wbemRequestCounts()
+		);
+	}
+
+	@Test
+	void testCheckProtocolTriesTheNextNamespaceAfterAnAuthorizationError() {
+		initWbem();
+		try (MockedStatic<WbemExecutor> wbemExecutorMock = mockStatic(WbemExecutor.class)) {
+			// A CIM error in the answer: the login was accepted, but not on this namespace
+			whenExecuteWql(wbemExecutorMock).thenThrow(
+				new WBEMException(WBEMException.CIM_ERR_ACCESS_DENIED, "Access denied to namespace root/Interop")
+			).thenThrow(new WBEMException(WBEMException.CIM_ERR_INVALID_NAMESPACE));
+
+			assertTrue(wbemExtension.checkProtocol(telemetryManager).get());
+		}
+		assertEquals(
+			Map.of(RequestOutcome.COMPLETED, 0L, RequestOutcome.TIMEOUT, 0L, RequestOutcome.FAILED, 2L),
+			wbemRequestCounts()
+		);
+	}
+
+	@Test
+	void testCheckProtocolTriesTheNextNamespaceAfterAnotherError() {
+		initWbem();
+		try (MockedStatic<WbemExecutor> wbemExecutorMock = mockStatic(WbemExecutor.class)) {
+			whenExecuteWql(wbemExecutorMock).thenThrow(new WBEMException(WBEMException.CIM_ERR_FAILED))
+				.thenReturn(new WbemQueryResult(List.of("Name"), List.of(List.of("value"))));
+
+			assertTrue(wbemExtension.checkProtocol(telemetryManager).get());
+		}
+		// The first namespace failed, the second answered
+		assertEquals(
+			Map.of(RequestOutcome.COMPLETED, 1L, RequestOutcome.TIMEOUT, 0L, RequestOutcome.FAILED, 1L),
 			wbemRequestCounts()
 		);
 	}
@@ -204,15 +246,108 @@ class WbemExtensionTest {
 	}
 
 	@Test
-	void testCheckProtocolDownCountsEveryFailedQuery() {
+	void testCheckProtocolNoVerdictCountsEveryFailedQuery() {
 		initWbem();
 		try (MockedStatic<WbemExecutor> wbemExecutorMock = mockStatic(WbemExecutor.class)) {
 			whenExecuteWql(wbemExecutorMock).thenThrow(new WBEMException(WBEMException.CIM_ERR_FAILED));
 
-			assertFalse(wbemExtension.checkProtocol(telemetryManager).get());
+			// Not a refusal: no verdict on the credentials
+			assertEquals(Optional.empty(), wbemExtension.checkProtocol(telemetryManager));
 		}
+		// An error other than a refused login does not stop the check: every namespace is queried
 		assertEquals(
 			Map.of(RequestOutcome.COMPLETED, 0L, RequestOutcome.TIMEOUT, 0L, RequestOutcome.FAILED, 4L),
+			wbemRequestCounts()
+		);
+	}
+
+	@Test
+	void testCheckProtocolNoVerdictOnTimeoutOrConnectionError() {
+		initWbem();
+		try (MockedStatic<WbemExecutor> wbemExecutorMock = mockStatic(WbemExecutor.class)) {
+			whenExecuteWql(wbemExecutorMock).thenThrow(new TimeoutException());
+			assertEquals(Optional.empty(), wbemExtension.checkProtocol(telemetryManager));
+
+			// wbem-java reports a connection error as a CIM_ERR_FAILED caused by the IOException
+			whenExecuteWql(wbemExecutorMock).thenThrow(
+				new WBEMException(WBEMException.CIM_ERR_FAILED, "Connection reset", null, new IOException("Connection reset"))
+			);
+			assertEquals(Optional.empty(), wbemExtension.checkProtocol(telemetryManager));
+		}
+	}
+
+	/**
+	 * Initializes the telemetry manager with a WBEM configuration over HTTP on the given local port.
+	 *
+	 * @param port The port of the CIM server
+	 */
+	private void initLocalWbem(final int port) {
+		initWbem(
+			WbemConfiguration.builder()
+				.hostname("127.0.0.1")
+				.protocol(TransportProtocols.HTTP)
+				.port(port)
+				.username(USERNAME)
+				.password(PASSWORD.toCharArray())
+				.timeout(5L)
+				.build()
+		);
+	}
+
+	@Test
+	void testCheckConnectivityAnswers() throws IOException {
+		for (final int status : new int[] { 401, 200 }) {
+			final List<String> requests = new CopyOnWriteArrayList<>();
+			final HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+			server.createContext("/cimom", exchange -> {
+				requests.add(exchange.getRequestMethod() + " " + exchange.getRequestHeaders().getFirst("Authorization"));
+				exchange.sendResponseHeaders(status, -1);
+				exchange.close();
+			});
+			server.start();
+			try {
+				initLocalWbem(server.getAddress().getPort());
+				assertEquals(Optional.of(true), wbemExtension.checkConnectivity(telemetryManager));
+			} finally {
+				server.stop(0);
+			}
+			// One POST /cimom without credentials, counted once
+			assertEquals(List.of("POST null"), requests);
+			assertEquals(
+				Map.of(RequestOutcome.COMPLETED, 1L, RequestOutcome.TIMEOUT, 0L, RequestOutcome.FAILED, 0L),
+				wbemRequestCounts()
+			);
+		}
+	}
+
+	@Test
+	void testCheckConnectivityHostnameWithUnderscore() {
+		// Accepted by the WBEM queries: the probe is sent (the name does not resolve)
+		initWbem(
+			WbemConfiguration.builder()
+				.hostname("cim_server.invalid")
+				.username(USERNAME)
+				.password(PASSWORD.toCharArray())
+				.timeout(5L)
+				.build()
+		);
+		assertEquals(Optional.of(false), wbemExtension.checkConnectivity(telemetryManager));
+		assertEquals(
+			Map.of(RequestOutcome.COMPLETED, 0L, RequestOutcome.TIMEOUT, 0L, RequestOutcome.FAILED, 1L),
+			wbemRequestCounts()
+		);
+	}
+
+	@Test
+	void testCheckConnectivityClosedPort() throws IOException {
+		final int port;
+		try (ServerSocket socket = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
+			port = socket.getLocalPort();
+		}
+		initLocalWbem(port);
+		assertEquals(Optional.of(false), wbemExtension.checkConnectivity(telemetryManager));
+		assertEquals(
+			Map.of(RequestOutcome.COMPLETED, 0L, RequestOutcome.TIMEOUT, 0L, RequestOutcome.FAILED, 1L),
 			wbemRequestCounts()
 		);
 	}

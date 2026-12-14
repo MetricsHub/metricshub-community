@@ -12,18 +12,32 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.times;
 
+import com.sun.net.httpserver.HttpServer;
+import com.sun.net.httpserver.HttpsConfigurator;
+import com.sun.net.httpserver.HttpsServer;
 import java.io.IOException;
+import java.io.InputStream;
+import java.net.Authenticator;
+import java.net.HttpURLConnection;
 import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.net.MalformedURLException;
 import java.net.NetworkInterface;
+import java.net.PasswordAuthentication;
 import java.net.ServerSocket;
 import java.net.SocketException;
+import java.net.URI;
 import java.net.URL;
 import java.net.UnknownHostException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.KeyStore;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
+import javax.net.ssl.KeyManagerFactory;
+import javax.net.ssl.SSLContext;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
 import org.mockito.Mockito;
@@ -282,5 +296,114 @@ class NetworkHelperTest {
 	@Test
 	void testConnectTcpUnknownHost() {
 		assertFalse(NetworkHelper.connectTcp("unknown-host-" + UUID.randomUUID() + ".invalid", 135, 2000));
+	}
+
+	/**
+	 * Starts the given local server on {@code /cimom}: it answers every request with the given status, a 401 with a
+	 * Basic challenge, and records the method and {@code Authorization} header of each request.
+	 *
+	 * @param server   The HTTP or HTTPS server to start
+	 * @param status   The HTTP status to answer
+	 * @param requests Receives "METHOD Authorization" for each request
+	 * @return The started server
+	 */
+	private static HttpServer startServer(final HttpServer server, final int status, final List<String> requests) {
+		server.createContext("/cimom", exchange -> {
+			requests.add(exchange.getRequestMethod() + " " + exchange.getRequestHeaders().getFirst("Authorization"));
+			if (status == 401) {
+				exchange.getResponseHeaders().add("WWW-Authenticate", "Basic realm=\"cimom\"");
+			}
+			exchange.sendResponseHeaders(status, -1);
+			exchange.close();
+		});
+		server.start();
+		return server;
+	}
+
+	private static URI cimomUri(final String scheme, final InetSocketAddress address) {
+		return URI.create(scheme + "://127.0.0.1:" + address.getPort() + "/cimom");
+	}
+
+	@Test
+	void testPostWithoutCredentialsGetsTheChallenge() throws Exception {
+		final List<String> requests = new CopyOnWriteArrayList<>();
+		final HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+		// Accepts any credentials, challenges a request without
+		server.createContext("/cimom", exchange -> {
+			final String authorization = exchange.getRequestHeaders().getFirst("Authorization");
+			requests.add(exchange.getRequestMethod() + " " + authorization);
+			if (authorization == null) {
+				exchange.getResponseHeaders().add("WWW-Authenticate", "Basic realm=\"cimom\"");
+			}
+			exchange.sendResponseHeaders(authorization == null ? 401 : 200, -1);
+			exchange.close();
+		});
+		server.start();
+		final URI uri = cimomUri("http", server.getAddress());
+		final Authenticator defaultAuthenticator = Authenticator.getDefault();
+		// A library's default authenticator, whose credentials the JDK caches per server once they are accepted
+		Authenticator.setDefault(new Authenticator() {
+			@Override
+			protected PasswordAuthentication getPasswordAuthentication() {
+				return new PasswordAuthentication("user", "password".toCharArray());
+			}
+		});
+		try {
+			final HttpURLConnection authenticated = (HttpURLConnection) uri.toURL().openConnection();
+			assertEquals(200, authenticated.getResponseCode());
+			authenticated.disconnect();
+			requests.clear();
+
+			assertEquals(401, NetworkHelper.postWithoutCredentials(uri, 5000, false));
+		} finally {
+			Authenticator.setDefault(defaultAuthenticator);
+			server.stop(0);
+		}
+		// One request, without the cached credentials
+		assertEquals(List.of("POST null"), requests);
+	}
+
+	@Test
+	void testPostWithoutCredentialsWithoutChallenge() throws Exception {
+		final List<String> requests = new CopyOnWriteArrayList<>();
+		final HttpServer server = startServer(HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0), 200, requests);
+		try {
+			assertEquals(200, NetworkHelper.postWithoutCredentials(cimomUri("http", server.getAddress()), 5000, false));
+		} finally {
+			server.stop(0);
+		}
+		assertEquals(List.of("POST null"), requests);
+	}
+
+	@Test
+	void testPostWithoutCredentialsClosedPort() throws Exception {
+		final InetSocketAddress closed;
+		try (ServerSocket socket = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
+			closed = (InetSocketAddress) socket.getLocalSocketAddress();
+		}
+		assertThrows(IOException.class, () -> NetworkHelper.postWithoutCredentials(cimomUri("http", closed), 5000, false));
+	}
+
+	@Test
+	void testPostWithoutCredentialsSelfSignedCertificate() throws Exception {
+		final HttpsServer server = HttpsServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+		final KeyStore keyStore = KeyStore.getInstance("PKCS12");
+		try (InputStream stream = getClass().getResourceAsStream("/network/self-signed.p12")) {
+			keyStore.load(stream, "changeit".toCharArray());
+		}
+		final KeyManagerFactory keyManagerFactory = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
+		keyManagerFactory.init(keyStore, "changeit".toCharArray());
+		final SSLContext sslContext = SSLContext.getInstance("TLS");
+		sslContext.init(keyManagerFactory.getKeyManagers(), null, null);
+		server.setHttpsConfigurator(new HttpsConfigurator(sslContext));
+		startServer(server, 200, new CopyOnWriteArrayList<>());
+		try {
+			final URI uri = cimomUri("https", server.getAddress());
+			assertEquals(200, NetworkHelper.postWithoutCredentials(uri, 5000, true));
+			// The default trust store does not know the certificate
+			assertThrows(IOException.class, () -> NetworkHelper.postWithoutCredentials(uri, 5000, false));
+		} finally {
+			server.stop(0);
+		}
 	}
 }
