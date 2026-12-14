@@ -19,6 +19,7 @@ import static org.mockito.Mockito.when;
 import java.time.Duration;
 import java.util.Collections;
 import java.util.List;
+import java.util.Optional;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.metricshub.engine.connector.model.monitor.task.source.IpmiRawSource;
@@ -348,19 +349,18 @@ class IpmiRequestExecutorTest {
 		// 2026-12-12 11:30:05 on a BMC at UTC+01:00 (60 minutes): 6B1D303Dh
 		when(time.execute()).thenReturn(IpmiClientResults.rawResponse(0, new byte[] { 0x3D, 0x30, 0x1D, 0x6B }));
 		when(offset.execute()).thenReturn(IpmiClientResults.rawResponse(0, new byte[] { 0x3C, 0x00 }));
-		assertEquals(1797071405L, executor().executeIpmiSelTime(HOSTNAME, ipmiConfiguration));
+		assertEquals(Optional.of(1797071405L), executor().executeIpmiSelTime(HOSTNAME, ipmiConfiguration));
 		verify(bmc).close();
 
 		// Unspecified or unsupported offset: UTC
 		when(offset.execute()).thenReturn(IpmiClientResults.rawResponse(0, new byte[] { (byte) 0xFF, 0x07 }));
-		assertEquals(1797075005L, executor().executeIpmiSelTime(HOSTNAME, ipmiConfiguration));
+		assertEquals(Optional.of(1797075005L), executor().executeIpmiSelTime(HOSTNAME, ipmiConfiguration));
 		when(offset.execute()).thenReturn(IpmiClientResults.rawResponse(0xC1, new byte[0]));
-		assertEquals(1797075005L, executor().executeIpmiSelTime(HOSTNAME, ipmiConfiguration));
+		assertEquals(Optional.of(1797075005L), executor().executeIpmiSelTime(HOSTNAME, ipmiConfiguration));
 
 		// A BMC that does not have the time
 		when(time.execute()).thenReturn(IpmiClientResults.rawResponse(0, new byte[] { 0x10, 0x00, 0x00, 0x00 }));
-		final IpmiRequestExecutor executor = executor();
-		assertThrows(IpmiClientException.class, () -> executor.executeIpmiSelTime(HOSTNAME, ipmiConfiguration));
+		assertEquals(Optional.empty(), executor().executeIpmiSelTime(HOSTNAME, ipmiConfiguration));
 	}
 
 	@Test

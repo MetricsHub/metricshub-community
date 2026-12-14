@@ -40,6 +40,7 @@ import org.metricshub.engine.strategy.detection.CriterionTestResult;
 import org.metricshub.engine.strategy.source.SourceResult;
 import org.metricshub.engine.telemetry.ConnectorNamespace;
 import org.metricshub.engine.telemetry.Monitor;
+import org.metricshub.engine.telemetry.RequestOutcome;
 import org.metricshub.engine.telemetry.TelemetryManager;
 import org.metricshub.extension.ipmi.IpmiRequestExecutor.SelCursor;
 import org.metricshub.extension.ipmi.IpmiRequestExecutor.SelRead;
@@ -116,10 +117,17 @@ class IpmiExtensionTest {
 	@Test
 	void testGetHostTime() {
 		initIpmi();
-		doReturn(1797071405L).when(ipmiRequestExecutorMock).executeIpmiSelTime(anyString(), any(IpmiConfiguration.class));
+		doReturn(Optional.of(1797071405L)).when(ipmiRequestExecutorMock)
+			.executeIpmiSelTime(anyString(), any(IpmiConfiguration.class));
 		assertEquals(Optional.of(1797071405L), ipmiExtension.getHostTime(telemetryManager));
 
-		doThrow(new IpmiClientException("no time")).when(ipmiRequestExecutorMock)
+		// A BMC that does not have the time answered: no time, and no failed request
+		doReturn(Optional.empty()).when(ipmiRequestExecutorMock)
+			.executeIpmiSelTime(anyString(), any(IpmiConfiguration.class));
+		assertEquals(Optional.empty(), ipmiExtension.getHostTime(telemetryManager));
+		assertEquals(0L, telemetryManager.getRequestStats().snapshot().get("ipmi").get(RequestOutcome.FAILED));
+
+		doThrow(new IpmiClientException("no answer")).when(ipmiRequestExecutorMock)
 			.executeIpmiSelTime(anyString(), any(IpmiConfiguration.class));
 		assertEquals(Optional.empty(), ipmiExtension.getHostTime(telemetryManager));
 	}
@@ -520,7 +528,7 @@ class IpmiExtensionTest {
 		doReturn(new SelRead(IpmiClientResults.selEntryList(List.of(old, recent), null), null)).when(
 			ipmiRequestExecutorMock
 		).executeIpmiSel(HOST_NAME, configuration, null, true, 0);
-		doReturn(bmcTime).when(ipmiRequestExecutorMock).executeIpmiSelTime(HOST_NAME, configuration);
+		doReturn(Optional.of(bmcTime)).when(ipmiRequestExecutorMock).executeIpmiSelTime(HOST_NAME, configuration);
 
 		final String whole = ipmiExtension.executeQuery(
 			configuration,

@@ -27,6 +27,7 @@ import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.stream.Stream;
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
@@ -325,12 +326,12 @@ public class IpmiRequestExecutor {
 	 *
 	 * @param hostname          The host name or IP address of the BMC
 	 * @param ipmiConfiguration The MetricsHub {@link IpmiConfiguration} instance with required fields for IPMI requests.
-	 * @return the time of the BMC in seconds since the epoch
-	 * @throws IpmiClientException If the BMC refuses the login, does not reply in time, fails the request, or does not
-	 *                             have the time (a time relative to its initialization)
+	 * @return the time of the BMC in seconds since the epoch, empty when the BMC does not have the time (a time relative
+	 *         to its initialization): it answered, the request completed
+	 * @throws IpmiClientException If the BMC refuses the login, does not reply in time, or fails the request
 	 */
 	@WithSpan("IPMI SEL Time")
-	public long executeIpmiSelTime(
+	public Optional<Long> executeIpmiSelTime(
 		@SpanAttribute("host.hostname") String hostname,
 		@SpanAttribute("ipmi.config") @NonNull IpmiConfiguration ipmiConfiguration
 	) {
@@ -350,14 +351,14 @@ public class IpmiRequestExecutor {
 			| ((data[2] & 0xFF) << 16)
 			| ((long) (data[3] & 0xFF) << 24);
 		if (selTime <= LAST_RELATIVE_SEL_TIME) {
-			throw new IpmiClientException("The BMC does not have the time: SEL time " + selTime);
+			return Optional.empty();
 		}
 		// Local time = UTC + offset, in minutes, signed, least significant first
 		final byte[] minutes = offset.data();
 		final int utcOffset = offset.rawCompletionCode() == 0 && minutes.length >= 2
 			? (short) ((minutes[0] & 0xFF) | ((minutes[1] & 0xFF) << 8))
 			: 0;
-		return utcOffset == UNSPECIFIED_UTC_OFFSET ? selTime : selTime - utcOffset * 60L;
+		return Optional.of(utcOffset == UNSPECIFIED_UTC_OFFSET ? selTime : selTime - utcOffset * 60L);
 	}
 
 	/**

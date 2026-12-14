@@ -138,9 +138,7 @@ public class IpmiExtension implements IProtocolExtension {
 		}
 		final String hostname = telemetryManager.getHostname(List.of(IpmiConfiguration.class));
 		try {
-			return Optional.of(
-				send(telemetryManager, () -> ipmiRequestExecutor.executeIpmiSelTime(hostname, ipmiConfiguration))
-			);
+			return send(telemetryManager, () -> ipmiRequestExecutor.executeIpmiSelTime(hostname, ipmiConfiguration));
 		} catch (Exception e) {
 			log.debug("Hostname {} - Unable to read the time of the BMC: {}", hostname, e.getMessage());
 			return Optional.empty();
@@ -604,7 +602,9 @@ public class IpmiExtension implements IProtocolExtension {
 	 */
 	private Instant bmcTime(final String hostname, final IpmiConfiguration ipmiConfiguration) {
 		try {
-			return Instant.ofEpochSecond(ipmiRequestExecutor.executeIpmiSelTime(hostname, ipmiConfiguration));
+			return ipmiRequestExecutor.executeIpmiSelTime(hostname, ipmiConfiguration)
+				.map(Instant::ofEpochSecond)
+				.orElseGet(Instant::now);
 		} catch (IpmiClientException e) {
 			log.debug("Hostname {} - Unable to read the time of the BMC: {}", hostname, e.getMessage());
 			return Instant.now();
