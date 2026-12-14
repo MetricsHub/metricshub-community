@@ -43,6 +43,7 @@ import org.metricshub.engine.telemetry.Monitor;
 import org.metricshub.engine.telemetry.TelemetryManager;
 import org.metricshub.extension.ipmi.IpmiRequestExecutor.SelCursor;
 import org.metricshub.extension.ipmi.IpmiRequestExecutor.SelRead;
+import org.metricshub.ipmi.client.IpmiAuthenticationException;
 import org.metricshub.ipmi.client.IpmiClientResults;
 import org.metricshub.ipmi.client.IpmiTimeoutException;
 import org.metricshub.ipmi.client.SelEntry;
@@ -116,8 +117,9 @@ class IpmiExtensionTest {
 	void testCheckIpmiDownHealth() {
 		initIpmi();
 
-		// Mock null IPMI protocol health check response
-		doReturn(null).when(ipmiRequestExecutorMock).executeIpmiDetection(anyString(), any(IpmiConfiguration.class));
+		// The BMC refuses the login
+		doThrow(new IpmiAuthenticationException("Login refused", null)).when(ipmiRequestExecutorMock)
+			.executeIpmiDetection(anyString(), any(IpmiConfiguration.class));
 
 		// Start the IPMI Health Check strategy
 		Optional<Boolean> result = ipmiExtension.checkProtocol(telemetryManager);

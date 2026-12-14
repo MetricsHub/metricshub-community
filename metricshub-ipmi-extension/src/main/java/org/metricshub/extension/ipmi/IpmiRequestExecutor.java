@@ -33,6 +33,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.metricshub.engine.common.helpers.ArrayHelper;
 import org.metricshub.engine.common.helpers.LoggingHelper;
 import org.metricshub.engine.connector.model.monitor.task.source.IpmiRawSource;
+import org.metricshub.ipmi.client.BmcCapabilities;
 import org.metricshub.ipmi.client.ChassisStatus;
 import org.metricshub.ipmi.client.FruList;
 import org.metricshub.ipmi.client.IpmiAuthenticationException;
@@ -100,6 +101,26 @@ public class IpmiRequestExecutor {
 		);
 
 		return result;
+	}
+
+	/**
+	 * Asks the BMC for its authentication capabilities (Get Channel Authentication Capabilities, then Get Channel
+	 * Cipher Suites): sessionless requests that send no credentials. A BMC that supports IPMI 1.5 only fails it, as
+	 * it fails the login.
+	 *
+	 * @param hostname          The host name or IP address of the BMC
+	 * @param ipmiConfiguration The MetricsHub {@link IpmiConfiguration} instance with required fields for IPMI requests.
+	 * @return the capabilities of the BMC
+	 * @throws IpmiClientException If the BMC does not reply in time, cannot be reached or fails the request.
+	 */
+	@WithSpan("IPMI Capabilities")
+	public BmcCapabilities checkCapabilities(
+		@SpanAttribute("host.hostname") String hostname,
+		@SpanAttribute("ipmi.config") @NonNull IpmiConfiguration ipmiConfiguration
+	) {
+		try (IpmiClient bmc = newClient(hostname, ipmiConfiguration)) {
+			return bmc.capabilities();
+		}
 	}
 
 	/**
