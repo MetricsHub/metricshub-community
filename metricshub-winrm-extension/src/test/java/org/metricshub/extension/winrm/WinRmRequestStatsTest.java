@@ -22,6 +22,8 @@ import java.net.ConnectException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
+import java.net.Socket;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.NoSuchFileException;
 import java.time.Duration;
 import java.util.Collections;
@@ -532,6 +534,26 @@ class WinRmRequestStatsTest {
 
 		assertEquals(Optional.of(false), new WinRmExtension().checkConnectivity(telemetryManager));
 		assertEquals(List.of(0L, 0L, 1L), winRmCounts(telemetryManager.getRequestStats()));
+	}
+
+	@Test
+	void testCheckConnectivityOfANonHttpAnswerIsFalse() throws Exception {
+		try (ServerSocket socket = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
+			// Another service listens on the WinRM port
+			final Thread sshServer = new Thread(() -> {
+				try (Socket client = socket.accept()) {
+					client.getOutputStream().write("SSH-2.0-OpenSSH_9.6\r\n".getBytes(StandardCharsets.US_ASCII));
+				} catch (IOException e) {
+					// The test fails on its verdict
+				}
+			});
+			sshServer.start();
+			final TelemetryManager telemetryManager = localTelemetryManager(socket.getLocalPort(), 30L);
+
+			assertEquals(Optional.of(false), new WinRmExtension().checkConnectivity(telemetryManager));
+			assertEquals(List.of(0L, 0L, 1L), winRmCounts(telemetryManager.getRequestStats()));
+			sshServer.join(5_000);
+		}
 	}
 
 	@Test

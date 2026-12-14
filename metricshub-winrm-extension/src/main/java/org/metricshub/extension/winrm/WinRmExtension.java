@@ -28,13 +28,13 @@ import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
 import java.io.IOException;
+import java.net.URISyntaxException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import java.util.function.UnaryOperator;
@@ -135,7 +135,7 @@ public class WinRmExtension implements IProtocolExtension, IFileTransportExtensi
 
 	/**
 	 * Whether the WinRM service answers a {@code POST /wsman} sent without credentials: any HTTP status, 401
-	 * included, means it answers. The configured {@code trustAllCertificates} applies, so a strict TLS configuration
+	 * included, means it answers; an answer that is not HTTP does not. The configured {@code trustAllCertificates} applies, so a strict TLS configuration
 	 * that cannot be met reads as not answering. Counted under {@value #IDENTIFIER}. A job that runs out of time gets
 	 * no verdict and counts nothing.
 	 */
@@ -151,25 +151,23 @@ public class WinRmExtension implements IProtocolExtension, IFileTransportExtensi
 		final String hostname = telemetryManager.getHostname(List.of(WinRmConfiguration.class));
 		log.info("Hostname {} - Checking WinRM connectivity. Sending POST /wsman without credentials.", hostname);
 		try {
-			// A connection ignores interrupts: a job that runs out of time stops waiting for it
-			final int status = ThreadHelper.executeInterruptibly(
-				() -> NetworkHelper.postWithoutCredentials(
-					NetworkHelper.createUrl(winRmConfiguration.getProtocol().toString(), hostname, winRmConfiguration.getPort())
-						.toURI()
-						.resolve("/wsman"),
-					TimeUnit.SECONDS.toMillis(winRmConfiguration.getTimeout()),
-					winRmConfiguration.isTrustAllCertificates()
-				)
+			final int status = NetworkHelper.postWithoutCredentials(
+				NetworkHelper.createUrl(winRmConfiguration.getProtocol().toString(), hostname, winRmConfiguration.getPort())
+					.toURI()
+					.resolve("/wsman"),
+				TimeUnit.SECONDS.toMillis(winRmConfiguration.getTimeout()),
+				winRmConfiguration.isTrustAllCertificates()
 			);
 			IWinRequestExecutor.record(telemetryManager.getRequestStats(), IDENTIFIER, RequestOutcome.COMPLETED);
 			log.debug("Hostname {} - Checking WinRM connectivity. HTTP status {}.", hostname, status);
 			return Optional.of(true);
-		} catch (InterruptedException e) {
-			// Not started, or given up by its job: no verdict
-			return Optional.empty();
-		} catch (ExecutionException e) {
-			IWinRequestExecutor.record(telemetryManager.getRequestStats(), IDENTIFIER, RequestOutcome.of(e.getCause()));
-			log.debug("Hostname {} - Checking WinRM connectivity. No answer to POST /wsman: ", hostname, e.getCause());
+		} catch (IOException | URISyntaxException e) {
+			if (ThreadHelper.isCancelled()) {
+				// Not started, or given up by its job: no verdict
+				return Optional.empty();
+			}
+			IWinRequestExecutor.record(telemetryManager.getRequestStats(), IDENTIFIER, RequestOutcome.of(e));
+			log.debug("Hostname {} - Checking WinRM connectivity. No HTTP answer to POST /wsman: ", hostname, e);
 			return Optional.of(false);
 		}
 	}
