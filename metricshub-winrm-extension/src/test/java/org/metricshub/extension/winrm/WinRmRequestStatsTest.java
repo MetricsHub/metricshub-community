@@ -557,6 +557,15 @@ class WinRmRequestStatsTest {
 	}
 
 	@Test
+	void testCheckConnectivityOfAHostnameThatCannotFormAUrlSendsNothing() {
+		final TelemetryManager telemetryManager = localTelemetryManager(5985, 30L);
+		telemetryManager.getHostConfiguration().getConfigurations().get(WinRmConfiguration.class).setHostname("bad host");
+
+		assertEquals(Optional.empty(), new WinRmExtension().checkConnectivity(telemetryManager));
+		assertEquals(List.of(0L, 0L, 0L), winRmCounts(telemetryManager.getRequestStats()));
+	}
+
+	@Test
 	void testCheckConnectivityCountsATimeout() throws IOException {
 		final HttpServer server = wsmanServer(exchange -> {
 			try {
