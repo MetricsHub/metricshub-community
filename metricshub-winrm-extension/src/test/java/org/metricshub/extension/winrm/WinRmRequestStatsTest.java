@@ -29,6 +29,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.Test;
@@ -552,10 +554,10 @@ class WinRmRequestStatsTest {
 	}
 
 	@Test
-	void testCheckConnectivityOfACancelledJobSendsNothing() throws IOException {
-		final List<String> requests = new CopyOnWriteArrayList<>();
+	void testCheckConnectivityOfACancelledJobSendsNothing() throws IOException, InterruptedException {
+		final CountDownLatch requested = new CountDownLatch(1);
 		final HttpServer server = wsmanServer(exchange -> {
-			requests.add(exchange.getRequestMethod());
+			requested.countDown();
 			exchange.sendResponseHeaders(401, -1);
 			exchange.close();
 		});
@@ -565,9 +567,13 @@ class WinRmRequestStatsTest {
 			assertEquals(Optional.empty(), new WinRmExtension().checkConnectivity(telemetryManager));
 		} finally {
 			Thread.interrupted();
+		}
+		try {
+			// A request sent in the background would arrive within a second
+			assertFalse(requested.await(1, TimeUnit.SECONDS));
+		} finally {
 			server.stop(0);
 		}
-		assertEquals(List.of(), requests);
 		assertEquals(List.of(0L, 0L, 0L), winRmCounts(telemetryManager.getRequestStats()));
 	}
 
