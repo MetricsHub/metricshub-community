@@ -22,13 +22,13 @@ package org.metricshub.web.service;
  */
 
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import org.metricshub.engine.common.helpers.NetworkHelper;
 import org.metricshub.engine.common.helpers.NumberHelper;
 import org.metricshub.engine.configuration.HostConfiguration;
 import org.metricshub.engine.configuration.IConfiguration;
 import org.metricshub.engine.extension.IProtocolExtension;
+import org.metricshub.engine.strategy.collect.ProtocolCheckResult;
 import org.metricshub.engine.telemetry.HostProperties;
 import org.metricshub.engine.telemetry.TelemetryManager;
 import org.metricshub.web.AgentContextHolder;
@@ -174,6 +174,8 @@ public class ProtocolHealthCheckService {
 			agentContextHolder
 		);
 
+		// A copy whose credentials are refused must not hide a later copy whose credentials are accepted
+		ProtocolCheckResponse firstReachable = null;
 		for (final IConfiguration configuration : configurations) {
 			IConfiguration validConfiguration = configuration;
 
@@ -193,11 +195,18 @@ public class ProtocolHealthCheckService {
 				extension
 			);
 			if (result.isReachable()) {
-				return result;
+				if (!Boolean.FALSE.equals(result.getAuthentication())) {
+					return result;
+				}
+				if (firstReachable == null) {
+					firstReachable = result;
+				}
 			}
 		}
 
-		return ProtocolCheckResponse.builder().hostname(hostname).isReachable(false).build();
+		return firstReachable != null
+			? firstReachable
+			: ProtocolCheckResponse.builder().hostname(hostname).isReachable(false).build();
 	}
 
 	private ProtocolCheckResponse executeProtocolCheck(
@@ -225,14 +234,14 @@ public class ProtocolHealthCheckService {
 			.hostProperties(buildHostPropertiesForCheck(hostname, protocol))
 			.build();
 
-		final long startTime = System.currentTimeMillis();
-		final Optional<Boolean> response = extension.checkProtocol(telemetryManager);
+		final ProtocolCheckResult result = ProtocolCheckResult.check(extension, telemetryManager);
 
-		if (response.isPresent() && response.get()) {
+		if (Boolean.TRUE.equals(result.connectivity())) {
 			return ProtocolCheckResponse.builder()
 				.hostname(hostname)
 				.isReachable(true)
-				.responseTime(System.currentTimeMillis() - startTime)
+				.authentication(result.authentication())
+				.responseTime(result.responseTimeMillis())
 				.build();
 		}
 

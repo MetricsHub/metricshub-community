@@ -102,7 +102,11 @@ class UiConfigControllerTest {
 			Map.of("ssh", SshConfiguration.sshConfigurationBuilder().username("admin").port(22).build())
 		);
 
-		final HostUpCheckResponseDto response = HostUpCheckResponseDto.builder().hostUp(1).responseTimeMs(120.0).build();
+		final HostUpCheckResponseDto response = HostUpCheckResponseDto.builder()
+			.hostUp(1)
+			.authentication(0)
+			.responseTimeMs(120.0)
+			.build();
 		when(uiProtocolCheckService.checkHostUp(any(ProtocolCheckRequestDto.class))).thenReturn(response);
 
 		mockMvc.perform(
@@ -111,6 +115,7 @@ class UiConfigControllerTest {
 		)
 			.andExpect(status().isOk())
 			.andExpect(jsonPath("$.hostUp").value(1))
+			.andExpect(jsonPath("$.authentication").value(0))
 			.andExpect(jsonPath("$.responseTimeMs").value(120.0));
 	}
 
