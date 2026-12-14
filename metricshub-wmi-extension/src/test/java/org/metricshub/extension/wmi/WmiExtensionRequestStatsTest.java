@@ -10,12 +10,19 @@ import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mockConstruction;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.withSettings;
 
+import com.sun.jna.platform.win32.COM.COMException;
+import com.sun.jna.platform.win32.WinNT.HRESULT;
+import java.io.IOException;
+import java.net.InetAddress;
+import java.net.ServerSocket;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
+import org.metricshub.engine.common.helpers.NetworkHelper;
 import org.metricshub.engine.configuration.HostConfiguration;
 import org.metricshub.engine.connector.model.common.DeviceKind;
 import org.metricshub.engine.connector.model.identity.criterion.ProcessCriterion;
@@ -24,6 +31,7 @@ import org.metricshub.engine.telemetry.RequestOutcome;
 import org.metricshub.engine.telemetry.TelemetryManager;
 import org.metricshub.wmi.exceptions.WmiComException;
 import org.mockito.MockedConstruction;
+import org.mockito.MockedStatic;
 import org.mockito.MockedConstruction.MockInitializer;
 
 /**
@@ -115,6 +123,74 @@ class WmiExtensionRequestStatsTest {
 			assertEquals(Optional.of(true), new WmiExtension().checkProtocol(telemetryManager));
 		}
 		assertEquals(List.of(1L, 0L, 0L), wmiCounts(telemetryManager));
+	}
+
+	/**
+	 * The authentication verdict of the WMI health check when its WQL query fails with the given exception.
+	 */
+	private static Optional<Boolean> checkProtocolFailingWith(final Exception exception) {
+		try (
+			MockedConstruction<WmiRequestExecutor> executors = executors(
+				(executor, context) -> doThrow(exception).when(executor).query(any(), any(), any(), any(), anyLong())
+			)
+		) {
+			return new WmiExtension().checkProtocol(newTelemetryManager());
+		}
+	}
+
+	@Test
+	void testCheckProtocolVerdicts() {
+		// Logon failure: the credentials are refused
+		assertEquals(
+			Optional.of(false),
+			checkProtocolFailingWith(new WmiComException(new COMException("logon", new HRESULT(0x8007052E)), "logon"))
+		);
+		// Only an authenticated session learns that the class does not exist
+		assertEquals(Optional.of(true), checkProtocolFailingWith(new WmiComException("WBEM_E_INVALID_CLASS (0x80041010)")));
+		// A timeout tells nothing about the credentials
+		assertEquals(
+			Optional.empty(),
+			checkProtocolFailingWith(new WmiComException(new COMException("timed out", new HRESULT(0x80041069)), "timed out"))
+		);
+	}
+
+	/**
+	 * The connectivity verdict of the WMI health check, its TCP connection to port 135 of the protocol hostname being
+	 * sent to the given local port instead.
+	 */
+	private static Optional<Boolean> checkConnectivityOnLocalPort(
+		final TelemetryManager telemetryManager,
+		final int port
+	) {
+		try (MockedStatic<NetworkHelper> network = mockStatic(NetworkHelper.class, CALLS_REAL_METHODS)) {
+			network.when(() -> NetworkHelper.connectTcp(PROTOCOL_HOSTNAME, 135, 30_000))
+				.thenAnswer(
+					invocation -> NetworkHelper.connectTcp(InetAddress.getLoopbackAddress().getHostAddress(), port, 30_000)
+				);
+			return new WmiExtension().checkConnectivity(telemetryManager);
+		}
+	}
+
+	@Test
+	void testCheckConnectivityConnectsToTcp135WithoutCredentials() throws IOException {
+		final TelemetryManager telemetryManager = newTelemetryManager();
+		try (ServerSocket server = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
+			assertEquals(Optional.of(true), checkConnectivityOnLocalPort(telemetryManager, server.getLocalPort()));
+		}
+		// The TCP connection only: a WMI query would be counted too
+		assertEquals(List.of(1L, 0L, 0L), wmiCounts(telemetryManager));
+	}
+
+	@Test
+	void testCheckConnectivityOfAClosedPortIsFalse() throws IOException {
+		final int closedPort;
+		try (ServerSocket server = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
+			closedPort = server.getLocalPort();
+		}
+		final TelemetryManager telemetryManager = newTelemetryManager();
+
+		assertEquals(Optional.of(false), checkConnectivityOnLocalPort(telemetryManager, closedPort));
+		assertEquals(List.of(0L, 0L, 1L), wmiCounts(telemetryManager));
 	}
 
 	@Test

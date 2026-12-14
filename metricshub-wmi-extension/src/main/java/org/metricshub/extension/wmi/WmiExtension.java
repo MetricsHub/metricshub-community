@@ -31,11 +31,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import java.util.function.UnaryOperator;
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 import org.metricshub.engine.common.exception.InvalidConfigurationException;
+import org.metricshub.engine.common.helpers.NetworkHelper;
 import org.metricshub.engine.common.helpers.TextTableHelper;
 import org.metricshub.engine.configuration.IConfiguration;
 import org.metricshub.engine.connector.model.identity.criterion.CommandLineCriterion;
@@ -50,12 +52,14 @@ import org.metricshub.engine.connector.model.monitor.task.source.WmiSource;
 import org.metricshub.engine.extension.IProtocolExtension;
 import org.metricshub.engine.strategy.detection.CriterionTestResult;
 import org.metricshub.engine.strategy.source.SourceResult;
+import org.metricshub.engine.telemetry.RequestOutcome;
 import org.metricshub.engine.telemetry.TelemetryManager;
 import org.metricshub.engine.tool.ToolDefinition;
 import org.metricshub.engine.tool.ToolResult;
 import org.metricshub.engine.tool.ToolTable;
 import org.metricshub.engine.tool.ToolText;
 import org.metricshub.extension.win.IWinConfiguration;
+import org.metricshub.extension.win.IWinRequestExecutor;
 import org.metricshub.extension.win.WinCommandService;
 import org.metricshub.extension.win.WmiRecorder;
 import org.metricshub.extension.win.detection.WinCommandLineCriterionProcessor;
@@ -75,19 +79,14 @@ import org.metricshub.extension.win.source.WmiSourceProcessor;
 public class WmiExtension implements IProtocolExtension {
 
 	/**
-	 * WMI namespace
-	 */
-	public static final String WMI_TEST_NAMESPACE = "root\\cimv2";
-
-	/**
-	 * WMI Query used by the protocol health check
-	 */
-	public static final String WMI_TEST_QUERY = "SELECT Name FROM Win32_ComputerSystem";
-
-	/**
 	 * The identifier for the Wmi protocol.
 	 */
 	public static final String IDENTIFIER = "wmi";
+
+	/**
+	 * The TCP port of the DCOM endpoint mapper, the connectivity probe of WMI.
+	 */
+	static final int DCOM_PORT = 135;
 
 	private WmiRequestExecutor wmiRequestExecutor;
 	private WmiDetectionService wmiDetectionService;
@@ -122,52 +121,46 @@ public class WmiExtension implements IProtocolExtension {
 		return Set.of(WmiCriterion.class, ServiceCriterion.class, CommandLineCriterion.class);
 	}
 
+	/**
+	 * Whether the DCOM endpoint mapper accepts a TCP connection on port {@value #DCOM_PORT}, counted under
+	 * {@value #IDENTIFIER}. WMI calls also use dynamic ports, which a firewall may still block.
+	 */
 	@Override
-	public Optional<Boolean> checkProtocol(TelemetryManager telemetryManager) {
-		// Create and set the WMI result to null
-		List<List<String>> wmiResult = null;
-
-		// Retrieve WMI Configuration from the telemetry manager host configuration
+	public Optional<Boolean> checkConnectivity(final TelemetryManager telemetryManager) {
 		final WmiConfiguration wmiConfiguration = (WmiConfiguration) telemetryManager.getHostConfiguration()
 			.getConfigurations()
 			.get(WmiConfiguration.class);
-
-		// Stop the health check if there is not an WMI configuration
 		if (wmiConfiguration == null) {
 			return Optional.empty();
 		}
 
-		// Retrieve the hostname from the WmiConfiguration, otherwise from the telemetryManager
 		final String hostname = telemetryManager.getHostname(List.of(WmiConfiguration.class));
-
-		log.info("Hostname {} - Performing {} protocol health check.", hostname, getIdentifier());
-		log.info(
-			"Hostname {} - Checking WMI protocol status. Sending a WQL SELECT request on {} namespace.",
+		log.info("Hostname {} - Checking WMI connectivity. Connecting to TCP port {}.", hostname, DCOM_PORT);
+		final boolean accepted = NetworkHelper.connectTcp(
 			hostname,
-			WMI_TEST_NAMESPACE
+			DCOM_PORT,
+			(int) TimeUnit.SECONDS.toMillis(wmiConfiguration.getTimeout())
 		);
+		IWinRequestExecutor.record(
+			telemetryManager.getRequestStats(),
+			IDENTIFIER,
+			accepted ? RequestOutcome.COMPLETED : RequestOutcome.FAILED
+		);
+		return Optional.of(accepted);
+	}
 
-		try {
-			wmiResult = wmiRequestExecutor.executeWmi(
-				hostname,
-				wmiConfiguration,
-				WMI_TEST_QUERY,
-				WMI_TEST_NAMESPACE,
-				telemetryManager.getRecordOutputDirectory(),
-				telemetryManager.getRequestStats()
-			);
-		} catch (Exception e) {
-			if (wmiRequestExecutor.isAcceptableException(e)) {
-				return Optional.of(true);
-			}
-			log.debug(
-				"Hostname {} - Checking WMI protocol status. WMI exception when performing a WQL SELECT request on {} namespace: ",
-				hostname,
-				WMI_TEST_NAMESPACE,
-				e
-			);
+	@Override
+	public Optional<Boolean> checkProtocol(final TelemetryManager telemetryManager) {
+		final WmiConfiguration wmiConfiguration = (WmiConfiguration) telemetryManager.getHostConfiguration()
+			.getConfigurations()
+			.get(WmiConfiguration.class);
+		if (wmiConfiguration == null) {
+			return Optional.empty();
 		}
-		return Optional.of(wmiResult != null);
+
+		final String hostname = telemetryManager.getHostname(List.of(WmiConfiguration.class));
+		log.info("Hostname {} - Checking WMI authentication. Sending a WQL SELECT request.", hostname);
+		return wmiRequestExecutor.checkWqlCredentials(hostname, wmiConfiguration, telemetryManager);
 	}
 
 	@Override

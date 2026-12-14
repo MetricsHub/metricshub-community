@@ -24,10 +24,12 @@ package org.metricshub.extension.win;
 import static org.metricshub.engine.common.helpers.MetricsHubConstants.WMI_DEFAULT_NAMESPACE;
 
 import java.util.List;
+import java.util.Optional;
 import lombok.NonNull;
 import org.metricshub.engine.common.exception.ClientException;
 import org.metricshub.engine.telemetry.RequestOutcome;
 import org.metricshub.engine.telemetry.RequestStats;
+import org.metricshub.engine.telemetry.TelemetryManager;
 import org.metricshub.engine.tool.ToolTable;
 
 /**
@@ -47,6 +49,11 @@ public interface IWinRequestExecutor {
 	 * WMI error message when the WMI repository is corrupted.
 	 */
 	String WBEM_E_NOT_FOUND = "WBEM_E_NOT_FOUND";
+	/**
+	 * The WQL query of the authentication check of WMI and WinRM, in {@code root\cimv2}: every Windows host has this
+	 * class.
+	 */
+	String WQL_TEST_QUERY = "SELECT Name FROM Win32_ComputerSystem";
 
 	/**
 	 * Execute a WMI query
@@ -89,6 +96,40 @@ public interface IWinRequestExecutor {
 	 */
 	default boolean isAuthenticationRefused(final Throwable t) {
 		return false;
+	}
+
+	/**
+	 * Checks the configured credentials with the {@link #WQL_TEST_QUERY}, counted in the request statistics of the
+	 * host.
+	 *
+	 * @param hostname         The hostname of the device where the WMI or WinRM service is running.
+	 * @param winConfiguration Windows Protocol configuration (credentials, timeout). E.g. WMI or WinRm.
+	 * @param telemetryManager The telemetry manager of the host.
+	 * @return {@code Optional.of(true)} when the query answers, or fails with an acceptable error (the class or the
+	 *         namespace is missing: the session was authenticated), {@code Optional.of(false)} when the credentials are
+	 *         refused ({@link #isAuthenticationRefused(Throwable)}), {@code Optional.empty()} on any other error.
+	 */
+	default Optional<Boolean> checkWqlCredentials(
+		final String hostname,
+		@NonNull final IWinConfiguration winConfiguration,
+		@NonNull final TelemetryManager telemetryManager
+	) {
+		try {
+			executeWmi(
+				hostname,
+				winConfiguration,
+				WQL_TEST_QUERY,
+				WMI_DEFAULT_NAMESPACE,
+				telemetryManager.getRecordOutputDirectory(),
+				telemetryManager.getRequestStats()
+			);
+			return Optional.of(true);
+		} catch (Exception e) {
+			if (isAcceptableException(e)) {
+				return Optional.of(true);
+			}
+			return isAuthenticationRefused(e) ? Optional.of(false) : Optional.empty();
+		}
 	}
 
 	/**
