@@ -178,13 +178,33 @@ class WbemExtensionTest {
 	void testCheckProtocolStopsAtTheFirstRefusedLogin() {
 		initWbem();
 		try (MockedStatic<WbemExecutor> wbemExecutorMock = mockStatic(WbemExecutor.class)) {
-			whenExecuteWql(wbemExecutorMock).thenThrow(new WBEMException(WBEMException.CIM_ERR_ACCESS_DENIED));
+			// How wbem-java reports an HTTP 401
+			whenExecuteWql(wbemExecutorMock).thenThrow(
+				new WBEMException(WBEMException.CIM_ERR_ACCESS_DENIED, "HTTP401 - Unauthorized")
+			);
 
 			assertFalse(wbemExtension.checkProtocol(telemetryManager).get());
 		}
 		// The login is refused on every namespace: sent once
 		assertEquals(
 			Map.of(RequestOutcome.COMPLETED, 0L, RequestOutcome.TIMEOUT, 0L, RequestOutcome.FAILED, 1L),
+			wbemRequestCounts()
+		);
+	}
+
+	@Test
+	void testCheckProtocolTriesTheNextNamespaceAfterAnAuthorizationError() {
+		initWbem();
+		try (MockedStatic<WbemExecutor> wbemExecutorMock = mockStatic(WbemExecutor.class)) {
+			// A CIM error in the answer: the login was accepted, but not on this namespace
+			whenExecuteWql(wbemExecutorMock).thenThrow(
+				new WBEMException(WBEMException.CIM_ERR_ACCESS_DENIED, "Access denied to namespace root/Interop")
+			).thenThrow(new WBEMException(WBEMException.CIM_ERR_INVALID_NAMESPACE));
+
+			assertTrue(wbemExtension.checkProtocol(telemetryManager).get());
+		}
+		assertEquals(
+			Map.of(RequestOutcome.COMPLETED, 0L, RequestOutcome.TIMEOUT, 0L, RequestOutcome.FAILED, 2L),
 			wbemRequestCounts()
 		);
 	}

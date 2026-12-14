@@ -152,7 +152,7 @@ public class WbemExtension implements IProtocolExtension {
 					e
 				);
 				// A refused login is refused on every namespace: do not send it again
-				if (wbemRequestExecutor.isAccessDenied(e)) {
+				if (wbemRequestExecutor.isLoginRefused(e)) {
 					return Optional.of(false);
 				}
 			}

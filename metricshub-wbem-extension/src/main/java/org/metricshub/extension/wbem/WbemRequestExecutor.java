@@ -157,7 +157,7 @@ public class WbemRequestExecutor {
 		try {
 			return doWbemQuery(hostname, vCenterWbemConfig, query, namespace, requestStats);
 		} catch (ClientException e) {
-			if (isAccessDenied(e.getCause())) {
+			if (isRefreshTicketNeeded(e.getCause())) {
 				ticket = refreshVCenterTicket(
 					wbemConfig.getVCenter(),
 					wbemConfig.getUsername(),
@@ -281,14 +281,13 @@ public class WbemRequestExecutor {
 	}
 
 	/**
-	 * Assess whether the exception (or any of its causes) is an access denied error ({@code CIM_ERR_ACCESS_DENIED}):
-	 * the CIM server refused the credentials. It tells the vCenter mode to refresh its ticket, and the protocol check
-	 * to stop sending a refused login.
+	 * Assess whether the exception (or any of its causes) is an access denied error saying that we must refresh the vCenter ticket.
+	 * <br>
 	 *
 	 * @param t Exception to verify
-	 * @return whether the specified exception is an access denied error
+	 * @return whether specified exception tells us that the ticket needs to be refreshed
 	 */
-	public boolean isAccessDenied(Throwable t) {
+	private static boolean isRefreshTicketNeeded(Throwable t) {
 		if (t == null) {
 			return false;
 		}
@@ -299,7 +298,31 @@ public class WbemRequestExecutor {
 		}
 
 		// Now check recursively the cause
-		return isAccessDenied(t.getCause());
+		return isRefreshTicketNeeded(t.getCause());
+	}
+
+	/**
+	 * Assess whether the exception (or any of its causes) says that the CIM server refused the credentials:
+	 * wbem-java reports an HTTP 401 or 407 as a {@code CIM_ERR_ACCESS_DENIED} whose message starts with
+	 * {@code HTTP} (for example {@code HTTP401 - Unauthorized}). A {@code CIM_ERR_ACCESS_DENIED} in a CIM-XML
+	 * answer is an authorization failure on the queried namespace or class: the credentials were accepted.
+	 *
+	 * @param t Exception to verify
+	 * @return whether the specified exception is a refused login
+	 */
+	public boolean isLoginRefused(Throwable t) {
+		if (t == null) {
+			return false;
+		}
+
+		if (t instanceof WBEMException wbemException) {
+			final String message = wbemException.getMessage();
+			final boolean httpError = message != null && message.startsWith("HTTP");
+			return httpError && wbemException.getID() == WBEMException.CIM_ERR_ACCESS_DENIED;
+		}
+
+		// Now check recursively the cause
+		return isLoginRefused(t.getCause());
 	}
 
 	/**
