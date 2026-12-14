@@ -161,7 +161,7 @@ class ProtocolHealthCheckStrategyTest {
 	}
 
 	@Test
-	void testCheckHealthCollectsObservedDownWhenAllProtocolsAreDown() {
+	void testCheckHealthCollectsObservedDownWhenNoProtocolAnswers() {
 		final TelemetryManager telemetryManager = createTelemetryManagerWithTestConfig();
 		final ExtensionManager extensionManager = ExtensionManager.builder()
 			.withProtocolExtensions(List.of(protocolExtensionMock))
@@ -198,7 +198,7 @@ class ProtocolHealthCheckStrategyTest {
 	}
 
 	@Test
-	void testCheckHealthCollectsObservedUpWhenAtLeastOneProtocolIsUp() {
+	void testCheckHealthCollectsObservedUpWhenAtLeastOneProtocolAnswersWithoutVerdict() {
 		final TelemetryManager telemetryManager = createTelemetryManagerWithTestConfig();
 		final ExtensionManager extensionManager = ExtensionManager.builder()
 			.withProtocolExtensions(List.of(protocolExtensionMock, additionalProtocolExtensionMock))
@@ -294,9 +294,9 @@ class ProtocolHealthCheckStrategyTest {
 			upMetric(telemetryManager, "wbem", "authentication").getAttributes()
 		);
 		assertNotNull(responseTimeMetric(telemetryManager));
-		// The service answers: the host is observed, whatever the credentials
+		// The only protocol answers but refuses the credentials: it collects nothing, the host is not observed
 		assertEquals(
-			ProtocolHealthCheckStrategy.UP,
+			ProtocolHealthCheckStrategy.DOWN,
 			telemetryManager.getEndpointHostMonitor().getMetric(HOST_OBSERVED_METRIC_NAME, NumberMetric.class).getValue()
 		);
 	}
@@ -321,6 +321,40 @@ class ProtocolHealthCheckStrategyTest {
 
 		assertEquals(ProtocolHealthCheckStrategy.UP, upMetric(telemetryManager, "wbem", "connectivity").getValue());
 		assertNull(upMetric(telemetryManager, "wbem", "authentication"));
+		// No authentication verdict: the connectivity alone makes the host observed
+		assertEquals(
+			ProtocolHealthCheckStrategy.UP,
+			telemetryManager.getEndpointHostMonitor().getMetric(HOST_OBSERVED_METRIC_NAME, NumberMetric.class).getValue()
+		);
+	}
+
+	@Test
+	void testObservedWhenOneProtocolRefusesTheCredentialsAndAnotherAcceptsThem() {
+		final TelemetryManager telemetryManager = createTelemetryManagerWithTestConfig();
+		// The accepted protocol is checked first: the refused one checked last must not undo the observation
+		final ExtensionManager extensionManager = ExtensionManager.builder()
+			.withProtocolExtensions(List.of(additionalProtocolExtensionMock, protocolExtensionMock))
+			.build();
+		final TestConfiguration configuration = (TestConfiguration) telemetryManager.getHostConfiguration()
+			.getConfigurations()
+			.get(TestConfiguration.class);
+		doReturn(true).when(protocolExtensionMock).isValidConfiguration(configuration);
+		doReturn(true).when(additionalProtocolExtensionMock).isValidConfiguration(configuration);
+		doReturn("wbem").when(protocolExtensionMock).getIdentifier(any(TelemetryManager.class));
+		doReturn("ssh").when(additionalProtocolExtensionMock).getIdentifier(any(TelemetryManager.class));
+		doReturn(Optional.of(true)).when(protocolExtensionMock).checkConnectivity(any(TelemetryManager.class));
+		doReturn(Optional.of(false)).when(protocolExtensionMock).checkProtocol(any(TelemetryManager.class));
+		doReturn(Optional.of(true)).when(additionalProtocolExtensionMock).checkConnectivity(any(TelemetryManager.class));
+		doReturn(Optional.of(true)).when(additionalProtocolExtensionMock).checkProtocol(any(TelemetryManager.class));
+
+		new ProtocolHealthCheckStrategy(telemetryManager, CURRENT_TIME_MILLIS, clientsExecutorMock, extensionManager).run();
+
+		assertEquals(ProtocolHealthCheckStrategy.DOWN, upMetric(telemetryManager, "wbem", "authentication").getValue());
+		assertEquals(ProtocolHealthCheckStrategy.UP, upMetric(telemetryManager, "ssh", "authentication").getValue());
+		assertEquals(
+			ProtocolHealthCheckStrategy.UP,
+			telemetryManager.getEndpointHostMonitor().getMetric(HOST_OBSERVED_METRIC_NAME, NumberMetric.class).getValue()
+		);
 	}
 
 	@Test

@@ -99,7 +99,7 @@ Every protocol check reports these two series of `metricshub.host.up`:
 * `check="connectivity"`: the service answers. An extension with a connectivity probe sends it without credentials; an extension without one runs its usual check, credentials included, and reports it under this series.
 * `check="authentication"`: the configured credentials are accepted. It is emitted only when the extension gives an authentication verdict after a successful connectivity probe; it is absent when the credentials were not checked, and never emitted when the service does not answer.
 
-`metricshub.host.observed` follows the connectivity series only.
+`metricshub.host.observed` is `1` when at least one protocol answers and its credentials are not refused: a protocol whose `check="authentication"` series is `0` does not count, and a protocol without an authentication series counts on its connectivity alone.
 
 For a remote resource configured only with OS Command, the health check is skipped: no OS Command host-up metric is emitted, and the skipped check does not count as a successful observation. Running a command on the MetricsHub machine cannot establish the health of a remote host.
 
