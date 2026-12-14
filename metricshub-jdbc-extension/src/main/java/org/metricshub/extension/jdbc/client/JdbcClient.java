@@ -32,6 +32,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Properties;
+import java.util.Set;
 import lombok.NoArgsConstructor;
 import lombok.NonNull;
 import org.metricshub.extension.jdbc.driver.DriverResolutionException;
@@ -45,6 +46,11 @@ import org.metricshub.extension.jdbc.driver.LoadedDriver;
  */
 @NoArgsConstructor(access = lombok.AccessLevel.PRIVATE)
 public class JdbcClient {
+
+	/**
+	 * The class names of the MySQL Connector/J driver: the current one and its deprecated alias.
+	 */
+	private static final Set<String> MYSQL_DRIVERS = Set.of("com.mysql.cj.jdbc.Driver", "com.mysql.jdbc.Driver");
 
 	static {
 		// Set the default locale to US to ensure that the SQL query results are formatted correctly
@@ -129,7 +135,12 @@ public class JdbcClient {
 
 	/**
 	 * Opens a {@link Connection} via the resolved {@link Driver} obtained from
-	 * {@link JdbcDriverRegistryHolder}.
+	 * {@link JdbcDriverRegistryHolder}: the one connection setup of the queries and the health check.
+	 *
+	 * <p>The MySQL driver gets {@code autoReconnect=false} and {@code retriesAllDown=1}, which override the
+	 * parameters of the URL, so a refused login is sent once per host instead of being retried. MariaDB
+	 * Connector/J gets nothing: it never retries a refused login, whatever the URL (failover, sequential and
+	 * load-balance included), and its URL parameters would override the properties anyway.
 	 *
 	 * @param url        The JDBC URL.
 	 * @param username   The username; may be {@code null}.
@@ -139,11 +150,11 @@ public class JdbcClient {
 	 * @throws RequestNotSentException If the driver cannot be resolved or refuses the URL: nothing was sent.
 	 * @throws SQLException            If the connection fails.
 	 */
-	private static Connection openConnection(
+	public static Connection openConnection(
 		final String url,
 		final String username,
 		final char[] password,
-		final JdbcDriverSelection selection
+		@NonNull final JdbcDriverSelection selection
 	) throws SQLException {
 		final LoadedDriver loaded;
 		try {
@@ -161,6 +172,10 @@ public class JdbcClient {
 		}
 		if (password != null) {
 			props.setProperty("password", new String(password));
+		}
+		if (MYSQL_DRIVERS.contains(selection.driverClass())) {
+			props.setProperty("autoReconnect", "false");
+			props.setProperty("retriesAllDown", "1");
 		}
 
 		final Connection connection = loaded.driver().connect(url, props);
