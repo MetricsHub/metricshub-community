@@ -227,6 +227,22 @@ To update source files with the proper header, simply execute the below command:
 mvn license:update-file-header
 ```
 
+## Windows Installation and Upgrade
+
+The Windows installer (`.msi`) protects `C:\ProgramData\MetricsHub`, because the agent runs as SYSTEM and runs
+what the configuration files describe:
+
+- only SYSTEM and administrators may change the configuration (`config`): edit or add a file as an
+  administrator, with elevation;
+- only SYSTEM and administrators may open the security directory (`security`), which holds the KeyStore;
+- **a file that an account which is not an administrator of the computer created, and any link, is moved to a
+  quarantine folder** (`C:\ProgramData\MetricsHub\quarantine-...`) at each installation and upgrade: the agent no
+  longer uses it, so what such a configuration file described is no longer monitored until an administrator puts
+  it back. On 3.9.08 and before, any user could create such a file. The KeyStore is never lost: it is copied.
+
+See [Security Contract — Windows](security-windows-contract.md) for the rules, and its section
+[Quarantine](security-windows-contract.md#quarantine) to see what an installation moved and to put a file back.
+
 ## MetricsHub Central
 
 The agent can be managed by a **MetricsHub Central** server over two outbound channels, both
@@ -261,6 +277,7 @@ The following documents are intended for internal use or as intermediary technic
 | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | [Fleet Management — OpAMP and the Central Tunnel](central-fleet-management.md) | The two channels toward a MetricsHub Central server: connection model, protocol, component responsibilities, workflows, upgrade state machine, threading, on-disk state, the `central:` configuration reference and the security decisions |
 | [Central Tunnel Protocol](central-tunnel-protocol.md)                          | The wire format of the Central tunnel: connection, envelope, messages, lifecycle, tool invocation, compatibility rules                                                                                                                     |
+| [Security Contract — Windows](security-windows-contract.md)                    | What the Windows installer protects under `C:\ProgramData\MetricsHub` (configuration, security directory, KeyStore), who is trusted, when it refuses an installation or an upgrade, and what to do then                                    |
 | [UI — Guided Configuration](UI.md)                                             | The guided configuration forms of the web interface                                                                                                                                                                                        |
 | [Recording and Emulation Guide](EMULATION.md)                                  | Recording protocol exchanges from a real target and replaying them offline                                                                                                                                                                 |
 | [Instructions for AI Agents](AGENTS.md)                                        | The build, formatting and validation workflow expected before a change is proposed                                                                                                                                                         |

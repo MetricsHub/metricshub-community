@@ -39,6 +39,9 @@ otel:
 resourceGroups:
     # Resource Group identifier
   paris:
+    # Measures the clock offset of the resources of the group every 30 minutes (Default: 1h, 0 disables it).
+    clockOffsetPeriod: 30m
+
     # Adds additional static attributes to all the resources in the group.
     attributes:
       site: Paris

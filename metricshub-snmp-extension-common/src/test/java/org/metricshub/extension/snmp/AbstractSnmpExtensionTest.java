@@ -133,6 +133,29 @@ class AbstractSnmpExtensionTest {
 	}
 
 	@Test
+	void testGetHostTime() throws Exception {
+		when(snmpConfiguration.getHostname()).thenReturn(HOSTNAME);
+		final TelemetryManager telemetryManager = createTelemetryManager(snmpConfiguration);
+		// 2026-12-12 11:30:05.0 +01:00
+		when(
+			requestExecutor.executeSNMPGet(
+				AbstractSnmpExtension.HR_SYSTEM_DATE_OID,
+				snmpConfiguration,
+				HOSTNAME,
+				false,
+				telemetryManager.getRequestStats()
+			)
+		).thenReturn("07 ea 0c 0c 0b 1e 05 00 2b 01 00");
+		assertEquals(Optional.of(1797071405L), extension.getHostTime(telemetryManager));
+
+		assertEquals(Optional.of(1797071405L), AbstractSnmpExtension.parseDateAndTime("07 EA 0C 0C 09 00 05 00 2D 01 1E"));
+		// Without its time zone, or not a DateAndTime
+		assertEquals(Optional.empty(), AbstractSnmpExtension.parseDateAndTime("07 ea 0c 0c 0b 1e 05 00"));
+		assertEquals(Optional.empty(), AbstractSnmpExtension.parseDateAndTime("No Such Object"));
+		assertEquals(Optional.empty(), AbstractSnmpExtension.parseDateAndTime(null));
+	}
+
+	@Test
 	void testCheckProtocolFailure() throws Exception {
 		when(snmpConfiguration.getHostname()).thenReturn(HOSTNAME);
 		final TelemetryManager telemetryManager = createTelemetryManager(snmpConfiguration);

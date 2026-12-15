@@ -58,7 +58,6 @@ import java.util.regex.Pattern;
 import lombok.extern.slf4j.Slf4j;
 import org.metricshub.agent.context.AgentInfo;
 import org.metricshub.agent.fleet.AgentCredentialStore.LocalIdentity;
-import org.metricshub.agent.fleet.AgentCredentialStore.LockedAction;
 import org.metricshub.agent.fleet.AgentCredentialStore.Status;
 import org.metricshub.opamp.client.http.OpampHttpTransport;
 import org.metricshub.opamp.client.retry.RetrySchedule;
@@ -113,7 +112,22 @@ public class AgentEnrollment {
 		"too_many_requests",
 		"unavailable"
 	);
-	static final String NEW_COMMAND = "Generate a new Install New Agent command in MetricsHub Central and run it, or set its key in central.auth.enrollmentKey.";
+	/** Central's bootstrap names another issuer than the one the agent enrolled with. */
+	static final String BOOTSTRAP_ISSUER_MISMATCH = "bootstrap_issuer_mismatch";
+	/** Central answered the enrollment without a valid bootstrap. */
+	static final String INVALID_BOOTSTRAP = "invalid_bootstrap";
+	/** The agent is not enrolled and has no enrollment key. */
+	static final String NO_ENROLLMENT_KEY = "no_enrollment_key";
+	/** The local identity is incomplete and no enrollment attempt can be resumed. */
+	static final String IDENTITY_INCOMPLETE = "identity_incomplete";
+	/** The enrollment could not reach Central. */
+	static final String CENTRAL_UNREACHABLE = "central_unreachable";
+	/** Central answered the enrollment {@code 429} or {@code 5xx}. */
+	static final String CENTRAL_UNAVAILABLE = "central_unavailable";
+	/** Central answered the enrollment another status, or a body the agent cannot accept. */
+	static final String UNEXPECTED_ANSWER = "unexpected_answer";
+
+	static final String NEW_COMMAND = "Generate a new Install New Agent command in MetricsHub Central and run it.";
 	private static final String REATTACH = "To attach this agent to another MetricsHub Central, follow the re-attach steps of the documentation.";
 
 	/**
@@ -141,7 +155,7 @@ public class AgentEnrollment {
 
 		private static final long serialVersionUID = 1L;
 
-		/** The status file's reason, or Central's error code. */
+		/** The reason the command prints, or Central's error code. */
 		final String reason;
 
 		RefusedException(final String reason, final String message) {
@@ -158,7 +172,7 @@ public class AgentEnrollment {
 		private static final long serialVersionUID = 1L;
 
 		final transient Duration floor;
-		/** The status file's reason. */
+		/** The reason the command prints. */
 		final String reason;
 
 		RetryableException(final String reason, final String message, final Duration floor) {
@@ -239,7 +253,7 @@ public class AgentEnrollment {
 			// The stores are crash-safe: an attempt cut here is resumed by the next run
 			outcome.cancel(true);
 			return unreachable(
-				AgentStatus.CENTRAL_UNREACHABLE,
+				CENTRAL_UNREACHABLE,
 				"MetricsHub Central did not answer within " + budget.plus(GRACE).toSeconds() + " s"
 			);
 		} catch (ExecutionException e) {
@@ -304,7 +318,7 @@ public class AgentEnrollment {
 			return error(e.getMessage());
 		} catch (RefusedException e) {
 			// The agent has nothing to resume, or nothing to enroll with: a local matter
-			if (AgentStatus.IDENTITY_INCOMPLETE.equals(e.reason) || AgentStatus.NO_ENROLLMENT_KEY.equals(e.reason)) {
+			if (IDENTITY_INCOMPLETE.equals(e.reason) || NO_ENROLLMENT_KEY.equals(e.reason)) {
 				return error(e.getMessage());
 			}
 			return new Outcome(REFUSED, "refused reason=" + e.reason + ": " + e.getMessage());
@@ -414,12 +428,7 @@ public class AgentEnrollment {
 		final long deadline,
 		final String success
 	) throws IOException, InterruptedException {
-		final CentralTokenProvider provider = new CentralTokenProvider(
-			issuer,
-			credentials(store),
-			null,
-			AgentStatus.global()
-		);
+		final CentralTokenProvider provider = new CentralTokenProvider(issuer, credentials(store), null);
 		try {
 			while (true) {
 				try {
@@ -436,7 +445,7 @@ public class AgentEnrollment {
 				} catch (IOException e) {
 					// The provider waits its own backoff and names its failures without quoting an answer
 					if (System.nanoTime() + TOKEN_POLL.toNanos() > deadline) {
-						return unreachable(AgentStatus.CENTRAL_UNREACHABLE, e.getMessage());
+						return unreachable(CENTRAL_UNREACHABLE, e.getMessage());
 					}
 					Thread.sleep(TOKEN_POLL.toMillis());
 				}
@@ -494,25 +503,6 @@ public class AgentEnrollment {
 	}
 
 	/**
-	 * Called before a recovery that found nothing enrolls again with the key.
-	 *
-	 * @throws IOException when the enrollment must not go on
-	 */
-	void beforeEnrollAgain() throws IOException {}
-
-	/**
-	 * Runs the writes that store an answer.
-	 *
-	 * @param agentUid the uid being stored
-	 * @param writes   the writes
-	 * @throws IOException          when they fail
-	 * @throws InterruptedException when the enrollment must stop
-	 */
-	void commit(final String agentUid, final LockedAction<Void> writes) throws IOException, InterruptedException {
-		writes.run();
-	}
-
-	/**
 	 * One pass of the enrollment.
 	 *
 	 * @param httpClient the HTTP client
@@ -530,7 +520,7 @@ public class AgentEnrollment {
 			case ABSENT:
 				if (enrollmentKey == null || enrollmentKey.isBlank()) {
 					throw refused(
-						AgentStatus.NO_ENROLLMENT_KEY,
+						NO_ENROLLMENT_KEY,
 						"The agent is not enrolled into MetricsHub Central and has no enrollment key. " + NEW_COMMAND
 					);
 				}
@@ -553,7 +543,7 @@ public class AgentEnrollment {
 				final byte[] proof = identity.recoverySecret();
 				if (identity.attemptId() == null) {
 					throw refused(
-						AgentStatus.IDENTITY_INCOMPLETE,
+						IDENTITY_INCOMPLETE,
 						"The agent identity in the security directory is incomplete and no enrollment attempt can be resumed. " +
 							"Delete the agent identity from the security directory, then: " +
 							NEW_COMMAND
@@ -565,14 +555,13 @@ public class AgentEnrollment {
 					if (answer == null) {
 						if (enrollmentKey == null || enrollmentKey.isBlank()) {
 							throw refused(
-								AgentStatus.NO_ENROLLMENT_KEY,
+								NO_ENROLLMENT_KEY,
 								"Central has no answer to recover for enrollment attempt " +
 									identity.attemptId() +
 									", and the agent has no enrollment key. " +
 									NEW_COMMAND
 							);
 						}
-						beforeEnrollAgain();
 						// Never committed, or its answer is no longer kept: the same attempt, never a new one
 						answer = post(httpClient, identity.attemptId(), proof, false);
 					}
@@ -591,7 +580,7 @@ public class AgentEnrollment {
 			} catch (IllegalStateException e) {
 				// Names the field, never quotes the answer
 				throw refused(
-					AgentStatus.INVALID_BOOTSTRAP,
+					INVALID_BOOTSTRAP,
 					"MetricsHub Central answered the enrollment without a valid bootstrap (" +
 						e.getMessage() +
 						"): no identity is stored."
@@ -599,7 +588,7 @@ public class AgentEnrollment {
 			}
 			if (!bootstrap.issuerUrl().equals(CentralBootstrap.normalizeIssuer(issuerUrl))) {
 				throw refused(
-					AgentStatus.BOOTSTRAP_ISSUER_MISMATCH,
+					BOOTSTRAP_ISSUER_MISMATCH,
 					"MetricsHub Central answers with the issuer " +
 						bootstrap.issuerUrl() +
 						", and the agent enrolled with the issuer " +
@@ -607,13 +596,10 @@ public class AgentEnrollment {
 						": no identity is stored. Use the issuer Central answers."
 				);
 			}
-			commit(answer.agentUid(), () -> {
-				// First: a crash never leaves an identity without its bootstrap, and a recovery writes it again
-				store.writeBootstrap(bootstrap.toJson());
-				log.info("Wrote {} (OpAMP {}, tunnel {}).", store.bootstrapFile(), bootstrap.opampUrl(), bootstrap.tunnelUrl());
-				store.complete(answer.agentUid(), answer.secret());
-				return null;
-			});
+			// First: a crash never leaves an identity without its bootstrap, and a recovery writes it again
+			store.writeBootstrap(bootstrap.toJson());
+			log.info("Wrote {} (OpAMP {}, tunnel {}).", store.bootstrapFile(), bootstrap.opampUrl(), bootstrap.tunnelUrl());
+			store.complete(answer.agentUid(), answer.secret());
 		} finally {
 			Arrays.fill(answer.secret(), '\0');
 		}
@@ -661,7 +647,7 @@ public class AgentEnrollment {
 			response = httpClient.send(request.build(), HttpResponse.BodyHandlers.ofString());
 		} catch (IOException e) {
 			throw new RetryableException(
-				AgentStatus.CENTRAL_UNREACHABLE,
+				CENTRAL_UNREACHABLE,
 				"Central is unreachable (" + e.getClass().getSimpleName() + ")",
 				null
 			);
@@ -672,7 +658,7 @@ public class AgentEnrollment {
 		}
 		if (status == 429 || status >= 500) {
 			throw new RetryableException(
-				AgentStatus.CENTRAL_UNAVAILABLE,
+				CENTRAL_UNAVAILABLE,
 				"Central answered " + status,
 				response.headers().firstValue("Retry-After").flatMap(OpampHttpTransport::parseRetryAfter).orElse(null)
 			);
@@ -695,13 +681,13 @@ public class AgentEnrollment {
 					" No new identity is created."
 			);
 		}
-		throw new RetryableException(AgentStatus.UNEXPECTED_ANSWER, "Central answered " + status + " " + code, MAX_BACKOFF);
+		throw new RetryableException(UNEXPECTED_ANSWER, "Central answered " + status + " " + code, MAX_BACKOFF);
 	}
 
 	/**
 	 * Logs a refusal.
 	 *
-	 * @param reason  the status file's reason
+	 * @param reason  the reason the command prints
 	 * @param message what is logged, which never quotes a secret or an answer
 	 * @return the refusal to throw
 	 */
@@ -730,17 +716,17 @@ public class AgentEnrollment {
 			answer = JSON.readTree(body);
 		} catch (IOException e) {
 			// Never its message, which may quote the answer
-			throw new RetryableException(AgentStatus.UNEXPECTED_ANSWER, "Central answered a body that is not JSON", null);
+			throw new RetryableException(UNEXPECTED_ANSWER, "Central answered a body that is not JSON", null);
 		}
 		if (answer == null) {
-			throw new RetryableException(AgentStatus.UNEXPECTED_ANSWER, "Central answered an empty body", null);
+			throw new RetryableException(UNEXPECTED_ANSWER, "Central answered an empty body", null);
 		}
 		final String agentUid = answer.path("agent_uid").asText("");
 		final JsonNode secretNode = answer.path("client_secret");
 		final String secret = secretNode.isTextual() ? secretNode.asText() : "";
 		// The contract's RandomSecret: stored, a malformed one would leave the agent ready with a secret nothing accepts
 		if (!RANDOM_SECRET.matcher(secret).matches()) {
-			throw new RetryableException(AgentStatus.UNEXPECTED_ANSWER, "Central answered no valid client secret", null);
+			throw new RetryableException(UNEXPECTED_ANSWER, "Central answered no valid client secret", null);
 		}
 		try {
 			if (!UUID.fromString(agentUid).toString().equals(agentUid)) {
@@ -748,7 +734,7 @@ public class AgentEnrollment {
 			}
 		} catch (IllegalArgumentException e) {
 			throw new RetryableException(
-				AgentStatus.UNEXPECTED_ANSWER,
+				UNEXPECTED_ANSWER,
 				"Central answered an agent uid that is not a canonical UUID",
 				null
 			);
