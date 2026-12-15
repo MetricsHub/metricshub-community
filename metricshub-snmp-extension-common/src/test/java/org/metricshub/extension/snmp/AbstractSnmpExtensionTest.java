@@ -3,16 +3,22 @@ package org.metricshub.extension.snmp;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.ArgumentMatchers.same;
+import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.net.DatagramSocket;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -29,12 +35,16 @@ import org.metricshub.engine.connector.model.identity.criterion.SnmpGetCriterion
 import org.metricshub.engine.connector.model.identity.criterion.SnmpGetNextCriterion;
 import org.metricshub.engine.connector.model.monitor.task.source.SnmpGetSource;
 import org.metricshub.engine.connector.model.monitor.task.source.SnmpTableSource;
+import org.metricshub.engine.strategy.collect.ProtocolCheckResult;
 import org.metricshub.engine.strategy.detection.CriterionTestResult;
 import org.metricshub.engine.strategy.source.SourceResult;
+import org.metricshub.engine.telemetry.RequestOutcome;
 import org.metricshub.engine.telemetry.TelemetryManager;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import uk.co.westhawk.snmp.stack.AgentException;
+import uk.co.westhawk.snmp.stack.DecodingException;
+import uk.co.westhawk.snmp.stack.PduException;
 
 @ExtendWith(MockitoExtension.class)
 class AbstractSnmpExtensionTest {
@@ -213,11 +223,138 @@ class AbstractSnmpExtensionTest {
 	}
 
 	@Test
-	void testCheckProtocolLocalErrorIsDown() throws Exception {
+	void testCheckProtocolLocalErrorGivesNoVerdict() throws Exception {
 		assertEquals(
-			Optional.of(false),
+			Optional.empty(),
 			checkProtocolWithGetNext(new ExecutionException(new IllegalStateException("local")))
 		);
+	}
+
+	@Test
+	void testCheckProtocolRefusedCredentialsAreDown() throws Exception {
+		assertEquals(
+			Optional.of(false),
+			checkProtocolWithGetNext(new ExecutionException(new PduException("Report received: usmStatsWrongDigests 3")))
+		);
+	}
+
+	@Test
+	void testCheckProtocolUnknownUserIsDown() throws Exception {
+		assertEquals(
+			Optional.of(false),
+			checkProtocolWithGetNext(
+				new ExecutionException(
+					new DecodingException(
+						"User admin does support authentication, but received message without authentication: usmStatsUnknownUserNames 1"
+					)
+				)
+			)
+		);
+	}
+
+	@Test
+	void testCheckProtocolDecryptionErrorIsDown() throws Exception {
+		assertEquals(
+			Optional.of(false),
+			checkProtocolWithGetNext(new ExecutionException(new PduException("Report received: usmStatsDecryptionErrors 1")))
+		);
+	}
+
+	@Test
+	void testCheckProtocolNotInTimeWindowGivesNoVerdict() throws Exception {
+		assertEquals(
+			Optional.empty(),
+			checkProtocolWithGetNext(new ExecutionException(new PduException("Report received: usmStatsNotInTimeWindows 1")))
+		);
+	}
+
+	@Test
+	void testCheckConnectivityNoConfiguration() {
+		assertEquals(Optional.empty(), extension.checkConnectivity(createTelemetryManager(null)));
+	}
+
+	/**
+	 * Points the SNMP configuration at the given loopback agent and makes the GETNEXT throw the given exception, or
+	 * return a value when it is {@code null}.
+	 *
+	 * @param agent The fake agent the discovery message is sent to.
+	 * @param error The exception thrown by the GETNEXT, or {@code null} for an answer.
+	 * @return The telemetry manager of the host.
+	 */
+	private TelemetryManager loopbackHost(final DatagramSocket agent, final Exception error) throws Exception {
+		when(snmpConfiguration.getHostname()).thenReturn("127.0.0.1");
+		when(snmpConfiguration.getPort()).thenReturn(agent.getLocalPort());
+		final TelemetryManager telemetryManager = createTelemetryManager(snmpConfiguration);
+		final var getNext = lenient().when(
+			requestExecutor.executeSNMPGetNext(anyString(), any(), anyString(), anyBoolean(), any())
+		);
+		if (error == null) {
+			getNext.thenReturn("1.3.6.1.2.1.1.1.0\tstring\tagent");
+		} else {
+			getNext.thenThrow(error);
+		}
+		return telemetryManager;
+	}
+
+	@Test
+	void testCheckConnectivityAnsweredProbeSendsNoRequest() throws Exception {
+		try (DatagramSocket agent = SnmpDiscoveryProbeTest.answeringAgent(null)) {
+			final TelemetryManager telemetryManager = loopbackHost(agent, null);
+			assertEquals(Optional.of(true), extension.checkConnectivity(telemetryManager));
+			verify(requestExecutor, never()).executeSNMPGetNext(anyString(), any(), anyString(), anyBoolean(), any());
+			verify(requestExecutor).recordRequest(telemetryManager.getRequestStats(), RequestOutcome.COMPLETED);
+		}
+	}
+
+	@Test
+	void testProbeAnswersRequestSilent() throws Exception {
+		// Decision 6a: connectivity 1, authentication 0
+		try (DatagramSocket agent = SnmpDiscoveryProbeTest.answeringAgent(null)) {
+			final TelemetryManager telemetryManager = loopbackHost(agent, new TimeoutException("timeout"));
+			final ProtocolCheckResult result = ProtocolCheckResult.check(extension, telemetryManager);
+			assertEquals(Boolean.TRUE, result.connectivity());
+			assertEquals(Boolean.FALSE, result.authentication());
+		}
+	}
+
+	@Test
+	void testProbeSilentRequestAnswers() throws Exception {
+		// Decision 15: connectivity 1, authentication 1
+		try (DatagramSocket agent = SnmpDiscoveryProbeTest.silentAgent()) {
+			final TelemetryManager telemetryManager = loopbackHost(agent, null);
+			final ProtocolCheckResult result = ProtocolCheckResult.check(extension, telemetryManager);
+			assertEquals(Boolean.TRUE, result.connectivity());
+			assertEquals(Boolean.TRUE, result.authentication());
+			verify(requestExecutor, times(2)).recordRequest(telemetryManager.getRequestStats(), RequestOutcome.TIMEOUT);
+		}
+	}
+
+	@Test
+	void testProbeSilentRequestRefusedByReport() throws Exception {
+		// A usmStats Report answers: the agent answers and refuses the user
+		try (DatagramSocket agent = SnmpDiscoveryProbeTest.silentAgent()) {
+			final TelemetryManager telemetryManager = loopbackHost(
+				agent,
+				new ExecutionException(new PduException("Report received: usmStatsUnknownUserNames 2"))
+			);
+			final ProtocolCheckResult result = ProtocolCheckResult.check(extension, telemetryManager);
+			assertEquals(Boolean.TRUE, result.connectivity());
+			assertEquals(Boolean.FALSE, result.authentication());
+		}
+	}
+
+	@Test
+	void testProbeSilentRequestSilent() throws Exception {
+		// Decision 6a: connectivity 0, no authentication series
+		try (DatagramSocket agent = SnmpDiscoveryProbeTest.silentAgent()) {
+			final TelemetryManager telemetryManager = loopbackHost(
+				agent,
+				new ExecutionException(new AgentException("Timed out"))
+			);
+			final ProtocolCheckResult result = ProtocolCheckResult.check(extension, telemetryManager);
+			assertEquals(Boolean.FALSE, result.connectivity());
+			assertNull(result.authentication());
+		}
 	}
 
 	@Test

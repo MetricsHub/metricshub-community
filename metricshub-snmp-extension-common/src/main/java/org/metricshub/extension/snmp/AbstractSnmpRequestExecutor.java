@@ -94,6 +94,21 @@ public abstract class AbstractSnmpRequestExecutor {
 	);
 
 	/**
+	 * Common prefix of the usmStats counters (RFC 3414) that snmp-java names in the message of the
+	 * {@link PduException} thrown when an SNMPv3 agent answers with a Report.
+	 */
+	private static final String USM_STATS = "usmStats";
+
+	/**
+	 * The usmStats counters of a Report that refuses the configured SNMPv3 user, password or privacy password.
+	 */
+	private static final List<String> USM_STATS_CREDENTIALS_REFUSED = List.of(
+		"usmStatsUnknownUserNames",
+		"usmStatsWrongDigests",
+		"usmStatsDecryptionErrors"
+	);
+
+	/**
 	 * Marks the client hand-off of a request whose caller no longer waits: the worker frees the client it creates.
 	 */
 	private static final Object RELEASED = new Object();
@@ -377,6 +392,33 @@ public abstract class AbstractSnmpRequestExecutor {
 			return RequestOutcome.COMPLETED;
 		}
 		return RequestOutcome.of(error);
+	}
+
+	/**
+	 * Tells whether the exception thrown by an SNMP client operation is an answer of the agent: an error status
+	 * (genErr, noAccess...) or a usmStats Report.
+	 *
+	 * @param error The cause of the exception thrown by the SNMP request.
+	 * @return {@code true} when the agent answered, {@code false} on a timeout or a local error.
+	 */
+	static boolean isAgentAnswer(final Throwable error) {
+		final String message = error.getMessage();
+		return ((error instanceof AgentException && classify(error) != RequestOutcome.TIMEOUT) ||
+			(error instanceof PduException && message != null && message.contains(USM_STATS)));
+	}
+
+	/**
+	 * Tells whether the exception thrown by an SNMP client operation is a usmStats Report that refuses the
+	 * configured SNMPv3 credentials: unknown user, wrong digest (password) or decryption error (privacy password).
+	 *
+	 * @param error The cause of the exception thrown by the SNMP request.
+	 * @return {@code true} when the agent refused the credentials.
+	 */
+	static boolean isCredentialRefusal(final Throwable error) {
+		final String message = error.getMessage();
+		return (error instanceof PduException &&
+			message != null &&
+			USM_STATS_CREDENTIALS_REFUSED.stream().anyMatch(message::contains));
 	}
 
 	/**
