@@ -2,11 +2,15 @@ package org.metricshub.extension.oscommand;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mockConstruction;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 
 import java.io.File;
 import java.io.IOException;
@@ -17,6 +21,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.metricshub.engine.common.exception.ClientException;
 import org.metricshub.ssh.SshClient;
 import org.mockito.Mock;
+import org.mockito.MockedConstruction;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 @ExtendWith(MockitoExtension.class)
@@ -52,8 +57,9 @@ class OsCommandRequestExecutorTest {
 
 		assertDoesNotThrow(() -> OsCommandRequestExecutor.authenticateSsh(sshClient, "hostname", "username", null, null));
 
+		// An error is not a refusal
 		doThrow(new IOException()).when(sshClient).authenticate(anyString(), any(File.class), any(char[].class));
-		assertThrows(
+		final ClientException error = assertThrows(
 			ClientException.class,
 			() -> OsCommandRequestExecutor.authenticateSsh(
 				sshClient,
@@ -63,10 +69,12 @@ class OsCommandRequestExecutorTest {
 				new File("")
 			)
 		);
+		assertFalse(error instanceof SshAuthenticationException);
 
+		// A refusal is typed
 		doReturn(false).when(sshClient).authenticate(anyString(), any(File.class), any(char[].class));
 		assertThrows(
-			ClientException.class,
+			SshAuthenticationException.class,
 			() -> OsCommandRequestExecutor.authenticateSsh(
 				sshClient,
 				"hostname",
@@ -75,6 +83,40 @@ class OsCommandRequestExecutorTest {
 				new File("")
 			)
 		);
+	}
+
+	@Test
+	void checkSshConnectionConnectsWithoutAuthenticating() throws Exception {
+		final SshConfiguration sshConfiguration = SshConfiguration.sshConfigurationBuilder()
+			.username("username")
+			.password("password".toCharArray())
+			.port(2222)
+			.build();
+
+		try (MockedConstruction<SshClient> clients = mockConstruction(SshClient.class)) {
+			OsCommandRequestExecutor.checkSshConnection("hostname", sshConfiguration, 5L);
+
+			final SshClient client = clients.constructed().get(0);
+			verify(client).connect(5000, 2222);
+			verify(client).close();
+			verify(client, never()).authenticate(anyString());
+			verify(client, never()).authenticate(anyString(), any(char[].class));
+			verify(client, never()).authenticate(anyString(), any(File.class), any(char[].class));
+		}
+
+		// The server does not answer
+		try (
+			MockedConstruction<SshClient> clients = mockConstruction(
+				SshClient.class,
+				(client, context) -> doThrow(new IOException("Connection refused")).when(client).connect(5000, 2222)
+			)
+		) {
+			assertThrows(
+				ClientException.class,
+				() -> OsCommandRequestExecutor.checkSshConnection("hostname", sshConfiguration, 5L)
+			);
+			verify(clients.constructed().get(0)).close();
+		}
 	}
 
 	@Test

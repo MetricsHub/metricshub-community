@@ -27,6 +27,7 @@ import static org.springframework.util.Assert.isTrue;
 import io.opentelemetry.instrumentation.annotations.SpanAttribute;
 import io.opentelemetry.instrumentation.annotations.WithSpan;
 import java.io.File;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
@@ -265,6 +266,7 @@ public class OsCommandRequestExecutor {
 	 * @param username   The username
 	 * @param password   The password
 	 * @param privateKey The private key file
+	 * @throws SshAuthenticationException If the server refused the credentials.
 	 * @throws ClientException If an error occurred.
 	 */
 	public static void authenticateSsh(
@@ -274,6 +276,12 @@ public class OsCommandRequestExecutor {
 		final char[] password,
 		final File privateKey
 	) throws ClientException {
+		final String message = String.format(
+			"Hostname %s - Authentication as %s has failed with %s.",
+			hostname,
+			username,
+			privateKey != null ? privateKey.getAbsolutePath() : null
+		);
 		final boolean authenticated;
 		try {
 			if (privateKey != null) {
@@ -284,25 +292,34 @@ public class OsCommandRequestExecutor {
 				authenticated = sshClient.authenticate(username);
 			}
 		} catch (final Exception e) {
-			final String message = String.format(
-				"Hostname %s - Authentication as %s has failed with %s.",
-				hostname,
-				username,
-				privateKey != null ? privateKey.getAbsolutePath() : null
-			);
 			log.error("Hostname {} - {}. Exception : {}.", hostname, message, e.getMessage());
 			throw new ClientException(message, e);
 		}
 
 		if (!authenticated) {
-			final String message = String.format(
-				"Hostname %s - Authentication as %s has failed with %s.",
-				hostname,
-				username,
-				privateKey != null ? privateKey.getAbsolutePath() : null
-			);
 			log.error(message);
-			throw new ClientException(message);
+			throw new SshAuthenticationException(message);
+		}
+	}
+
+	/**
+	 * Checks that the SSH server of the host answers: connects to it, which exchanges the versions and the keys
+	 * without sending any credentials, then disconnects.
+	 *
+	 * @param hostname         The hostname or IP address to connect to.
+	 * @param sshConfiguration The SSH configuration, for its port.
+	 * @param timeout          The timeout of the connection in seconds.
+	 * @throws ClientException When the SSH server does not answer.
+	 */
+	public static void checkSshConnection(
+		final String hostname,
+		final SshConfiguration sshConfiguration,
+		final long timeout
+	) throws ClientException {
+		try (SshClient sshClient = createSshClientInstance(hostname)) {
+			sshClient.connect((int) (timeout * 1000), sshConfiguration.getPort());
+		} catch (final IOException e) {
+			throw new ClientException(String.format("Hostname %s - SSH connection has failed.", hostname), e);
 		}
 	}
 

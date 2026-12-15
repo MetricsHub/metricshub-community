@@ -27,6 +27,9 @@ import com.fasterxml.jackson.databind.MapperFeature;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
+import java.io.IOException;
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -34,7 +37,9 @@ import java.util.Set;
 import java.util.function.UnaryOperator;
 import lombok.extern.slf4j.Slf4j;
 import org.metricshub.engine.common.exception.InvalidConfigurationException;
+import org.metricshub.engine.common.helpers.NetworkHelper;
 import org.metricshub.engine.common.helpers.TextTableHelper;
+import org.metricshub.engine.common.helpers.ThreadHelper;
 import org.metricshub.engine.configuration.IConfiguration;
 import org.metricshub.engine.connector.model.identity.criterion.Criterion;
 import org.metricshub.engine.connector.model.identity.criterion.WbemCriterion;
@@ -43,6 +48,7 @@ import org.metricshub.engine.connector.model.monitor.task.source.WbemSource;
 import org.metricshub.engine.extension.IProtocolExtension;
 import org.metricshub.engine.strategy.detection.CriterionTestResult;
 import org.metricshub.engine.strategy.source.SourceResult;
+import org.metricshub.engine.telemetry.RequestOutcome;
 import org.metricshub.engine.telemetry.TelemetryManager;
 import org.metricshub.engine.tool.ToolDefinition;
 import org.metricshub.engine.tool.ToolResult;
@@ -62,7 +68,7 @@ public class WbemExtension implements IProtocolExtension {
 	private static final String INTEROP_LOWER_CASE = "interop";
 
 	/**
-	 * List of WBEM protocol health check test Namespaces
+	 * Namespaces queried by the WBEM credentials check
 	 */
 	public static final List<String> WBEM_UP_TEST_NAMESPACES = List.of(
 		"root/Interop",
@@ -72,7 +78,7 @@ public class WbemExtension implements IProtocolExtension {
 	);
 
 	/**
-	 * WQL Query to test WBEM protocol health check
+	 * WQL query of the WBEM credentials check
 	 */
 	public static final String WBEM_TEST_QUERY = "SELECT Name FROM CIM_NameSpace";
 
@@ -121,6 +127,51 @@ public class WbemExtension implements IProtocolExtension {
 	}
 
 	/**
+	 * Sends {@code POST /cimom} without credentials: any HTTP answer (a 401, or a 200 from a Dell EMC Unity) means
+	 * the CIM server answers.
+	 */
+	@Override
+	public Optional<Boolean> checkConnectivity(final TelemetryManager telemetryManager) {
+		final WbemConfiguration wbemConfiguration = (WbemConfiguration) telemetryManager.getHostConfiguration()
+			.getConfigurations()
+			.get(WbemConfiguration.class);
+
+		if (wbemConfiguration == null) {
+			return Optional.empty();
+		}
+
+		final String hostname = telemetryManager.getHostname(List.of(WbemConfiguration.class));
+
+		// The same URL as the WBEM queries (WbemRequestExecutor.doWbemQuery), on /cimom
+		final URI uri;
+		try {
+			uri = new URI(
+				String.format("%s://%s:%d/cimom", wbemConfiguration.getProtocol(), hostname, wbemConfiguration.getPort())
+			);
+		} catch (URISyntaxException e) {
+			// Nothing was sent: no verdict
+			log.debug("Hostname {} - Checking WBEM connectivity. Invalid hostname: ", hostname, e);
+			return Optional.empty();
+		}
+
+		log.info("Hostname {} - Checking WBEM connectivity. Sending POST {} without credentials.", hostname, uri);
+
+		try {
+			final int status = NetworkHelper.postWithoutCredentials(uri, wbemConfiguration.getTimeout() * 1000, true);
+			WbemRequestExecutor.record(telemetryManager.getRequestStats(), RequestOutcome.COMPLETED);
+			log.debug("Hostname {} - Checking WBEM connectivity. HTTP status {}.", hostname, status);
+			return Optional.of(true);
+		} catch (IOException e) {
+			// A probe cancelled before it started sent nothing
+			if (!ThreadHelper.neverStarted(e)) {
+				WbemRequestExecutor.record(telemetryManager.getRequestStats(), RequestOutcome.of(e));
+			}
+			log.debug("Hostname {} - Checking WBEM connectivity. No answer to POST {}: ", hostname, uri, e);
+			return Optional.of(false);
+		}
+	}
+
+	/**
 	 * Reads the time of the host from <code>CIM_OperatingSystem.LocalDateTime</code>.
 	 */
 	@Override
@@ -147,58 +198,59 @@ public class WbemExtension implements IProtocolExtension {
 		}
 	}
 
+	/**
+	 * Checks the credentials with a WQL query on the interop namespaces: {@code true} when the CIM server answers
+	 * (an acceptable error included), {@code false} when it refuses the login
+	 * ({@link WbemRequestExecutor#isLoginRefused(Throwable)}), empty for any other error (timeout, connection error).
+	 */
 	@Override
 	public Optional<Boolean> checkProtocol(TelemetryManager telemetryManager) {
 		// Retrieve the hostname from the WbemConfiguration, otherwise from the telemetryManager.
 		final String hostname = telemetryManager.getHostname(List.of(WbemConfiguration.class));
-
-		// Create and set the WBEM result to null
-		List<List<String>> wbemResult = null;
 
 		// Retrieve WBEM configuration from the telemetry manager
 		final WbemConfiguration wbemConfiguration = (WbemConfiguration) telemetryManager.getHostConfiguration()
 			.getConfigurations()
 			.get(WbemConfiguration.class);
 
-		// Stop the WBEM health check if there is not an WBEM configuration
+		// Stop the WBEM check if there is not an WBEM configuration
 		if (wbemConfiguration == null) {
 			return Optional.empty();
 		}
 
-		log.info("Hostname {} - Performing {} protocol health check.", hostname, getIdentifier());
 		log.info(
-			"Hostname {} - Checking WBEM protocol status. Sending a WQL SELECT request on different namespaces.",
+			"Hostname {} - Checking WBEM credentials. Sending a WQL SELECT request on different namespaces.",
 			hostname
 		);
 
 		for (final String wbemNamespace : WBEM_UP_TEST_NAMESPACES) {
 			try {
 				log.info(
-					"Hostname {} - Checking WBEM protocol status. Sending a WQL SELECT request on {} namespace.",
+					"Hostname {} - Checking WBEM credentials. Sending a WQL SELECT request on {} namespace.",
 					hostname,
 					wbemNamespace
 				);
-				// The query on the WBEM namespace returned a result
-				wbemResult = wbemRequestExecutor.executeWbem(
-					hostname,
-					wbemConfiguration,
-					WBEM_TEST_QUERY,
-					wbemNamespace,
-					telemetryManager
-				);
+				wbemRequestExecutor.executeWbem(hostname, wbemConfiguration, WBEM_TEST_QUERY, wbemNamespace, telemetryManager);
+				// The CIM server answered: no other namespace to query
+				return Optional.of(true);
 			} catch (Exception e) {
 				if (wbemRequestExecutor.isAcceptableException(e)) {
 					return Optional.of(true);
 				}
 				log.debug(
-					"Hostname {} - Checking WBEM protocol status. WBEM exception when performing a WQL SELECT query on '{}' namespace: ",
+					"Hostname {} - Checking WBEM credentials. WBEM exception when performing a WQL SELECT query on '{}' namespace: ",
 					hostname,
 					wbemNamespace,
 					e
 				);
+				// A refused login is refused on every namespace: do not send it again
+				if (wbemRequestExecutor.isLoginRefused(e)) {
+					return Optional.of(false);
+				}
 			}
 		}
-		return Optional.of(wbemResult != null);
+		// No namespace answered, and the credentials were not refused: no verdict
+		return Optional.empty();
 	}
 
 	@Override

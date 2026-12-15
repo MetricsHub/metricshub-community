@@ -7,8 +7,6 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.metricshub.engine.common.helpers.KnownMonitorType.HOST;
-import static org.metricshub.extension.winrm.WinRmExtension.WINRM_TEST_NAMESPACE;
-import static org.metricshub.extension.winrm.WinRmExtension.WINRM_TEST_QUERY;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -63,10 +61,10 @@ import org.metricshub.engine.strategy.utils.OsCommandResult;
 import org.metricshub.engine.telemetry.HostProperties;
 import org.metricshub.engine.telemetry.Monitor;
 import org.metricshub.engine.telemetry.TelemetryManager;
+import org.metricshub.extension.win.IWinRequestExecutor;
 import org.metricshub.extension.win.WinCommandService;
 import org.metricshub.extension.win.detection.WmiDetectionService;
 import org.metricshub.winrm.WinRMClient;
-import org.metricshub.winrm.exceptions.WqlQuerySyntaxException;
 import org.metricshub.winrm.service.client.auth.AuthenticationEnum;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -145,71 +143,29 @@ class WinRmExtensionTest {
 	}
 
 	@Test
-	void testCheckProtocolUp() throws ClientException {
-		// Create a telemetry manager using a WinRm HostConfiguration
+	void testCheckProtocolSendsTheSharedWqlQuery() throws ClientException {
 		initWinRm();
-
-		{
-			// Mock a positive WinRm protocol health check response
-			doReturn(WQL_SUCCESS_RESPONSE).when(winRmRequestExecutorMock)
-				.executeWmi(
-					anyString(),
-					any(WinRmConfiguration.class),
-					eq(WINRM_TEST_QUERY),
-					eq(WINRM_TEST_NAMESPACE),
-					isNull(),
-					any()
-				);
-
-			// Start the WinRm Health Check
-			Optional<Boolean> result = winRmExtension.checkProtocol(telemetryManager);
-
-			assertTrue(result.get());
-		}
-
-		{
-			// Mock an acceptable WinRm protocol health check exception
-			doThrow(new RuntimeException(new WqlQuerySyntaxException("WBEM_E_INVALID_NAMESPACE"))).when(
-				winRmRequestExecutorMock
-			)
-				.executeWmi(
-					anyString(),
-					any(WinRmConfiguration.class),
-					eq(WINRM_TEST_QUERY),
-					eq(WINRM_TEST_NAMESPACE),
-					isNull(),
-					any()
-				);
-
-			doCallRealMethod().when(winRmRequestExecutorMock).isAcceptableException(any());
-
-			// Start the WinRm Health Check
-			Optional<Boolean> result = winRmExtension.checkProtocol(telemetryManager);
-
-			assertTrue(result.get());
-		}
-	}
-
-	@Test
-	void testCheckProtocolDown() throws ClientException {
-		// Create a telemetry manager using a WinRm HostConfiguration
-		initWinRm();
-
-		// Mock a null WinRm protocol health check response
-		doReturn(null).when(winRmRequestExecutorMock)
+		doCallRealMethod().when(winRmRequestExecutorMock).checkWqlCredentials(any(), any(), any());
+		doReturn(WQL_SUCCESS_RESPONSE).when(winRmRequestExecutorMock)
 			.executeWmi(
 				anyString(),
 				any(WinRmConfiguration.class),
-				eq(WINRM_TEST_QUERY),
-				eq(WINRM_TEST_NAMESPACE),
+				eq(IWinRequestExecutor.WQL_TEST_QUERY),
+				eq(MetricsHubConstants.WMI_DEFAULT_NAMESPACE),
 				isNull(),
 				any()
 			);
 
-		// Start the WinRm Health Check
-		Optional<Boolean> result = winRmExtension.checkProtocol(telemetryManager);
+		assertEquals(Optional.of(true), winRmExtension.checkProtocol(telemetryManager));
+	}
 
-		assertFalse(result.get());
+	@Test
+	void testChecksWithoutConfiguration() {
+		initWinRm();
+		telemetryManager.getHostConfiguration().setConfigurations(Map.of());
+
+		assertEquals(Optional.empty(), winRmExtension.checkConnectivity(telemetryManager));
+		assertEquals(Optional.empty(), winRmExtension.checkProtocol(telemetryManager));
 	}
 
 	@Test
@@ -536,7 +492,7 @@ class WinRmExtensionTest {
 			.username(USERNAME)
 			.password(PASSWORD)
 			.timeout(120L)
-			.namespace(WINRM_TEST_NAMESPACE)
+			.namespace(MetricsHubConstants.WMI_DEFAULT_NAMESPACE)
 			.build();
 		final String result = winRmExtension.executeQuery(configuration, queryNode);
 		final String expectedResult = TextTableHelper.generateTextTable(
@@ -571,7 +527,7 @@ class WinRmExtensionTest {
 			.username(USERNAME)
 			.password(PASSWORD)
 			.timeout(120L)
-			.namespace(WINRM_TEST_NAMESPACE)
+			.namespace(MetricsHubConstants.WMI_DEFAULT_NAMESPACE)
 			.build();
 		// The failure reaches the caller (CLI, MCP tool) instead of a null result
 		assertThrows(ClientException.class, () -> winRmExtension.executeQuery(configuration, queryNode));

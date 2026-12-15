@@ -130,13 +130,13 @@ When a detection, discovery or collect exceeds `jobTimeout`:
 | --- | --- |
 | `completed` | was answered, including with an empty result (no matching process, empty table, no SNMP value at this OID) or with a command that exits with a non-zero code |
 | `timeout` | got no answer before the configured `timeout`, or was interrupted when its job ran out of time |
-| `failed` | could not be sent (unknown host, connection refused), was rejected (authentication), or was answered with an error: HTTP status 400 or above, WBEM, WMI or WinRM error, SQL error, IPMI completion code other than `00`, SFTP error |
+| `failed` | could not be sent (unknown host, connection refused), was rejected (authentication), or was answered with an error: HTTP status 400 or above (except a `401` to the HTTP connectivity probe, which sends no credentials and counts `completed`), WBEM, WMI or WinRM error, SQL error, IPMI completion code other than `00`, SFTP error |
 
 ### Counting rules
 
 - **One count per request sent**: every retry is counted (HTTP retries, a new vCenter ticket after the previous one expired). Nothing is counted when no request is sent: a cached result (such as a valid vCenter ticket), a query or URL rejected before sending, a wait for an SSH connection slot, or a request not started because its job had already run out of time.
 - **Composite requests count once**: an SNMP `walk` or `table`, a JMX fetch (connection, query and attributes), a JDBC query (connection, query and results), a WMI query (connection and query) or an IPMI session (sensors, SEL). When the protocol library returns a partial result (for example, a sensor that could not be read), the request counts as `completed`.
-- **Health checks count**: a health-check request can be `failed` while the protocol is still reported up (for example, an HTTP `401` answer).
+- **Health checks count**: a health-check request can be `failed` while the protocol is still reported up (for example, an HTTP `404` answer to the connectivity probe).
 - **One outcome per request**: a request that answers after its timeout is counted once, as `timeout`.
 - **Resource attribution**: requests are counted for the configured resource, even when the protocol configuration overrides the `hostname` or goes through a vCenter server.
 - **Counter lifecycle**: the counters start at `0` when MetricsHub starts, when the resource is added or its configuration changes, or when a global setting changes (the agent restarts internally). A protocol appears after its first request, then with its three states.
