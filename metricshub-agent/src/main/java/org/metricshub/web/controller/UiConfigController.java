@@ -30,6 +30,7 @@ import org.metricshub.web.dto.uiconfig.AddHostRequestDto;
 import org.metricshub.web.dto.uiconfig.CreateResourceGroupRequestDto;
 import org.metricshub.web.dto.uiconfig.HostUpCheckResponseDto;
 import org.metricshub.web.dto.uiconfig.ProtocolCheckRequestDto;
+import org.metricshub.web.dto.uiconfig.UiAgentSettingsDto;
 import org.metricshub.web.dto.uiconfig.UiConfigSnapshotDto;
 import org.metricshub.web.dto.uiconfig.UiConnectorSummaryDto;
 import org.metricshub.web.dto.uiconfig.UiResourceDefaultsDto;
@@ -114,6 +115,22 @@ public class UiConfigController {
 		@RequestParam(value = "resourceGroup", required = false) final String resourceGroup
 	) {
 		return uiConfigService.getResourceDefaults(resourceGroup);
+	}
+
+	@Operation(summary = "Get the agent-level settings defined in metricshub-ui.yaml and the values in effect")
+	@GetMapping(value = "/agent-settings", produces = MediaType.APPLICATION_JSON_VALUE)
+	public UiAgentSettingsDto getAgentSettings() {
+		return uiConfigService.getAgentSettings();
+	}
+
+	@Operation(summary = "Replace the agent-level settings in metricshub-ui.yaml")
+	@PutMapping(
+		value = "/agent-settings",
+		consumes = MediaType.APPLICATION_JSON_VALUE,
+		produces = MediaType.APPLICATION_JSON_VALUE
+	)
+	public UiAgentSettingsDto updateAgentSettings(@RequestBody final Map<String, Object> settings) {
+		return uiConfigService.updateAgentSettings(settings);
 	}
 
 	@Operation(summary = "Create a resource group")

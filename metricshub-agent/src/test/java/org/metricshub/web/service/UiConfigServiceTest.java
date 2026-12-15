@@ -54,6 +54,7 @@ import org.metricshub.engine.extension.ExtensionManager;
 import org.metricshub.web.AgentContextHolder;
 import org.metricshub.web.dto.uiconfig.AddHostRequestDto;
 import org.metricshub.web.dto.uiconfig.CreateResourceGroupRequestDto;
+import org.metricshub.web.dto.uiconfig.UiAgentSettingsDto;
 import org.metricshub.web.dto.uiconfig.UiAlertingSystemConfigDto;
 import org.metricshub.web.dto.uiconfig.UiConfigSnapshotDto;
 import org.metricshub.web.dto.uiconfig.UpdateResourceGroupRequestDto;
@@ -601,5 +602,75 @@ class UiConfigServiceTest {
 				"No orphaned temporary file should remain after the save"
 			);
 		}
+	}
+
+	// -------------------------------------------------------------------------
+	// agent settings
+	// -------------------------------------------------------------------------
+
+	@Test
+	void testUpdateAgentSettingsWritesUiYamlAndReportsEffectiveValues() throws Exception {
+		Files.writeString(tempDir.resolve("metricshub.yaml"), """
+			loggerLevel: info
+			collectPeriod: 1m
+			""");
+		final AgentContext agentContext = Mockito.mock(AgentContext.class, Mockito.RETURNS_DEEP_STUBS);
+		when(agentContext.getConfigDirectory()).thenReturn(tempDir);
+		when(agentContext.getExtensionManager()).thenReturn(
+			ExtensionManager.builder().withConfigurationProviderExtensions(List.of(new YamlConfigurationProvider())).build()
+		);
+		final AgentContextHolder holder = mock(AgentContextHolder.class);
+		when(holder.getAgentContext()).thenReturn(agentContext);
+		final UiConfigService svc = new UiConfigService(
+			holder,
+			mock(UiConnectorCompatibilityService.class),
+			new ConnectorStore()
+		);
+		final CreateResourceGroupRequestDto group = new CreateResourceGroupRequestDto();
+		group.setName("Paris");
+		svc.createResourceGroup(group);
+
+		// Nothing in metricshub-ui.yaml yet: the other file and the defaults apply.
+		UiAgentSettingsDto result = svc.getAgentSettings();
+		assertTrue(result.getSettings().isEmpty());
+		assertEquals("info", result.getEffective().get("loggerLevel"));
+		assertEquals(60, ((Number) result.getEffective().get("collectPeriod")).intValue());
+		assertEquals("suppressZeros", result.getEffective().get("stateSetCompression"));
+		assertEquals(20, ((Number) result.getEffective().get("jobPoolSize")).intValue());
+		assertEquals(false, result.getEffective().get("logFileSourceDetails"));
+		assertFalse(result.getEffective().containsKey("patchDirectory"), "No patch directory by default");
+
+		result = svc.updateAgentSettings(
+			Map.of(
+				"loggerLevel",
+				"debug",
+				"attributes",
+				Map.of("site", "Paris"),
+				"alertingSystemConfig",
+				Map.of("disable", true),
+				"outputDirectory",
+				"  ",
+				"patchDirectory",
+				"/opt/patches"
+			)
+		);
+		assertEquals("debug", result.getSettings().get("loggerLevel"));
+		assertEquals(Map.of("site", "Paris"), result.getSettings().get("attributes"));
+		assertFalse(result.getSettings().containsKey("outputDirectory"), "Blank values are not written");
+		assertEquals("/opt/patches", result.getEffective().get("patchDirectory"));
+		assertEquals("debug", result.getEffective().get("loggerLevel"), "metricshub-ui.yaml wins over other files");
+		assertTrue(svc.getSnapshot().getResourceGroups().containsKey("Paris"), "Resource groups are kept");
+
+		// Clearing a setting removes it, so the other file applies again.
+		result = svc.updateAgentSettings(Map.of());
+		assertTrue(result.getSettings().isEmpty());
+		assertEquals("info", result.getEffective().get("loggerLevel"));
+		assertTrue(svc.getSnapshot().getResourceGroups().containsKey("Paris"));
+
+		final ResponseStatusException e = assertThrows(
+			ResponseStatusException.class,
+			() -> svc.updateAgentSettings(Map.of("resources", Map.of()))
+		);
+		assertEquals(400, e.getStatusCode().value());
 	}
 }

@@ -31,6 +31,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -48,6 +49,7 @@ import org.metricshub.web.AgentContextHolder;
 import org.metricshub.web.dto.uiconfig.AddHostRequestDto;
 import org.metricshub.web.dto.uiconfig.CreateResourceGroupRequestDto;
 import org.metricshub.web.dto.uiconfig.UiAdditionalConnectorDto;
+import org.metricshub.web.dto.uiconfig.UiAgentSettingsDto;
 import org.metricshub.web.dto.uiconfig.UiAlertingSystemConfigDto;
 import org.metricshub.web.dto.uiconfig.UiConfigSnapshotDto;
 import org.metricshub.web.dto.uiconfig.UiConnectorSummaryDto;
@@ -556,6 +558,141 @@ public class UiConfigService {
 			)
 			.alertingSystem(alerting)
 			.build();
+	}
+
+	/**
+	 * Top-level agent keys owned by the agent configuration page. Resources and resource
+	 * groups have their own endpoints and are never touched by the agent settings update.
+	 */
+	static final List<String> AGENT_SETTINGS_KEYS = List.of(
+		"loggerLevel",
+		"outputDirectory",
+		"collectPeriod",
+		"discoveryCycle",
+		"alertingSystemConfig",
+		"sequential",
+		"enableSelfMonitoring",
+		"resolveHostnameToFqdn",
+		"monitorFilters",
+		"jobTimeout",
+		"attributes",
+		"metrics",
+		"enrichments",
+		"stateSetCompression",
+		"patchDirectory",
+		"jobPoolSize",
+		"logFileSourceDetails"
+	);
+
+	/**
+	 * Returns the agent-level settings defined in {@code metricshub-ui.yaml} and the values in
+	 * effect once every configuration file is merged.
+	 *
+	 * @return the agent settings
+	 * @throws org.springframework.web.server.ResponseStatusException if {@code metricshub-ui.yaml} cannot be read
+	 */
+	public UiAgentSettingsDto getAgentSettings() {
+		final ObjectNode root = readUiConfigAsObjectNode();
+		final Map<String, Object> settings = new LinkedHashMap<>();
+		for (final String key : AGENT_SETTINGS_KEYS) {
+			final JsonNode value = root.get(key);
+			if (value != null && !value.isNull()) {
+				settings.put(key, yamlMapper.convertValue(value, Object.class));
+			}
+		}
+		return UiAgentSettingsDto.builder().settings(settings).effective(resolveEffectiveAgentSettings()).build();
+	}
+
+	/**
+	 * Replaces the agent-level settings in {@code metricshub-ui.yaml}. A key absent from the
+	 * request (or null, blank or empty) is removed so the value from the other configuration
+	 * files, or the MetricsHub default, applies again.
+	 *
+	 * @param settings agent settings keyed by their YAML name, see {@link #AGENT_SETTINGS_KEYS}
+	 * @return the agent settings after persistence
+	 * @throws org.springframework.web.server.ResponseStatusException with {@link HttpStatus#BAD_REQUEST}
+	 *         for a key that is not an agent setting, or if validation, read or write fails
+	 */
+	public UiAgentSettingsDto updateAgentSettings(final Map<String, Object> settings) {
+		final Map<String, Object> requested = settings == null ? Map.of() : settings;
+		final List<String> unsupported = requested.keySet()
+			.stream()
+			.filter(key -> !AGENT_SETTINGS_KEYS.contains(key))
+			.toList();
+		if (!unsupported.isEmpty()) {
+			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unsupported agent settings: " + unsupported);
+		}
+
+		// Agent settings first, then everything else (resources, resource groups, ...) untouched.
+		final ObjectNode root = readUiConfigAsObjectNode();
+		final ObjectNode updated = yamlMapper.createObjectNode();
+		for (final String key : AGENT_SETTINGS_KEYS) {
+			final Object value = requested.get(key);
+			if (isSet(value)) {
+				updated.set(key, yamlMapper.valueToTree(value));
+			}
+		}
+		root.properties().forEach(entry -> {
+			if (!AGENT_SETTINGS_KEYS.contains(entry.getKey())) {
+				updated.set(entry.getKey(), entry.getValue());
+			}
+		});
+
+		writeAndValidate(updated);
+		return getAgentSettings();
+	}
+
+	/**
+	 * @param value a requested setting value
+	 * @return {@code false} for null, a blank string or an empty collection or map
+	 */
+	private static boolean isSet(final Object value) {
+		if (value instanceof String text) {
+			return !text.isBlank();
+		}
+		if (value instanceof Collection<?> collection) {
+			return !collection.isEmpty();
+		}
+		if (value instanceof Map<?, ?> map) {
+			return !map.isEmpty();
+		}
+		return value != null;
+	}
+
+	/**
+	 * Resolves the agent settings in effect: the merged configuration files deserialized into
+	 * {@link AgentConfig}, so keys no file sets carry the MetricsHub default.
+	 *
+	 * @return the effective values keyed by YAML name, empty when the configuration cannot be resolved
+	 */
+	@SuppressWarnings("unchecked")
+	private Map<String, Object> resolveEffectiveAgentSettings() {
+		final AgentContext context = agentContextHolder.getAgentContext();
+		final JsonNode merged = loadMergedConfiguration(context);
+		final ObjectNode subset = yamlMapper.createObjectNode();
+		if (merged != null) {
+			AGENT_SETTINGS_KEYS.forEach(key -> {
+				final JsonNode value = merged.get(key);
+				if (value != null) {
+					subset.set(key, value);
+				}
+			});
+		}
+		final Map<String, Object> effective = new LinkedHashMap<>();
+		try {
+			final ObjectMapper mapper = AgentContext.newAgentConfigObjectMapper(
+				context != null ? context.getExtensionManager() : null
+			);
+			final Map<String, Object> all = yamlMapper.convertValue(mapper.treeToValue(subset, AgentConfig.class), Map.class);
+			AGENT_SETTINGS_KEYS.forEach(key -> {
+				if (all.get(key) != null) {
+					effective.put(key, all.get(key));
+				}
+			});
+		} catch (Exception e) {
+			// A malformed value in a configuration file: report no effective values.
+		}
+		return effective;
 	}
 
 	/**

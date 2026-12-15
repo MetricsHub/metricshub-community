@@ -1,0 +1,191 @@
+import { kvRowsToNumericObject, kvRowsToObject, objectToKvRows } from "../hosts/KeyValueRowsEditor";
+import { formatDurationSeconds } from "../hosts/use-resource-defaults";
+
+/**
+ * Engine built-in defaults of the agent settings (AgentConfig.java,
+ * MetricsHubConstants.DEFAULT_JOB_TIMEOUT), in form representation. Used when the agent
+ * reports no effective value for a key.
+ */
+export const AGENT_DEFAULTS = {
+	loggerLevel: "error",
+	outputDirectory: "",
+	logFileSourceDetails: false,
+	collectPeriod: "2m",
+	discoveryCycle: "30",
+	jobTimeout: "5m",
+	jobPoolSize: "20",
+	enableSelfMonitoring: true,
+	stateSetCompression: "suppressZeros",
+	enrichments: "none",
+	monitorFilters: "",
+	patchDirectory: "",
+	sequential: false,
+	resolveHostnameToFqdn: false,
+	alertingDisable: false,
+	problemTemplate: "",
+};
+
+/** Form keys stored under alertingSystemConfig in the YAML, with their name there. */
+const ALERTING_KEYS = { alertingDisable: "disable", problemTemplate: "problemTemplate" };
+
+/** Value of a form key in a GET /agent-settings map (settings or effective). */
+const rawValue = (source, key) =>
+	ALERTING_KEYS[key] ? source?.alertingSystemConfig?.[ALERTING_KEYS[key]] : source?.[key];
+
+const splitList = (value) =>
+	String(value ?? "")
+		.split(",")
+		.map((entry) => entry.trim())
+		.filter(Boolean);
+
+const toDuration = (value) => {
+	const text = String(value).trim();
+	return /^\d+$/.test(text) ? Number(text) : text;
+};
+
+/** YAML value → form value, per key (default: boolean or string). */
+const TO_FORM = {
+	monitorFilters: (raw) => (Array.isArray(raw) ? raw.map(String) : splitList(raw)).join(", "),
+	enrichments: (raw) =>
+		(Array.isArray(raw) ? raw : splitList(raw))
+			.map((entry) => String(entry).trim().toLowerCase())
+			.includes("bmchelix")
+			? "bmchelix"
+			: "none",
+};
+
+/** Form value → YAML value, per key (default: boolean or trimmed string). */
+const TO_YAML = {
+	collectPeriod: toDuration,
+	jobTimeout: toDuration,
+	discoveryCycle: (value) => Number.parseInt(value, 10),
+	jobPoolSize: (value) => Number.parseInt(value, 10),
+	monitorFilters: splitList,
+	enrichments: (value) => (value === "bmchelix" ? ["bmchelix"] : []),
+};
+
+const toForm = (key, raw) => {
+	if (TO_FORM[key]) {
+		return TO_FORM[key](raw);
+	}
+	if (typeof AGENT_DEFAULTS[key] === "boolean") {
+		return raw === true || String(raw).toLowerCase() === "true";
+	}
+	return String(raw);
+};
+
+const toYaml = (key, value) => {
+	if (TO_YAML[key]) {
+		return TO_YAML[key](value);
+	}
+	return typeof value === "boolean" ? value : String(value).trim();
+};
+
+const isAbsent = (raw) => raw == null || raw === "";
+
+/**
+ * Values shown for the settings metricshub-ui.yaml does not define: what the agent has in
+ * effect (other config files, then MetricsHub defaults; durations in seconds), else the
+ * built-in default. A key metricshub-ui.yaml defines falls back to the built-in default, as
+ * its effective value is the explicit one.
+ *
+ * @param {Record<string, unknown>} [settings] GET /agent-settings `settings`
+ * @param {Record<string, unknown>} [effective] GET /agent-settings `effective`
+ * @returns {Record<string, string | boolean>}
+ */
+export const resolveAgentDefaults = (settings = {}, effective = {}) => {
+	const defaults = { ...AGENT_DEFAULTS };
+	for (const key of Object.keys(AGENT_DEFAULTS)) {
+		const raw = rawValue(effective, key);
+		if (!isAbsent(rawValue(settings, key)) || isAbsent(raw)) {
+			continue;
+		}
+		if (key === "collectPeriod" || key === "jobTimeout") {
+			defaults[key] = formatDurationSeconds(raw) || AGENT_DEFAULTS[key];
+		} else {
+			defaults[key] = toForm(key, raw);
+		}
+	}
+	return defaults;
+};
+
+/**
+ * Builds the form state from GET /agent-settings. A key defined in metricshub-ui.yaml is
+ * explicit; an absent key shows its default and stays implicit (never written back).
+ *
+ * @param {Record<string, unknown>} [settings]
+ * @param {Record<string, unknown>} [defaults]
+ */
+export const agentSettingsToState = (settings = {}, defaults = AGENT_DEFAULTS) => {
+	const values = {};
+	const explicit = {};
+	for (const key of Object.keys(AGENT_DEFAULTS)) {
+		const raw = rawValue(settings, key);
+		if (isAbsent(raw)) {
+			values[key] = defaults[key] ?? AGENT_DEFAULTS[key];
+		} else {
+			values[key] = toForm(key, raw);
+			explicit[key] = true;
+		}
+	}
+	return {
+		values,
+		explicit,
+		attributeRows: objectToKvRows(settings.attributes),
+		metricRows: objectToKvRows(settings.metrics),
+		// Keeps the alerting keys this page does not edit: PUT /agent-settings removes what it is not sent.
+		alertingSystemConfig: settings.alertingSystemConfig,
+	};
+};
+
+/**
+ * Sets a field from user input: it becomes explicit, even when equal to the default.
+ * An empty value (cleared field) makes it implicit again.
+ */
+export const setAgentField = (state, key, value) => {
+	const explicit = { ...state.explicit };
+	if (value === "") {
+		delete explicit[key];
+	} else {
+		explicit[key] = true;
+	}
+	return { ...state, values: { ...state.values, [key]: value }, explicit };
+};
+
+/** Makes a field implicit again and shows its default. */
+export const resetAgentField = (state, key, defaults = AGENT_DEFAULTS) => {
+	const explicit = { ...state.explicit };
+	delete explicit[key];
+	return { ...state, values: { ...state.values, [key]: defaults[key] ?? "" }, explicit };
+};
+
+/**
+ * Builds the PUT /agent-settings payload: explicit keys only. Implicit keys are left out, so
+ * the backend removes them from metricshub-ui.yaml.
+ *
+ * @param {ReturnType<typeof agentSettingsToState>} state
+ * @returns {Record<string, unknown>}
+ */
+export const agentStateToSettings = (state) => {
+	/** @type {Record<string, unknown>} */
+	const out = {};
+	const alerting = { ...state.alertingSystemConfig };
+	for (const key of Object.keys(AGENT_DEFAULTS)) {
+		if (ALERTING_KEYS[key]) {
+			delete alerting[ALERTING_KEYS[key]];
+			if (state.explicit[key]) alerting[ALERTING_KEYS[key]] = toYaml(key, state.values[key]);
+		} else if (state.explicit[key]) {
+			out[key] = toYaml(key, state.values[key]);
+		}
+	}
+	const attributes = kvRowsToObject(state.attributeRows);
+	if (Object.keys(attributes).length > 0) out.attributes = attributes;
+	const metrics = kvRowsToNumericObject(state.metricRows);
+	if (Object.keys(metrics).length > 0) out.metrics = metrics;
+	if (Object.keys(alerting).length > 0) out.alertingSystemConfig = alerting;
+	return out;
+};
+
+/** True when saving the form state would change metricshub-ui.yaml. */
+export const isAgentSettingsDirty = (saved, state) =>
+	JSON.stringify(agentStateToSettings(saved)) !== JSON.stringify(agentStateToSettings(state));

@@ -3,9 +3,20 @@ import PropTypes from "prop-types";
 import { Box, Typography, Stack, Button, CircularProgress } from "@mui/material";
 import RefreshIcon from "@mui/icons-material/Autorenew";
 import RestartAltIcon from "@mui/icons-material/RestartAlt";
+import TuneIcon from "@mui/icons-material/Tune";
 
 const AgentHeader = memo(
-	({ osType, title, version, loading, restarting, isReadOnly, onRefresh, onRestart }) => {
+	({
+		osType,
+		title,
+		version,
+		loading,
+		restarting,
+		isReadOnly,
+		onRefresh,
+		onConfigure,
+		onRestart,
+	}) => {
 		// Memoized OS icon
 		const osIcon = useMemo(() => {
 			if (typeof osType !== "string") return null;
@@ -63,6 +74,9 @@ const AgentHeader = memo(
 					</Box>
 				</Box>
 				<Stack direction="row" spacing={1}>
+					<Button variant="outlined" color="inherit" startIcon={<TuneIcon />} onClick={onConfigure}>
+						Configure
+					</Button>
 					<Button
 						variant="outlined"
 						color="inherit"
@@ -99,6 +113,7 @@ AgentHeader.propTypes = {
 	restarting: PropTypes.bool,
 	isReadOnly: PropTypes.bool,
 	onRefresh: PropTypes.func.isRequired,
+	onConfigure: PropTypes.func.isRequired,
 	onRestart: PropTypes.func.isRequired,
 };
 
