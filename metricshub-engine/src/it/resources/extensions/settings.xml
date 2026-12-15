@@ -5,12 +5,13 @@
 	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
 	xsi:schemaLocation="http://maven.apache.org/SETTINGS/1.0.0 http://maven.apache.org/xsd/settings-1.0.0.xsd">
 
-	<!-- Every repository, those of the user's settings included, is the local repository of the build -->
+	<!-- Every repository, those of the user's settings included, is the local repository of the build. -->
+	<!-- Maven Central stays, for the plugins the build itself does not use (Maven's default versions). -->
 	<mirrors>
 		<mirror>
 			<id>local.mirror</id>
 			<url>@localRepositoryUrl@</url>
-			<mirrorOf>*</mirrorOf>
+			<mirrorOf>*,!central</mirrorOf>
 		</mirror>
 	</mirrors>
 
