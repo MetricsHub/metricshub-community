@@ -228,6 +228,19 @@ class WmiExtensionRequestStatsTest {
 	}
 
 	@Test
+	void testCheckConnectivityOfTheLocalHostConnectsToNothing() {
+		final TelemetryManager telemetryManager = newTelemetryManager();
+		((WmiConfiguration) telemetryManager.getHostConfiguration().getConfigurations().get(WmiConfiguration.class))
+			.setHostname("localhost");
+		final WmiExtension extension = spy(new WmiExtension());
+
+		// Its WMI requests use no network: the WQL check decides
+		assertEquals(Optional.empty(), extension.checkConnectivity(telemetryManager));
+		verify(extension, never()).connectToEndpointMapper(any(), anyInt());
+		assertEquals(List.of(0L, 0L, 0L), wmiCounts(telemetryManager));
+	}
+
+	@Test
 	void testConnectToEndpointMapperConnectsToTcp135() {
 		try (MockedStatic<NetworkHelper> network = mockStatic(NetworkHelper.class)) {
 			network.when(() -> NetworkHelper.connectTcp("host", 135, 5_000)).thenReturn(true);
