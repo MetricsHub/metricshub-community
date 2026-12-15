@@ -779,15 +779,15 @@ class DetectionStrategyTest {
 	}
 
 	@Test
-	void testNarrowHostTypesToTheManagementCard() {
+	void testNarrowHostTypesKeepsTheCandidatesWhenOnlyTheManagementCardMatches() {
+		// The system connector failed this time (a timeout): narrowing to OOB would stop testing it for good
 		final HostConfiguration hostConfiguration = remoteHost(null, LINUX_OR_DEVICE);
 
 		detectionStrategy(hostConfiguration, ExtensionManager.empty()).narrowHostTypes(
-			List.of(connectorTestResult(true, DeviceKind.OOB), connectorTestResult(false, DeviceKind.NETWORK))
+			List.of(connectorTestResult(true, DeviceKind.OOB), connectorTestResult(false, DeviceKind.LINUX))
 		);
 
-		assertEquals(Set.of(DeviceKind.OOB), hostConfiguration.getDetectedHostTypes());
-		assertEquals(DeviceKind.OOB, hostConfiguration.getEffectiveHostType());
+		assertEquals(LINUX_OR_DEVICE, hostConfiguration.getDetectedHostTypes());
 	}
 
 	@Test

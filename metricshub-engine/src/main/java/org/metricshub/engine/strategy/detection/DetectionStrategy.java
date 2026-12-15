@@ -277,15 +277,9 @@ public class DetectionStrategy extends AbstractStrategy {
 			}
 		}
 
-		// Only management connectors matched: the host is the management card itself
-		if (!matchedSystem) {
-			if (!matchedManagementCard) {
-				return;
-			}
-			agreedHostTypes.retainAll(managementCard);
-		}
-
-		if (agreedHostTypes.size() != 1) {
+		// Only management connectors matched: the system connectors may have failed this time (a timeout), and narrowing
+		// to the management card would stop testing them for good. The candidates stay.
+		if (!matchedSystem || agreedHostTypes.size() != 1) {
 			return;
 		}
 
