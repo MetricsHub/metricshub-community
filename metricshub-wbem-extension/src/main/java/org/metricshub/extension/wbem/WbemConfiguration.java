@@ -156,7 +156,7 @@ public class WbemConfiguration implements IConfiguration {
 			case "namespace":
 				return getNamespace();
 			case "password":
-				return String.valueOf(getPassword());
+				return getPassword() == null ? null : String.valueOf(getPassword());
 			case "port":
 				return getPort().toString();
 			case "protocol":

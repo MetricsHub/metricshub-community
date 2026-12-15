@@ -107,6 +107,16 @@ public class OsCommandExtension implements IProtocolExtension, IFileTransportExt
 	public static final String SSH_TEST_COMMAND = "echo test";
 
 	/**
+	 * Prints the current time of a Unix host, in seconds since the epoch
+	 */
+	static final String UNIX_TIME_COMMAND = "date -u +%s";
+
+	/**
+	 * Prints the current time of a Windows host, in seconds since the epoch, whether OpenSSH runs cmd.exe or PowerShell
+	 */
+	static final String WINDOWS_TIME_COMMAND = "powershell -NoProfile -Command [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()";
+
+	/**
 	 * Identifier reported for the SSH protocol health check, and {@code operation_type} of the requests sent over SSH
 	 * (remote commands, SSH health check, SFTP file operations)
 	 */
@@ -140,6 +150,60 @@ public class OsCommandExtension implements IProtocolExtension, IFileTransportExt
 		return Set.of(CommandLineCriterion.class);
 	}
 
+	/**
+	 * Checks that the SSH server answers, without sending any credentials: connects to it (version and key exchange)
+	 * and disconnects. Only when a detected connector runs commands remotely over SSH; empty otherwise, so that a local
+	 * command check keeps its single series.
+	 *
+	 * @param telemetryManager The telemetry manager holding the host configuration and properties
+	 * @return {@code true} when the SSH server answers, {@code false} when it does not, empty when not checked
+	 */
+	@Override
+	public Optional<Boolean> checkConnectivity(final TelemetryManager telemetryManager) {
+		final SshConfiguration sshConfiguration = (SshConfiguration) telemetryManager.getHostConfiguration()
+			.getConfigurations()
+			.get(SshConfiguration.class);
+
+		// The gates of the remote test of checkProtocol
+		if (
+			sshConfiguration == null ||
+				!telemetryManager.getHostProperties().isMustCheckSshStatus() ||
+				!telemetryManager.getHostProperties().isOsCommandExecutesRemotely()
+		) {
+			return Optional.empty();
+		}
+
+		final String hostname = telemetryManager.getHostname(List.of(SshConfiguration.class));
+
+		log.info("Hostname {} - Checking SSH connectivity. Connecting without credentials.", hostname);
+
+		try {
+			OsCommandService.recordSshCommand(telemetryManager.getRequestStats(), () -> {
+				osCommandService.checkSshConnection(hostname, sshConfiguration, resolveTimeout(sshConfiguration));
+				return null;
+			});
+			return Optional.of(true);
+		} catch (Exception e) {
+			// An interrupted check (job timeout, reload): keep the interrupt so that no other protocol is checked
+			OsCommandService.restoreInterrupt(e);
+			log.debug("Hostname {} - Checking SSH connectivity. The SSH server does not answer: ", hostname, e);
+			return Optional.of(false);
+		}
+	}
+
+	/**
+	 * Checks the protocol of the host:
+	 * <ul>
+	 * <li>without an SSH configuration, the local shell (see {@link #checkLocalOsCommand(TelemetryManager)});</li>
+	 * <li>when a detected connector runs commands remotely over SSH, the SSH authentication: an {@code echo test}
+	 * command sent with the configured credentials, {@code false} only when the server refuses them, empty on any other
+	 * error. {@link #checkConnectivity(TelemetryManager)} reports whether the server answers;</li>
+	 * <li>when the commands only run locally, the local shell.</li>
+	 * </ul>
+	 *
+	 * @param telemetryManager The telemetry manager holding the host configuration and properties
+	 * @return The verdict, empty when nothing is checked or no verdict is reached
+	 */
 	@Override
 	public Optional<Boolean> checkProtocol(TelemetryManager telemetryManager) {
 		// Retrieve SSH Configuration
@@ -175,10 +239,10 @@ public class OsCommandExtension implements IProtocolExtension, IFileTransportExt
 			sshResult = localSshTest(hostname, timeout, requestStats);
 		}
 
+		// Remote commands: checkConnectivity probed the server, this is the authentication check
 		if (telemetryManager.getHostProperties().isOsCommandExecutesRemotely()) {
-			sshResult = remoteSshTest(
+			return remoteSshTest(
 				hostname,
-				sshResult,
 				sshConfiguration,
 				telemetryManager.getHostConfiguration().getHostType(),
 				timeout,
@@ -187,6 +251,61 @@ public class OsCommandExtension implements IProtocolExtension, IFileTransportExt
 		}
 
 		return Optional.of(UP.equals(sshResult));
+	}
+
+	/**
+	 * Reads the time of the host with an SSH command. None on localhost, whose commands the collector runs itself.
+	 */
+	@Override
+	public Optional<Long> getHostTime(final TelemetryManager telemetryManager) {
+		final SshConfiguration sshConfiguration = (SshConfiguration) telemetryManager.getHostConfiguration()
+			.getConfigurations()
+			.get(SshConfiguration.class);
+		if (sshConfiguration == null || telemetryManager.getHostProperties().isLocalhost()) {
+			return Optional.empty();
+		}
+		return readHostTime(
+			telemetryManager.getHostname(List.of(SshConfiguration.class)),
+			sshConfiguration,
+			telemetryManager.getHostConfiguration().getHostType(),
+			telemetryManager.getRequestStats()
+		);
+	}
+
+	/**
+	 * Reads the time of a host with an SSH command.
+	 *
+	 * @param hostname         The host
+	 * @param sshConfiguration Its SSH configuration
+	 * @param hostType         Its type: a Windows host runs PowerShell
+	 * @param requestStats     The request statistics of the host, where the command is recorded, null for a tool
+	 * @return the time of the host in seconds since the epoch, empty when the command fails
+	 */
+	private Optional<Long> readHostTime(
+		final String hostname,
+		final SshConfiguration sshConfiguration,
+		final DeviceKind hostType,
+		final RequestStats requestStats
+	) {
+		try {
+			final String output = OsCommandService.recordSshCommand(
+				requestStats,
+				() -> osCommandService.runSshCommand(
+					DeviceKind.WINDOWS == hostType ? WINDOWS_TIME_COMMAND : UNIX_TIME_COMMAND,
+					hostname,
+					sshConfiguration,
+					resolveTimeout(sshConfiguration),
+					null,
+					null,
+					hostType
+				)
+			);
+			return Optional.of(Long.parseLong(output.trim()));
+		} catch (Exception e) {
+			OsCommandService.restoreInterrupt(e);
+			log.debug("Hostname {} - Unable to read the time of the host through SSH: {}", hostname, e.getMessage());
+			return Optional.empty();
+		}
 	}
 
 	/**
@@ -365,19 +484,18 @@ public class OsCommandExtension implements IProtocolExtension, IFileTransportExt
 	}
 
 	/**
-	 * Performs a remote SSH test to determine whether the SSH protocol is UP in the given host.
+	 * Performs a remote SSH test to determine whether the SSH server accepts the configured credentials.
 	 *
 	 * @param hostname           The hostname on which we perform health check
-	 * @param previousSshStatus  The results that will be used to create protocol health check metric
 	 * @param sshConfiguration   The SSH configuration retrieved from the telemetryManager
 	 * @param hostType           The type of the host
 	 * @param timeout            The timeout, in seconds, granted to the test command
 	 * @param requestStats       The request statistics of the checked resource, where the test command is recorded
-	 * @return The updated SSH status after performing the remote SSH test or the previous SSH status if the SSH test succeeds.
+	 * @return {@code true} when the test command ran, {@code false} when the server refused the credentials, empty on
+	 *         any other error
 	 */
-	private Double remoteSshTest(
+	private Optional<Boolean> remoteSshTest(
 		final String hostname,
-		final Double previousSshStatus,
 		final SshConfiguration sshConfiguration,
 		final DeviceKind hostType,
 		final long timeout,
@@ -402,7 +520,7 @@ public class OsCommandExtension implements IProtocolExtension, IFileTransportExt
 					"Hostname {} - Checking SSH protocol status. Remote SSH command has not returned any results.",
 					hostname
 				);
-				return DOWN;
+				return Optional.empty();
 			}
 		} catch (Exception e) {
 			// An interrupted check (job timeout, reload): keep the interrupt so that no other protocol is checked
@@ -412,9 +530,22 @@ public class OsCommandExtension implements IProtocolExtension, IFileTransportExt
 				hostname,
 				e
 			);
-			return DOWN;
+			return isAuthenticationRefused(e) ? Optional.of(false) : Optional.empty();
 		}
-		return previousSshStatus;
+		return Optional.of(true);
+	}
+
+	/**
+	 * @param exception The exception of an SSH request
+	 * @return whether the exception, or one of its causes, is a refusal of the credentials
+	 */
+	private static boolean isAuthenticationRefused(final Throwable exception) {
+		for (Throwable cause = exception; cause != null; cause = cause.getCause()) {
+			if (cause instanceof SshAuthenticationException) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/**
@@ -519,8 +650,17 @@ public class OsCommandExtension implements IProtocolExtension, IFileTransportExt
 		try {
 			return ThreadHelper.execute(() -> {
 				// A tool does not know the type of the host: its path tells it
-				try (FileTransport transport = openSftp(hostname, sshConfiguration, FileTools.hostTypeOf(arguments))) {
-					return FileTools.execute(toolName, transport, arguments, hostname);
+				final DeviceKind hostType = FileTools.hostTypeOf(arguments);
+				try (FileTransport transport = openSftp(hostname, sshConfiguration, hostType)) {
+					return FileTools.execute(
+						toolName,
+						transport,
+						arguments,
+						() -> readHostTime(hostname, sshConfiguration, hostType, null).orElseGet(
+							() -> System.currentTimeMillis() / 1000
+						),
+						hostname
+					);
 				}
 			}, timeout);
 		} catch (TimeoutException e) {

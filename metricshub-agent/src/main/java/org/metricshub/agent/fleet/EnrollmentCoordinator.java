@@ -24,7 +24,6 @@ package org.metricshub.agent.fleet;
 import java.io.IOException;
 import java.io.InterruptedIOException;
 import java.io.UncheckedIOException;
-import java.net.http.HttpClient;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
@@ -40,7 +39,6 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import lombok.extern.slf4j.Slf4j;
-import org.metricshub.agent.config.CentralAuthConfig;
 import org.metricshub.agent.config.CentralConfig;
 import org.metricshub.agent.context.AgentContext;
 import org.metricshub.agent.fleet.AgentCredentialStore.LocalIdentity;
@@ -48,66 +46,46 @@ import org.metricshub.agent.fleet.AgentCredentialStore.Status;
 import org.metricshub.opamp.client.retry.RetrySchedule;
 
 /**
- * Enrolls the agent into Central once, at its first start, when {@code central.auth} is configured or the installer
- * wrote {@code security/metricshub-enrollment.json} ({@link CentralBootstrap}), before any OpAMP or tunnel connection
- * (spec 02 §8, §9.1). One per process: it survives the restarts of the agent context.
+ * Gives the channels toward Central the token of the enrolled agent. One per process: it survives the restarts of the
+ * agent context.
  * <p>
- * With no local identity, it records a new attempt (an {@code attempt_id} and a {@code recovery_secret}) in the
- * {@link AgentCredentialStore} first, then calls {@code POST /v1/agents/enroll} with the enrollment key. With an
- * attempt already recorded (an answer lost, a crash between two writes), it recovers the same attempt with its
- * recovery proof, and enrolls again under the same {@code attempt_id} when Central has nothing to recover: never a
- * second identity. A refusal of the key or the attempt stops it until the key changes; a network error, a
- * {@code 429} or a {@code 5xx} is retried with an exponential backoff, {@code Retry-After} honoured.
+ * The agent never enrolls itself: the {@code enroll} command does ({@link AgentEnrollment}). It writes the identity and
+ * {@code security/bootstrap.json}, which {@link CentralBootstrap} turns into the {@code central} configuration when
+ * the agent context is built. Without them, nothing here runs: the agent behaves as before.
  * </p>
  * <p>
- * Central's answer carries a {@code bootstrap}: its issuer, which must be the one the agent enrolled with, and the
- * channels' endpoints. The agent writes it to {@code security/bootstrap.json} before it stores the identity, deletes
- * {@code security/metricshub-enrollment.json} once enrolled, and asks for one restart of the agent context, which
- * connects the channels to these endpoints.
+ * Once the identity is read, it owns the process's {@link CentralTokenProvider}: a worker obtains the first token,
+ * after which the recovery proof of the enrollment leaves the KeyStore (retried after the next token when that
+ * deletion fails). It also keeps the token file renewed for the embedded collector, when the agent does not send its
+ * metrics to Central itself.
  * </p>
  * <p>
- * Once enrolled, it owns the process's {@link CentralTokenProvider}: no token is requested before, and the recovery
- * proof leaves the KeyStore after the first token (retried after the next one when that deletion fails). A key in
- * {@code central.auth} is never removed from {@code metricshub.yaml}, which the agent never rewrites.
- * </p>
- * <p>
- * Neither the key, the recovery proof, the client secret nor a request or answer body is ever logged.
+ * Neither the recovery proof, the client secret nor a request or answer body is ever logged.
  * </p>
  */
 @Slf4j
 public class EnrollmentCoordinator {
 
-	private static final Duration MAX_RETRY_AFTER = Duration.ofHours(1);
-	private static final String NOT_COMPLETED = "The enrollment into MetricsHub Central did not complete";
-
 	private static EnrollmentCoordinator global;
 
 	/**
-	 * What one enrollment runs with. Its {@code toString()} never shows the key.
+	 * Where the tokens come from.
 	 *
 	 * @param issuerUrl       Central's issuer URL
-	 * @param enrollmentKey   the enrollment key, or {@code null}
 	 * @param certificateFile the PEM file that verifies Central, or {@code null}
-	 * @param description     what the agent declares about its host
 	 */
-	record Settings(String issuerUrl, String enrollmentKey, String certificateFile, Map<String, String> description) {
-		@Override
-		public String toString() {
-			return "Settings[issuerUrl=" + issuerUrl + "]";
-		}
-	}
+	record Settings(String issuerUrl, String certificateFile) {}
 
 	private final Supplier<AgentCredentialStore> storeFactory;
 	private AgentCredentialStore store;
-	private final AgentStatus status;
 	private final RetrySchedule retrySchedule;
 
 	private volatile boolean ready;
 	/**
-	 * Whether the configuration still asks for the enrollment: an answer is never stored once a reload removed
-	 * {@code central.auth}.
+	 * Whether the configuration still asks for the agent's tokens: nothing is written once a reload turned Central off.
 	 */
-	private volatile boolean enrollmentWanted;
+	private volatile boolean configured;
+
 	/**
 	 * Whether the token file is written: only when the agent does not send its metrics to Central itself
 	 * ({@code central.metrics.enabled: false}), so the embedded collector exports them instead, never both.
@@ -120,7 +98,6 @@ public class EnrollmentCoordinator {
 	private Thread worker;
 	/** The last worker stopped by a reload, until it ends (tests wait for it). */
 	private Thread stopping;
-	private Settings stoppedWith;
 	private CentralTokenProvider tokenProvider;
 	private volatile boolean recoveryCleared;
 	private volatile String agentUid;
@@ -136,10 +113,6 @@ public class EnrollmentCoordinator {
 	/** The collector launch waiting for the token file, and the configuration it was launched with. */
 	private Consumer<Path> pendingLaunch;
 	private CentralConfig pendingCentral;
-	/** Requests the restart of the agent context that applies a bootstrap written in this process. */
-	private Runnable bootstrapRestart;
-	/** Whether a bootstrap was written before {@link #bootstrapRestart} was set. */
-	private boolean bootstrapPending;
 	/** Keeps the token file renewed, and a failed write retried, whatever the channels do. */
 	private ScheduledExecutorService tokenFileRefresher;
 	/** How often the refresher asks for the token (tests shorten it). */
@@ -148,20 +121,17 @@ public class EnrollmentCoordinator {
 	/**
 	 * Creates a coordinator (tests).
 	 *
-	 * @param storeFactory creates the credential store, the first time an enrollment is configured
+	 * @param storeFactory creates the credential store, the first time an enrolled agent is configured
 	 * @param baseBackoff the first delay of the backoff
 	 * @param random      the jitter's random source
-	 * @param status      the agent status file
 	 */
 	EnrollmentCoordinator(
 		final Supplier<AgentCredentialStore> storeFactory,
 		final Duration baseBackoff,
-		final Random random,
-		final AgentStatus status
+		final Random random
 	) {
 		this.storeFactory = storeFactory;
 		this.retrySchedule = new RetrySchedule(baseBackoff, AgentEnrollment.MAX_BACKOFF, random);
-		this.status = status;
 	}
 
 	/**
@@ -169,192 +139,97 @@ public class EnrollmentCoordinator {
 	 */
 	public static synchronized EnrollmentCoordinator global() {
 		if (global == null) {
-			global = new EnrollmentCoordinator(
-				AgentCredentialStore::standard,
-				Duration.ofSeconds(1),
-				new Random(),
-				AgentStatus.global()
-			);
+			global = new EnrollmentCoordinator(AgentCredentialStore::standard, Duration.ofSeconds(1), new Random());
 		}
 		return global;
 	}
 
 	/**
-	 * Sets what restarts the agent context once the enrollment wrote {@code security/bootstrap.json} in this process:
-	 * the context was built without the channels' endpoints. Run at once when it was written already.
-	 *
-	 * @param restart requests the restart, without waiting for it
-	 */
-	public void whenBootstrapWritten(final Runnable restart) {
-		final boolean pending;
-		synchronized (this) {
-			bootstrapRestart = restart;
-			pending = bootstrapPending;
-			bootstrapPending = false;
-		}
-		if (pending) {
-			requestRestart(restart);
-		}
-	}
-
-	private void requestRestart(final Runnable restart) {
-		log.info("The agent is enrolled: restarting the agent context to apply {}.", store.bootstrapFile());
-		try {
-			restart.run();
-		} catch (RuntimeException e) {
-			log.warn(
-				"Cannot restart the agent context: {}. Restart the agent to connect to MetricsHub Central.",
-				e.getMessage()
-			);
-		}
-	}
-
-	/**
-	 * Says whether the channels toward Central may open, and starts the enrollment in the background when it is
-	 * needed and not running. Without {@code central.auth}, or with Central disabled, nothing is needed: the agent
-	 * behaves as before.
+	 * Says whether the channels toward Central may open, and starts the worker that obtains the first token of an
+	 * enrolled agent. Without an enrolled identity, or with Central disabled, nothing is needed: the agent behaves as
+	 * before.
 	 *
 	 * @param agentContext the current agent context
-	 * @return {@code true} when no enrollment is configured or the agent is enrolled
+	 * @return {@code true} when the agent does not authenticate with an enrolled identity, or its identity is read
 	 */
 	public boolean ready(final AgentContext agentContext) {
-		final CentralConfig central = agentContext.getAgentConfig().getCentral();
-		if (!isConfigured(central)) {
-			// Stops an enrollment that a reload no longer asks for
-			return ready(central, Map.of());
-		}
-		final Map<String, String> description = AgentEnrollment.description(agentContext.getAgentInfo());
-		return ready(central, description);
+		return ready(agentContext.getAgentConfig().getCentral());
 	}
 
 	/**
-	 * {@link #ready(AgentContext)} with the description already built.
+	 * {@link #ready(AgentContext)} with the {@code central} configuration.
 	 *
-	 * @param central     the {@code central} configuration
-	 * @param description what the agent declares about its host
-	 * @return {@code true} when no enrollment is configured or the agent is enrolled
+	 * @param central the {@code central} configuration
+	 * @return {@code true} when the agent does not authenticate with an enrolled identity, or its identity is read
 	 */
-	synchronized boolean ready(final CentralConfig central, final Map<String, String> description) {
+	synchronized boolean ready(final CentralConfig central) {
 		if (!isConfigured(central)) {
-			enrollmentWanted = false;
-			status.disabled();
-			// Not renewed meanwhile: when central.auth comes back, a collector launch waits for a token written then
+			configured = false;
+			// Not renewed meanwhile: when Central comes back, a collector launch waits for a token written then
 			writtenToken = null;
-			// The enrollment, or the first token after it
 			if (worker != null && worker.isAlive()) {
-				log.info("central.auth is no longer configured: the enrollment into MetricsHub Central stops.");
+				log.info("MetricsHub Central is no longer configured: the agent stops asking for its first token.");
 				worker.interrupt();
-				// Forgotten at once: if central.auth comes back while it is still ending, a new worker starts
+				// Forgotten at once: if Central comes back while it is still ending, a new worker starts
 				stopping = worker;
 				worker = null;
 			}
 			return true;
 		}
-		enrollmentWanted = true;
-		final CentralAuthConfig auth = central.getAuth();
-		final Settings latest = new Settings(
-			auth.getIssuerUrl(),
-			auth.getEnrollmentKey(),
-			central.getCertificateFile(),
-			Map.copyOf(description)
-		);
+		configured = true;
+		final Settings latest = new Settings(central.getIssuerUrl(), central.getCertificateFile());
 		final Settings previous = settings;
-		final boolean issuerMoved = previous != null &&
-			(!Objects.equals(latest.issuerUrl(), previous.issuerUrl()) ||
-				!Objects.equals(latest.certificateFile(), previous.certificateFile()));
-		// Before the transitions below: the first one written already says what this configuration does, never a
-		// refusal or a revocation of other settings
-		status.activate(auth.getIssuerUrl(), description.get("agent_version"), ready ? issuerMoved : !refusedAgain(latest));
+		final boolean issuerMoved = previous != null && !latest.equals(previous);
 		if (store == null) {
 			store = storeFactory.get();
 		}
 		applyTokenFileRule(central);
 		// Published before the worker is woken: it reads the new settings when it goes on
 		settings = latest;
-		if (
-			worker != null &&
-				worker.isAlive() &&
-				previous != null &&
-				(!Objects.equals(previous.issuerUrl(), latest.issuerUrl()) ||
-					!Objects.equals(previous.enrollmentKey(), latest.enrollmentKey()) ||
-					!Objects.equals(previous.certificateFile(), latest.certificateFile()))
-		) {
-			// Wakes the worker (enrolling, or waiting for the first token) from a backoff the former issuer, key or
-			// certificate earned: the new ones are used at once
+		if (issuerMoved && worker != null && worker.isAlive()) {
+			// Wakes the worker from a backoff the former issuer or certificate earned: the new ones are used at once
 			synchronized (backoff) {
 				settingsChanged = true;
 				backoff.notifyAll();
 			}
 		}
-		if (ready) {
-			if (issuerMoved) {
-				// A reload moved the issuer or its certificate: the next token comes from there
-				if (tokenProvider != null) {
-					tokenProvider.shutdown();
-				}
-				tokenProvider = null;
-				tokenGeneration++;
-				// The file holds the former issuer's token: a collector launched for the new one waits for its first
-				writtenToken = null;
-				if (!recoveryCleared) {
-					// The recovery proof goes after the first token of the new issuer
-					firstTokenDone = false;
-				}
-			}
-			if (!firstTokenDone && (worker == null || !worker.isAlive())) {
-				// Stopped by a reload that removed central.auth before the first token: resumed now it is back
-				startWorker();
-			}
-			return true;
-		}
-		if (worker == null) {
-			// A restart of an enrolled agent opens its channels at once, without waiting for the worker
+		if (!ready) {
+			// CentralBootstrap found a complete identity when the context was built: read here for its uid
 			try {
 				final LocalIdentity identity = store.read();
 				wipe(identity.secret());
 				wipe(identity.recoverySecret());
-				if (identity.status() == Status.READY) {
-					agentUid = identity.agentUid();
-					ready = true;
-					status.enrolled(agentUid);
-					// Still started, for the first token: a recovery proof left by a crash goes after it
-					startWorker();
-					return true;
+				if (identity.status() != Status.READY) {
+					// Retried at the next tick of the channels
+					return false;
 				}
+				agentUid = identity.agentUid();
+				ready = true;
+				log.info("The agent is enrolled into MetricsHub Central as {}.", agentUid);
 			} catch (IOException e) {
 				log.debug("Cannot read the agent identity yet: {}", e.getMessage());
-			}
-			if (refusedAgain(latest)) {
-				// Stopped by a refusal of these very settings: only new ones ask again
 				return false;
 			}
-		} else if (worker.isAlive()) {
-			if (readyAgentUid() != null) {
-				// Another process sharing the security directory completed the identity: the worker's next pass sees it
-				// at once, not after its backoff
-				synchronized (backoff) {
-					settingsChanged = true;
-					backoff.notifyAll();
-				}
+		} else if (issuerMoved) {
+			// A reload moved the issuer or its certificate: the next token comes from there
+			if (tokenProvider != null) {
+				tokenProvider.shutdown();
 			}
-			return false;
-		} else if (refusedAgain(latest)) {
-			// Stopped by a refusal that only a new configuration (a new key) can change, unless another process sharing
-			// the security directory completed the identity meanwhile
-			final String storedUid = readyAgentUid();
-			if (storedUid != null) {
-				agentUid = storedUid;
-				ready = true;
-				status.enrolled(agentUid);
-				// As at a restart: the first token, and the recovery proof after it
-				startWorker();
-				return true;
+			tokenProvider = null;
+			tokenGeneration++;
+			// The file holds the former issuer's token: a collector launched for the new one waits for its first
+			writtenToken = null;
+			if (!recoveryCleared) {
+				// The recovery proof goes after the first token of the new issuer
+				firstTokenDone = false;
 			}
-			return false;
 		}
-		status.enrolling("", "");
-		startWorker();
-		return false;
+		if (!firstTokenDone && (worker == null || !worker.isAlive())) {
+			// The first token, after which a recovery proof left by the enrollment goes; also resumed when a reload
+			// turned Central off before it came
+			startWorker();
+		}
+		return true;
 	}
 
 	/**
@@ -362,7 +237,7 @@ public class EnrollmentCoordinator {
 	 * configuration that wanted it is deleted, and a collector launch waiting for it is dropped (the collector of this
 	 * configuration launches at once).
 	 *
-	 * @param central the {@code central} configuration, with {@code central.auth}
+	 * @param central the {@code central} configuration of an enrolled agent
 	 */
 	private void applyTokenFileRule(final CentralConfig central) {
 		final boolean wasWanted = tokenFileWanted;
@@ -386,13 +261,11 @@ public class EnrollmentCoordinator {
 
 	private void startWorker() {
 		retrySchedule.reset();
-		// A refusal is final for the settings it answered only until another enrollment ran: they are asked again then
-		stoppedWith = null;
 		synchronized (backoff) {
 			// A wake-up meant for a former worker never cuts this one's first backoff
 			settingsChanged = false;
 		}
-		worker = new Thread(this::run, "metricshub-central-enrollment");
+		worker = new Thread(this::run, "metricshub-central-first-token");
 		worker.setDaemon(true);
 		worker.start();
 	}
@@ -421,7 +294,6 @@ public class EnrollmentCoordinator {
 				}
 				// Revoked: there will be no first token, and nothing is retried
 				firstTokenDone = true;
-				status.revoked(e.getMessage());
 				// The worker ends on it: a reload that follows starts another one for the next issuer
 				detachWorker();
 			}
@@ -468,8 +340,8 @@ public class EnrollmentCoordinator {
 	 */
 	synchronized Runnable writeTokenFile(final CentralTokenProvider provider, final String token) {
 		// A token a 401 or a 4004 invalidated meanwhile, maybe replaced and written already, is never written over it
-		if (token.equals(writtenToken) || !enrollmentWanted || !tokenFileWanted || !provider.isCurrent(token)) {
-			// A token request that ends after central.auth was removed writes nothing: a later launch waits for a token
+		if (token.equals(writtenToken) || !configured || !tokenFileWanted || !provider.isCurrent(token)) {
+			// A token request that ends after Central was turned off writes nothing: a later launch waits for a token
 			// written once it is back
 			return null;
 		}
@@ -518,7 +390,7 @@ public class EnrollmentCoordinator {
 	 * Asks for the current token, which renews it and its file when due: the file stays valid when no channel asks.
 	 */
 	private void refreshTokenFile() {
-		if (!enrollmentWanted || !tokenFileWanted || !ready) {
+		if (!configured || !tokenFileWanted || !ready) {
 			return;
 		}
 		synchronized (this) {
@@ -688,28 +560,10 @@ public class EnrollmentCoordinator {
 			tokenProvider = new CentralTokenProvider(
 				current.issuerUrl().trim(),
 				AgentEnrollment.credentials(store),
-				current.certificateFile(),
-				status
+				current.certificateFile()
 			);
-			status.tokenProvider(tokenProvider);
 		}
 		return tokenProvider;
-	}
-
-	/**
-	 * @return the agent uid of the complete identity the shared store holds, which another process may have written, or
-	 *         {@code null}
-	 */
-	private String readyAgentUid() {
-		try {
-			final LocalIdentity identity = store.read();
-			wipe(identity.secret());
-			wipe(identity.recoverySecret());
-			return identity.status() == Status.READY ? identity.agentUid() : null;
-		} catch (IOException e) {
-			log.debug("Cannot read the agent identity: {}", e.getMessage());
-			return null;
-		}
 	}
 
 	/**
@@ -749,109 +603,46 @@ public class EnrollmentCoordinator {
 		return (ready &&
 			current != null &&
 			central != null &&
-			central.getAuth() != null &&
-			Objects.equals(current.issuerUrl(), central.getAuth().getIssuerUrl()) &&
+			Objects.equals(current.issuerUrl(), central.getIssuerUrl()) &&
 			Objects.equals(current.certificateFile(), central.getCertificateFile()));
 	}
 
 	/**
-	 * Refuses a {@code central.auth} the agent cannot run with, naming the key to fix. Called when the agent context
+	 * Refuses a configuration an enrolled agent cannot run with, naming the key to fix. Called when the agent context
 	 * is built, so a wrong configuration refuses the startup.
 	 *
 	 * @param central the {@code central} configuration
-	 * @param store   the credential store, created only when {@code central.auth} is configured
-	 * @throws IOException              when the local identity cannot be read
 	 * @throws CentralConfigurationException when the configuration is refused
 	 */
-	public static void checkConfiguration(final CentralConfig central, final Supplier<AgentCredentialStore> store)
-		throws IOException {
-		if (!isConfigured(central)) {
-			return;
-		}
-		final CentralAuthConfig auth = central.getAuth();
-		final String issuerUrl = auth.getIssuerUrl();
-		if (issuerUrl == null || issuerUrl.isBlank()) {
-			throw new CentralConfigurationException(
-				AgentStatus.INVALID_CONFIGURATION,
-				"central.auth.issuerUrl is required when central.auth is configured."
-			);
-		}
-		CentralBootstrap.checkIssuer(issuerUrl, "central.auth.issuerUrl");
+	public static void checkConfiguration(final CentralConfig central) {
 		if (
-			central.opamp().getHeaders().get("Authorization") != null ||
-				central.tunnel().getHeaders().get("Authorization") != null
+			isConfigured(central) &&
+				(central.opamp().getHeaders().get("Authorization") != null ||
+					central.tunnel().getHeaders().get("Authorization") != null)
 		) {
 			throw new CentralConfigurationException(
-				AgentStatus.INVALID_CONFIGURATION,
-				"The enrollment (central.auth, or security/metricshub-enrollment.json) and a static Authorization header " +
-					"(central.headers, central.opamp.headers or central.tunnel.headers) cannot both be configured: remove the " +
-					"Authorization header."
-			);
-		}
-		final LocalIdentity identity = store.get().read();
-		wipe(identity.secret());
-		wipe(identity.recoverySecret());
-		if (identity.status() == Status.INCOMPLETE && identity.attemptId() == null) {
-			throw new CentralConfigurationException(
-				AgentStatus.IDENTITY_INCOMPLETE,
-				"The agent identity in " +
-					store.get().uidFile().getParent() +
-					" is incomplete and no enrollment attempt can be resumed: delete the agent identity from that directory, " +
-					"then: " +
-					AgentEnrollment.NEW_COMMAND
-			);
-		}
-		final String key = auth.getEnrollmentKey();
-		// Only a key the agent may still send: once enrolled, it is ignored, whatever it holds
-		if (identity.status() != Status.READY && key != null && !key.isBlank() && !key.trim().matches("[!-~]+")) {
-			// Never quoted: it is a secret
-			throw new CentralConfigurationException(
-				AgentStatus.INVALID_CONFIGURATION,
-				"central.auth.enrollmentKey is not a valid key: it may only hold printable characters, without spaces. " +
-					AgentEnrollment.NEW_COMMAND
-			);
-		}
-		if (identity.status() == Status.ABSENT && (key == null || key.isBlank())) {
-			throw new CentralConfigurationException(
-				AgentStatus.NO_ENROLLMENT_KEY,
-				"central.auth.enrollmentKey is required: this agent is not enrolled into Central yet. " +
-					AgentEnrollment.NEW_COMMAND
+				"This agent is enrolled into MetricsHub Central and authenticates with its own identity: remove the static " +
+					"Authorization header (central.headers, central.opamp.headers or central.tunnel.headers)."
 			);
 		}
 	}
 
 	/**
-	 * What of {@code central.auth} a channel reconnects for: the issuer and Central's certificate, and, until the agent
-	 * is enrolled, the enrollment key too, so a new key reaches the enrollment whatever the channels. Once enrolled,
-	 * the key is ignored: replacing or removing it reconnects nothing.
+	 * What of the agent's authentication a channel reconnects for: the issuer and Central's certificate.
 	 *
-	 * @param central  the {@code central} configuration
-	 * @param enrolled whether the agent is enrolled
-	 * @return the values to compare, {@code null} without {@code central.auth}
+	 * @param central the {@code central} configuration
+	 * @return the values to compare, {@code null} when the agent does not authenticate with an enrolled identity
 	 */
-	public static List<String> authState(final CentralConfig central, final boolean enrolled) {
-		if (central == null || central.getAuth() == null) {
+	public static List<String> authState(final CentralConfig central) {
+		if (central == null || central.getIssuerUrl() == null) {
 			return null;
 		}
-		final CentralAuthConfig auth = central.getAuth();
-		return Arrays.asList(auth.getIssuerUrl(), central.getCertificateFile(), enrolled ? null : auth.getEnrollmentKey());
-	}
-
-	/**
-	 * @param latest the settings now configured
-	 * @return whether Central refused the enrollment with the same issuer and key: only a new key, or another issuer,
-	 *         asks again
-	 */
-	private boolean refusedAgain(final Settings latest) {
-		return (stoppedWith != null &&
-			Objects.equals(latest.issuerUrl(), stoppedWith.issuerUrl()) &&
-			Objects.equals(latest.enrollmentKey(), stoppedWith.enrollmentKey()) &&
-			Objects.equals(latest.certificateFile(), stoppedWith.certificateFile()));
+		return Arrays.asList(central.getIssuerUrl(), central.getCertificateFile());
 	}
 
 	/**
 	 * @param central the {@code central} configuration
-	 * @return whether the agent sends its metrics to Central itself: {@code central.auth} is configured and
+	 * @return whether the agent sends its metrics to Central itself: it is enrolled and
 	 *         {@code central.metrics.enabled} is not {@code false}
 	 */
 	public static boolean exportsMetrics(final CentralConfig central) {
@@ -860,41 +651,19 @@ public class EnrollmentCoordinator {
 
 	/**
 	 * @param central the {@code central} configuration
-	 * @return whether it asks the agent to authenticate with its enrolled identity ({@code central.auth})
+	 * @return whether the agent authenticates with its enrolled identity: Central is enabled and
+	 *         {@code security/bootstrap.json} gave its issuer ({@link CentralBootstrap})
 	 */
 	public static boolean isConfigured(final CentralConfig central) {
-		return central != null && central.isEnabled() && central.getAuth() != null;
+		return central != null && central.isEnabled() && central.getIssuerUrl() != null;
 	}
 
 	/**
-	 * Runs the enrollment until it is done or refused, waiting the backoff after each failure.
+	 * The worker: the first token of the enrolled agent.
 	 */
 	private void run() {
 		try {
-			while (true) {
-				final Settings current = settings;
-				try (HttpClient httpClient = CentralTokenProvider.httpClient(current.certificateFile())) {
-					final String agentUid = enrollment(current).enroll(httpClient);
-					this.agentUid = agentUid;
-					ready = true;
-					status.enrolled(agentUid);
-					log.info("The agent is enrolled into MetricsHub Central as {}.", agentUid);
-					firstToken();
-					return;
-				} catch (AgentEnrollment.RefusedException e) {
-					if (stopUnlessReplaced(current, e)) {
-						beforeWorkerEnds.run();
-						return;
-					}
-				} catch (AgentEnrollment.RetryableException e) {
-					retry(e.reason, e.getMessage(), e.floor);
-				} catch (IOException e) {
-					// The store's failures and the certificate file's, which quote no answer
-					retry(AgentStatus.LOCAL_ERROR, e.getMessage(), null);
-				} catch (RuntimeException e) {
-					retry(AgentStatus.LOCAL_ERROR, e.getClass().getSimpleName(), null);
-				}
-			}
+			firstToken();
 		} catch (InterruptedException e) {
 			Thread.currentThread().interrupt();
 		}
@@ -906,7 +675,7 @@ public class EnrollmentCoordinator {
 	 */
 	private void firstToken() throws InterruptedException {
 		retrySchedule.reset();
-		while (enrollmentWanted) {
+		while (configured) {
 			try {
 				currentToken();
 				if (recoveryCleared) {
@@ -914,26 +683,16 @@ public class EnrollmentCoordinator {
 					return;
 				}
 				// The deletion failed: retried with the next token
-				pause("The enrollment recovery proof is not deleted yet", "the KeyStore could not be written", null);
+				pause("The enrollment recovery proof is not deleted yet", "the KeyStore could not be written");
 			} catch (CentralTokenProvider.InvalidClientException e) {
 				// Logged by the provider, recorded by currentToken(): the agent is revoked, nothing is retried
 				beforeWorkerEnds.run();
 				return;
 			} catch (IOException e) {
 				// The provider schedules its next attempt itself and names its failures without quoting an answer
-				pause("The agent has no token from MetricsHub Central yet", e.getMessage(), null);
+				pause("The agent has no token from MetricsHub Central yet", e.getMessage());
 			}
 		}
-	}
-
-	/**
-	 * @param current settings a pass ran with
-	 * @return whether the issuer, the key and the certificate are still the configured ones
-	 */
-	private synchronized boolean isCurrent(final Settings current) {
-		return (Objects.equals(current.issuerUrl(), settings.issuerUrl()) &&
-			Objects.equals(current.enrollmentKey(), settings.enrollmentKey()) &&
-			Objects.equals(current.certificateFile(), settings.certificateFile()));
 	}
 
 	/**
@@ -947,45 +706,8 @@ public class EnrollmentCoordinator {
 		}
 	}
 
-	/**
-	 * Stops the worker after a refusal, or a lack of key, that answered the settings still configured. When a reload
-	 * replaced the issuer, the key or the certificate meanwhile, the worker goes on at once with the new ones instead,
-	 * that reload's wake-up used up: it must not cut the backoff the new ones may earn.
-	 *
-	 * @param current the settings the stopped pass ran with
-	 * @param refusal the refusal
-	 * @return whether the worker stops
-	 */
-	private boolean stopUnlessReplaced(final Settings current, final AgentEnrollment.RefusedException refusal) {
-		synchronized (this) {
-			if (isCurrent(current)) {
-				stoppedWith = current;
-				// Under the lock a reload starts a new worker with: never written over the enrolling it writes
-				status.refused(refusal.reason, refusal.getMessage());
-				detachWorker();
-				return true;
-			}
-		}
-		synchronized (backoff) {
-			settingsChanged = false;
-		}
-		// The new settings owe nothing to the failures of the former ones
-		retrySchedule.reset();
-		return false;
-	}
-
-	/**
-	 * Records a retried failure of the enrollment, then waits the backoff.
-	 */
-	private void retry(final String reason, final String failure, final Duration floor) throws InterruptedException {
-		status.enrolling(reason, NOT_COMPLETED + ": " + failure + ".");
-		pause(NOT_COMPLETED, failure, floor);
-	}
-
-	private void pause(final String step, final String failure, final Duration floor) throws InterruptedException {
-		// A server's Retry-After is bounded: any value, however large, must stay a delay the worker can wait
-		final Duration bounded = floor == null || floor.compareTo(MAX_RETRY_AFTER) <= 0 ? floor : MAX_RETRY_AFTER;
-		final Duration delay = retrySchedule.nextDelayAfterFailure(bounded);
+	private void pause(final String step, final String failure) throws InterruptedException {
+		final Duration delay = retrySchedule.nextDelayAfterFailure(null);
 		log.warn("{}: {}. Next attempt in {}.", step, failure, delay);
 		beforePause.accept(delay);
 		final long until = System.nanoTime() + delay.toNanos();
@@ -995,71 +717,11 @@ public class EnrollmentCoordinator {
 				TimeUnit.NANOSECONDS.timedWait(backoff, left);
 			}
 			if (settingsChanged) {
-				// A new issuer or key owes nothing to the former one's backoff
+				// A new issuer owes nothing to the former one's backoff
 				settingsChanged = false;
 				retrySchedule.reset();
 			}
 		}
-	}
-
-	/**
-	 * @param current the settings of a pass
-	 * @return the pass, whose answer is stored under the lock {@link #ready} changes the settings with, and only while
-	 *         they still ask for it
-	 */
-	private AgentEnrollment enrollment(final Settings current) {
-		return new AgentEnrollment(store, current.issuerUrl(), current.enrollmentKey(), current.description()) {
-			@Override
-			void beforeEnrollAgain() throws IOException {
-				if (!isCurrent(current)) {
-					// A reload replaced the issuer, key or certificate during the recovery: neither the key nor the proof goes to
-					// the configuration the operator left; the attempt is resumed with the new one
-					throw new AgentEnrollment.RetryableException(
-						AgentStatus.LOCAL_ERROR,
-						"central.auth changed during the recovery",
-						null
-					);
-				}
-			}
-
-			@Override
-			void commit(final String enrolledUid, final AgentCredentialStore.LockedAction<Void> writes) throws IOException,
-				InterruptedException {
-				final Runnable restart;
-				// Under the lock ready() takes to change the settings, so no reload falls between the check and the write
-				synchronized (EnrollmentCoordinator.this) {
-					if (!enrollmentWanted) {
-						throw new InterruptedException("central.auth is no longer configured");
-					}
-					if (
-						!current.issuerUrl().equals(settings.issuerUrl()) ||
-							!Objects.equals(current.certificateFile(), settings.certificateFile())
-					) {
-						// The configuration moved to another issuer, or trusts another certificate, meanwhile: never keep an
-						// identity of the server it left; the same attempt is resumed there
-						throw new AgentEnrollment.RetryableException(
-							AgentStatus.LOCAL_ERROR,
-							"central.auth.issuerUrl or central.certificateFile changed during the enrollment",
-							null
-						);
-					}
-					writes.run();
-					// Published under the same lock: a reload cannot fall between the write and the readiness, and a channel
-					// never sees the readiness without the uid
-					agentUid = enrolledUid;
-					ready = true;
-					restart = bootstrapRestart;
-					bootstrapPending = restart == null;
-				}
-				// Whatever the settings came from: the key is void once enrolled
-				if (CentralBootstrap.delete(store.enrollmentFile())) {
-					log.info("Deleted {}: the agent is enrolled.", store.enrollmentFile());
-				}
-				if (restart != null) {
-					requestRestart(restart);
-				}
-			}
-		};
 	}
 
 	private static void wipe(final byte[] secret) {
