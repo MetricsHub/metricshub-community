@@ -153,6 +153,21 @@ class WmiExtensionTest {
 	}
 
 	@Test
+	void testCheckProtocolWithoutVerdictIsDownOnlyForTheLocalHost() {
+		initWmi();
+		// A WQL query that fails without an authentication verdict (a timeout, a stopped service)
+		doReturn(Optional.empty()).when(wmiRequestExecutorMock).checkWqlCredentials(any(), any(), any());
+
+		// A remote host has its TCP 135 probe: no authentication verdict
+		assertEquals(Optional.empty(), wmiExtension.checkProtocol(telemetryManager));
+
+		// The local host has no probe: this check reports its connectivity, the failure is down
+		telemetryManager.getHostConfiguration().setHostname("localhost");
+		assertEquals(Optional.empty(), wmiExtension.checkConnectivity(telemetryManager));
+		assertEquals(Optional.of(false), wmiExtension.checkProtocol(telemetryManager));
+	}
+
+	@Test
 	void testChecksWithoutConfiguration() {
 		initWmi();
 		telemetryManager.getHostConfiguration().setConfigurations(Map.of());

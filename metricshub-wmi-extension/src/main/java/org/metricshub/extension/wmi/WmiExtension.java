@@ -192,7 +192,13 @@ public class WmiExtension implements IProtocolExtension {
 
 		final String hostname = telemetryManager.getHostname(List.of(WmiConfiguration.class));
 		log.info("Hostname {} - Checking WMI authentication. Sending a WQL SELECT request.", hostname);
-		return wmiRequestExecutor.checkWqlCredentials(hostname, wmiConfiguration, telemetryManager);
+		final Optional<Boolean> verdict = wmiRequestExecutor.checkWqlCredentials(
+			hostname,
+			wmiConfiguration,
+			telemetryManager
+		);
+		// The local host has no probe: this check reports its connectivity, and a WQL query that fails is down
+		return NetworkHelper.isLocalhost(hostname) ? Optional.of(verdict.orElse(false)) : verdict;
 	}
 
 	@Override
