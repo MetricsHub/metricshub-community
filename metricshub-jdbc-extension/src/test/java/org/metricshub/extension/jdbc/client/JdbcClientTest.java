@@ -135,7 +135,6 @@ class JdbcClientTest {
 		final Properties mysql = new Properties();
 		mysql.putAll(credentials);
 		mysql.setProperty("autoReconnect", "false");
-		mysql.setProperty("retriesAllDown", "1");
 
 		assertEquals(mysql, propertiesSentTo("com.mysql.cj.jdbc.Driver"));
 		assertEquals(mysql, propertiesSentTo("com.mysql.jdbc.Driver"));

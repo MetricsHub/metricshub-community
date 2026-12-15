@@ -552,7 +552,26 @@ class SqlRequestExecutorTest {
 			);
 		}
 		assertEquals("false", properties.getValue().getProperty("autoReconnect"));
-		assertEquals("1", properties.getValue().getProperty("retriesAllDown"));
+		assertEquals(null, properties.getValue().getProperty("retriesAllDown"));
+	}
+
+	@Test
+	void testHealthCheckInterruptedWhileTheDriverLoadsCountsNothing() throws Exception {
+		final Driver driver = mock(Driver.class);
+		final RequestStats stats = new RequestStats();
+		final Thread caller = Thread.currentThread();
+		try (AutoCloseable registry = mockDriver(driver)) {
+			// The deadline of the job expires while the JAR of the driver loads
+			when(JdbcDriverRegistryHolder.get().resolve(anyString(), any())).thenAnswer(invocation -> {
+				caller.interrupt();
+				return new LoadedDriver(driver, null, null);
+			});
+			assertEquals(Optional.empty(), JdbcExtension.isDatabaseAlive(URL, "sa", new char[0], 30, H2_SELECTION, stats));
+		} finally {
+			Thread.interrupted();
+		}
+		verify(driver, never()).connect(anyString(), any());
+		assertEquals(Map.of(), stats.snapshot());
 	}
 
 	@Test
@@ -580,6 +599,8 @@ class SqlRequestExecutorTest {
 		assertEquals(Map.of(), stats.snapshot());
 		// No request counters
 		assertEquals(Optional.of(true), JdbcExtension.isDatabaseAlive(URL, "sa", new char[0], 30, H2_SELECTION, null));
+		// No selection: the registered driver that accepts the URL
+		assertEquals(Optional.of(true), JdbcExtension.isDatabaseAlive(URL, "sa", new char[0], 30, null, null));
 	}
 
 	@Test

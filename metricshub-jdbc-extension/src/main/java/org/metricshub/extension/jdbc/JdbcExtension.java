@@ -67,6 +67,7 @@ import org.metricshub.engine.tool.ToolResult;
 import org.metricshub.engine.tool.ToolTable;
 import org.metricshub.extension.jdbc.client.JdbcClient;
 import org.metricshub.extension.jdbc.client.JdbcClient.RequestNotSentException;
+import org.metricshub.extension.jdbc.driver.DriverResolutionException;
 import org.metricshub.extension.jdbc.driver.JdbcDriverRegistryHolder;
 import org.metricshub.extension.jdbc.driver.JdbcDriverSelection;
 
@@ -591,8 +592,8 @@ public class JdbcExtension implements IProtocolExtension {
 	 * @param username  The database username
 	 * @param password  The database password
 	 * @param timeout   The timeout duration in seconds
-	 * @param selection Pre-resolved driver selection; {@code null} when no driver accepts the URL, then nothing is
-	 *                  sent.
+	 * @param selection Pre-resolved driver selection; may be {@code null} to fall back to the first registered
+	 *                  driver that accepts the URL (nothing is sent when there is none).
 	 * @param requestStats The request counters of the monitored resource, which receive the outcome of the
 	 *                     attempt; {@code null} to record nothing.
 	 * @return {@code true} when the connection is valid, {@code false} only when the database refused the credentials
@@ -607,11 +608,29 @@ public class JdbcExtension implements IProtocolExtension {
 		final JdbcDriverSelection selection,
 		final RequestStats requestStats
 	) {
-		if (selection == null) {
+		// Built-in and external drivers alike (classpath, drivers directory), when nothing declared one
+		final JdbcDriverSelection effective = selection != null
+			? selection
+			: JdbcDriverRegistryHolder.findSelectionForUrl(jdbcUrl);
+		if (effective == null) {
 			log.warn(
 				"isDatabaseAlive: no JDBC driver accepts URL {}; declare jdbc.driver.className on the resource " +
 					"or install the driver JAR (operator-default drivers directory or agent classpath).",
 				jdbcUrl
+			);
+			return Optional.empty();
+		}
+		// The driver is loaded on this thread, before the request: loading its JAR sends nothing, and an interrupt
+		// meanwhile is caught by the check below; openConnection then finds it in the cache of the registry
+		try {
+			JdbcDriverRegistryHolder.get().resolve(effective.driverClass(), effective.explicitJarPath());
+		} catch (DriverResolutionException e) {
+			log.warn(
+				"isDatabaseAlive: failed to resolve declared JDBC driver {} (jarPath={}) for URL {}: {}",
+				effective.driverClass(),
+				effective.explicitJarPath(),
+				jdbcUrl,
+				e.getMessage()
 			);
 			return Optional.empty();
 		}
@@ -623,7 +642,7 @@ public class JdbcExtension implements IProtocolExtension {
 		final boolean isValid;
 		try {
 			isValid = ThreadHelper.executeInterruptibly(() -> {
-				try (Connection connection = JdbcClient.openConnection(jdbcUrl, username, password, selection)) {
+				try (Connection connection = JdbcClient.openConnection(jdbcUrl, username, password, effective)) {
 					return connection.isValid((int) timeout);
 				}
 			});
