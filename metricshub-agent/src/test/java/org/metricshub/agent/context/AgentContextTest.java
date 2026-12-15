@@ -198,6 +198,12 @@ class AgentContextTest {
 			parisTelemetryManagers.get(GRAFANA_SERVICE_RESOURCE_CONFIG_KEY).getHostConfiguration().getConfiguredConnectorId(),
 			"ConfiguredConnectorId should match"
 		);
+
+		// The period of the clock offset measurement of the resource group, in seconds
+		assertEquals(
+			1800,
+			parisTelemetryManagers.get(GRAFANA_SERVICE_RESOURCE_CONFIG_KEY).getHostConfiguration().getClockOffsetPeriod()
+		);
 	}
 
 	@Test
