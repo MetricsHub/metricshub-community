@@ -414,6 +414,12 @@ public class ComputeProcessor implements IComputeProcessor {
 
 		log.debug("Hostname {} - Compute Operation [{}]. AWK Script:\n{}\n", hostname, computeKey, awkScript);
 
+		// hostTime() on the clock of the host
+		final io.jawk.Awk engine = AwkExecutor.newAwk(
+			null,
+			telemetryManager == null ? null : telemetryManager.getHostProperties()
+		);
+
 		try {
 			// Resolve the variables declared on the compute, in one pass: every textual reference is substituted and a
 			// variable referencing a source is exposed to the script as an array holding that source's table. The
@@ -424,32 +430,22 @@ public class ComputeProcessor implements IComputeProcessor {
 				connectorId,
 				attributes,
 				computeKey,
-				AwkExecutor.compile(awkScript, AwkExecutor.getUtilityEngine()).getGlobalVariableOffsetMap().keySet(),
+				AwkExecutor.compile(awkScript, engine).getGlobalVariableOffsetMap().keySet(),
 				namedSources
 			);
 
 			if (awk.getOutputContentType() == ContentType.TABLE) {
 				// Each print is a row: no re-parsing
 				final List<List<String>> rows = tableInput
-					? AwkExecutor.executeAwkToTable(
-						awkScript,
-						new TableInputSource(sourceResult.getTable()),
-						AwkExecutor.getUtilityEngine(),
-						variables
-					)
-					: AwkExecutor.executeAwkToTable(awkScript, input, AwkExecutor.getUtilityEngine(), variables);
+					? AwkExecutor.executeAwkToTable(awkScript, new TableInputSource(sourceResult.getTable()), engine, variables)
+					: AwkExecutor.executeAwkToTable(awkScript, input, engine, variables);
 				sourceResult.setTable(rows);
 				return;
 			}
 
 			String awkResult = tableInput
-				? AwkExecutor.executeAwk(
-					awkScript,
-					new TableInputSource(sourceResult.getTable()),
-					AwkExecutor.getUtilityEngine(),
-					variables
-				)
-				: AwkExecutor.executeAwk(awkScript, input, AwkExecutor.getUtilityEngine(), variables);
+				? AwkExecutor.executeAwk(awkScript, new TableInputSource(sourceResult.getTable()), engine, variables)
+				: AwkExecutor.executeAwk(awkScript, input, engine, variables);
 
 			if (awkResult == null || awkResult.isEmpty()) {
 				log.warn(

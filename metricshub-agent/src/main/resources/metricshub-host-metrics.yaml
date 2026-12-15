@@ -45,6 +45,11 @@ metrics:
     type: Gauge
     unit: s
 
+  metricshub.host.clock_offset:
+    description: Offset of the clock of the host from the one of MetricsHub (positive when the host is ahead), measured through the first of its protocols that reads it (ssh, winrm, wmi, wbem, snmp, http, ipmi).
+    type: Gauge
+    unit: s
+
   metricshub.host.requests:
     description: Cumulative number of protocol requests sent to the resource, by terminal state (completed, timeout or failed) and operation type (the protocol).
     type: Counter

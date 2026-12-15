@@ -115,6 +115,34 @@ class JmxExtensionTest {
 	}
 
 	@Test
+	void testGetHostTime() throws Exception {
+		final TelemetryManager telemetryManager = TelemetryManager.builder()
+			.hostConfiguration(
+				HostConfiguration.builder()
+					.hostname("jmx-host")
+					.configurations(Map.of(JmxConfiguration.class, JmxConfiguration.builder().hostname("jmx-host").build()))
+					.build()
+			)
+			.build();
+		when(
+			jmxRequestExecutorMock.fetchMBean(
+				any(),
+				eq("java.lang:type=Runtime"),
+				eq(List.of("StartTime", "Uptime")),
+				anyList(),
+				any(),
+				any()
+			)
+		).thenReturn(List.of(List.of("1797071000000", "405999")));
+		assertEquals(Optional.of(1797071405L), jmxExtension.getHostTime(telemetryManager));
+
+		when(jmxRequestExecutorMock.fetchMBean(any(), anyString(), anyList(), anyList(), any(), any())).thenThrow(
+			new IllegalStateException("refused")
+		);
+		assertEquals(Optional.empty(), jmxExtension.getHostTime(telemetryManager));
+	}
+
+	@Test
 	void testCheckProtocolPassesTheResourceRequestStats() throws Exception {
 		final JmxConfiguration jmxConfiguration = JmxConfiguration.builder().hostname("jmx-host").port(1099).build();
 		final TelemetryManager telemetryManager = TelemetryManager.builder()

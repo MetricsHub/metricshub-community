@@ -28,6 +28,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -68,6 +70,11 @@ public abstract class AbstractSnmpExtension implements IProtocolExtension {
 	 */
 	public static final String SNMP_OID = "1.3.6.1";
 
+	/**
+	 * HOST-RESOURCES-MIB::hrSystemDate.0, the current time of the host as a DateAndTime
+	 */
+	static final String HR_SYSTEM_DATE_OID = "1.3.6.1.2.1.25.1.2.0";
+
 	public static final String GET = "get";
 	public static final String GET_NEXT = "getnext";
 	public static final String WALK = "walk";
@@ -93,6 +100,67 @@ public abstract class AbstractSnmpExtension implements IProtocolExtension {
 	@Override
 	public Set<Class<? extends Criterion>> getSupportedCriteria() {
 		return Set.of(SnmpGetCriterion.class, SnmpGetNextCriterion.class);
+	}
+
+	/**
+	 * Reads the time of the host from <code>hrSystemDate.0</code>, when the agent implements it with its time zone.
+	 */
+	@Override
+	public Optional<Long> getHostTime(final TelemetryManager telemetryManager) {
+		final Class<? extends ISnmpConfiguration> configurationClass = getConfigurationClass();
+		final ISnmpConfiguration configuration = (ISnmpConfiguration) telemetryManager.getHostConfiguration()
+			.getConfigurations()
+			.get(configurationClass);
+		if (configuration == null) {
+			return Optional.empty();
+		}
+		try {
+			return parseDateAndTime(
+				getRequestExecutor().executeSNMPGet(
+					HR_SYSTEM_DATE_OID,
+					configuration,
+					telemetryManager.getHostname(List.of(configurationClass)),
+					false,
+					telemetryManager.getRequestStats()
+				)
+			);
+		} catch (InterruptedException e) {
+			Thread.currentThread().interrupt();
+			return Optional.empty();
+		} catch (Exception e) {
+			return Optional.empty();
+		}
+	}
+
+	/**
+	 * Reads a SNMPv2-TC DateAndTime with its time zone, as the SNMP client gives it: its 11 bytes in hexadecimal
+	 * (<code>07 ea 0c 0c 0a 1e 05 00 2b 01 00</code>).
+	 *
+	 * @param value the value of the OID
+	 * @return the time in seconds since the epoch, empty when the value is not a DateAndTime with its time zone (a
+	 *         date without it is a local time, of an unknown time zone)
+	 */
+	static Optional<Long> parseDateAndTime(final String value) {
+		final String[] hexBytes = value == null ? new String[0] : value.trim().split("\\s+");
+		if (hexBytes.length != 11) {
+			return Optional.empty();
+		}
+		try {
+			final int[] bytes = new int[hexBytes.length];
+			for (int i = 0; i < bytes.length; i++) {
+				bytes[i] = Integer.parseInt(hexBytes[i], 16);
+			}
+			final int sign = bytes[8] == '+' ? 1 : bytes[8] == '-' ? -1 : 0;
+			if (sign == 0) {
+				return Optional.empty();
+			}
+			return Optional.of(
+				LocalDateTime.of(bytes[0] * 256 + bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6])
+					.toEpochSecond(ZoneOffset.ofHoursMinutes(sign * bytes[9], sign * bytes[10]))
+			);
+		} catch (RuntimeException e) {
+			return Optional.empty();
+		}
 	}
 
 	@Override

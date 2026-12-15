@@ -24,6 +24,7 @@ package org.metricshub.extension.ipmi;
 import io.opentelemetry.instrumentation.annotations.SpanAttribute;
 import io.opentelemetry.instrumentation.annotations.WithSpan;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
@@ -258,6 +259,25 @@ public class IpmiRequestExecutor {
 		);
 
 		return result;
+	}
+
+	/**
+	 * Reads the time of the BMC: its SEL time in UTC, as ipmi-java dates the SEL entries.
+	 *
+	 * @param hostname          The host name or IP address of the BMC
+	 * @param ipmiConfiguration The MetricsHub {@link IpmiConfiguration} instance with required fields for IPMI requests.
+	 * @return the time of the BMC in seconds since the epoch, empty when the BMC does not have the time (a time relative
+	 *         to its initialization): it answered, the request completed
+	 * @throws IpmiClientException If the BMC refuses the login, does not reply in time, or fails the request
+	 */
+	@WithSpan("IPMI SEL Time")
+	public Optional<Long> executeIpmiSelTime(
+		@SpanAttribute("host.hostname") String hostname,
+		@SpanAttribute("ipmi.config") @NonNull IpmiConfiguration ipmiConfiguration
+	) {
+		try (IpmiClient bmc = newClient(hostname, ipmiConfiguration)) {
+			return bmc.selTime().map(Instant::getEpochSecond);
+		}
 	}
 
 	/**
