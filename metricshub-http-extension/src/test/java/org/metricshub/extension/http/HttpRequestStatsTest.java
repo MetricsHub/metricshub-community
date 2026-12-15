@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.ArgumentMatchers.startsWith;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
@@ -292,14 +293,67 @@ class HttpRequestStatsTest {
 		assertCounts(telemetryManager, 0, 0, 1);
 	}
 
-	@Test
-	void testHealthCheckErrorStatusIsUpAndCountsFailed() throws IOException {
+	@ParameterizedTest
+	@CsvSource({ "200, 1, 0", "401, 1, 0", "404, 0, 1", "500, 0, 1" })
+	void testConnectivityProbeIsUpOnAnyAnswer(final int statusCode, final long completed, final long failed)
+		throws IOException {
 		final HttpRequestExecutor executor = spy(new HttpRequestExecutor());
-		stubSend(doReturn(response(401, "unauthorized")), executor);
+		stubSend(doReturn(response(statusCode, "answer")), executor);
+		final TelemetryManager telemetryManager = resource(
+			HttpConfiguration.builder().username("user").password("secret".toCharArray()).build()
+		);
+
+		assertEquals(Optional.of(true), new HttpExtension(executor).checkConnectivity(telemetryManager));
+
+		// Sent once, without the configured credentials: the probe's 401 refused nothing, and an error is not retried
+		verify(executor).send(anyString(), anyString(), isNull(), isNull(), any(), any(), anyInt());
+		assertCounts(telemetryManager, completed, 0, failed);
+	}
+
+	@Test
+	void testConnectivityProbeWithoutAnswerIsDown() throws IOException {
+		final HttpRequestExecutor executor = spy(new HttpRequestExecutor());
+		stubSend(doThrow(new ConnectException("Connection refused")), executor);
 		final TelemetryManager telemetryManager = resource(HttpConfiguration.builder().build());
 
-		assertEquals(Optional.of(true), new HttpExtension(executor).checkProtocol(telemetryManager));
+		assertEquals(Optional.of(false), new HttpExtension(executor).checkConnectivity(telemetryManager));
 		assertCounts(telemetryManager, 0, 0, 1);
+	}
+
+	@Test
+	void testConnectivityProbeTimeoutIsDown() throws IOException {
+		final HttpRequestExecutor executor = spy(new HttpRequestExecutor());
+		stubSend(doThrow(new SocketTimeoutException("Connect timed out")), executor);
+		final TelemetryManager telemetryManager = resource(HttpConfiguration.builder().build());
+
+		assertEquals(Optional.of(false), new HttpExtension(executor).checkConnectivity(telemetryManager));
+		verifySent(executor, 1);
+		assertCounts(telemetryManager, 0, 1, 0);
+	}
+
+	@Test
+	void testUnauthorizedWithCredentialsCountsFailed() throws IOException {
+		final HttpRequestExecutor executor = spy(new HttpRequestExecutor());
+		stubSend(doReturn(response(401, "unauthorized")), executor);
+		final HttpConfiguration httpConfiguration = HttpConfiguration.builder()
+			.username("user")
+			.password("secret".toCharArray())
+			.build();
+		final TelemetryManager telemetryManager = resource(httpConfiguration);
+
+		executor.executeHttp(request(httpConfiguration), true, telemetryManager);
+
+		// A source request is not the probe: its credentials were refused
+		assertCounts(telemetryManager, 0, 0, 1);
+	}
+
+	@Test
+	void testCheckProtocolSendsNothing() throws IOException {
+		final HttpRequestExecutor executor = spy(new HttpRequestExecutor());
+		final TelemetryManager telemetryManager = resource(HttpConfiguration.builder().build());
+
+		assertEquals(Optional.empty(), new HttpExtension(executor).checkProtocol(telemetryManager));
+		verifySent(executor, 0);
 	}
 
 	@Test
@@ -308,7 +362,7 @@ class HttpRequestStatsTest {
 		stubSend(doReturn(response(200, "ok")), executor);
 		final TelemetryManager telemetryManager = resource(HttpConfiguration.builder().hostname("other-host").build());
 
-		assertEquals(Optional.of(true), new HttpExtension(executor).checkProtocol(telemetryManager));
+		assertEquals(Optional.of(true), new HttpExtension(executor).checkConnectivity(telemetryManager));
 
 		// The request goes to the configured hostname, and counts on the resource
 		verify(executor).send(startsWith("https://other-host:"), anyString(), any(), any(), any(), any(), anyInt());
