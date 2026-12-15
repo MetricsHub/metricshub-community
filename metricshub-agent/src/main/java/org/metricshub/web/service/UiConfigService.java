@@ -786,8 +786,8 @@ public class UiConfigService {
 	 *
 	 * @param root the configuration root node to validate
 	 * @throws IOException if Jackson cannot map the tree to {@link AgentConfig}
-	 * @throws ResponseStatusException with {@link HttpStatus#BAD_REQUEST} for a collect period or job pool size
-	 *         below 1
+	 * @throws ResponseStatusException with {@link HttpStatus#BAD_REQUEST} for a collect period, job timeout,
+	 *         discovery cycle or job pool size below 1
 	 */
 	private void validate(final ObjectNode root) throws IOException {
 		final var context = getAgentContext();
@@ -807,15 +807,21 @@ public class UiConfigService {
 		environment.process(agentSettings).properties().forEach(entry -> substituted.set(entry.getKey(), entry.getValue()));
 
 		final AgentConfig config = mapper.treeToValue(substituted, AgentConfig.class);
-		if (config.getCollectPeriod() < 1) {
-			throw new ResponseStatusException(
-				HttpStatus.BAD_REQUEST,
-				"Invalid collect period: it must be at least 1 second."
-			);
-		}
-		if (config.getJobPoolSize() < 1) {
-			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid job pool size: it must be at least 1.");
-		}
+		final Map<String, Long> positive = Map.of(
+			"collect period",
+			config.getCollectPeriod(),
+			"job timeout",
+			config.getJobTimeout(),
+			"discovery cycle",
+			(long) config.getDiscoveryCycle(),
+			"job pool size",
+			(long) config.getJobPoolSize()
+		);
+		positive.forEach((name, value) -> {
+			if (value < 1) {
+				throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid " + name + ": it must be at least 1.");
+			}
+		});
 	}
 
 	/**

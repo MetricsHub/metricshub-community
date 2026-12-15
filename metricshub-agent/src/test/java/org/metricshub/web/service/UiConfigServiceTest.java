@@ -692,11 +692,13 @@ class UiConfigServiceTest {
 			() -> svc.updateAgentSettings(Map.of("jobPoolSize", 0))
 		);
 		assertEquals(400, poolSize.getStatusCode().value());
-		final ResponseStatusException period = assertThrows(
-			ResponseStatusException.class,
-			() -> svc.updateAgentSettings(Map.of("collectPeriod", -2))
-		);
-		assertEquals(400, period.getStatusCode().value());
+		for (final String key : List.of("collectPeriod", "jobTimeout", "discoveryCycle")) {
+			final ResponseStatusException invalid = assertThrows(
+				ResponseStatusException.class,
+				() -> svc.updateAgentSettings(Map.of(key, 0))
+			);
+			assertEquals(400, invalid.getStatusCode().value(), key);
+		}
 		assertTrue(svc.getAgentSettings().getSettings().isEmpty());
 
 		// An environment-backed value is validated resolved, and written as is.
