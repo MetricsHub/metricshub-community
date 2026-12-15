@@ -21,6 +21,7 @@ package org.metricshub.engine.telemetry;
  * ╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱
  */
 
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Queue;
@@ -29,6 +30,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -38,6 +40,7 @@ import lombok.EqualsAndHashCode;
 import lombok.NoArgsConstructor;
 import lombok.NonNull;
 import lombok.ToString;
+import org.metricshub.engine.awk.AwkMemory;
 import org.metricshub.engine.strategy.source.SourceResult;
 import org.metricshub.engine.strategy.source.file.FileCursor;
 
@@ -102,6 +105,29 @@ public class ConnectorNamespace {
 	 */
 	@Default
 	private Map<String, Object> sourceCursors = new ConcurrentHashMap<>();
+
+	/**
+	 * What the sources, their computes and the mappings keep from one poll to the next, by key. A key that starts with a
+	 * source key belongs to that source: it is rolled back with the jobs that run the source (see
+	 * {@link #rollBackRunState}). A key ends with <code>#&lt;monitor id&gt;</code> when the job runs once per monitor. A
+	 * value is immutable: its owner replaces it, never changes it, and a rollback compares it with the one the poll left.
+	 * The globals of the <code>persistent</code> AWK scripts are kept there, see {@link #getAwkMemory}.
+	 */
+	@Default
+	@EqualsAndHashCode.Exclude
+	@ToString.Exclude
+	private Map<String, Object> runState = new ConcurrentHashMap<>();
+
+	/**
+	 * The <code>persistent</code> AWK scripts, by the key of their globals in the run state: the key of the awk source,
+	 * the compute key (<code>&lt;source key&gt; -&gt; computes[i]</code>) of the awk compute, the
+	 * <code>monitors.&lt;type&gt;.&lt;job&gt;.mapping</code> location of the prepare script, followed by
+	 * <code>@&lt;script hash&gt;</code>, and by <code>#&lt;monitor id&gt;</code> when the job runs once per monitor.
+	 */
+	@Default
+	@EqualsAndHashCode.Exclude
+	@ToString.Exclude
+	private Map<String, AwkMemory> awkMemories = new ConcurrentHashMap<>();
 
 	@Default
 	private ReentrantLock forceSerializationLock = new ReentrantLock(true);
@@ -210,12 +236,12 @@ public class ConnectorNamespace {
 	}
 
 	/**
-	 * Takes over the cursors and poll times of the incremental sources of the namespace of the same connector before a
-	 * configuration reload, so that the entries added since the last poll are not lost: a first poll would start at the
-	 * end of each log. The keys of the sources that no longer exist are never polled. This namespace, created by the
-	 * reload, has not polled yet: it shares the maps of the previous one, poll numbers included, instead of copying
-	 * them, so that a poll of the previous namespace still running (cancelled by the reload) moves or rolls back the
-	 * cursors and poll times this namespace reads, all together.
+	 * Takes over the cursors and poll times of the incremental sources, and the run state, of the namespace of the same
+	 * connector before a configuration reload, so that the entries added since the last poll are not lost: a first poll
+	 * would start at the end of each log. The keys of the sources that no longer exist are never polled. This namespace,
+	 * created by the reload, has not polled yet: it shares the maps of the previous one, poll numbers included, instead
+	 * of copying them, so that a poll of the previous namespace still running (cancelled by the reload) moves or rolls
+	 * back the cursors, poll times and run state this namespace reads, all together.
 	 *
 	 * @param previous the namespace of the connector before the reload
 	 */
@@ -226,6 +252,84 @@ public class ConnectorNamespace {
 		pollTimes = previous.pollTimes;
 		filesToStartAtEnd = previous.filesToStartAtEnd;
 		sourcePolls = previous.sourcePolls;
+		runState = previous.runState;
+		awkMemories = previous.awkMemories;
+	}
+
+	/**
+	 * The <code>persistent</code> AWK script at the given location, whose globals are kept in the run state, under a key
+	 * that starts with the location. Another script at that location, after a reload that changed the connector, starts
+	 * empty: the globals of one script may not fit another.
+	 *
+	 * @param key       the location of the script: the key of the awk source, the compute key of the awk compute, the
+	 *                  monitors.&lt;type&gt;.&lt;job&gt;.mapping location of the prepare script
+	 * @param script    the script
+	 * @param monitorId the id of the monitor when the job runs once per monitor, <code>null</code> otherwise
+	 * @return the memory of the script
+	 */
+	public AwkMemory getAwkMemory(@NonNull String key, @NonNull String script, String monitorId) {
+		final String location = key + "@" + Integer.toHexString(script.hashCode());
+		return awkMemories.computeIfAbsent(
+			monitorId == null ? location : location + "#" + monitorId,
+			stateKey -> new AwkMemory(runState, stateKey)
+		);
+	}
+
+	/**
+	 * Forgets the run state of the monitors that are gone, in a job that runs once per monitor.
+	 *
+	 * @param prefix     the start of the run state keys of the job
+	 * @param monitorIds the ids of the monitors of the job
+	 */
+	public void forgetRunStateExcept(@NonNull String prefix, @NonNull Set<String> monitorIds) {
+		final Predicate<String> gone = key -> {
+			// Only a monitor id may hold a '#'
+			final int hash = key.indexOf('#');
+			return hash > 0 && key.startsWith(prefix) && !monitorIds.contains(key.substring(hash + 1));
+		};
+		runState.keySet().removeIf(gone);
+		awkMemories.keySet().removeIf(gone);
+	}
+
+	/**
+	 * Gets the run state of a source: what the source itself, its computes and the computes of its entries keep, for
+	 * every monitor.
+	 *
+	 * @param sourceKey the source key, which ends with <code>}</code>: no other source's key starts with it
+	 * @return a copy of the run state of the source, by key
+	 */
+	public Map<String, Object> getRunState(@NonNull String sourceKey) {
+		final Map<String, Object> state = new HashMap<>();
+		runState.forEach((key, value) -> {
+			if (key.startsWith(sourceKey)) {
+				state.put(key, value);
+			}
+		});
+		return state;
+	}
+
+	/**
+	 * Puts back the run state that a source had before a poll that is rolled back, except the values a later run
+	 * replaced. For an incremental source, only while no later poll began, as for its cursors (see
+	 * {@link #rollBackSourceCursors}): the run state stays paired with the cursors.
+	 *
+	 * @param sourceKey the source key
+	 * @param poll      the number of the poll (see {@link #beginPoll(String)}), 0 for a source that is not incremental
+	 * @param before    the run state of the source before the poll, as {@link #getRunState(String)} gave it
+	 * @param after     the run state of the source that the poll left
+	 */
+	public synchronized void rollBackRunState(
+		@NonNull String sourceKey,
+		final long poll,
+		@NonNull Map<String, Object> before,
+		@NonNull Map<String, Object> after
+	) {
+		if (poll != 0L && !Long.valueOf(poll).equals(sourcePolls.get(sourceKey))) {
+			return;
+		}
+		final Set<String> keys = new HashSet<>(before.keySet());
+		keys.addAll(after.keySet());
+		keys.forEach(key -> rollBack(runState, key, before.get(key), after.get(key)));
 	}
 
 	/**
@@ -359,7 +463,7 @@ public class ConnectorNamespace {
 	 * Puts the given key of the given concurrent map back to its value before a poll, atomically and only if it still
 	 * holds the value the poll left.
 	 *
-	 * @param map    the concurrent map of cursors
+	 * @param map    the concurrent map of cursors, or the run state
 	 * @param key    the key
 	 * @param before the value before the poll, null if absent
 	 * @param after  the value the poll left, null if absent

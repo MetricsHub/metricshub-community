@@ -680,6 +680,7 @@ public class SourceUpdaterProcessor {
 			.clientsExecutor(sourceProcessor.getClientsExecutor())
 			.telemetryManager(telemetryManager)
 			.attributes(attributes)
+			.monitorId(sourceProcessor.getMonitorId())
 			.namedSources(withEntry(sourceProcessor.getNamedSources(), row))
 			.build();
 		final ComputeUpdaterProcessor computeUpdaterProcessor = ComputeUpdaterProcessor.builder()

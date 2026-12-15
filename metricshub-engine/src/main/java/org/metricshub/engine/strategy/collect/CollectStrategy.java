@@ -65,6 +65,7 @@ import org.metricshub.engine.strategy.utils.MappingEvaluator;
 import org.metricshub.engine.strategy.utils.MappingEvaluator.Section;
 import org.metricshub.engine.strategy.utils.MappingProcessor;
 import org.metricshub.engine.strategy.utils.StrategyHelper;
+import org.metricshub.engine.telemetry.ConnectorNamespace;
 import org.metricshub.engine.telemetry.MetricFactory;
 import org.metricshub.engine.telemetry.Monitor;
 import org.metricshub.engine.telemetry.MonitorFactory;
@@ -354,37 +355,45 @@ public class CollectStrategy extends AbstractStrategy {
 				final Map<String, Monitor> sameTypeMonitors = telemetryManager.findMonitorsByType(monitorType);
 
 				if (sameTypeMonitors != null && !sameTypeMonitors.isEmpty()) {
-					sameTypeMonitors.values()
+					final List<Monitor> monitors = sameTypeMonitors.values()
 						.stream()
 						.filter(
 							monitor -> currentConnector.getCompiledFilename()
 								.equals(monitor.getAttribute(MONITOR_ATTRIBUTE_CONNECTOR_ID))
 						)
-						.forEach(monitor -> {
-							// One list per monitor: each monitor polls the sources again
-							final List<Runnable> cursorRollbacks = new ArrayList<>();
-							try {
-								final Map<String, Object> namedSources = processSourcesAndComputes(
-									orderedSources.getSources(),
-									monitor.getAttributes(),
-									jobInfo,
+						.toList();
+					// The run state of the monitors that are gone (the globals of their persistent AWK scripts) is forgotten
+					final Set<String> monitorIds = monitors.stream().map(Monitor::getId).collect(Collectors.toSet());
+					final ConnectorNamespace namespace = telemetryManager.getHostProperties()
+						.getConnectorNamespace(currentConnector.getCompiledFilename());
+					namespace.forgetRunStateExcept("${source::monitors." + monitorType + "." + JOB_NAME + ".", monitorIds);
+					namespace.forgetRunStateExcept("monitors." + monitorType + "." + JOB_NAME + ".mapping", monitorIds);
+					monitors.forEach(monitor -> {
+						// One list per monitor: each monitor polls the sources again
+						final List<Runnable> cursorRollbacks = new ArrayList<>();
+						try {
+							// Each monitor has its own run state
+							final Map<String, Object> namedSources = processSourcesAndComputes(
+								orderedSources.getSources(),
+								monitor.getAttributes(),
+								jobInfo.toBuilder().monitorId(monitor.getId()).build(),
+								cursorRollbacks
+							);
+							if (!skipMappingIfInterrupted(cursorRollbacks, currentConnector.getCompiledFilename(), hostname)) {
+								processMonitors(
+									monitorType,
+									collect.getMapping(),
+									currentConnector,
+									hostname,
+									monitor,
+									namedSources,
 									cursorRollbacks
 								);
-								if (!skipMappingIfInterrupted(cursorRollbacks, currentConnector.getCompiledFilename(), hostname)) {
-									processMonitors(
-										monitorType,
-										collect.getMapping(),
-										currentConnector,
-										hostname,
-										monitor,
-										namedSources,
-										cursorRollbacks
-									);
-								}
-							} catch (SourceFailedException e) {
-								// The metrics of this monitor are left unset for this cycle
 							}
-						});
+						} catch (SourceFailedException e) {
+							// The metrics of this monitor are left unset for this cycle
+						}
+					});
 				}
 			}
 			final long jobEndTime = System.currentTimeMillis();
@@ -528,6 +537,7 @@ public class CollectStrategy extends AbstractStrategy {
 			.hostname(hostname)
 			.monitorType(monitorType)
 			.jobName(JOB_NAME)
+			.monitorId(maybeMonitor.map(Monitor::getId).orElse(null))
 			.build();
 
 		// The values that start with "=" are AWK expressions, evaluated apart from the legacy mapping
