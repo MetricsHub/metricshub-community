@@ -3,6 +3,7 @@ import { compareLocale, sortConnectorSummaries } from "../../utils/alphabetic-so
 import {
 	HOST_TYPE_LABELS,
 	WINDOWS_ONLY_PROTOCOL_IDS,
+	SYSTEM_PROBE_PROTOCOL_IDS,
 	formatHostTypeLabel,
 } from "./protocol-definitions";
 import { getOrderedSelectedProtocols } from "./host-config-sections";
@@ -706,11 +707,15 @@ export const evaluateConnectorCompatibility = (
 	const hostTypeInput = String(hostType ?? "").trim();
 	const configuredProtocols = getOrderedSelectedProtocols(protocols);
 	const configuredSet = new Set(configuredProtocols);
-	// Without host.type, the engine detects the type: WMI or WinRM mean Windows, otherwise
-	// it tests the connectors of the detected types, so any type is compatible here.
+	// Without host.type, the engine detects the type: WMI or WinRM mean Windows, unless another
+	// protocol may name another system (the engine then tests the connectors of both). Otherwise it
+	// tests the connectors of the detected types, so any type is compatible here.
 	const normalizedHostType =
 		hostTypeInput.toLowerCase() ||
-		(WINDOWS_ONLY_PROTOCOL_IDS.some((id) => configuredSet.has(id)) ? "windows" : "");
+		(WINDOWS_ONLY_PROTOCOL_IDS.some((id) => configuredSet.has(id)) &&
+		!SYSTEM_PROBE_PROTOCOL_IDS.some((id) => configuredSet.has(id))
+			? "windows"
+			: "");
 
 	if (
 		hostTypeInput &&

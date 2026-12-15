@@ -77,6 +77,16 @@ public class UiConnectorCompatibilityService {
 		"ping"
 	);
 
+	/**
+	 * Protocols that exist on Windows only: without a declared type, they tell a Windows host
+	 */
+	private static final Set<String> WINDOWS_ONLY_PROTOCOLS = Set.of("wmi", "winrm");
+
+	/**
+	 * Protocols whose probe may name another system than Windows, when the type is not declared
+	 */
+	private static final Set<String> SYSTEM_PROBE_PROTOCOLS = Set.of("ssh", "snmp", "snmpv3", "http");
+
 	private static final JsonNode EMPTY_PROTOCOL_JSON = JsonNodeFactory.instance.objectNode();
 
 	private static final UnaryOperator<char[]> NO_DECRYPT = value -> value;
@@ -479,11 +489,12 @@ public class UiConnectorCompatibilityService {
 		Set<Class<? extends Source>> acceptedSources = Set.of();
 		if (!invalidHostType) {
 			hostConfiguration = HostConfiguration.builder().hostType(deviceKind).configurations(configurations).build();
-			// Without a declared type, WMI and WinRM tell a Windows host, as they do to the engine
+			// Without a declared type, WMI and WinRM tell a Windows host, as they do to the engine, unless another
+			// protocol may name another system: the engine then tests the connectors of both
 			if (
 				deviceKind == null &&
-					configuredProtocols.stream()
-						.anyMatch(protocol -> "wmi".equalsIgnoreCase(protocol) || "winrm".equalsIgnoreCase(protocol))
+					configuredProtocols.stream().anyMatch(protocol -> WINDOWS_ONLY_PROTOCOLS.contains(protocol.toLowerCase())) &&
+					configuredProtocols.stream().noneMatch(protocol -> SYSTEM_PROBE_PROTOCOLS.contains(protocol.toLowerCase()))
 			) {
 				hostConfiguration.setDetectedHostTypes(Set.of(DeviceKind.WINDOWS));
 			}

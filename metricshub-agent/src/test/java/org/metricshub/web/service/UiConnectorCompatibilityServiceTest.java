@@ -293,6 +293,16 @@ class UiConnectorCompatibilityServiceTest {
 			linux.getIncompatibilityReasons().stream().anyMatch(reason -> reason.contains("detected from the protocols")),
 			() -> linux.getIncompatibilityReasons().toString()
 		);
+
+		// SSH may name another system: the engine tests the connectors of both
+		final UiConnectorSummaryDto linuxWithSsh = service.listConnectors(
+			null,
+			List.of("wmi", "ssh"),
+			true,
+			wmiStore,
+			windowsExtensionManager
+		).stream().filter(item -> LINUX_CONNECTOR_ID.equals(item.getId())).findFirst().orElseThrow();
+		assertTrue(linuxWithSsh.isCompatible(), () -> linuxWithSsh.getIncompatibilityReasons().toString());
 	}
 
 	@Test

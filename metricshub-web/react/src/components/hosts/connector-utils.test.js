@@ -457,10 +457,23 @@ describe("automatic host.type detection (no host.type)", () => {
 	it("takes the host as Windows when WMI or WinRM is configured", () => {
 		const annotated = annotateConnectorCatalog(
 			[windowsWmiConnector, linuxSshConnector, diskArraySnmpConnector],
+			{ hostType: "", protocols: ["winrm", "ipmi"] },
+		);
+		expect(annotated.filter((item) => item.compatible).map((item) => item.id)).toEqual([
+			"WindowsOS",
+		]);
+	});
+
+	it("keeps every type when another protocol may contradict WMI or WinRM", () => {
+		// SSH or SNMP may name another system: the engine then tests the connectors of both
+		const annotated = annotateConnectorCatalog(
+			[windowsWmiConnector, linuxSshConnector, diskArraySnmpConnector],
 			{ hostType: "", protocols: ["winrm", "ssh", "snmp"] },
 		);
 		expect(annotated.filter((item) => item.compatible).map((item) => item.id)).toEqual([
 			"WindowsOS",
+			"Linux",
+			"SomeDiskArray",
 		]);
 	});
 

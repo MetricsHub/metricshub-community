@@ -150,6 +150,9 @@ export const HOST_TYPE_UI = {
 /** Protocol ids offered only when host.type is windows. */
 export const WINDOWS_ONLY_PROTOCOL_IDS = ["wmi", "winrm"];
 
+/** Protocol ids whose probe may name another system than Windows, when host.type is not declared. */
+export const SYSTEM_PROBE_PROTOCOL_IDS = ["ssh", "snmp", "snmpv3", "http"];
+
 /** Protocol ids requiring the MetricsHub agent itself to run on Windows. */
 export const WINDOWS_AGENT_ONLY_PROTOCOL_IDS = ["wmi"];
 
