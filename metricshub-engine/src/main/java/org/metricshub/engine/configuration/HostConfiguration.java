@@ -117,13 +117,20 @@ public class HostConfiguration {
 
 	/**
 	 * Gives the type of the host when it is known: the declared type, otherwise the detected type when the detection
-	 * found only one.
+	 * found only one. A management card found beside a system (OOB next to one other type) does not change the type of
+	 * the system.
 	 *
 	 * @return The type of the host, <code>null</code> when it is not known
 	 */
 	public DeviceKind getEffectiveHostType() {
 		final Set<DeviceKind> hostTypes = getHostTypes();
-		return hostTypes.size() == 1 ? hostTypes.iterator().next() : null;
+		if (hostTypes.size() == 1) {
+			return hostTypes.iterator().next();
+		}
+		if (hostTypes.size() == 2 && hostTypes.contains(DeviceKind.OOB)) {
+			return hostTypes.stream().filter(hostType -> hostType != DeviceKind.OOB).findFirst().orElse(null);
+		}
+		return null;
 	}
 
 	/**

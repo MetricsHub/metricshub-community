@@ -48,7 +48,15 @@ class HostConfigurationTest {
 	void testGetEffectiveHostTypeIsKnownOnlyForASingleType() {
 		assertEquals(DeviceKind.AIX, hostConfiguration(DeviceKind.AIX, null).getEffectiveHostType());
 		assertEquals(DeviceKind.SOLARIS, hostConfiguration(null, Set.of(DeviceKind.SOLARIS)).getEffectiveHostType());
-		assertNull(hostConfiguration(null, Set.of(DeviceKind.LINUX, DeviceKind.OOB)).getEffectiveHostType());
+		// A management card beside the system does not change its type
+		assertEquals(
+			DeviceKind.LINUX,
+			hostConfiguration(null, Set.of(DeviceKind.LINUX, DeviceKind.OOB)).getEffectiveHostType()
+		);
+		assertNull(hostConfiguration(null, Set.of(DeviceKind.LINUX, DeviceKind.STORAGE)).getEffectiveHostType());
+		assertNull(
+			hostConfiguration(null, Set.of(DeviceKind.LINUX, DeviceKind.NETWORK, DeviceKind.OOB)).getEffectiveHostType()
+		);
 		assertNull(hostConfiguration(null, null).getEffectiveHostType());
 	}
 

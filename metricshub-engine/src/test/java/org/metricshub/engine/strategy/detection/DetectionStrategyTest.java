@@ -759,6 +759,38 @@ class DetectionStrategyTest {
 	}
 
 	@Test
+	void testNarrowHostTypesKeepsTheManagementCardBesideTheSystem() {
+		final HostConfiguration hostConfiguration = remoteHost(null, LINUX_OR_DEVICE);
+		final DetectionStrategy detectionStrategy = detectionStrategy(hostConfiguration, ExtensionManager.empty());
+
+		// A network connector and a management connector that applies only to OOB, on the same agent
+		final List<ConnectorTestResult> results = List.of(
+			connectorTestResult(true, DeviceKind.NETWORK),
+			connectorTestResult(true, DeviceKind.OOB)
+		);
+		detectionStrategy.narrowHostTypes(results);
+		assertEquals(Set.of(DeviceKind.NETWORK, DeviceKind.OOB), hostConfiguration.getDetectedHostTypes());
+		// The management card does not change the type of the system
+		assertEquals(DeviceKind.NETWORK, hostConfiguration.getEffectiveHostType());
+
+		// The next detections keep both
+		detectionStrategy.narrowHostTypes(results);
+		assertEquals(Set.of(DeviceKind.NETWORK, DeviceKind.OOB), hostConfiguration.getDetectedHostTypes());
+	}
+
+	@Test
+	void testNarrowHostTypesToTheManagementCard() {
+		final HostConfiguration hostConfiguration = remoteHost(null, LINUX_OR_DEVICE);
+
+		detectionStrategy(hostConfiguration, ExtensionManager.empty()).narrowHostTypes(
+			List.of(connectorTestResult(true, DeviceKind.OOB), connectorTestResult(false, DeviceKind.NETWORK))
+		);
+
+		assertEquals(Set.of(DeviceKind.OOB), hostConfiguration.getDetectedHostTypes());
+		assertEquals(DeviceKind.OOB, hostConfiguration.getEffectiveHostType());
+	}
+
+	@Test
 	void testNarrowHostTypesKeepsTheCandidatesWhenNoConnectorMatched() {
 		final HostConfiguration hostConfiguration = remoteHost(null, LINUX_OR_DEVICE);
 		final DetectionStrategy detectionStrategy = detectionStrategy(hostConfiguration, ExtensionManager.empty());

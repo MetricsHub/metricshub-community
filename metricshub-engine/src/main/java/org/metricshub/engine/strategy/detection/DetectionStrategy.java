@@ -239,7 +239,8 @@ public class DetectionStrategy extends AbstractStrategy {
 	/**
 	 * When the type of the host is not declared and the host may be several types, keeps the type that every connector
 	 * the automatic detection matched applies to, when there is only one. The next detections test the connectors of
-	 * this type only.
+	 * this type only. A connector that applies only to out-of-band management is a management card beside the system,
+	 * as in {@link HostTypeDetector}: it does not take part in the choice, and OOB stays next to the type chosen.
 	 *
 	 * @param automaticDetectionResults The connectors the automatic detection matched.
 	 */
@@ -256,25 +257,53 @@ public class DetectionStrategy extends AbstractStrategy {
 			return;
 		}
 
+		final Set<DeviceKind> managementCard = Set.of(DeviceKind.OOB);
 		final Set<DeviceKind> agreedHostTypes = new HashSet<>(hostTypes);
-		boolean matched = false;
+		boolean matchedSystem = false;
+		boolean matchedManagementCard = false;
 		for (final ConnectorTestResult connectorTestResult : automaticDetectionResults) {
-			if (connectorTestResult.isSuccess()) {
-				matched = true;
-				agreedHostTypes.retainAll(
-					connectorTestResult.getConnector().getConnectorIdentity().getDetection().getAppliesTo()
-				);
+			if (!connectorTestResult.isSuccess()) {
+				continue;
+			}
+			final Set<DeviceKind> appliesTo = connectorTestResult.getConnector()
+				.getConnectorIdentity()
+				.getDetection()
+				.getAppliesTo();
+			if (managementCard.equals(appliesTo)) {
+				matchedManagementCard = true;
+			} else {
+				matchedSystem = true;
+				agreedHostTypes.retainAll(appliesTo);
 			}
 		}
 
-		if (matched && agreedHostTypes.size() == 1) {
-			hostConfiguration.setDetectedHostTypes(Set.copyOf(agreedHostTypes));
-			log.info(
-				"Hostname {} - The connectors that match the host apply to one type: {}.",
-				hostConfiguration.getHostname(),
-				agreedHostTypes.iterator().next().getDisplayName()
-			);
+		// Only management connectors matched: the host is the management card itself
+		if (!matchedSystem) {
+			if (!matchedManagementCard) {
+				return;
+			}
+			agreedHostTypes.retainAll(managementCard);
 		}
+
+		if (agreedHostTypes.size() != 1) {
+			return;
+		}
+
+		final DeviceKind agreedHostType = agreedHostTypes.iterator().next();
+		if (matchedManagementCard && hostTypes.contains(DeviceKind.OOB)) {
+			agreedHostTypes.add(DeviceKind.OOB);
+		}
+		if (agreedHostTypes.equals(hostTypes)) {
+			return;
+		}
+
+		hostConfiguration.setDetectedHostTypes(Set.copyOf(agreedHostTypes));
+		log.info(
+			"Hostname {} - The connectors that match the host apply to one type: {}{}.",
+			hostConfiguration.getHostname(),
+			agreedHostType.getDisplayName(),
+			agreedHostTypes.size() > 1 ? ", with an out-of-band management card" : ""
+		);
 	}
 
 	/**
