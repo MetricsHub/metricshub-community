@@ -185,14 +185,15 @@ public class OsCommandService {
 	}
 
 	/**
-	 * A call of {@link #runSshCommand(String, String, SshConfiguration, long, List, String, DeviceKind)}.
+	 * A call of an SSH request: {@link #runSshCommand(String, String, SshConfiguration, long, List, String, DeviceKind)}
+	 * or {@link #checkSshConnection(String, SshConfiguration, long)}.
 	 */
 	@FunctionalInterface
 	public interface SshCommandCall {
 		/**
-		 * Runs the SSH command.
+		 * Runs the SSH request.
 		 *
-		 * @return The output of the command.
+		 * @return The output of the command, {@code null} for a connection check.
 		 * @throws ClientException        When the SSH request fails.
 		 * @throws InterruptedException   When the wait for an SSH permit is interrupted.
 		 * @throws ControlledSshException When no SSH permit could be obtained.
@@ -375,29 +376,74 @@ public class OsCommandService {
 		final DeviceKind hostType
 	) throws ClientException, InterruptedException, ControlledSshException {
 		isTrue(timeout > 0, NEGATIVE_TIMEOUT);
+		return runSshRequest(
+			hostname,
+			() -> OsCommandRequestExecutor.runRemoteSshCommand(
+				hostname,
+				sshConfiguration.getUsername(),
+				sshConfiguration.getPassword(),
+				sshConfiguration.getPrivateKey() == null ? null : new File(sshConfiguration.getPrivateKey()),
+				command,
+				timeout,
+				sshConfiguration.getPort(),
+				localFiles,
+				noPasswordCommand,
+				hostType
+			)
+		);
+	}
+
+	/**
+	 * Checks that the SSH server of the host answers: connects to it (version and key exchange) without sending any
+	 * credentials, then disconnects.
+	 *
+	 * @param hostname         The hostname of the remote machine.
+	 * @param sshConfiguration The SSH configuration, for its port.
+	 * @param timeout          The timeout of the connection in seconds.
+	 * @throws ClientException        When the SSH server does not answer, an interrupt of the connection included.
+	 * @throws InterruptedException   When the thread is interrupted before the connection started.
+	 * @throws ControlledSshException When no SSH permit could be obtained.
+	 */
+	public void checkSshConnection(
+		@NonNull final String hostname,
+		@NonNull final SshConfiguration sshConfiguration,
+		final long timeout
+	) throws ClientException, InterruptedException, ControlledSshException {
+		isTrue(timeout > 0, NEGATIVE_TIMEOUT);
+		runSshRequest(hostname, () -> {
+			OsCommandRequestExecutor.checkSshConnection(hostname, sshConfiguration, timeout);
+			return null;
+		});
+	}
+
+	/**
+	 * Sends an SSH request under the SSH permits of the host (see
+	 * {@link #runControlledSshCommand(Supplier, String, int)}).
+	 *
+	 * @param hostname The hostname of the remote machine.
+	 * @param request  The SSH request, which may throw a {@link ClientException}.
+	 * @return The result of the request.
+	 * @throws ClientException        When the request fails, an interrupt of the request that was sent included.
+	 * @throws InterruptedException   When the thread is interrupted before the request started.
+	 * @throws ControlledSshException When no SSH permit could be obtained.
+	 */
+	private String runSshRequest(final String hostname, final SshCommandCall request) throws ClientException,
+		InterruptedException, ControlledSshException {
 		// Started once the permit is obtained: an interrupt that follows cuts short a request that was sent, one that
 		// wins the race sends nothing
 		final StartGate sent = new StartGate();
 		try {
 			return runControlledSshCommand(() -> {
 				if (!sent.start()) {
-					throw new CancellationException("Interrupted before the SSH command was sent");
+					throw new CancellationException("Interrupted before the SSH request was sent");
 				}
 				try {
-					return OsCommandRequestExecutor.runRemoteSshCommand(
-						hostname,
-						sshConfiguration.getUsername(),
-						sshConfiguration.getPassword(),
-						sshConfiguration.getPrivateKey() == null ? null : new File(sshConfiguration.getPrivateKey()),
-						command,
-						timeout,
-						sshConfiguration.getPort(),
-						localFiles,
-						noPasswordCommand,
-						hostType
-					);
+					return request.run();
 				} catch (ClientException e) {
 					throw new ClientRuntimeException(e);
+				} catch (InterruptedException | ControlledSshException e) {
+					// Not thrown by an SSH request: only the wait for a permit throws them
+					throw new IllegalStateException(e);
 				}
 			}, hostname, DEFAULT_LOCK_TIMEOUT);
 		} catch (final ClientRuntimeException e) {
@@ -405,7 +451,7 @@ public class OsCommandService {
 		} catch (final InterruptedException e) {
 			if (!sent.abandon()) {
 				// The request was cut short (a timeout), not the wait for a permit; the interrupt status is kept
-				throw new ClientException(String.format("Hostname %s - SSH command interrupted.", hostname), e);
+				throw new ClientException(String.format("Hostname %s - SSH request interrupted.", hostname), e);
 			}
 			throw e;
 		}
