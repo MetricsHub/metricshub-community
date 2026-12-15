@@ -42,7 +42,6 @@ import org.metricshub.engine.telemetry.ConnectorNamespace;
 import org.metricshub.engine.telemetry.Monitor;
 import org.metricshub.engine.telemetry.RequestOutcome;
 import org.metricshub.engine.telemetry.TelemetryManager;
-import org.metricshub.extension.ipmi.IpmiRequestExecutor.SelCursor;
 import org.metricshub.extension.ipmi.IpmiRequestExecutor.SelRead;
 import org.metricshub.ipmi.client.IpmiClientException;
 import org.metricshub.ipmi.client.IpmiClientResults;
@@ -468,7 +467,7 @@ class IpmiExtensionTest {
 		final SelEntry entry6 = IpmiResultConverterTest.psuFailure(6);
 
 		// First poll: the end of the log is located, nothing is read nor returned
-		final SelCursor end = new SelCursor(null, 5, new byte[] { 0x05, 0x00, 0x02 });
+		final Optional<SelEntry> end = Optional.of(entry5);
 		doReturn(end).when(ipmiRequestExecutorMock).executeIpmiSelEnd(HOST_NAME, configuration);
 		assertEquals(SourceResult.empty(), ipmiExtension.processSource(source, CONNECTOR_ID, telemetryManager));
 		assertSame(end, namespace.getSourceCursor("sel"));
@@ -476,24 +475,24 @@ class IpmiExtensionTest {
 
 		// Next poll: the read stops at maxEventsPerPoll (one entry after record 5), the cursor stops at it
 		doReturn(new SelRead(IpmiClientResults.selEntryList(List.of(entry6), null), null)).when(ipmiRequestExecutorMock)
-			.executeIpmiSel(HOST_NAME, configuration, end, true, 1);
+			.executeIpmiSel(HOST_NAME, configuration, entry5, true, 1);
 		final SourceResult table = ipmiExtension.processSource(source, CONNECTOR_ID, telemetryManager);
 		assertEquals(1, table.getTable().size());
 		assertEquals("6", table.getTable().get(0).get(0));
 		assertEquals("", table.getTable().get(0).get(4));
-		assertEquals(SelCursor.of(entry6), namespace.getSourceCursor("sel"));
+		assertEquals(Optional.of(entry6), namespace.getSourceCursor("sel"));
 
 		// Nothing new: the cursor stays
 		doReturn(new SelRead(IpmiClientResults.selEntryList(List.of(), null), null)).when(ipmiRequestExecutorMock)
-			.executeIpmiSel(HOST_NAME, configuration, SelCursor.of(entry6), true, 1);
+			.executeIpmiSel(HOST_NAME, configuration, entry6, true, 1);
 		assertTrue(ipmiExtension.processSource(source, CONNECTOR_ID, telemetryManager).getTable().isEmpty());
-		assertEquals(SelCursor.of(entry6), namespace.getSourceCursor("sel"));
+		assertEquals(Optional.of(entry6), namespace.getSourceCursor("sel"));
 
 		// The log was cleared and refilled: its entries come back from the first one
 		doReturn(new SelRead(IpmiClientResults.selEntryList(List.of(entry5), null), null)).when(ipmiRequestExecutorMock)
-			.executeIpmiSel(HOST_NAME, configuration, SelCursor.of(entry6), true, 1);
+			.executeIpmiSel(HOST_NAME, configuration, entry6, true, 1);
 		assertEquals("5", ipmiExtension.processSource(source, CONNECTOR_ID, telemetryManager).getTable().get(0).get(0));
-		assertEquals(SelCursor.of(entry5), namespace.getSourceCursor("sel"));
+		assertEquals(Optional.of(entry5), namespace.getSourceCursor("sel"));
 	}
 
 	@Test
@@ -505,16 +504,16 @@ class IpmiExtensionTest {
 		final SelEntry entry5 = IpmiResultConverterTest.psuFailure(5);
 
 		// An empty log on the first poll still marks the poll as done
-		final SelCursor empty = new SelCursor(null, 0, null);
+		final Optional<SelEntry> empty = Optional.empty();
 		doReturn(empty).when(ipmiRequestExecutorMock).executeIpmiSelEnd(HOST_NAME, configuration);
 		assertTrue(ipmiExtension.processSource(source, CONNECTOR_ID, telemetryManager).getTable().isEmpty());
 		assertSame(empty, namespace.getSourceCursor("sel"));
 
 		// So that the first entry logged is returned by the next poll, which reads the whole log
 		doReturn(new SelRead(IpmiClientResults.selEntryList(List.of(entry5), null), null)).when(ipmiRequestExecutorMock)
-			.executeIpmiSel(HOST_NAME, configuration, empty, true, 50);
+			.executeIpmiSel(HOST_NAME, configuration, null, true, 50);
 		assertEquals("5", ipmiExtension.processSource(source, CONNECTOR_ID, telemetryManager).getTable().get(0).get(0));
-		assertEquals(SelCursor.of(entry5), namespace.getSourceCursor("sel"));
+		assertEquals(Optional.of(entry5), namespace.getSourceCursor("sel"));
 	}
 
 	@Test
