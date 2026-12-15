@@ -30,13 +30,18 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import java.io.IOException;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
 import org.metricshub.agent.config.ResourceConfig;
 import org.metricshub.agent.helper.ConfigHelper;
 import org.metricshub.engine.common.helpers.JsonHelper;
 import org.metricshub.engine.connector.deserializer.PostDeserializeHelper;
 import org.metricshub.engine.connector.model.Connector;
+import org.metricshub.engine.connector.model.ContentTypeFinding;
 import org.metricshub.engine.connector.model.monitor.MonitorJob;
 import org.metricshub.engine.connector.parser.ConnectorParser;
 import org.metricshub.engine.connector.parser.ConnectorStoreComposer;
@@ -84,19 +89,74 @@ public class MonitorJobsDeserializer extends JsonDeserializer<Map<String, Monito
 			connectorUpdateChain.update(connector);
 		}
 
-		// Monitors that break the strict content types (#1560) do not load, as for a connector
-		ContentTypeCheck.validate(connector, "(monitors of a resource)");
-		ConnectorStoreComposer.emptyDefaultRightLines(connector, "(monitors of a resource)").forEach(log::warn);
-
 		// Here we are going to get the parsing context to get the parent object (ResourceConfig)
 		// Once the parent is retrieved, the connector is set in this parent instance.
 		// This connector will be used later by the engine to run the monitor jobs
 		final JsonStreamContext parsingContext = parser.getParsingContext();
 		final Object parent = parsingContext.getCurrentValue();
+		final String connectorId = "(monitors of resource " + resourceName(parsingContext) + ")";
+
+		skipWhatBreaksTheContentTypes(connector, connectorId);
+		ConnectorStoreComposer.emptyDefaultRightLines(connector, connectorId).forEach(log::warn);
 
 		((ResourceConfig) parent).setConnector(connector);
 
 		return connector.getMonitors();
+	}
+
+	/**
+	 * Removes the monitors that break the strict content types (#1560), as a connector that breaks them does not load:
+	 * each finding is logged at ERROR, and the other monitors of the resource load. When what remains still breaks
+	 * them (a finding of no monitor, a monitor that reads a source of a removed one), no monitor of the resource loads.
+	 *
+	 * @param connector   The monitors of the resource, as a connector, after the update chain
+	 * @param connectorId The identifier of the monitors in the findings and the logs
+	 */
+	private static void skipWhatBreaksTheContentTypes(final Connector connector, final String connectorId) {
+		final List<ContentTypeFinding> findings = ContentTypeCheck.check(connector, connectorId);
+		if (findings.isEmpty()) {
+			return;
+		}
+		ContentTypeCheck.log(findings);
+
+		final Map<String, MonitorJob> monitors = connector.getMonitors();
+		final Set<String> skipped = monitors.keySet()
+			.stream()
+			.filter(name -> findings.stream().anyMatch(finding -> isOfMonitor(finding, name)))
+			.collect(Collectors.toCollection(TreeSet::new));
+		monitors.keySet().removeAll(skipped);
+
+		final List<ContentTypeFinding> remaining = ContentTypeCheck.check(connector, connectorId);
+		if (!remaining.isEmpty()) {
+			ContentTypeCheck.log(remaining);
+			skipped.addAll(monitors.keySet());
+			monitors.clear();
+		}
+
+		log.error("Connector {} - Skipped the monitors {}, which break the strict content types.", connectorId, skipped);
+	}
+
+	/**
+	 * Whether the finding is in the given monitor: its location or its source is in the job of the monitor.
+	 *
+	 * @param finding The finding
+	 * @param name    The name of the monitor
+	 * @return <code>true</code> when the finding is in the monitor
+	 */
+	private static boolean isOfMonitor(final ContentTypeFinding finding, final String name) {
+		final String prefix = "monitors." + name + ".";
+		return finding.location().startsWith(prefix) || finding.sourceKey().startsWith("${source::" + prefix);
+	}
+
+	/**
+	 * The name of the resource whose monitors are read: its key in the <code>resources</code> it is in.
+	 *
+	 * @param parsingContext The parsing context of the resource
+	 * @return the name of the resource, or <code>null</code> when it is not known
+	 */
+	private static String resourceName(final JsonStreamContext parsingContext) {
+		final JsonStreamContext resources = parsingContext.getParent();
+		return resources != null ? resources.getCurrentName() : null;
 	}
 
 	/**
