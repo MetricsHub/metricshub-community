@@ -304,7 +304,7 @@ public class WbemRequestExecutor {
 	/**
 	 * Assess whether the exception (or any of its causes) says that the CIM server refused the credentials:
 	 * wbem-java reports an HTTP 401 or 407 as a {@code CIM_ERR_ACCESS_DENIED} whose message starts with
-	 * {@code HTTP} (for example {@code HTTP401 - Unauthorized}). A {@code CIM_ERR_ACCESS_DENIED} in a CIM-XML
+	 * {@code "HTTP "} and the status (for example {@code HTTP 401 - Unauthorized}). A {@code CIM_ERR_ACCESS_DENIED} in a CIM-XML
 	 * answer is an authorization failure on the queried namespace or class: the credentials were accepted.
 	 *
 	 * @param t Exception to verify
@@ -317,7 +317,7 @@ public class WbemRequestExecutor {
 
 		if (t instanceof WBEMException wbemException) {
 			final String message = wbemException.getMessage();
-			final boolean httpError = message != null && message.startsWith("HTTP");
+			final boolean httpError = message != null && message.startsWith("HTTP ");
 			return httpError && wbemException.getID() == WBEMException.CIM_ERR_ACCESS_DENIED;
 		}
 

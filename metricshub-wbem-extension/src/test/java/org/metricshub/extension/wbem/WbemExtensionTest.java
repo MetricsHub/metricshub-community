@@ -203,7 +203,7 @@ class WbemExtensionTest {
 		try (MockedStatic<WbemExecutor> wbemExecutorMock = mockStatic(WbemExecutor.class)) {
 			// How wbem-java reports an HTTP 401
 			whenExecuteWql(wbemExecutorMock).thenThrow(
-				new WBEMException(WBEMException.CIM_ERR_ACCESS_DENIED, "HTTP401 - Unauthorized")
+				new WBEMException(WBEMException.CIM_ERR_ACCESS_DENIED, "HTTP 401 - Unauthorized")
 			);
 
 			assertFalse(wbemExtension.checkProtocol(telemetryManager).get());
