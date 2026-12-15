@@ -26,9 +26,11 @@ import java.io.InterruptedIOException;
 import java.net.Authenticator;
 import java.net.HttpURLConnection;
 import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.net.MalformedURLException;
 import java.net.NetworkInterface;
 import java.net.ProtocolException;
+import java.net.Socket;
 import java.net.SocketException;
 import java.net.URI;
 import java.net.URISyntaxException;
@@ -409,6 +411,25 @@ public class NetworkHelper {
 		} catch (GeneralSecurityException e) {
 			// The JDK always provides TLS
 			throw new IllegalStateException("Cannot create a TLS context", e);
+		}
+	}
+
+	/**
+	 * Opens a TCP connection to the given port and closes it at once, without sending any data.
+	 *
+	 * @param hostname      The host to connect to.
+	 * @param port          The TCP port.
+	 * @param timeoutMillis The connection timeout, in milliseconds.
+	 * @return {@code true} when the connection is accepted, {@code false} when it is refused, times out or the host
+	 *         cannot be resolved.
+	 */
+	public static boolean connectTcp(@NonNull final String hostname, final int port, final int timeoutMillis) {
+		try (Socket socket = new Socket()) {
+			socket.connect(new InetSocketAddress(hostname, port), timeoutMillis);
+			return true;
+		} catch (IOException e) {
+			log.debug("Hostname {} - TCP connection to port {} failed: {}", hostname, port, e.getMessage());
+			return false;
 		}
 	}
 }

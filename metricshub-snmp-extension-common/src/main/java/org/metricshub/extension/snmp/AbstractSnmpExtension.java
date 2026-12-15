@@ -34,6 +34,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.ExecutionException;
 import java.util.function.Function;
 import java.util.stream.Stream;
 import lombok.extern.slf4j.Slf4j;
@@ -48,6 +49,8 @@ import org.metricshub.engine.connector.model.monitor.task.source.Source;
 import org.metricshub.engine.extension.IProtocolExtension;
 import org.metricshub.engine.strategy.detection.CriterionTestResult;
 import org.metricshub.engine.strategy.source.SourceResult;
+import org.metricshub.engine.telemetry.RequestOutcome;
+import org.metricshub.engine.telemetry.RequestStats;
 import org.metricshub.engine.telemetry.TelemetryManager;
 import org.metricshub.engine.tool.ToolDefinition;
 import org.metricshub.engine.tool.ToolResult;
@@ -57,6 +60,7 @@ import org.metricshub.extension.snmp.detection.SnmpGetCriterionProcessor;
 import org.metricshub.extension.snmp.detection.SnmpGetNextCriterionProcessor;
 import org.metricshub.extension.snmp.source.SnmpGetSourceProcessor;
 import org.metricshub.extension.snmp.source.SnmpTableSourceProcessor;
+import uk.co.westhawk.snmp.stack.AgentException;
 
 /**
  * An abstract base class for SNMP protocol extensions.
@@ -163,48 +167,124 @@ public abstract class AbstractSnmpExtension implements IProtocolExtension {
 		}
 	}
 
+	/**
+	 * Sends the credential-free SNMPv3 discovery message: an answer means the agent answers. When it gets no answer
+	 * (Windows SNMP Service, SNMPv3 filtered), the configured GETNEXT decides.
+	 */
 	@Override
-	public Optional<Boolean> checkProtocol(TelemetryManager telemetryManager) {
-		// Retrieve the SNMP configuration class type
-		final Class<? extends ISnmpConfiguration> configurationClass = getConfigurationClass();
-
-		// Retrieve the hostname from the Snmp Configuration, otherwise from the telemetryManager
-		final String hostname = telemetryManager.getHostname(List.of(configurationClass));
-
-		// Create and set the SNMP result to null
-		String result = null;
-
-		// Retrieve SNMP Configuration from the telemetry manager host configuration
-		final ISnmpConfiguration configuration = (ISnmpConfiguration) telemetryManager.getHostConfiguration()
-			.getConfigurations()
-			.get(configurationClass);
-
-		// Stop the SNMP health check if there is not an SNMP configuration
+	public Optional<Boolean> checkConnectivity(final TelemetryManager telemetryManager) {
+		final ISnmpConfiguration configuration = getConfiguration(telemetryManager);
 		if (configuration == null) {
 			return Optional.empty();
 		}
 
-		log.info("Hostname {} - Performing {} protocol health check.", hostname, getIdentifier());
-		log.info("Hostname {} - Checking SNMP protocol status. Sending Get Next request on {}.", hostname, SNMP_OID);
+		final String hostname = telemetryManager.getHostname(List.of(getConfigurationClass()));
+		final RequestStats requestStats = telemetryManager.getRequestStats();
 
-		// Execute SNMP test command
+		log.info(
+			"Hostname {} - Checking {} connectivity. Sending an SNMPv3 discovery message without credentials.",
+			hostname,
+			getIdentifier()
+		);
+		if (
+			SnmpDiscoveryProbe.answers(
+				hostname,
+				configuration.getPort(),
+				outcome -> getRequestExecutor().recordRequest(requestStats, outcome)
+			)
+		) {
+			return Optional.of(true);
+		}
+
+		log.info(
+			"Hostname {} - Checking {} connectivity. No answer to the discovery message, sending Get Next request on {}.",
+			hostname,
+			getIdentifier(),
+			SNMP_OID
+		);
+		final Throwable error = sendGetNext(configuration, hostname, telemetryManager);
+		return Optional.of(error == null || AbstractSnmpRequestExecutor.isAgentAnswer(error));
+	}
+
+	/**
+	 * Sends the configured GETNEXT (community or SNMPv3 user): an answer, without a value or with an error status
+	 * included, means the credentials are accepted; a timeout or a usmStats Report naming an unknown user, a wrong
+	 * digest or a decryption error means they are refused. Any other error gives no verdict.
+	 */
+	@Override
+	public Optional<Boolean> checkProtocol(final TelemetryManager telemetryManager) {
+		final ISnmpConfiguration configuration = getConfiguration(telemetryManager);
+		if (configuration == null) {
+			return Optional.empty();
+		}
+
+		final String hostname = telemetryManager.getHostname(List.of(getConfigurationClass()));
+
+		log.info(
+			"Hostname {} - Checking {} authentication. Sending Get Next request on {}.",
+			hostname,
+			getIdentifier(),
+			SNMP_OID
+		);
+		final Throwable error = sendGetNext(configuration, hostname, telemetryManager);
+		if (error == null) {
+			return Optional.of(true);
+		}
+		if (
+			AbstractSnmpRequestExecutor.isCredentialRefusal(error) ||
+				AbstractSnmpRequestExecutor.classify(error) == RequestOutcome.TIMEOUT
+		) {
+			return Optional.of(false);
+		}
+		// An error status (genErr, noAccess...) answers the configured community or user
+		return error instanceof AgentException ? Optional.of(true) : Optional.empty();
+	}
+
+	/**
+	 * Returns the SNMP configuration of the host.
+	 *
+	 * @param telemetryManager The telemetry manager of the host.
+	 * @return The SNMP configuration, or {@code null} when the host has none.
+	 */
+	private ISnmpConfiguration getConfiguration(final TelemetryManager telemetryManager) {
+		return (ISnmpConfiguration) telemetryManager.getHostConfiguration()
+			.getConfigurations()
+			.get(getConfigurationClass());
+	}
+
+	/**
+	 * Sends the GETNEXT of the protocol check with the configured community or SNMPv3 user.
+	 *
+	 * @param configuration    The SNMP configuration.
+	 * @param hostname         The host of the SNMP agent.
+	 * @param telemetryManager The telemetry manager of the host, for the request counters.
+	 * @return {@code null} when the agent answered with a value or without one (noSuchName, endOfMibView), the
+	 *         exception that ended the request otherwise (the cause of an {@link ExecutionException}).
+	 */
+	private Throwable sendGetNext(
+		final ISnmpConfiguration configuration,
+		final String hostname,
+		final TelemetryManager telemetryManager
+	) {
 		try {
-			result = getRequestExecutor().executeSNMPGetNext(
+			getRequestExecutor().executeSNMPGetNext(
 				SNMP_OID,
 				configuration,
 				hostname,
 				true,
 				telemetryManager.getRequestStats()
 			);
+			return null;
+		} catch (ExecutionException e) {
+			log.debug("Hostname {} - SNMP exception when performing a SNMP Get Next query on {}: ", hostname, SNMP_OID, e);
+			return e.getCause() != null ? e.getCause() : e;
+		} catch (InterruptedException e) {
+			Thread.currentThread().interrupt();
+			return e;
 		} catch (Exception e) {
-			log.debug(
-				"Hostname {} - Checking SNMP protocol status. SNMP exception when performing a SNMP Get Next query on {}: ",
-				hostname,
-				SNMP_OID,
-				e
-			);
+			log.debug("Hostname {} - SNMP exception when performing a SNMP Get Next query on {}: ", hostname, SNMP_OID, e);
+			return e;
 		}
-		return Optional.of(result != null);
 	}
 
 	@Override

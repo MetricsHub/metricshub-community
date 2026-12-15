@@ -447,4 +447,25 @@ class NetworkHelperTest {
 			server.stop(0);
 		}
 	}
+
+	@Test
+	void testConnectTcpAccepted() throws IOException {
+		try (ServerSocket server = new ServerSocket(0)) {
+			assertTrue(NetworkHelper.connectTcp("127.0.0.1", server.getLocalPort(), 2000));
+		}
+	}
+
+	@Test
+	void testConnectTcpRefused() throws IOException {
+		final int port;
+		try (ServerSocket server = new ServerSocket(0)) {
+			port = server.getLocalPort();
+		}
+		assertFalse(NetworkHelper.connectTcp("127.0.0.1", port, 2000));
+	}
+
+	@Test
+	void testConnectTcpUnknownHost() {
+		assertFalse(NetworkHelper.connectTcp("unknown-host-" + UUID.randomUUID() + ".invalid", 135, 2000));
+	}
 }

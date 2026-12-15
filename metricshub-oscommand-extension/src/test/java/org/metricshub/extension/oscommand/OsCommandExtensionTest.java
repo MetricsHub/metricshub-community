@@ -16,6 +16,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
 import com.fasterxml.jackson.databind.node.BooleanNode;
@@ -408,8 +409,41 @@ class OsCommandExtensionTest {
 		// Start the SSH Health Check strategy
 		result = osCommandExtension.checkProtocol(telemetryManager);
 
-		// Assert the result
-		assertFalse(result.get());
+		// No result is not a refusal of the credentials: no verdict
+		assertEquals(Optional.empty(), result);
+	}
+
+	@Test
+	void testCheckSshConnectivity() throws Exception {
+		final OsCommandService osCommandService = mock(OsCommandService.class);
+		final OsCommandExtension osCommandExtension = new OsCommandExtension(osCommandService);
+
+		// No SSH configuration: local commands keep their single series
+		assertEquals(Optional.empty(), osCommandExtension.checkConnectivity(createTelemetryManagerWithoutConfig()));
+
+		final TelemetryManager telemetryManager = createTelemetryManagerWithSshConfig();
+		telemetryManager.getHostProperties().setOsCommandExecutesRemotely(true);
+
+		// The SSH status does not have to be checked
+		telemetryManager.getHostProperties().setMustCheckSshStatus(false);
+		assertEquals(Optional.empty(), osCommandExtension.checkConnectivity(telemetryManager));
+
+		// Commands run locally only
+		telemetryManager.getHostProperties().setMustCheckSshStatus(true);
+		telemetryManager.getHostProperties().setOsCommandExecutesRemotely(false);
+		telemetryManager.getHostProperties().setOsCommandExecutesLocally(true);
+		assertEquals(Optional.empty(), osCommandExtension.checkConnectivity(telemetryManager));
+
+		verify(osCommandService, never()).checkSshConnection(anyString(), any(SshConfiguration.class), anyLong());
+
+		// Commands run remotely: the probe connects with the configured timeout
+		telemetryManager.getHostProperties().setOsCommandExecutesRemotely(true);
+		assertEquals(Optional.of(true), osCommandExtension.checkConnectivity(telemetryManager));
+		verify(osCommandService).checkSshConnection(eq(HOSTNAME), any(SshConfiguration.class), eq(60L));
+
+		doThrow(new ClientException("Connection refused")).when(osCommandService)
+			.checkSshConnection(anyString(), any(SshConfiguration.class), anyLong());
+		assertEquals(Optional.of(false), osCommandExtension.checkConnectivity(telemetryManager));
 	}
 
 	@Test
@@ -436,7 +470,7 @@ class OsCommandExtensionTest {
 		// Assert the result
 		assertTrue(result.get());
 
-		// Local commands not working
+		// Local commands not working: only the remote authentication is reported
 		doReturn(SUCCESS_RESPONSE).when(osCommandService)
 			.runSshCommand(anyString(), anyString(), any(SshConfiguration.class), anyLong(), any(), any(), any());
 		doReturn(null).when(osCommandService).runLocalCommand(anyString(), anyLong(), any());
@@ -445,10 +479,10 @@ class OsCommandExtensionTest {
 		result = osCommandExtension.checkProtocol(telemetryManager);
 
 		// Assert the result
-		assertFalse(result.get());
+		assertTrue(result.get());
 
-		// remote command not working
-		doReturn((String) null).when(osCommandService)
+		// The credentials are refused
+		doThrow(new SshAuthenticationException("refused")).when(osCommandService)
 			.runSshCommand(anyString(), anyString(), any(SshConfiguration.class), anyLong(), any(), any(), any());
 		doReturn(SUCCESS_RESPONSE).when(osCommandService).runLocalCommand(anyString(), anyLong(), any());
 
@@ -458,7 +492,7 @@ class OsCommandExtensionTest {
 		// Assert the result
 		assertFalse(result.get());
 
-		// Both local and remote commands not working, but not throwing exceptions
+		// Both local and remote commands not working, but not throwing exceptions: no verdict
 		doReturn((String) null).when(osCommandService)
 			.runSshCommand(anyString(), anyString(), any(SshConfiguration.class), anyLong(), any(), any(), any());
 		doReturn(null).when(osCommandService).runLocalCommand(anyString(), anyLong(), any());
@@ -466,7 +500,7 @@ class OsCommandExtensionTest {
 		result = osCommandExtension.checkProtocol(telemetryManager);
 
 		// Assert the result
-		assertFalse(result.get());
+		assertEquals(Optional.empty(), result);
 	}
 
 	@Test

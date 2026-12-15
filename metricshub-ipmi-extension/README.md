@@ -12,6 +12,15 @@ System power state is up
 
 or `System power state is down`.
 
+## Protocol checks (`metricshub.host.up`)
+
+| Check            | Request                                                                                                     | Verdict                                                                                                                                                                                              |
+| ---------------- | ----------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `connectivity`   | Get Channel Authentication Capabilities, then Get Channel Cipher Suites: sessionless, without credentials | `1` when the BMC answers, an error included (an IPMI 1.5-only BMC answers too); `0` on a timeout or a connection error; no value on any other error                                                   |
+| `authentication` | Get Chassis Status in a session, sent only when the connectivity is `1`                                    | `1` when the request succeeds; `0` when the BMC refuses the login (wrong user, password, BMC key or role); no value on any other error, a BMC without a free session included, and for an IPMI 1.5-only BMC |
+
+With `skipAuth: true`, the sessions are opened without these two sessionless requests, so the BMC is not probed: Get Chassis Status in a session gives the `connectivity`, `0` on any error, and there is no `authentication` value.
+
 ## Text output format
 
 The IPMI source receives four groups of lines, in this order:

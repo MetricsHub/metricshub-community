@@ -32,9 +32,12 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 import org.metricshub.engine.common.exception.ClientException;
@@ -56,6 +59,7 @@ import org.metricshub.winrm.WinRMHttpProtocolEnum;
 import org.metricshub.winrm.WqlRequest;
 import org.metricshub.winrm.WqlResult;
 import org.metricshub.winrm.WqlRow;
+import org.metricshub.winrm.exceptions.WinRMAuthenticationException;
 import org.metricshub.winrm.exceptions.WinRMClientException;
 import org.metricshub.winrm.exceptions.WinRMFaultException;
 import org.metricshub.winrm.exceptions.WinRMTimeoutException;
@@ -90,6 +94,28 @@ public class WinRmRequestExecutor implements IWinRequestExecutor {
 	 * 0x80338029): the fault winrm-java reports when a WQL enumeration exceeds its OperationTimeout.
 	 */
 	static final String FAULT_OPERATION_TIMEOUT = "2150858793";
+
+	/**
+	 * The class of the JDK's Kerberos errors, internal to the {@code java.security.jgss} module.
+	 */
+	private static final String KRB_EXCEPTION = "sun.security.krb5.KrbException";
+
+	/**
+	 * The return code at the end of the error text of a {@code KrbException} message, as in "Pre-authentication
+	 * information was invalid (24)", followed by " - " and a detail, or by nothing.
+	 */
+	private static final Pattern KRB_RETURN_CODE = Pattern.compile(" \\((\\d+)\\)(?: - |$)");
+
+	/**
+	 * The Kerberos return codes of a refused login: KDC_ERR_CLIENT_REVOKED (18, a locked or disabled account),
+	 * KDC_ERR_KEY_EXPIRED (23, an expired password) and KDC_ERR_PREAUTH_FAILED (24, a wrong password).
+	 */
+	private static final Set<String> KRB_REFUSED_CODES = Set.of("18", "23", "24");
+
+	/**
+	 * Maximum number of causes visited when classifying a failure, a guard against cause chains that loop.
+	 */
+	private static final int MAX_CAUSE_DEPTH = 32;
 
 	/**
 	 * Idle clients per host and configuration, most recently used first. A client is a serial
@@ -422,6 +448,45 @@ public class WinRmRequestExecutor implements IWinRequestExecutor {
 
 		// Now check recursively the cause
 		return isAcceptableException(t.getCause());
+	}
+
+	@Override
+	public boolean isAuthenticationRefused(final Throwable t) {
+		return isCredentialRefusal(t);
+	}
+
+	/**
+	 * Whether an exception (or any of its causes) is a refusal of the credentials: the host answered HTTP 401 to every
+	 * configured scheme ({@link WinRMAuthenticationException}), or the KDC refused the Kerberos login (one of the
+	 * {@link #KRB_REFUSED_CODES}).
+	 *
+	 * @param t Throwable to verify
+	 * @return {@code true} for a refusal
+	 */
+	static boolean isCredentialRefusal(final Throwable t) {
+		Throwable cause = t;
+		for (int depth = 0; cause != null && depth < MAX_CAUSE_DEPTH; depth++) {
+			if (cause instanceof WinRMAuthenticationException || isKerberosRefusal(cause)) {
+				return true;
+			}
+			cause = cause.getCause();
+		}
+		return false;
+	}
+
+	/**
+	 * Whether a throwable is the JDK's {@code KrbException} of a refused login, which Krb5LoginModule wraps in a
+	 * {@code LoginException}. The class is internal to the JDK: its return code is read from its message.
+	 *
+	 * @param t Throwable to verify
+	 * @return {@code true} for one of the {@link #KRB_REFUSED_CODES}
+	 */
+	private static boolean isKerberosRefusal(final Throwable t) {
+		if (!KRB_EXCEPTION.equals(t.getClass().getName())) {
+			return false;
+		}
+		final Matcher matcher = KRB_RETURN_CODE.matcher(String.valueOf(t.getMessage()));
+		return matcher.find() && KRB_REFUSED_CODES.contains(matcher.group(1));
 	}
 
 	@Override
