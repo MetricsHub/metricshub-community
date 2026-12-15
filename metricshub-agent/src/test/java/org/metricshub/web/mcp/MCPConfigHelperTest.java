@@ -127,4 +127,18 @@ class MCPConfigHelperTest {
 
 		assertNull(result);
 	}
+
+	@Test
+	void testNewFromKeepsTheClockOffset() {
+		final TelemetryManager telemetryManager = TelemetryManager.builder()
+			.hostConfiguration(HostConfiguration.builder().hostname("host").build())
+			.build();
+		telemetryManager.getHostProperties().setClockOffset(-120L);
+		telemetryManager.getHostProperties().setClockOffsetMeasuredAt(1000L);
+
+		final TelemetryManager copy = MCPConfigHelper.newFrom(telemetryManager, "Connector");
+
+		assertEquals(-120L, copy.getHostProperties().getClockOffset());
+		assertEquals(1000L, copy.getHostProperties().getClockOffsetMeasuredAt());
+	}
 }

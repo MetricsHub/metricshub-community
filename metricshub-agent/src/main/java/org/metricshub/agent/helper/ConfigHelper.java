@@ -620,6 +620,11 @@ public class ConfigHelper {
 			resourceConfig.setJobTimeout(agentConfig.getJobTimeout());
 		}
 
+		// Set the period of the clock offset measurement
+		if (resourceConfig.getClockOffsetPeriod() == null) {
+			resourceConfig.setClockOffsetPeriod(agentConfig.getClockOffsetPeriod());
+		}
+
 		// Set the state set compression
 		if (resourceConfig.getStateSetCompression() == null) {
 			resourceConfig.setStateSetCompression(agentConfig.getStateSetCompression());
@@ -720,6 +725,11 @@ public class ConfigHelper {
 			resourceConfig.setJobTimeout(resourceGroupConfig.getJobTimeout());
 		}
 
+		// Set the period of the clock offset measurement
+		if (resourceConfig.getClockOffsetPeriod() == null) {
+			resourceConfig.setClockOffsetPeriod(resourceGroupConfig.getClockOffsetPeriod());
+		}
+
 		// Set the state set compression
 		if (resourceConfig.getStateSetCompression() == null) {
 			resourceConfig.setStateSetCompression(resourceGroupConfig.getStateSetCompression());
@@ -816,6 +826,11 @@ public class ConfigHelper {
 		// Set the job timeout value
 		if (resourceGroupConfig.getJobTimeout() == null) {
 			resourceGroupConfig.setJobTimeout(agentConfig.getJobTimeout());
+		}
+
+		// Set the period of the clock offset measurement
+		if (resourceGroupConfig.getClockOffsetPeriod() == null) {
+			resourceGroupConfig.setClockOffsetPeriod(agentConfig.getClockOffsetPeriod());
 		}
 
 		// Set the state set compression
@@ -1219,6 +1234,7 @@ public class ConfigHelper {
 
 		return HostConfiguration.builder()
 			.strategyTimeout(resourceConfig.getJobTimeout())
+			.clockOffsetPeriod(resourceConfig.getClockOffsetPeriod())
 			.configurations(protocolConfigurations)
 			.connectors(connectorsConfiguration)
 			.hostname(hostname)

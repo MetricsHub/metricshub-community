@@ -29,7 +29,6 @@ import org.metricshub.engine.common.exception.NoCredentialProvidedException;
 import org.metricshub.engine.connector.model.identity.criterion.CommandLineCriterion;
 import org.metricshub.engine.strategy.detection.CriterionTestResult;
 import org.metricshub.engine.strategy.utils.OsCommandResult;
-import org.metricshub.engine.strategy.utils.PslUtils;
 import org.metricshub.engine.telemetry.TelemetryManager;
 
 /**
@@ -88,7 +87,7 @@ public class CommandLineCriterionProcessor {
 				.build();
 
 			final Matcher matcher = Pattern.compile(
-				PslUtils.psl2JavaRegex(commandLineCriterion.getExpectedResult()),
+				commandLineCriterion.getExpectedResult(),
 				Pattern.CASE_INSENSITIVE | Pattern.MULTILINE
 			).matcher(osCommandResult.getResult());
 

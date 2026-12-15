@@ -78,6 +78,7 @@ class WmiConfigurationTest {
 		assertNull(wmiConfiguration.getProperty(null));
 		assertNull(wmiConfiguration.getProperty(""));
 		assertNull(wmiConfiguration.getProperty("badProperty"));
+		assertNull(WmiConfiguration.builder().build().getProperty("password"));
 
 		assertEquals("myPassword", wmiConfiguration.getProperty("password"));
 		assertEquals("myNamespace", wmiConfiguration.getProperty("namespace"));

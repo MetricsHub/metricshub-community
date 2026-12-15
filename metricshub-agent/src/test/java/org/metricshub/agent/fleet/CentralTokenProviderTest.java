@@ -3,6 +3,7 @@ package org.metricshub.agent.fleet;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -98,11 +99,8 @@ class CentralTokenProviderTest {
 	@TempDir
 	Path directory;
 
-	private AgentStatus agentStatus;
-
 	@BeforeEach
 	void startServer() throws IOException {
-		agentStatus = new AgentStatus(() -> new AgentCredentialStore(directory), Duration.ofMillis(10));
 		server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
 		server.setExecutor(Executors.newCachedThreadPool());
 		issuer = "http://127.0.0.1:" + server.getAddress().getPort();
@@ -142,7 +140,6 @@ class CentralTokenProviderTest {
 
 	@AfterEach
 	void stopServer() {
-		AgentStatusTest.lastWrites(List.of(agentStatus));
 		server.stop(0);
 	}
 
@@ -192,8 +189,7 @@ class CentralTokenProviderTest {
 			CentralTokenProvider.httpClient(null),
 			clock,
 			noJitter,
-			CentralTokenProvider.DEFAULT_MARGIN,
-			agentStatus
+			CentralTokenProvider.DEFAULT_MARGIN
 		);
 	}
 
@@ -394,8 +390,7 @@ class CentralTokenProviderTest {
 				CentralTokenProvider.httpClient(null),
 				clock,
 				new Random(),
-				CentralTokenProvider.DEFAULT_MARGIN,
-				agentStatus
+				CentralTokenProvider.DEFAULT_MARGIN
 			)
 		);
 	}
@@ -478,22 +473,14 @@ class CentralTokenProviderTest {
 	}
 
 	@Test
-	void aSuspendedWorkspaceShouldBeInTheStatusFileUntilATokenComes() throws Exception {
-		agentStatus.activate(issuer, "1.0.00", false);
-		agentStatus.enrolled(AGENT_UID);
+	void aSuspendedWorkspaceShouldBeRetriedUntilATokenComes() throws Exception {
 		script.add(new Answer(400, "{\"error\":\"unauthorized_client\"}", null));
 		final CentralTokenProvider provider = provider();
-		agentStatus.tokenProvider(provider);
 
 		assertThrows(IOException.class, provider::currentToken);
-		assertEquals(
-			"enrolled",
-			AgentStatusTest.awaitStatus(directory, "reason", "workspace_suspended").path("state").asText()
-		);
 
 		clock.advance(Duration.ofSeconds(1));
-		provider.currentToken();
-		assertEquals("enrolled", AgentStatusTest.awaitStatus(directory, "reason", "").path("state").asText());
+		assertNotNull(provider.currentToken());
 	}
 
 	@Test
