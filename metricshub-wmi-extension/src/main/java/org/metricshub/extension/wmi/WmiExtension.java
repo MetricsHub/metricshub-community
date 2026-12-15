@@ -139,7 +139,8 @@ public class WmiExtension implements IProtocolExtension {
 		}
 
 		final String hostname = telemetryManager.getHostname(List.of(WmiConfiguration.class));
-		// Same test as WmiRequestExecutor.executeWmi, which then queries the local namespace through COM, not DCOM
+		// Local WMI requests go through COM, with no network (WmiRequestExecutor.executeWmi): there is nothing to probe,
+		// so no verdict here, and the WQL check of checkProtocol reports the connectivity
 		if (NetworkHelper.isLocalhost(hostname)) {
 			return Optional.empty();
 		}
