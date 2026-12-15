@@ -95,12 +95,14 @@ const AgentConfigPage = () => {
 	const { show: showSnackbar } = useSnackbar();
 	const { user } = useAuth();
 	const isReadOnly = user?.role === "ro";
+	const [saving, setSaving] = React.useState(false);
+	// No edits while a save is pending: its response replaces the form state.
+	const locked = isReadOnly || saving;
 
 	const [saved, setSaved] = React.useState(null);
 	const [defaults, setDefaults] = React.useState(AGENT_DEFAULTS);
 	const [state, setState] = React.useState(null);
 	const [loading, setLoading] = React.useState(true);
-	const [saving, setSaving] = React.useState(false);
 	const [error, setError] = React.useState(null);
 	const allowNavigationRef = React.useRef(false);
 	const formRootRef = React.useRef(/** @type {HTMLDivElement | null} */ (null));
@@ -112,7 +114,7 @@ const AgentConfigPage = () => {
 
 	/** Applies a GET/PUT /agent-settings response as the saved baseline and the form state. */
 	const applyAgentSettings = React.useCallback((data) => {
-		const loadedDefaults = resolveAgentDefaults(data?.settings, data?.effective);
+		const loadedDefaults = resolveAgentDefaults(data?.inherited);
 		const loaded = agentSettingsToState(data?.settings, loadedDefaults);
 		setDefaults(loadedDefaults);
 		setSaved(loaded);
@@ -226,7 +228,7 @@ const AgentConfigPage = () => {
 			helperText={extra.helperText}
 			multiline={extra.multiline}
 			minRows={extra.multiline ? 3 : undefined}
-			disabled={isReadOnly}
+			disabled={locked}
 		/>
 	);
 
@@ -236,7 +238,7 @@ const AgentConfigPage = () => {
 			label={label}
 			selectProps={{
 				value: state.values[key],
-				disabled: isReadOnly,
+				disabled: locked,
 				onChange: (e) => choose(key, e.target.value),
 			}}
 		>
@@ -253,7 +255,7 @@ const AgentConfigPage = () => {
 			control={
 				<Switch
 					checked={Boolean(state.values[key])}
-					disabled={isReadOnly}
+					disabled={locked}
 					onChange={(e) => choose(key, e.target.checked)}
 				/>
 			}
@@ -336,6 +338,7 @@ const AgentConfigPage = () => {
 				keyLabel="Key"
 				valueLabel="Value"
 				labelsAbove
+				disabled={locked}
 			/>
 		),
 		metrics: (
@@ -346,6 +349,7 @@ const AgentConfigPage = () => {
 				keyLabel="Key"
 				valueLabel="Value"
 				labelsAbove
+				disabled={locked}
 				monospaceKeys
 				valueInputMode="decimal"
 			/>

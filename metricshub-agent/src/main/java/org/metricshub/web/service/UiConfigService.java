@@ -297,6 +297,17 @@ public class UiConfigService {
 	 * @return the freshly merged configuration node, or {@code null} when it cannot be loaded
 	 */
 	private JsonNode loadMergedConfiguration(final AgentContext context) {
+		return loadMergedConfiguration(context, true);
+	}
+
+	/**
+	 * Loads the merged configuration, with or without {@code metricshub-ui.yaml}.
+	 *
+	 * @param context         the agent context, may be {@code null}
+	 * @param withUiFragments {@code false} to leave {@code metricshub-ui.yaml} out
+	 * @return the merged configuration, or {@code null} when it cannot be loaded
+	 */
+	private JsonNode loadMergedConfiguration(final AgentContext context, final boolean withUiFragments) {
 		if (context == null || context.getConfigDirectory() == null || context.getExtensionManager() == null) {
 			return null;
 		}
@@ -304,7 +315,7 @@ public class UiConfigService {
 			return ConfigurationService.builder()
 				.withConfigDirectory(context.getConfigDirectory())
 				.build()
-				.loadConfiguration(context.getExtensionManager());
+				.loadConfiguration(context.getExtensionManager(), withUiFragments);
 		} catch (Exception e) {
 			// On any failure, report no external configuration rather than risk stale data.
 			return null;
@@ -585,8 +596,8 @@ public class UiConfigService {
 	);
 
 	/**
-	 * Returns the agent-level settings defined in {@code metricshub-ui.yaml} and the values in
-	 * effect once every configuration file is merged.
+	 * Returns the agent-level settings defined in {@code metricshub-ui.yaml} and the values
+	 * inherited from the other configuration files.
 	 *
 	 * @return the agent settings
 	 * @throws org.springframework.web.server.ResponseStatusException if {@code metricshub-ui.yaml} cannot be read
@@ -600,18 +611,19 @@ public class UiConfigService {
 				settings.put(key, yamlMapper.convertValue(value, Object.class));
 			}
 		}
-		return UiAgentSettingsDto.builder().settings(settings).effective(resolveEffectiveAgentSettings()).build();
+		return UiAgentSettingsDto.builder().settings(settings).inherited(resolveInheritedAgentSettings()).build();
 	}
 
 	/**
 	 * Replaces the agent-level settings in {@code metricshub-ui.yaml}. A key absent from the
 	 * request (or null, blank or empty) is removed so the value from the other configuration
-	 * files, or the MetricsHub default, applies again.
+	 * files, or the MetricsHub default, applies again. An empty {@code enrichments} list is kept:
+	 * it clears the enrichments the other files enable.
 	 *
 	 * @param settings agent settings keyed by their YAML name, see {@link #AGENT_SETTINGS_KEYS}
 	 * @return the agent settings after persistence
 	 * @throws org.springframework.web.server.ResponseStatusException with {@link HttpStatus#BAD_REQUEST}
-	 *         for a key that is not an agent setting, or if validation, read or write fails
+	 *         for a key that is not an agent setting, a job pool size below 1, or if validation, read or write fails
 	 */
 	public UiAgentSettingsDto updateAgentSettings(final Map<String, Object> settings) {
 		final Map<String, Object> requested = settings == null ? Map.of() : settings;
@@ -622,13 +634,21 @@ public class UiConfigService {
 		if (!unsupported.isEmpty()) {
 			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unsupported agent settings: " + unsupported);
 		}
+		// The scheduler refuses a pool size below 1, and the agent would no longer start.
+		final Object jobPoolSize = requested.get("jobPoolSize");
+		if (isSet(jobPoolSize) && !String.valueOf(jobPoolSize).trim().matches("0*[1-9]\\d*")) {
+			throw new ResponseStatusException(
+				HttpStatus.BAD_REQUEST,
+				"Invalid job pool size: " + jobPoolSize + ". It must be a whole number of at least 1."
+			);
+		}
 
 		// Agent settings first, then everything else (resources, resource groups, ...) untouched.
 		final ObjectNode root = readUiConfigAsObjectNode();
 		final ObjectNode updated = yamlMapper.createObjectNode();
 		for (final String key : AGENT_SETTINGS_KEYS) {
 			final Object value = requested.get(key);
-			if (isSet(value)) {
+			if (isSet(value) || "enrichments".equals(key) && value instanceof Collection<?>) {
 				updated.set(key, yamlMapper.valueToTree(value));
 			}
 		}
@@ -660,15 +680,16 @@ public class UiConfigService {
 	}
 
 	/**
-	 * Resolves the agent settings in effect: the merged configuration files deserialized into
+	 * Resolves the agent settings inherited from the other configuration files: those files merged
+	 * without {@code metricshub-ui.yaml}, environment variables resolved, deserialized into
 	 * {@link AgentConfig}, so keys no file sets carry the MetricsHub default.
 	 *
-	 * @return the effective values keyed by YAML name, empty when the configuration cannot be resolved
+	 * @return the inherited values keyed by YAML name, empty when the configuration cannot be resolved
 	 */
 	@SuppressWarnings("unchecked")
-	private Map<String, Object> resolveEffectiveAgentSettings() {
+	private Map<String, Object> resolveInheritedAgentSettings() {
 		final AgentContext context = agentContextHolder.getAgentContext();
-		final JsonNode merged = loadMergedConfiguration(context);
+		final JsonNode merged = loadMergedConfiguration(context, false);
 		final ObjectNode subset = yamlMapper.createObjectNode();
 		if (merged != null) {
 			AGENT_SETTINGS_KEYS.forEach(key -> {
@@ -678,21 +699,26 @@ public class UiConfigService {
 				}
 			});
 		}
-		final Map<String, Object> effective = new LinkedHashMap<>();
+		final Map<String, Object> inherited = new LinkedHashMap<>();
 		try {
+			// As AgentContext.loadConfiguration(): ${env::...} placeholders are resolved before deserialization.
+			final JsonNode resolved = new EnvironmentProcessor().process(subset);
 			final ObjectMapper mapper = AgentContext.newAgentConfigObjectMapper(
 				context != null ? context.getExtensionManager() : null
 			);
-			final Map<String, Object> all = yamlMapper.convertValue(mapper.treeToValue(subset, AgentConfig.class), Map.class);
+			final Map<String, Object> all = yamlMapper.convertValue(
+				mapper.treeToValue(resolved, AgentConfig.class),
+				Map.class
+			);
 			AGENT_SETTINGS_KEYS.forEach(key -> {
 				if (all.get(key) != null) {
-					effective.put(key, all.get(key));
+					inherited.put(key, all.get(key));
 				}
 			});
 		} catch (Exception e) {
-			// A malformed value in a configuration file: report no effective values.
+			// A malformed value in a configuration file: report no inherited values.
 		}
-		return effective;
+		return inherited;
 	}
 
 	/**

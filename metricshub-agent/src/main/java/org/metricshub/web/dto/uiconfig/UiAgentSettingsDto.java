@@ -44,9 +44,10 @@ public class UiAgentSettingsDto {
 	private Map<String, Object> settings = new HashMap<>();
 
 	/**
-	 * Values in effect once every configuration file is merged, with MetricsHub defaults
-	 * for the keys no file sets. Durations are in seconds.
+	 * Values inherited from the other configuration files merged without metricshub-ui.yaml, with
+	 * MetricsHub defaults for the keys no file sets: what applies when a setting is removed from
+	 * metricshub-ui.yaml. Durations are in seconds.
 	 */
 	@Builder.Default
-	private Map<String, Object> effective = new HashMap<>();
+	private Map<String, Object> inherited = new HashMap<>();
 }

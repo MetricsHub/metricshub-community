@@ -22,16 +22,17 @@ describe("agent settings explicit/implicit serialization", () => {
 		expect(isAgentSettingsDirty(state, agentSettingsToState(SETTINGS))).toBe(false);
 	});
 
-	it("shows the values in effect for the keys metricshub-ui.yaml does not define", () => {
-		const defaults = resolveAgentDefaults(SETTINGS, {
-			collectPeriod: 90,
+	it("shows the inherited values for the keys metricshub-ui.yaml does not define", () => {
+		const defaults = resolveAgentDefaults({
+			collectPeriod: 180,
 			jobTimeout: 600,
 			loggerLevel: "info",
 		});
 		expect(defaults.jobTimeout).toBe("10m");
 		expect(defaults.loggerLevel).toBe("info");
-		// Defined in metricshub-ui.yaml: clearing it falls back to the built-in default.
-		expect(defaults.collectPeriod).toBe(AGENT_DEFAULTS.collectPeriod);
+		// Also defined in metricshub-ui.yaml: clearing it goes back to the inherited value.
+		expect(defaults.collectPeriod).toBe("3m");
+		expect(defaults.enableSelfMonitoring).toBe(AGENT_DEFAULTS.enableSelfMonitoring);
 		const state = agentSettingsToState(SETTINGS, defaults);
 		expect(state.values.jobTimeout).toBe("10m");
 		expect(agentStateToSettings(state)).toEqual(SETTINGS);
@@ -76,7 +77,7 @@ describe("agent settings explicit/implicit serialization", () => {
 
 	it("edits the alerting keys and keeps the other alerting settings", () => {
 		const settings = { alertingSystemConfig: { disable: true, other: "kept" } };
-		const defaults = resolveAgentDefaults(settings, {
+		const defaults = resolveAgentDefaults({
 			alertingSystemConfig: { disable: true, problemTemplate: "Problem on ${FQDN}" },
 			jobPoolSize: 20,
 		});

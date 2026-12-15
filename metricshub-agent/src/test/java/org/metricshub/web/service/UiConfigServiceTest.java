@@ -609,10 +609,12 @@ class UiConfigServiceTest {
 	// -------------------------------------------------------------------------
 
 	@Test
-	void testUpdateAgentSettingsWritesUiYamlAndReportsEffectiveValues() throws Exception {
+	void testUpdateAgentSettingsWritesUiYamlAndReportsInheritedValues() throws Exception {
 		Files.writeString(tempDir.resolve("metricshub.yaml"), """
 			loggerLevel: info
 			collectPeriod: 1m
+			jobTimeout: ${env::MH_UI_CONFIG_TEST_UNSET_VARIABLE:-90}
+			enrichments: [bmchelix]
 			""");
 		final AgentContext agentContext = Mockito.mock(AgentContext.class, Mockito.RETURNS_DEEP_STUBS);
 		when(agentContext.getConfigDirectory()).thenReturn(tempDir);
@@ -633,12 +635,14 @@ class UiConfigServiceTest {
 		// Nothing in metricshub-ui.yaml yet: the other file and the defaults apply.
 		UiAgentSettingsDto result = svc.getAgentSettings();
 		assertTrue(result.getSettings().isEmpty());
-		assertEquals("info", result.getEffective().get("loggerLevel"));
-		assertEquals(60, ((Number) result.getEffective().get("collectPeriod")).intValue());
-		assertEquals("suppressZeros", result.getEffective().get("stateSetCompression"));
-		assertEquals(20, ((Number) result.getEffective().get("jobPoolSize")).intValue());
-		assertEquals(false, result.getEffective().get("logFileSourceDetails"));
-		assertFalse(result.getEffective().containsKey("patchDirectory"), "No patch directory by default");
+		assertEquals("info", result.getInherited().get("loggerLevel"));
+		assertEquals(60, ((Number) result.getInherited().get("collectPeriod")).intValue());
+		assertEquals(90, ((Number) result.getInherited().get("jobTimeout")).intValue(), "Environment variables resolved");
+		assertEquals(List.of("bmchelix"), result.getInherited().get("enrichments"));
+		assertEquals("suppressZeros", result.getInherited().get("stateSetCompression"));
+		assertEquals(20, ((Number) result.getInherited().get("jobPoolSize")).intValue());
+		assertEquals(false, result.getInherited().get("logFileSourceDetails"));
+		assertFalse(result.getInherited().containsKey("patchDirectory"), "No patch directory by default");
 
 		result = svc.updateAgentSettings(
 			Map.of(
@@ -651,20 +655,23 @@ class UiConfigServiceTest {
 				"outputDirectory",
 				"  ",
 				"patchDirectory",
-				"/opt/patches"
+				"/opt/patches",
+				"enrichments",
+				List.of()
 			)
 		);
 		assertEquals("debug", result.getSettings().get("loggerLevel"));
 		assertEquals(Map.of("site", "Paris"), result.getSettings().get("attributes"));
 		assertFalse(result.getSettings().containsKey("outputDirectory"), "Blank values are not written");
-		assertEquals("/opt/patches", result.getEffective().get("patchDirectory"));
-		assertEquals("debug", result.getEffective().get("loggerLevel"), "metricshub-ui.yaml wins over other files");
+		assertEquals(List.of(), result.getSettings().get("enrichments"), "An empty list clears the inherited enrichments");
+		assertFalse(result.getInherited().containsKey("patchDirectory"), "Set in metricshub-ui.yaml only");
+		assertEquals("info", result.getInherited().get("loggerLevel"), "Inherited values ignore metricshub-ui.yaml");
 		assertTrue(svc.getSnapshot().getResourceGroups().containsKey("Paris"), "Resource groups are kept");
 
 		// Clearing a setting removes it, so the other file applies again.
 		result = svc.updateAgentSettings(Map.of());
 		assertTrue(result.getSettings().isEmpty());
-		assertEquals("info", result.getEffective().get("loggerLevel"));
+		assertEquals("info", result.getInherited().get("loggerLevel"));
 		assertTrue(svc.getSnapshot().getResourceGroups().containsKey("Paris"));
 
 		final ResponseStatusException e = assertThrows(
@@ -672,5 +679,13 @@ class UiConfigServiceTest {
 			() -> svc.updateAgentSettings(Map.of("resources", Map.of()))
 		);
 		assertEquals(400, e.getStatusCode().value());
+
+		// The scheduler refuses a pool size below 1: nothing is written.
+		final ResponseStatusException poolSize = assertThrows(
+			ResponseStatusException.class,
+			() -> svc.updateAgentSettings(Map.of("jobPoolSize", 0))
+		);
+		assertEquals(400, poolSize.getStatusCode().value());
+		assertTrue(svc.getAgentSettings().getSettings().isEmpty());
 	}
 }

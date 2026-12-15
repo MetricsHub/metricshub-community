@@ -4,7 +4,7 @@ import { formatDurationSeconds } from "../hosts/use-resource-defaults";
 /**
  * Engine built-in defaults of the agent settings (AgentConfig.java,
  * MetricsHubConstants.DEFAULT_JOB_TIMEOUT), in form representation. Used when the agent
- * reports no effective value for a key.
+ * reports no inherited value for a key.
  */
 export const AGENT_DEFAULTS = {
 	loggerLevel: "error",
@@ -28,7 +28,7 @@ export const AGENT_DEFAULTS = {
 /** Form keys stored under alertingSystemConfig in the YAML, with their name there. */
 const ALERTING_KEYS = { alertingDisable: "disable", problemTemplate: "problemTemplate" };
 
-/** Value of a form key in a GET /agent-settings map (settings or effective). */
+/** Value of a form key in a GET /agent-settings map (settings or inherited). */
 const rawValue = (source, key) =>
 	ALERTING_KEYS[key] ? source?.alertingSystemConfig?.[ALERTING_KEYS[key]] : source?.[key];
 
@@ -84,20 +84,17 @@ const toYaml = (key, value) => {
 const isAbsent = (raw) => raw == null || raw === "";
 
 /**
- * Values shown for the settings metricshub-ui.yaml does not define: what the agent has in
- * effect (other config files, then MetricsHub defaults; durations in seconds), else the
- * built-in default. A key metricshub-ui.yaml defines falls back to the built-in default, as
- * its effective value is the explicit one.
+ * Value of each setting when metricshub-ui.yaml does not define it: what the other config
+ * files set (then MetricsHub defaults; durations in seconds), else the built-in default.
  *
- * @param {Record<string, unknown>} [settings] GET /agent-settings `settings`
- * @param {Record<string, unknown>} [effective] GET /agent-settings `effective`
+ * @param {Record<string, unknown>} [inherited] GET /agent-settings `inherited`
  * @returns {Record<string, string | boolean>}
  */
-export const resolveAgentDefaults = (settings = {}, effective = {}) => {
+export const resolveAgentDefaults = (inherited = {}) => {
 	const defaults = { ...AGENT_DEFAULTS };
 	for (const key of Object.keys(AGENT_DEFAULTS)) {
-		const raw = rawValue(effective, key);
-		if (!isAbsent(rawValue(settings, key)) || isAbsent(raw)) {
+		const raw = rawValue(inherited, key);
+		if (isAbsent(raw)) {
 			continue;
 		}
 		if (key === "collectPeriod" || key === "jobTimeout") {

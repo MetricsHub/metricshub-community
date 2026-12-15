@@ -102,8 +102,8 @@ class UiConfigApi {
 	}
 
 	/**
-	 * Agent-level settings: `settings` (defined in metricshub-ui.yaml) and `effective`
-	 * (in effect once every config file is merged, durations in seconds).
+	 * Agent-level settings: `settings` (defined in metricshub-ui.yaml) and `inherited`
+	 * (set by the other config files or MetricsHub defaults, durations in seconds).
 	 */
 	async getAgentSettings() {
 		try {
