@@ -43,12 +43,19 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
+import org.metricshub.engine.telemetry.HostProperties;
 
 /**
  * Utility class for executing AWK scripts and expressions.
  */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public class AwkExecutor {
+
+	/**
+	 * The gawk functions of every engine: a new instance would look up its functions again (about 130 µs an engine),
+	 * and its state is thread-safe
+	 */
+	private static final GawkExtension GAWK = new GawkExtension();
 
 	/**
 	 * Standard Jawk instance, with the MetricsHub utility extension and the gawk functions
@@ -91,9 +98,22 @@ public class AwkExecutor {
 	 * @return a new engine
 	 */
 	public static Awk newAwk(final String fieldSeparator, final JawkExtension... extensions) {
+		return newAwk(fieldSeparator, (HostProperties) null, extensions);
+	}
+
+	/**
+	 * Build a Jawk engine for the scripts of a host, as {@link #newAwk(String, JawkExtension...)}: its
+	 * <code>hostTime()</code> is on the clock of that host.
+	 *
+	 * @param fieldSeparator The field separator (FS) to force, or <code>null</code> to keep the Jawk default
+	 * @param host           The properties of the host whose scripts the engine runs, or <code>null</code> for none
+	 * @param extensions     The extensions of this engine, besides the utility and gawk functions
+	 * @return a new engine
+	 */
+	public static Awk newAwk(final String fieldSeparator, final HostProperties host, final JawkExtension... extensions) {
 		final List<JawkExtension> all = new ArrayList<>(Arrays.asList(extensions));
-		all.add(UtilityExtensionForJawk.INSTANCE);
-		all.add(new GawkExtension());
+		all.add(host == null ? UtilityExtensionForJawk.INSTANCE : new UtilityExtensionForJawk(host));
+		all.add(GAWK);
 		return new SandboxedAwk(all, newAwkSettings(fieldSeparator));
 	}
 

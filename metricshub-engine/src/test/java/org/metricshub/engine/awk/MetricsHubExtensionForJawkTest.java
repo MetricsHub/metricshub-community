@@ -54,8 +54,8 @@ class MetricsHubExtensionForJawkTest {
 	}
 
 	/**
-	 * An extension whose HTTP requests give the specified result.
-	 */
+		 * An extension whose HTTP requests give the specified result.
+		 */
 	/**
 	 * The response to a HTTP request: its status, a header, the body.
 	 */

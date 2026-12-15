@@ -25,6 +25,7 @@ import static com.fasterxml.jackson.annotation.Nulls.SKIP;
 
 import com.fasterxml.jackson.annotation.JsonSetter;
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
+import java.util.Objects;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Builder.Default;
@@ -191,9 +192,9 @@ public class JdbcConfiguration implements IConfiguration {
 			case "database":
 				return getDatabase();
 			case "password":
-				return String.valueOf(getPassword());
+				return getPassword() == null ? null : String.valueOf(getPassword());
 			case "port":
-				return getPort().toString();
+				return Objects.toString(getPort(), null);
 			case "timeout":
 				return getTimeout().toString();
 			case "type":
@@ -201,7 +202,7 @@ public class JdbcConfiguration implements IConfiguration {
 			case "username":
 				return getUsername();
 			case "url":
-				return String.valueOf(getUrl());
+				return getUrl() == null ? null : String.valueOf(getUrl());
 			case "hostname":
 				return getHostname();
 			default:

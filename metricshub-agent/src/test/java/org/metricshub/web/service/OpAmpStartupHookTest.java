@@ -132,7 +132,6 @@ class OpAmpStartupHookTest {
 		// @SpringBootTest exists in this module, so this is the only guard against that regression.
 		try (var context = new AnnotationConfigApplicationContext()) {
 			context.getBeanFactory().registerSingleton("agentContextHolder", agentContextHolder);
-			context.getBeanFactory().registerSingleton("agentLifecycleService", mock(AgentLifecycleService.class));
 			context.register(OpAmpStartupHook.class);
 			context.refresh();
 

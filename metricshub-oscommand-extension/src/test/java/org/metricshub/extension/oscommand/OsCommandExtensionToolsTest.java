@@ -48,7 +48,7 @@ class OsCommandExtensionToolsTest {
 	 * An extension whose SFTP transport is the given one, recording the type of host it was opened for.
 	 */
 	private static OsCommandExtension withSftp(final FileTransport transport, final List<DeviceKind> hostTypes) {
-		return new OsCommandExtension(new OsCommandService()) {
+		return new OsCommandExtension(mock(OsCommandService.class)) {
 			@Override
 			FileTransport openSftp(final String hostname, final SshConfiguration configuration, final DeviceKind hostType) {
 				hostTypes.add(hostType);
@@ -83,7 +83,7 @@ class OsCommandExtensionToolsTest {
 		when(transport.hostType()).thenReturn(DeviceKind.WINDOWS);
 		when(transport.list(any())).thenReturn(List.of());
 		assertEquals(
-			new ToolTable(FileTools.LIST_FILES_COLUMNS, List.of()),
+			new ToolTable(FileTools.LIST_FILES_TOOL_COLUMNS, List.of()),
 			extension.executeTool(
 				"listFiles",
 				configuration,
