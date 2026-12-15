@@ -78,9 +78,9 @@ export const JDBC_DRIVER_TOOLTIP = `MetricsHub ships with a set of built-in JDBC
 /** Help tooltip for JDBC connection mode. */
 export const JDBC_CONNECTION_MODE_TOOLTIP = `Choose how to reach the database:
 
-• Connection URL — paste a full JDBC URL. Optionally pick a driver type below the URL.
+• Connection URL — paste a full JDBC URL.
 
-• Database and port — provide the database name and port; MetricsHub builds the connection.`;
+• Database endpoint — provide the database name, type and port; MetricsHub builds the connection.`;
 
 /** Canonical host.type keys aligned with {@link DeviceKind} detection. */
 export const HOST_TYPE_LABELS = {
@@ -801,8 +801,8 @@ export const PROTOCOL_FIELDS = {
 			type: "modeChoice",
 			helpTooltip: JDBC_CONNECTION_MODE_TOOLTIP,
 			options: [
-				{ value: "manual", label: "Database and port", clears: ["url", "type"] },
-				{ value: "url", label: "Connection URL", clears: ["database", "port"] },
+				{ value: "manual", label: "Database endpoint", clears: ["url"] },
+				{ value: "url", label: "Connection URL", clears: ["database", "type", "port"] },
 			],
 		},
 		// URL mode fields
@@ -813,14 +813,19 @@ export const PROTOCOL_FIELDS = {
 			helperText: "Full JDBC connection URL",
 			showIf: (v) => (v._jdbcMode || "manual") === "url",
 		},
+		// Manual mode fields
+		{
+			name: "database",
+			label: "Database name",
+			type: "text",
+			showIf: (v) => (v._jdbcMode || "manual") === "manual",
+		},
 		{
 			name: "type",
 			label: "Database type",
 			type: "select",
-			helperText: "Optional",
-			showIf: (v) => (v._jdbcMode || "manual") === "url",
+			showIf: (v) => (v._jdbcMode || "manual") === "manual",
 			options: [
-				{ value: "", label: "— None —" },
 				{ value: "MySQL", label: "MySQL" },
 				{ value: "PostgreSQL", label: "PostgreSQL" },
 				{ value: "SQLServer", label: "SQL Server" },
@@ -830,13 +835,6 @@ export const PROTOCOL_FIELDS = {
 				{ value: "SQLite", label: "SQLite" },
 				{ value: "ClickHouse", label: "ClickHouse" },
 			],
-		},
-		// Manual mode fields
-		{
-			name: "database",
-			label: "Database name",
-			type: "text",
-			showIf: (v) => (v._jdbcMode || "manual") === "manual",
 		},
 		{
 			name: "port",
@@ -1156,7 +1154,9 @@ export const protocolConfigToForm = (protocol, config = {}) => {
 	if (protocol === "jdbc") {
 		// Infer UI mode from which fields are configured in YAML.
 		const cfg = config || {};
-		form._jdbcMode = cfg.database || cfg.port ? "manual" : "url";
+		// A URL without database name or port means URL mode; the database type belongs to the
+		// endpoint mode (one set along with a URL is kept, but not shown).
+		form._jdbcMode = cfg.url && !cfg.database && !cfg.port ? "url" : "manual";
 		// Flatten the driver block into the form fields.
 		form.driverClassName = String(cfg.driver?.className ?? "");
 		form.driverJarPath = String(cfg.driver?.jarPath ?? "");
