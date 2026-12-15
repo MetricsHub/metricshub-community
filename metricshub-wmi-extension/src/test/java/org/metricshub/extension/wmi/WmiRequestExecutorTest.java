@@ -84,8 +84,8 @@ class WmiRequestExecutorTest {
 	@Test
 	void testIsAuthenticationRefused() {
 		final WmiRequestExecutor requestExecutor = new WmiRequestExecutor();
-		// Logon failure, locked out, password expired, account disabled, access denied
-		for (final int hResult : new int[] { 0x8007052E, 0x80070775, 0x80070532, 0x80070533, 0x80070005 }) {
+		// Logon failure, locked out, password expired, account disabled, access denied, namespace access denied
+		for (final int hResult : new int[] { 0x8007052E, 0x80070775, 0x80070532, 0x80070533, 0x80070005, 0x80041003 }) {
 			assertTrue(requestExecutor.isAuthenticationRefused(comFailure(hResult)), Integer.toHexString(hResult));
 		}
 
