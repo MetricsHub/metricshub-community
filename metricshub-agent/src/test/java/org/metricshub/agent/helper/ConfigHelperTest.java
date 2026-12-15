@@ -918,6 +918,7 @@ class ConfigHelperTest {
 		final ResourceConfig resourceConfig = ResourceConfig.builder()
 			.attributes(new HashMap<>(Map.of(MetricsHubConstants.HOST_NAME, "server-1")))
 			.jobTimeout(120L)
+			.clockOffsetPeriod(3600L)
 			.resolveHostnameToFqdn(false)
 			.build();
 
