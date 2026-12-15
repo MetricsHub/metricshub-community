@@ -31,6 +31,8 @@ import java.util.concurrent.TimeUnit;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.EqualsAndHashCode;
+import lombok.NoArgsConstructor;
+import org.metricshub.engine.telemetry.HostProperties;
 
 /**
  * This class implements the {@link JawkExtension} contract
@@ -38,9 +40,31 @@ import lombok.EqualsAndHashCode;
 @Builder
 @EqualsAndHashCode(callSuper = false)
 @AllArgsConstructor
+@NoArgsConstructor(force = true)
 public class UtilityExtensionForJawk extends AbstractExtension {
 
+	/**
+	 * The extension of the scripts that run for no host: <code>hostTime()</code> is the time of the collector.
+	 */
 	public static final UtilityExtensionForJawk INSTANCE = new UtilityExtensionForJawk();
+
+	/**
+	 * The properties of the host whose AWK scripts this extension runs, which hold its clock offset, or
+	 * <code>null</code> for none.
+	 */
+	private final HostProperties host;
+
+	/**
+	 * The current time of the host: <code>systime()</code> on the clock of the host, with its clock offset (none until
+	 * measured). It is the time to compare with the dates that the host writes, in its logs for example.
+	 *
+	 * @return the time of the host, in seconds since the epoch
+	 */
+	@JawkFunction("hostTime")
+	public Long hostTime() {
+		final long now = System.currentTimeMillis();
+		return TimeUnit.MILLISECONDS.toSeconds(host == null ? now : host.toHostTime(now));
+	}
 
 	/**
 	 * The longest pause of one <code>sleep()</code> call, in seconds.

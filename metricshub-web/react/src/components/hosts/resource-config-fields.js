@@ -51,6 +51,7 @@ export const createEmptyResourceAdvancedState = () => ({
 	resolveHostnameToFqdn: false,
 	monitorFilters: "",
 	jobTimeout: "",
+	clockOffsetPeriod: "",
 	stateSetCompression: DEFAULT_STATE_SET_COMPRESSION,
 	enrichments: DEFAULT_ENRICHMENT,
 	customAttributeRows: [],

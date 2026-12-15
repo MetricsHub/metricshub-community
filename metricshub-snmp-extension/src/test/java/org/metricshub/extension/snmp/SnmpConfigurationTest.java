@@ -134,6 +134,18 @@ class SnmpConfigurationTest {
 	}
 
 	@Test
+	void testToStringLeavesCommunityOut() {
+		assertEquals(
+			"SNMP v1",
+			SnmpConfiguration.builder().community("s3cretCommunity".toCharArray()).version(SnmpVersion.V1).build().toString()
+		);
+		assertEquals(
+			"SNMP v2c",
+			SnmpConfiguration.builder().community("s3cretCommunity".toCharArray()).version(SnmpVersion.V2C).build().toString()
+		);
+	}
+
+	@Test
 	void testCopy() {
 		final SnmpConfiguration snmpConfiguration = SnmpConfiguration.builder()
 			.community("public".toCharArray())
@@ -165,6 +177,7 @@ class SnmpConfigurationTest {
 		assertNull(snmpConfiguration.getProperty(null));
 		assertNull(snmpConfiguration.getProperty(""));
 		assertNull(snmpConfiguration.getProperty("badProperty"));
+		assertNull(SnmpConfiguration.builder().community(null).build().getProperty("community"));
 
 		assertEquals("myCommunity", snmpConfiguration.getProperty("community"));
 		assertEquals("[100]", snmpConfiguration.getProperty("retryintervals"));

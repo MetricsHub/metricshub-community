@@ -56,8 +56,29 @@ public class HostProperties {
 	private boolean osCommandExecutesRemotely;
 	private boolean mustCheckSshStatus;
 
+	/**
+	 * The clock offset of the host, in seconds: its clock minus the one of the collector, null until measured.
+	 */
+	private Long clockOffset;
+
+	/**
+	 * When the clock offset was last measured, in milliseconds on the clock of the collector, null until then.
+	 */
+	private Long clockOffsetMeasuredAt;
+
 	@Default
 	private Map<String, ConnectorNamespace> connectorNamespaces = new ConcurrentHashMap<>();
+
+	/**
+	 * Converts a time on the clock of the collector to the clock of the host, with the clock offset of the host (none
+	 * until measured).
+	 *
+	 * @param millis a time on the clock of the collector, in milliseconds since the epoch
+	 * @return the same time on the clock of the host, in milliseconds since the epoch
+	 */
+	public long toHostTime(final long millis) {
+		return clockOffset == null ? millis : millis + clockOffset * 1000;
+	}
 
 	/**
 	 * Get the connector namespace defined for the given connector identifier

@@ -59,6 +59,7 @@ const MANAGED_ADVANCED_KEYS = [
 	"collectPeriod",
 	"discoveryCycle",
 	"jobTimeout",
+	"clockOffsetPeriod",
 	"stateSetCompression",
 	"sequential",
 	"enableSelfMonitoring",
@@ -127,6 +128,7 @@ export const parseResourceAdvancedFromConfig = (hostConfig = {}) => {
 		resolveHostnameToFqdn: Boolean(hostConfig?.resolveHostnameToFqdn),
 		monitorFilters: parseCommaSeparatedList(hostConfig?.monitorFilters),
 		jobTimeout: formatDurationValue(hostConfig?.jobTimeout),
+		clockOffsetPeriod: formatDurationValue(hostConfig?.clockOffsetPeriod),
 		stateSetCompression:
 			hostConfig?.stateSetCompression == null || hostConfig.stateSetCompression === ""
 				? DEFAULT_STATE_SET_COMPRESSION
@@ -175,6 +177,11 @@ export const buildResourceAdvancedPayload = (resourceAdvanced = {}) => {
 
 		setIfPresent(payload, "collectPeriod", String(resourceAdvanced.collectPeriod ?? "").trim());
 		setIfPresent(payload, "jobTimeout", String(resourceAdvanced.jobTimeout ?? "").trim());
+		setIfPresent(
+			payload,
+			"clockOffsetPeriod",
+			String(resourceAdvanced.clockOffsetPeriod ?? "").trim(),
+		);
 
 		const stateSetCompression = String(resourceAdvanced.stateSetCompression ?? "").trim();
 		if (stateSetCompression !== "") {

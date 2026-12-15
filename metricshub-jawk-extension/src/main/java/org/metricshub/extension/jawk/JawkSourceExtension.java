@@ -133,7 +133,7 @@ public class JawkSourceExtension implements ICompositeSourceScriptExtension {
 
 		// Execute
 		try {
-			Awk awkEngine = AwkExecutor.newAwk(null, extension);
+			Awk awkEngine = AwkExecutor.newAwk(null, telemetryManager.getHostProperties(), extension);
 
 			// Resolve the variables declared on the source, in one pass: every textual reference is substituted and a
 			// variable referencing a source is exposed to the script as an array holding that source's table. The
