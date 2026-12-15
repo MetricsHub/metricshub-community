@@ -43,7 +43,6 @@ import org.metricshub.engine.connector.model.identity.criterion.WbemCriterion;
 import org.metricshub.engine.connector.model.identity.criterion.WqlCriterion;
 import org.metricshub.engine.strategy.detection.CriterionTestResult;
 import org.metricshub.engine.strategy.source.SourceResult;
-import org.metricshub.engine.strategy.utils.PslUtils;
 import org.metricshub.engine.telemetry.TelemetryManager;
 
 /**
@@ -413,10 +412,8 @@ public class WbemCriterionProcessor {
 		}
 
 		// Search for the expected result
-		final Matcher matcher = Pattern.compile(
-			PslUtils.psl2JavaRegex(criterion.getExpectedResult()),
-			Pattern.CASE_INSENSITIVE | Pattern.MULTILINE
-		).matcher(actualResult);
+		final Matcher matcher = Pattern.compile(criterion.getExpectedResult(), Pattern.CASE_INSENSITIVE | Pattern.MULTILINE)
+			.matcher(actualResult);
 
 		// If the expected result is found ==> success
 		if (matcher.find()) {

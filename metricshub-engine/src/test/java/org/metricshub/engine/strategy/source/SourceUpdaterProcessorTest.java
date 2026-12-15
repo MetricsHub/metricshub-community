@@ -1223,6 +1223,42 @@ class SourceUpdaterProcessorTest {
 	}
 
 	@Test
+	void testReplaceProtocolPropertyReferencesLeavesUnresolvedAsIs() {
+		final TelemetryManager telemetryManager = TelemetryManager.builder()
+			.hostConfiguration(
+				HostConfiguration.builder()
+					.hostname(LOCALHOST)
+					.hostId(LOCALHOST)
+					.configurations(Map.of(TestConfiguration.class, TestConfiguration.builder().build()))
+					.build()
+			)
+			.build();
+
+		assertEquals(
+			"u=myPropertyValue",
+			SourceUpdaterProcessor.replaceProtocolPropertyReferences("u=${protocol::test.myProperty}", telemetryManager)
+		);
+		// Unknown property, or value not set: the configuration gives null
+		assertEquals(
+			"x=${protocol::test.unknown}",
+			SourceUpdaterProcessor.replaceProtocolPropertyReferences("x=${protocol::test.unknown}", telemetryManager)
+		);
+		// Protocol not configured for the host
+		assertEquals(
+			"x=${protocol::wmi.username}",
+			SourceUpdaterProcessor.replaceProtocolPropertyReferences("x=${protocol::wmi.username}", telemetryManager)
+		);
+		// An unresolved reference does not stop the next ones
+		assertEquals(
+			"${protocol::test.unknown} myPropertyValue",
+			SourceUpdaterProcessor.replaceProtocolPropertyReferences(
+				"${protocol::test.unknown} ${protocol::test.myProperty}",
+				telemetryManager
+			)
+		);
+	}
+
+	@Test
 	void testReplaceResourceAttributeReferences() {
 		String header = "Authorization: Bearer ${resource.attribute::api.token}";
 		assertEquals(

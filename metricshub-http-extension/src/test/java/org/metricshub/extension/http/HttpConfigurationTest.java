@@ -91,6 +91,7 @@ class HttpConfigurationTest {
 		assertNull(httpConfiguration.getProperty(null));
 		assertNull(httpConfiguration.getProperty(""));
 		assertNull(httpConfiguration.getProperty("badProperty"));
+		assertNull(HttpConfiguration.builder().build().getProperty("password"));
 
 		assertEquals("myPassword", httpConfiguration.getProperty("password"));
 		assertEquals("myUsername", httpConfiguration.getProperty("username"));

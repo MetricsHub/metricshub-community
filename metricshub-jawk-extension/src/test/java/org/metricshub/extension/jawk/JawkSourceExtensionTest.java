@@ -334,6 +334,27 @@ class JawkSourceExtensionTest {
 	}
 
 	/**
+	 * <code>hostTime()</code> is <code>systime()</code> on the clock of the host whose source runs.
+	 */
+	@Test
+	void testHostTimeIsOnTheClockOfTheHost() {
+		final TelemetryManager telemetryManager = TelemetryManager.builder()
+			.hostConfiguration(HostConfiguration.builder().hostname("test-host").hostId("test-host").build())
+			.hostProperties(HostProperties.builder().clockOffset(7200L).build())
+			.build();
+		final JawkSource source = JawkSource.builder().script("BEGIN { printf \"%d\", hostTime() - systime() }").build();
+
+		// systime() is read last, maybe in the next second
+		final String difference = new JawkSourceExtension().processSource(
+			source,
+			CONNECTOR_ID,
+			telemetryManager,
+			sourceProcessorMock
+		).getText();
+		assertTrue(difference.equals("7200") || difference.equals("7199"), difference);
+	}
+
+	/**
 	 * An input that is a single source reference is read as that source is (#1559): a table structured (a ";"
 	 * inside a cell stays in its field), a text the traditional way; with <code>output: table</code> each print is a
 	 * row (#1511). The deprecated <code>inputFormat</code> is ignored.

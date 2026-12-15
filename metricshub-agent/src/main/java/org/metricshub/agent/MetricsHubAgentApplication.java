@@ -29,7 +29,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.logging.log4j.Level;
 import org.apache.logging.log4j.ThreadContext;
 import org.metricshub.agent.context.AgentContext;
-import org.metricshub.agent.fleet.AgentStatus;
 import org.metricshub.agent.fleet.EnrollmentCoordinator;
 import org.metricshub.agent.helper.AgentConstants;
 import org.metricshub.agent.helper.ConfigHelper;
@@ -93,8 +92,8 @@ public class MetricsHubAgentApplication implements Runnable {
 			// this holder, never through a closure-captured AgentContext.
 			final var agentContextHolder = new AgentContextHolder(bootAgentContext);
 
-			// With central.auth, enroll into Central in the background before anything connects to it. The OpAMP and
-			// tunnel supervisors also start it, which is how the enterprise agent reaches it
+			// An enrolled agent reads its identity and asks for its first token before anything connects to Central.
+			// The OpAMP supervisor also does it, which is how the enterprise agent reaches it
 			EnrollmentCoordinator.global().ready(bootAgentContext);
 
 			// Start OpenTelemetry Collector process on the bootstrap context
@@ -135,8 +134,6 @@ public class MetricsHubAgentApplication implements Runnable {
 		} catch (Exception e) {
 			configureGlobalErrorLogger();
 			log.error("Failed to start MetricsHub Agent.", e);
-			// Before the process stops: the installer reads why
-			AgentStatus.global().startupFailed(e);
 			throw new IllegalStateException("Error dectected during MetricsHub agent startup.", e);
 		}
 	}

@@ -83,6 +83,16 @@ public class WbemExtension implements IProtocolExtension {
 	public static final String WBEM_TEST_QUERY = "SELECT Name FROM CIM_NameSpace";
 
 	/**
+	 * The current time of the host, which the WBEM client gives in milliseconds since the epoch
+	 */
+	static final String TIME_QUERY = "SELECT LocalDateTime FROM CIM_OperatingSystem";
+
+	/**
+	 * The namespace of {@link #TIME_QUERY}
+	 */
+	static final String TIME_NAMESPACE = "root/cimv2";
+
+	/**
 	 * The identifier for the Wbem protocol.
 	 */
 	public static final String IDENTIFIER = "wbem";
@@ -158,6 +168,33 @@ public class WbemExtension implements IProtocolExtension {
 			}
 			log.debug("Hostname {} - Checking WBEM connectivity. No answer to POST {}: ", hostname, uri, e);
 			return Optional.of(false);
+		}
+	}
+
+	/**
+	 * Reads the time of the host from <code>CIM_OperatingSystem.LocalDateTime</code>.
+	 */
+	@Override
+	public Optional<Long> getHostTime(final TelemetryManager telemetryManager) {
+		final WbemConfiguration wbemConfiguration = (WbemConfiguration) telemetryManager.getHostConfiguration()
+			.getConfigurations()
+			.get(WbemConfiguration.class);
+		if (wbemConfiguration == null) {
+			return Optional.empty();
+		}
+		// ponytail: root/cimv2 only (Windows, ESXi, OpenPegasus); a storage array whose operating system is in its
+		// vendor namespace gets no offset, try the namespaces its connectors detected if one is needed
+		try {
+			final List<List<String>> result = wbemRequestExecutor.executeWbem(
+				telemetryManager.getHostname(List.of(WbemConfiguration.class)),
+				wbemConfiguration,
+				TIME_QUERY,
+				TIME_NAMESPACE,
+				telemetryManager
+			);
+			return Optional.of(Long.parseLong(result.get(0).get(0)) / 1000);
+		} catch (Exception e) {
+			return Optional.empty();
 		}
 	}
 
