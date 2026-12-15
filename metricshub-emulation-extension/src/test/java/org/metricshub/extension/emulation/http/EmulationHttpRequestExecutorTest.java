@@ -201,6 +201,23 @@ class EmulationHttpRequestExecutorTest {
 		assertEquals("{\"status\":\"OK\",\"version\":\"1.0\"}", result);
 	}
 
+	/**
+	 * A criterion that verifies the credentials replays its recording as an answer, without the network: the host of
+	 * the test does not exist.
+	 */
+	@Test
+	void testExecuteHttpResponseReplaysTheRecording(@TempDir Path tempDir) throws IOException {
+		writeStandardImage(tempDir);
+		final TelemetryManager tm = buildTelemetryManager(tempDir.toString());
+
+		assertEquals(
+			new HttpResult(200, "", "{\"status\":\"OK\",\"version\":\"1.0\"}"),
+			executor.executeHttpResponse(buildHttpRequest("GET", "/api/v1/status"), false, tm)
+		);
+		// Not recorded: no answer
+		assertNull(executor.executeHttpResponse(buildHttpRequest("GET", "/api/v1/unknown"), false, tm));
+	}
+
 	// ---- Method defaults to GET when null ----
 
 	@Test

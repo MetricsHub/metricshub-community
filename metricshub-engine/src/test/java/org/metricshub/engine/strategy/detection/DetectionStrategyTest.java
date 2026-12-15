@@ -21,7 +21,11 @@ import static org.metricshub.engine.constants.Constants.HOST_ID;
 import static org.metricshub.engine.constants.Constants.LOCALHOST;
 import static org.metricshub.engine.strategy.AbstractStrategy.CONNECTOR_ID_FORMAT;
 import static org.metricshub.engine.strategy.AbstractStrategy.HOST_OBSERVED_METRIC_NAME;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.when;
@@ -34,6 +38,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -48,13 +53,17 @@ import org.metricshub.engine.configuration.IConfiguration;
 import org.metricshub.engine.connector.model.Connector;
 import org.metricshub.engine.connector.model.ConnectorStore;
 import org.metricshub.engine.connector.model.common.DeviceKind;
+import org.metricshub.engine.connector.model.identity.ConnectionType;
 import org.metricshub.engine.connector.model.identity.ConnectorIdentity;
 import org.metricshub.engine.connector.model.identity.Detection;
 import org.metricshub.engine.connector.model.identity.criterion.CommandLineCriterion;
+import org.metricshub.engine.connector.model.identity.criterion.HttpCriterion;
+import org.metricshub.engine.connector.model.monitor.task.source.HttpSource;
 import org.metricshub.engine.connector.model.metric.MetricDefinition;
 import org.metricshub.engine.connector.model.metric.MetricType;
 import org.metricshub.engine.connector.model.monitor.task.source.CommandLineSource;
 import org.metricshub.engine.extension.ExtensionManager;
+import org.metricshub.engine.extension.IProtocolExtension;
 import org.metricshub.engine.extension.TestConfiguration;
 import org.metricshub.engine.strategy.collect.ProtocolHealthCheckStrategy;
 import org.metricshub.engine.telemetry.Monitor;
@@ -319,6 +328,122 @@ class DetectionStrategyTest {
 		} finally {
 			Thread.interrupted();
 		}
+	}
+
+	/**
+	 * A forced connector whose criterion verifies the credentials gets its verdict at the first detection, passed or
+	 * failed by a refusal. An interrupted detection leaves the verdicts as they are.
+	 */
+	@Test
+	void testForcedConnectorsCollectTheAuthenticationVerdict() {
+		final TelemetryManager telemetryManager = newAuthenticationTelemetryManager(Set.of("+web", "+api"));
+		final IProtocolExtension extension = newAuthenticationExtension();
+
+		runDetection(telemetryManager, extension);
+		assertEquals(0.0, authenticationVerdict(telemetryManager, "web"));
+		assertEquals(1.0, authenticationVerdict(telemetryManager, "api"));
+
+		// Interrupted while a criterion runs (the host is sequential: on the strategy thread), with a verdict
+		doAnswer(invocation -> {
+			Thread.currentThread().interrupt();
+			return CriterionTestResult.builder().success(true).authentication(true).build();
+		}).when(extension).processCriterion(any(), anyString(), any(), anyBoolean());
+		try {
+			runDetection(telemetryManager, extension);
+		} finally {
+			Thread.interrupted();
+		}
+		assertEquals(0.0, authenticationVerdict(telemetryManager, "web"));
+	}
+
+	/**
+	 * Automatic detection: a verdict for each connector it keeps, none for a candidate it drops.
+	 */
+	@Test
+	void testAutomaticDetectionCollectsTheVerdictOfKeptConnectors() {
+		final TelemetryManager telemetryManager = newAuthenticationTelemetryManager(null);
+
+		runDetection(telemetryManager, newAuthenticationExtension());
+		assertEquals(1.0, authenticationVerdict(telemetryManager, "api"));
+		assertNull(authenticationVerdict(telemetryManager, "web"));
+	}
+
+	/**
+	 * @param connectors The connector directives of the host
+	 * @return a telemetry manager with two connectors whose criterion verifies the credentials: "web" is refused,
+	 *         "api" accepted
+	 */
+	private static TelemetryManager newAuthenticationTelemetryManager(final Set<String> connectors) {
+		final ConnectorStore connectorStore = new ConnectorStore();
+		connectorStore.setStore(
+			Map.of("web", newAuthenticationConnector("web", "/web"), "api", newAuthenticationConnector("api", "/api"))
+		);
+		return TelemetryManager.builder()
+			.hostConfiguration(
+				HostConfiguration.builder()
+					.hostId(HOST_ID)
+					.hostType(DeviceKind.LINUX)
+					.hostname(LOCALHOST)
+					.connectors(connectors)
+					.sequential(true)
+					.configurations(Map.of(TestConfiguration.class, TestConfiguration.builder().build()))
+					.build()
+			)
+			.connectorStore(connectorStore)
+			.build();
+	}
+
+	private static Connector newAuthenticationConnector(final String id, final String url) {
+		return Connector.builder()
+			.connectorIdentity(
+				ConnectorIdentity.builder()
+					.compiledFilename(id)
+					.detection(
+						Detection.builder()
+							.appliesTo(Set.of(DeviceKind.LINUX))
+							.connectionTypes(Set.of(ConnectionType.LOCAL, ConnectionType.REMOTE))
+							.criteria(List.of(HttpCriterion.builder().type("http").url(url).authenticationCheck(true).build()))
+							.build()
+					)
+					.build()
+			)
+			.sourceTypes(new HashSet<>(Set.of(HttpSource.class)))
+			.build();
+	}
+
+	/**
+	 * @return an extension that refuses the credentials of "/web" and accepts those of "/api"
+	 */
+	private static IProtocolExtension newAuthenticationExtension() {
+		final IProtocolExtension extension = mock(IProtocolExtension.class);
+		when(extension.isValidConfiguration(any())).thenReturn(true);
+		when(extension.getSupportedCriteria()).thenReturn(Set.of(HttpCriterion.class));
+		when(extension.getConfigurationToSourceMapping()).thenReturn(
+			Map.of(TestConfiguration.class, Set.of(HttpSource.class))
+		);
+		when(extension.processCriterion(any(), anyString(), any(), anyBoolean())).thenAnswer(invocation -> {
+			final boolean accepted = "/api".equals(invocation.<HttpCriterion>getArgument(0).getUrl());
+			return CriterionTestResult.builder().success(accepted).authentication(accepted).build();
+		});
+		return extension;
+	}
+
+	private static void runDetection(final TelemetryManager telemetryManager, final IProtocolExtension extension) {
+		new DetectionStrategy(
+			telemetryManager,
+			new Date().getTime(),
+			new ClientsExecutor(telemetryManager),
+			ExtensionManager.builder().withProtocolExtensions(List.of(extension)).build()
+		).run();
+	}
+
+	private static Double authenticationVerdict(final TelemetryManager telemetryManager, final String connectorId) {
+		final NumberMetric metric = telemetryManager.getEndpointHostMonitor()
+			.getMetric(
+				"metricshub.host.up{protocol=\"http\", check=\"authentication\", connector_id=\"" + connectorId + "\"}",
+				NumberMetric.class
+			);
+		return metric == null ? null : metric.getValue();
 	}
 
 	@Test

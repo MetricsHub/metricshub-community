@@ -46,6 +46,7 @@ import org.metricshub.engine.configuration.HostConfiguration;
 import org.metricshub.engine.configuration.IConfiguration;
 import org.metricshub.engine.connector.model.Connector;
 import org.metricshub.engine.connector.model.identity.ConnectorIdentity;
+import org.metricshub.engine.connector.model.identity.Detection;
 import org.metricshub.engine.connector.model.identity.criterion.CommandLineCriterion;
 import org.metricshub.engine.connector.model.identity.criterion.Criterion;
 import org.metricshub.engine.connector.model.monitor.task.source.CommandLineSource;
@@ -176,6 +177,11 @@ public class DetectionStrategy extends AbstractStrategy {
 		if (Thread.currentThread().isInterrupted()) {
 			log.warn("Hostname {} - Thread interrupted: the connector monitors are left unchanged.", hostname);
 		} else {
+			connectorTestResults.forEach(result -> {
+				final Detection detection = result.getConnector().getConnectorIdentity().getDetection();
+				collectAuthenticationVerdict(result, detection == null ? null : detection.getCriteria());
+			});
+
 			// Create monitors
 			createConnectorMonitors(connectorTestResults);
 

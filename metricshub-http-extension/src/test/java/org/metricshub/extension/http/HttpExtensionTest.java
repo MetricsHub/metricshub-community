@@ -526,6 +526,96 @@ class HttpExtensionTest {
 		assertFalse(criterionTestResult.isSuccess());
 	}
 
+	/**
+	 * A criterion that verifies the credentials: accepted when it passes, refused on any answer that fails it (a 401
+	 * or a 403 whatever its text), no verdict without an answer. Other criteria give no verdict.
+	 */
+	@Test
+	void testProcessCriterionAuthenticationVerdict() {
+		initHttp();
+		final HttpCriterion httpCriterion = HttpCriterion.builder()
+			.type(HTTP_CRITERION_TYPE)
+			.method(HttpMethod.GET)
+			.url(TEST_URL)
+			.resultContent(ResultContent.BODY)
+			.expectedResult(RESULT)
+			.authenticationCheck(true)
+			.build();
+
+		final Map<HttpResult, Boolean> verdicts = new HashMap<>();
+		verdicts.put(new HttpResult(200, "", RESULT), true);
+		verdicts.put(new HttpResult(200, "", "other"), false);
+		verdicts.put(new HttpResult(401, "", RESULT), false);
+		verdicts.put(new HttpResult(403, "", RESULT), false);
+		verdicts.put(new HttpResult(404, "", RESULT), false);
+		verdicts.put(new HttpResult(500, "", RESULT), false);
+		verdicts.forEach((response, accepted) -> {
+			doReturn(response).when(httpRequestExecutorMock)
+				.executeHttpResponse(any(HttpRequest.class), anyBoolean(), any(TelemetryManager.class));
+			assertEquals(
+				accepted,
+				httpExtension.processCriterion(httpCriterion, CONNECTOR_ID, telemetryManager, true).getAuthentication(),
+				response.toString()
+			);
+		});
+
+		// A refusal whose text matches is still a refusal
+		final HttpCriterion withStatus = HttpCriterion.builder()
+			.type(HTTP_CRITERION_TYPE)
+			.method(HttpMethod.GET)
+			.url(TEST_URL)
+			.resultContent(ResultContent.ALL_WITH_STATUS)
+			.expectedResult("Status")
+			.authenticationCheck(true)
+			.build();
+		for (final int status : new int[] { 401, 403 }) {
+			doReturn(new HttpResult(status, "", "")).when(httpRequestExecutorMock)
+				.executeHttpResponse(any(HttpRequest.class), anyBoolean(), any(TelemetryManager.class));
+			final CriterionTestResult refused = httpExtension.processCriterion(
+				withStatus,
+				CONNECTOR_ID,
+				telemetryManager,
+				true
+			);
+			assertTrue(refused.isSuccess());
+			assertFalse(refused.getAuthentication(), "Status " + status);
+		}
+
+		// No answer: no verdict
+		doReturn(null).when(httpRequestExecutorMock)
+			.executeHttpResponse(any(HttpRequest.class), anyBoolean(), any(TelemetryManager.class));
+		final CriterionTestResult unanswered = httpExtension.processCriterion(
+			httpCriterion,
+			CONNECTOR_ID,
+			telemetryManager,
+			true
+		);
+		assertFalse(unanswered.isSuccess());
+		assertNull(unanswered.getAuthentication());
+
+		// A criterion that does not verify the credentials gives no verdict
+		doReturn(RESULT).when(httpRequestExecutorMock)
+			.executeHttp(any(HttpRequest.class), anyBoolean(), any(TelemetryManager.class));
+		final CriterionTestResult other = httpExtension.processCriterion(
+			HttpCriterion.builder()
+				.type(HTTP_CRITERION_TYPE)
+				.method(HttpMethod.GET)
+				.url(TEST_URL)
+				.resultContent(ResultContent.BODY)
+				.expectedResult(RESULT)
+				.build(),
+			CONNECTOR_ID,
+			telemetryManager,
+			true
+		);
+		assertTrue(other.isSuccess());
+		assertNull(other.getAuthentication());
+
+		// Without HTTP configuration: no verdict
+		telemetryManager.getHostConfiguration().setConfigurations(Map.of());
+		assertNull(httpExtension.processCriterion(httpCriterion, CONNECTOR_ID, telemetryManager, true).getAuthentication());
+	}
+
 	@Test
 	void testProcessHttpSourceOk() {
 		initHttp();

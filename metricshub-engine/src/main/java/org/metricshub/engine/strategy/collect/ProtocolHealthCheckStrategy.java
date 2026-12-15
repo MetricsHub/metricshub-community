@@ -54,17 +54,23 @@ public class ProtocolHealthCheckStrategy extends AbstractStrategy {
 	/**
 	 * Protocol up status value '1.0'
 	 */
-	static final Double UP = 1.0;
+	public static final Double UP = 1.0;
 
 	/**
 	 * Protocol down status value '0.0'
 	 */
-	static final Double DOWN = 0.0;
+	public static final Double DOWN = 0.0;
 
 	/**
 	 * Protocol up metric format: the protocol, then the check ({@link #CONNECTIVITY} or {@link #AUTHENTICATION})
 	 */
-	static final String UP_METRIC_FORMAT = "metricshub.host.up{protocol=\"%s\", check=\"%s\"}";
+	public static final String UP_METRIC_FORMAT = "metricshub.host.up{protocol=\"%s\", check=\"%s\"}";
+
+	/**
+	 * Protocol up metric format of a connector whose criterion verifies the credentials: the protocol, the check, then
+	 * the connector
+	 */
+	public static final String CONNECTOR_UP_METRIC_FORMAT = UP_METRIC_FORMAT.replace("}", ", connector_id=\"%s\"}");
 
 	/**
 	 * The check of the service answering, without credentials
@@ -74,7 +80,7 @@ public class ProtocolHealthCheckStrategy extends AbstractStrategy {
 	/**
 	 * The check of the credentials being accepted
 	 */
-	static final String AUTHENTICATION = "authentication";
+	public static final String AUTHENTICATION = "authentication";
 
 	/**
 	 * Protocol response time metric format: the protocol, then the check that was timed

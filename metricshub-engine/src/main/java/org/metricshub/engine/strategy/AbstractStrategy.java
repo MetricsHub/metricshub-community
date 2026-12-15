@@ -66,11 +66,13 @@ import org.metricshub.engine.connector.model.Connector;
 import org.metricshub.engine.connector.model.common.ContentType;
 import org.metricshub.engine.connector.model.identity.ConnectorIdentity;
 import org.metricshub.engine.connector.model.identity.criterion.Criterion;
+import org.metricshub.engine.connector.model.identity.criterion.HttpCriterion;
 import org.metricshub.engine.connector.model.monitor.SimpleMonitorJob;
 import org.metricshub.engine.connector.model.monitor.StandardMonitorJob;
 import org.metricshub.engine.connector.model.monitor.task.source.Source;
 import org.metricshub.engine.connector.model.monitor.task.source.compute.Compute;
 import org.metricshub.engine.extension.ExtensionManager;
+import org.metricshub.engine.strategy.collect.ProtocolHealthCheckStrategy;
 import org.metricshub.engine.strategy.detection.ConnectorSelection;
 import org.metricshub.engine.strategy.detection.ConnectorTestResult;
 import org.metricshub.engine.strategy.detection.CriterionTestResult;
@@ -97,6 +99,11 @@ import org.slf4j.event.Level;
 @NoArgsConstructor
 @Slf4j
 public abstract class AbstractStrategy implements IStrategy {
+
+	/**
+	 * The protocol of the criteria that verify the credentials
+	 */
+	private static final String HTTP_PROTOCOL = "http";
 
 	public static final String HOST_CONFIGURED_METRIC_NAME = "metricshub.host.configured";
 	public static final String HOST_OBSERVED_METRIC_NAME = "metricshub.host.observed";
@@ -1081,6 +1088,51 @@ public abstract class AbstractStrategy implements IStrategy {
 	}
 
 	/**
+	 * Collects the authentication verdict of a connector whose criteria verify the credentials, as
+	 * <code>metricshub.host.up{protocol="http", check="authentication", connector_id}</code>: 1 when they are accepted,
+	 * 0 when they are refused. When the criteria that ran verify the credentials but gave no verdict this time (no
+	 * answer, an earlier criterion failed), the verdict of a previous run is removed, so that it is not read as the
+	 * current one. Criteria that do not verify them (health checks without the flag) leave it as it is.
+	 *
+	 * @param connectorTestResult The criteria results of the connector
+	 * @param criteria            The criteria that ran
+	 */
+	protected void collectAuthenticationVerdict(
+		final ConnectorTestResult connectorTestResult,
+		final List<Criterion> criteria
+	) {
+		final Monitor endpointHostMonitor = telemetryManager.getEndpointHostMonitor();
+		if (endpointHostMonitor == null || criteria == null || criteria.stream().noneMatch(this::verifiesCredentials)) {
+			return;
+		}
+		// Only an HTTP criterion verifies the credentials
+		final String key = ProtocolHealthCheckStrategy.CONNECTOR_UP_METRIC_FORMAT.formatted(
+			HTTP_PROTOCOL,
+			ProtocolHealthCheckStrategy.AUTHENTICATION,
+			connectorTestResult.getConnector().getCompiledFilename()
+		);
+		connectorTestResult.getAuthenticationVerdict()
+			.ifPresentOrElse(
+				accepted -> new MetricFactory(telemetryManager.getHostname(), telemetryManager.getConnectorStore())
+					.collectNumberMetric(
+						endpointHostMonitor,
+						key,
+						accepted ? ProtocolHealthCheckStrategy.UP : ProtocolHealthCheckStrategy.DOWN,
+						telemetryManager.getStrategyTime()
+					),
+				() -> endpointHostMonitor.getMetrics().remove(key)
+			);
+	}
+
+	/**
+	 * @param criterion A criterion of a connector
+	 * @return whether it verifies the credentials
+	 */
+	private boolean verifiesCredentials(final Criterion criterion) {
+		return criterion instanceof HttpCriterion httpCriterion && httpCriterion.isAuthenticationCheck();
+	}
+
+	/**
 	 * Validates the connector's detection criteria.
 	 * Uses health checks when they are defined, otherwise falls back to detection criteria.
 	 *
@@ -1145,6 +1197,11 @@ public abstract class AbstractStrategy implements IStrategy {
 			);
 			return true;
 		}
+
+		collectAuthenticationVerdict(
+			connectorTestResult,
+			useHealthChecks ? healthChecks : connectorIdentity.getDetection().getCriteria()
+		);
 
 		final Monitor monitor = telemetryManager.findMonitorByTypeAndId(
 			KnownMonitorType.CONNECTOR.getKey(),
