@@ -133,7 +133,15 @@ class FileSourceRunnerTest {
 	}
 
 	private String poll(final ReadFileSource source, final long time) {
-		final SourceResult result = FileSourceRunner.readFile(source, transport, DeviceKind.LINUX, namespace, time, "host");
+		final SourceResult result = FileSourceRunner.readFile(
+			source,
+			transport,
+			DeviceKind.LINUX,
+			namespace,
+			time,
+			0,
+			"host"
+		);
 		assertFalse(result.isFailed(), result::getError);
 		return result.getText();
 	}
@@ -304,6 +312,28 @@ class FileSourceRunnerTest {
 	}
 
 	@Test
+	void newFileOnAHostWhoseClockIsAnHourBehindIsReadFromItsStartWithItsClockOffset() {
+		transport.write(APP, "a\n");
+		poll(APP, 10_000_000);
+		poll(APP, 10_060_000);
+
+		// Created at 10070 s on the clock of the collector, 6470 s on the one of the host
+		transport.write(ROTATED, "first\nsecond\n");
+		transport.creationTimes.put(ROTATED, 6470L);
+		final ReadFileSource source = log(ROTATED, null, 8);
+		final SourceResult result = FileSourceRunner.readFile(
+			source,
+			transport,
+			DeviceKind.LINUX,
+			namespace,
+			10_120_000,
+			-3600,
+			"host"
+		);
+		assertEquals("first\n", result.getText());
+	}
+
+	@Test
 	void newFileOfUnknownOrOldCreationIsReadFromItsLastMaxSizeBytesAfterALineFeed() {
 		transport.write(APP, "a\n");
 		final ReadFileSource first = log(APP, null, 10);
@@ -350,11 +380,11 @@ class FileSourceRunnerTest {
 		transport.write(ROTATED, "old\n");
 		transport.growing.put(ROTATED, "older\n".getBytes(StandardCharsets.UTF_8));
 		final ConnectorNamespace other = new ConnectorNamespace();
-		FileSourceRunner.readFile(log(ROTATED, null, 0), transport, DeviceKind.LINUX, other, 1000, "host");
+		FileSourceRunner.readFile(log(ROTATED, null, 0), transport, DeviceKind.LINUX, other, 1000, 0, "host");
 		transport.append(ROTATED, "new\n");
 		assertEquals(
 			"new\n",
-			FileSourceRunner.readFile(log(ROTATED, null, 0), transport, DeviceKind.LINUX, other, 2000, "host").getText()
+			FileSourceRunner.readFile(log(ROTATED, null, 0), transport, DeviceKind.LINUX, other, 2000, 0, "host").getText()
 		);
 	}
 
@@ -378,7 +408,7 @@ class FileSourceRunnerTest {
 				throw new IllegalStateException("Access denied");
 			}
 		};
-		assertTrue(FileSourceRunner.readFile(source, denied, DeviceKind.LINUX, namespace, 1000, "host").isFailed());
+		assertTrue(FileSourceRunner.readFile(source, denied, DeviceKind.LINUX, namespace, 1000, 0, "host").isFailed());
 		FileSourceRunner.readFailed(source, namespace, 1000);
 		// The host could not be reached: the file may not exist
 		FileSourceRunner.readFailed(log(ROTATED, null, 0), namespace, 1000);
@@ -421,7 +451,7 @@ class FileSourceRunnerTest {
 			final MemoryTransport files = new MemoryTransport();
 			final ConnectorNamespace before = new ConnectorNamespace();
 			files.write(APP, "1\n2\n");
-			FileSourceRunner.readFile(log(APP, null, 0), files, DeviceKind.LINUX, before, 1000, "host");
+			FileSourceRunner.readFile(log(APP, null, 0), files, DeviceKind.LINUX, before, 1000, 0, "host");
 			files.append(APP, "3\n");
 			files.rename(APP, ROTATED);
 			files.write(APP, "4\n");
@@ -433,7 +463,7 @@ class FileSourceRunnerTest {
 			for (final String path : rotatedFirst ? List.of(ROTATED, APP) : List.of(APP, ROTATED)) {
 				lines.put(
 					path,
-					FileSourceRunner.readFile(log(path, null, 0), files, DeviceKind.LINUX, reloaded, 2000, "host").getText()
+					FileSourceRunner.readFile(log(path, null, 0), files, DeviceKind.LINUX, reloaded, 2000, 0, "host").getText()
 				);
 			}
 			assertEquals("3\n", lines.get(ROTATED), "rotated first: " + rotatedFirst);
@@ -678,7 +708,7 @@ class FileSourceRunnerTest {
 	void windowsPathsAreCaseInsensitive() {
 		transport.write("C:\\Logs\\App.log", "a\n");
 		final ReadFileSource source = log("C:\\Logs\\App.log", null, 0);
-		FileSourceRunner.readFile(source, transport, DeviceKind.WINDOWS, namespace, 1000, "host");
+		FileSourceRunner.readFile(source, transport, DeviceKind.WINDOWS, namespace, 1000, 0, "host");
 		assertNotNull(namespace.getFileCursors(KEY).get("c:\\logs\\app.log"));
 	}
 
@@ -729,7 +759,7 @@ class FileSourceRunnerTest {
 	}
 
 	private String read(final ReadFileSource source) {
-		final SourceResult result = FileSourceRunner.readFile(source, transport, DeviceKind.LINUX, namespace, 0, "host");
+		final SourceResult result = FileSourceRunner.readFile(source, transport, DeviceKind.LINUX, namespace, 0, 0, "host");
 		assertFalse(result.isFailed(), result::getError);
 		return result.getText();
 	}
@@ -752,13 +782,14 @@ class FileSourceRunnerTest {
 			DeviceKind.LINUX,
 			namespace,
 			0,
+			0,
 			"host"
 		);
 		assertTrue(result.getError().contains("connection lost"));
 	}
 
 	private SourceResult read(final ReadFileSource source, final DeviceKind hostType) {
-		return FileSourceRunner.readFile(source, transport, hostType, namespace, 0, "host");
+		return FileSourceRunner.readFile(source, transport, hostType, namespace, 0, 0, "host");
 	}
 
 	@Test

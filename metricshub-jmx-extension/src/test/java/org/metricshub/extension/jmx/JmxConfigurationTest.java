@@ -135,6 +135,7 @@ class JmxConfigurationTest {
 		assertNull(jmxConfiguration.getProperty(null));
 		assertNull(jmxConfiguration.getProperty(""));
 		assertNull(jmxConfiguration.getProperty("badProperty"));
+		assertNull(JmxConfiguration.builder().build().getProperty("password"));
 
 		assertEquals("myPassword", jmxConfiguration.getProperty("password"));
 		assertEquals("myUsername", jmxConfiguration.getProperty("username"));

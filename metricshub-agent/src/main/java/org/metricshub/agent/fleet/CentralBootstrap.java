@@ -31,27 +31,20 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import lombok.extern.slf4j.Slf4j;
-import org.metricshub.agent.config.CentralAuthConfig;
 import org.metricshub.agent.config.CentralConfig;
 import org.metricshub.agent.fleet.AgentCredentialStore.LocalIdentity;
 import org.metricshub.agent.fleet.AgentCredentialStore.Status;
 import org.metricshub.agent.tunnel.client.TunnelSettings;
 
 /**
- * The two files the install command leaves in the {@code security} directory, turned into the effective
- * {@code central} configuration when the agent context is built:
- * <ul>
- * <li>{@value AgentCredentialStore#ENROLLMENT_FILENAME}, written by the installer, gives the issuer and the
- * enrollment key until the agent is enrolled;</li>
- * <li>{@value AgentCredentialStore#BOOTSTRAP_FILENAME}, written by the agent from Central's answer, gives the issuer
- * and the channels' endpoints once it is enrolled.</li>
- * </ul>
+ * {@value AgentCredentialStore#BOOTSTRAP_FILENAME}, which the {@code enroll} command writes in the {@code security}
+ * directory from Central's answer, turned into the effective {@code central} configuration when the agent context is
+ * built: it gives the issuer and the channels' endpoints of an enrolled agent.
  * <p>
- * The YAML always wins: {@code central.enabled: false} turns Central off whatever these files say, a
- * {@code central.auth} wins as a whole, and {@code central.url} or a channel's {@code endpoint} wins over the
- * bootstrap. Without either file, nothing changes and nothing is created.
+ * The YAML always wins: {@code central.enabled: false} turns Central off whatever the file says, and
+ * {@code central.url} or a channel's {@code endpoint} wins over the bootstrap. Without an enrolled identity, nothing
+ * changes and nothing is created.
  * </p>
  */
 @Slf4j
@@ -59,7 +52,6 @@ public final class CentralBootstrap {
 
 	private static final ObjectMapper JSON = new ObjectMapper();
 	private static final String ISSUER_URL = "issuer_url";
-	private static final String ENROLLMENT_KEY = "enrollment_key";
 	private static final String OPAMP_URL = "opamp_url";
 	private static final String TUNNEL_URL = "tunnel_url";
 	private static final String METRICS_URL = "metrics_url";
@@ -110,11 +102,10 @@ public final class CentralBootstrap {
 		try {
 			issuer = URI.create(issuerUrl.trim());
 		} catch (IllegalArgumentException e) {
-			throw new CentralConfigurationException(AgentStatus.INVALID_CONFIGURATION, name + " is not a valid URL.", e);
+			throw new CentralConfigurationException(name + " is not a valid URL.");
 		}
 		if (!CentralTokenProvider.isAcceptable(issuer)) {
 			throw new CentralConfigurationException(
-				AgentStatus.INVALID_CONFIGURATION,
 				name + " must use https:// (http:// is accepted for a loopback address only)."
 			);
 		}
@@ -128,7 +119,6 @@ public final class CentralBootstrap {
 				(path != null && !path.isEmpty() && !"/".equals(path))
 		) {
 			throw new CentralConfigurationException(
-				AgentStatus.INVALID_CONFIGURATION,
 				name + " must be an origin, scheme://host[:port], without a path, a query or a fragment."
 			);
 		}
@@ -195,16 +185,16 @@ public final class CentralBootstrap {
 	}
 
 	/**
-	 * Turns the files of the security directory into the effective {@code central} configuration. Called when the agent
+	 * Turns the bootstrap of an enrolled agent into the effective {@code central} configuration. Called when the agent
 	 * context is built, right after the configuration is read.
 	 *
 	 * @param central    the {@code central} configuration read from the YAML, changed in place
 	 * @param configNode the merged configuration, which tells an unwritten {@code central.enabled} from a {@code false}
-	 * @param store      the credential store of the security directory, opened only when one of the files exists
-	 * @return the bootstrap of the enrolled identity, when it answers the effective issuer, else {@code null}: its
-	 *         {@code metrics_url} is the default endpoint of the Central metrics destination
+	 * @param store      the credential store of the security directory, opened only when the enroll command wrote there
+	 * @return the bootstrap of the enrolled identity, else {@code null}: its {@code metrics_url} is the default endpoint
+	 *         of the Central metrics destination
 	 * @throws IOException           when the local identity cannot be read
-	 * @throws IllegalStateException when a file is refused, naming it
+	 * @throws IllegalStateException when the bootstrap file is refused, naming it
 	 */
 	public static Bootstrap apply(
 		final CentralConfig central,
@@ -217,65 +207,36 @@ public final class CentralBootstrap {
 			// The only off switch: no file is read or touched
 			return null;
 		}
-		final Path enrollmentFile = store.enrollmentFile();
 		final Path bootstrapFile = store.bootstrapFile();
-		final boolean hasEnrollment = Files.exists(enrollmentFile);
 		final boolean hasBootstrap = Files.exists(bootstrapFile);
-		// The store creates the directory and its lock: opened only when the install command left something there
-		if (!hasEnrollment && !hasBootstrap && (enabledWritten || !Files.exists(store.stateFile()))) {
+		// The store creates the directory and its lock: opened only when the enroll command left something there
+		if (!hasBootstrap && !Files.exists(store.stateFile())) {
 			return null;
 		}
 		final LocalIdentity identity = store.read();
 		wipe(identity.secret());
 		wipe(identity.recoverySecret());
-		final boolean enrolled = identity.status() == Status.READY;
-		final Bootstrap bootstrap = enrolled && hasBootstrap ? read(bootstrapFile) : null;
-		if (enrolled && hasEnrollment) {
-			final String issuer = bootstrap != null
-				? bootstrap.issuerUrl()
-				: central.getAuth() == null ? "an unknown issuer" : central.getAuth().getIssuerUrl();
-			log.warn(
-				"{} is ignored and deleted: the agent is already enrolled into {} as {}. To attach it to another " +
-					"MetricsHub Central, follow the re-attach steps of the documentation, then run a new Install New Agent command.",
-				enrollmentFile,
-				issuer,
-				identity.agentUid()
-			);
-			delete(enrollmentFile);
-		}
-		final boolean fromEnrollmentFile = !enrolled && hasEnrollment;
-		if (!enabledWritten) {
-			if (!fromEnrollmentFile && bootstrap == null) {
-				if (enrolled) {
-					log.warn(
-						"The agent is enrolled as {} but {} is missing: MetricsHub Central stays off. Set central.url, or follow " +
-							"the re-attach steps of the documentation.",
-						identity.agentUid(),
-						bootstrapFile
-					);
-				}
-				return null;
+		if (identity.status() != Status.READY) {
+			if (identity.status() != Status.ABSENT) {
+				log.warn(
+					"The enrollment of this agent into MetricsHub Central is not complete: its identity is not used. Run the " +
+						"Install New Agent command again."
+				);
 			}
-			central.setEnabled(true);
-		}
-		if (central.getAuth() == null) {
-			if (fromEnrollmentFile) {
-				central.setAuth(readEnrollment(enrollmentFile));
-				log.info("Central settings read from {} (issuer {}).", enrollmentFile, central.getAuth().getIssuerUrl());
-			} else if (bootstrap != null) {
-				central.setAuth(CentralAuthConfig.builder().issuerUrl(bootstrap.issuerUrl()).build());
-			}
-		}
-		final CentralAuthConfig auth = central.getAuth();
-		if (
-			bootstrap == null ||
-				auth == null ||
-				auth.getIssuerUrl() == null ||
-				!bootstrap.issuerUrl().equals(normalizeIssuer(auth.getIssuerUrl()))
-		) {
-			// An identity of another issuer never uses this bootstrap
 			return null;
 		}
+		if (!hasBootstrap) {
+			log.warn(
+				"The agent is enrolled as {} but {} is missing: its identity is not used. Follow the re-attach steps of the " +
+					"documentation.",
+				identity.agentUid(),
+				bootstrapFile
+			);
+			return null;
+		}
+		final Bootstrap bootstrap = read(bootstrapFile);
+		central.setEnabled(true);
+		central.setIssuerUrl(bootstrap.issuerUrl());
 		// central.url wins for both channels; it says nothing of the metrics endpoint
 		if (isBlank(central.getUrl())) {
 			if (central.getOpamp() != null && isBlank(central.getOpamp().getEndpoint())) {
@@ -314,76 +275,9 @@ public final class CentralBootstrap {
 			return parse(JSON.readTree(file.toFile()));
 		} catch (IllegalStateException | com.fasterxml.jackson.core.JacksonException e) {
 			throw new CentralConfigurationException(
-				AgentStatus.INVALID_CONFIGURATION,
 				file + " is not valid: delete it, then follow the re-attach steps of the documentation."
 			);
 		}
-	}
-
-	/**
-	 * Reads the enrollment file: a JSON object with exactly {@code issuer_url} and {@code enrollment_key}. A UTF-8 BOM is
-	 * accepted. The messages name the file and the JSON key, never a value.
-	 *
-	 * @param file the enrollment file
-	 * @return the {@code central.auth} it gives, the issuer normalized
-	 * @throws CentralConfigurationException when it cannot be read or is refused
-	 */
-	private static CentralAuthConfig readEnrollment(final Path file) {
-		final byte[] bytes;
-		try {
-			bytes = Files.readAllBytes(file);
-		} catch (IOException e) {
-			throw new CentralConfigurationException(
-				AgentStatus.INVALID_CONFIGURATION,
-				file + " cannot be read (" + e.getClass().getSimpleName() + ").",
-				e
-			);
-		}
-		final JsonNode node;
-		try {
-			// Jackson skips a UTF-8 BOM, which Windows PowerShell 5.1 writes with Set-Content -Encoding utf8
-			node = JSON.readTree(bytes);
-		} catch (IOException e) {
-			// Never the parser's message, which may quote the key
-			throw new CentralConfigurationException(AgentStatus.INVALID_CONFIGURATION, file + " is not valid JSON.");
-		} finally {
-			Arrays.fill(bytes, (byte) 0);
-		}
-		if (node == null || !node.isObject()) {
-			throw new CentralConfigurationException(
-				AgentStatus.INVALID_CONFIGURATION,
-				file + " must hold a JSON object with issuer_url and enrollment_key."
-			);
-		}
-		node.fieldNames().forEachRemaining(name -> {
-			if (!Set.of(ISSUER_URL, ENROLLMENT_KEY).contains(name)) {
-				throw new CentralConfigurationException(
-					AgentStatus.INVALID_CONFIGURATION,
-					file + ": unknown key " + name + "."
-				);
-			}
-		});
-		final String issuerUrl = enrollmentText(node, ISSUER_URL, file);
-		final String key = enrollmentText(node, ENROLLMENT_KEY, file).trim();
-		checkIssuer(issuerUrl, file + ": " + ISSUER_URL);
-		if (!key.matches("[!-~]+")) {
-			throw new CentralConfigurationException(
-				AgentStatus.INVALID_CONFIGURATION,
-				file + ": " + ENROLLMENT_KEY + " is not a valid key: it may only hold printable characters, without spaces."
-			);
-		}
-		return CentralAuthConfig.builder().issuerUrl(normalizeIssuer(issuerUrl)).enrollmentKey(key).build();
-	}
-
-	private static String enrollmentText(final JsonNode node, final String field, final Path file) {
-		final JsonNode value = node.get(field);
-		if (value == null || !value.isTextual() || value.asText().isBlank()) {
-			throw new CentralConfigurationException(
-				AgentStatus.INVALID_CONFIGURATION,
-				file + ": " + field + " is required, a non-blank string."
-			);
-		}
-		return value.asText();
 	}
 
 	private static boolean isBlank(final String value) {

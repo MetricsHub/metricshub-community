@@ -76,6 +76,8 @@ public class AddHostRequestDto {
 
 	private String jobTimeout;
 
+	private String clockOffsetPeriod;
+
 	private Map<String, Double> metrics = new HashMap<>();
 
 	private List<String> enrichments = new ArrayList<>();
