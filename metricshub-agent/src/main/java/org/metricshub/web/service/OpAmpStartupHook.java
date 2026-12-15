@@ -60,7 +60,6 @@ public class OpAmpStartupHook implements StartupHook {
 	private final BiFunction<AgentContextHolder, OpampPackagesHandler, OpAmpService> opAmpServiceFactory;
 	private final Consumer<Runnable> shutdownHookRegistrar;
 	private Consumer<AgentContext> enrollmentStarter = context -> EnrollmentCoordinator.global().ready(context);
-	private Runnable bootstrapRestart;
 
 	/**
 	 * Creates the hook with the real collaborators.
@@ -70,16 +69,11 @@ public class OpAmpStartupHook implements StartupHook {
 	 * does not exist.
 	 * </p>
 	 *
-	 * @param agentContextHolder    the holder of the current agent context
-	 * @param agentLifecycleService restarts the agent context once the first enrollment wrote Central's bootstrap
+	 * @param agentContextHolder the holder of the current agent context
 	 */
 	@Autowired
-	public OpAmpStartupHook(
-		final AgentContextHolder agentContextHolder,
-		final AgentLifecycleService agentLifecycleService
-	) {
+	public OpAmpStartupHook(final AgentContextHolder agentContextHolder) {
 		this(agentContextHolder, UpgradeManager::new, OpAmpService::new, ProcessControl::addShutdownHook);
-		this.bootstrapRestart = agentLifecycleService::restartAsync;
 	}
 
 	/**
@@ -103,7 +97,7 @@ public class OpAmpStartupHook implements StartupHook {
 	}
 
 	/**
-	 * Replaces what starts the enrollment (used by tests).
+	 * Replaces what asks for the enrolled agent's first token (used by tests).
 	 *
 	 * @param enrollmentStarter called with the boot context
 	 */
@@ -113,15 +107,10 @@ public class OpAmpStartupHook implements StartupHook {
 
 	@Override
 	public void onStartup() {
-		// The enrollment first, whatever happens to the upgrade below: no OpAMP client exists yet to write the uid file
+		// The enrolled agent's first token, whatever happens to the upgrade below
 		final AgentContext agentContext = agentContextHolder.getAgentContext();
 		if (agentContext != null && agentContext.getAgentConfig() != null) {
 			enrollmentStarter.accept(agentContext);
-		}
-		// The context was built before the first enrollment, without the channels' endpoints: the enrollment restarts it
-		// once it wrote security/bootstrap.json, or at once when it already did
-		if (bootstrapRestart != null) {
-			EnrollmentCoordinator.global().whenBootstrapWritten(bootstrapRestart);
 		}
 		// Reconcile a pending upgrade transaction before anything reports to OpAMP, so the
 		// upgrade verdict (SUCCEEDED/FAILED) is part of the first OpAMP status report.
@@ -131,7 +120,7 @@ public class OpAmpStartupHook implements StartupHook {
 			upgradeManager.reconcileOnStartup();
 		} catch (RuntimeException e) {
 			// OpAMP starts anyway, without package offers: its supervisor is also the one that reconciles the
-			// enrollment into Central on each reload
+			// enrolled agent's tokens on each reload
 			log.error("The upgrade reconciliation failed: {}. OpAMP starts without package offers.", e.getMessage());
 			log.debug("The upgrade reconciliation failed:", e);
 			upgradeManager = null;

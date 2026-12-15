@@ -40,10 +40,12 @@ import org.metricshub.engine.strategy.detection.CriterionTestResult;
 import org.metricshub.engine.strategy.source.SourceResult;
 import org.metricshub.engine.telemetry.ConnectorNamespace;
 import org.metricshub.engine.telemetry.Monitor;
+import org.metricshub.engine.telemetry.RequestOutcome;
 import org.metricshub.engine.telemetry.TelemetryManager;
 import org.metricshub.extension.ipmi.IpmiRequestExecutor.SelCursor;
 import org.metricshub.extension.ipmi.IpmiRequestExecutor.SelRead;
 import org.metricshub.ipmi.client.IpmiAuthenticationException;
+import org.metricshub.ipmi.client.IpmiClientException;
 import org.metricshub.ipmi.client.IpmiClientResults;
 import org.metricshub.ipmi.client.IpmiTimeoutException;
 import org.metricshub.ipmi.client.SelEntry;
@@ -111,6 +113,24 @@ class IpmiExtensionTest {
 		Optional<Boolean> result = ipmiExtension.checkProtocol(telemetryManager);
 
 		assertTrue(result.get());
+	}
+
+	@Test
+	void testGetHostTime() {
+		initIpmi();
+		doReturn(Optional.of(1797071405L)).when(ipmiRequestExecutorMock)
+			.executeIpmiSelTime(anyString(), any(IpmiConfiguration.class));
+		assertEquals(Optional.of(1797071405L), ipmiExtension.getHostTime(telemetryManager));
+
+		// A BMC that does not have the time answered: no time, and no failed request
+		doReturn(Optional.empty()).when(ipmiRequestExecutorMock)
+			.executeIpmiSelTime(anyString(), any(IpmiConfiguration.class));
+		assertEquals(Optional.empty(), ipmiExtension.getHostTime(telemetryManager));
+		assertEquals(0L, telemetryManager.getRequestStats().snapshot().get("ipmi").get(RequestOutcome.FAILED));
+
+		doThrow(new IpmiClientException("no answer")).when(ipmiRequestExecutorMock)
+			.executeIpmiSelTime(anyString(), any(IpmiConfiguration.class));
+		assertEquals(Optional.empty(), ipmiExtension.getHostTime(telemetryManager));
 	}
 
 	@Test
@@ -504,10 +524,13 @@ class IpmiExtensionTest {
 		initIpmi();
 		final IpmiConfiguration configuration = queryConfiguration();
 		final SelEntry old = IpmiResultConverterTest.psuFailure(5);
-		final SelEntry recent = psuFailureAt(6, Instant.now().getEpochSecond() - 60);
+		// The clock of the BMC is a day behind: since is on its clock, which dates the entries
+		final long bmcTime = Instant.now().getEpochSecond() - 86400;
+		final SelEntry recent = psuFailureAt(6, bmcTime - 60);
 		doReturn(new SelRead(IpmiClientResults.selEntryList(List.of(old, recent), null), null)).when(
 			ipmiRequestExecutorMock
 		).executeIpmiSel(HOST_NAME, configuration, null, true, 0);
+		doReturn(Optional.of(bmcTime)).when(ipmiRequestExecutorMock).executeIpmiSelTime(HOST_NAME, configuration);
 
 		final String whole = ipmiExtension.executeQuery(
 			configuration,

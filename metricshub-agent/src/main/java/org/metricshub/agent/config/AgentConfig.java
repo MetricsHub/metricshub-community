@@ -181,6 +181,11 @@ public class AgentConfig {
 
 	@Default
 	@JsonSetter(nulls = SKIP)
+	@JsonDeserialize(using = TimeDeserializer.class)
+	private long clockOffsetPeriod = MetricsHubConstants.DEFAULT_CLOCK_OFFSET_PERIOD;
+
+	@Default
+	@JsonSetter(nulls = SKIP)
 	private OtelCollectorConfig otelCollector = OtelCollectorConfig.builder().build();
 
 	/**

@@ -198,6 +198,12 @@ class AgentContextTest {
 			parisTelemetryManagers.get(GRAFANA_SERVICE_RESOURCE_CONFIG_KEY).getHostConfiguration().getConfiguredConnectorId(),
 			"ConfiguredConnectorId should match"
 		);
+
+		// The period of the clock offset measurement of the resource group, in seconds
+		assertEquals(
+			1800,
+			parisTelemetryManagers.get(GRAFANA_SERVICE_RESOURCE_CONFIG_KEY).getHostConfiguration().getClockOffsetPeriod()
+		);
 	}
 
 	@Test
@@ -487,16 +493,10 @@ class AgentContextTest {
 		}
 	}
 
-	/**
-	 * An enabled Central with central.auth, not enrolled yet: the agent will send its metrics to Central, without a
-	 * metrics URL before the enrollment.
-	 */
+	/** An enabled Central: without an enrolled identity, the metrics go where they went before. */
 	private static final String CENTRAL = """
 		central:
 		  enabled: true
-		  auth:
-		    issuerUrl: http://127.0.0.1:4320
-		    enrollmentKey: mh_enr_test
 		""";
 
 	@ParameterizedTest
@@ -504,8 +504,8 @@ class AgentContextTest {
 		delimiter = '|',
 		value = {
 			"-        | none         | ''                                                                     | GrpcClient                    | ''",
-			"-        | central      | ''                                                                     | ''                            | ''",
-			"-        | central      | 'otel:\n  otel.exporter.otlp.metrics.append_resource_attributes: true' | ''                            | ''",
+			"-        | central      | ''                                                                     | GrpcClient                    | ''",
+			"-        | central      | 'otel:\n  otel.exporter.otlp.metrics.append_resource_attributes: true' | GrpcClient                    | ''",
 			"-        | central      | 'otel:\n  otel.exporter.otlp.metrics.endpoint: http://localhost:4317'   | GrpcClient                    | ''",
 			"-        | central-off-metrics | ''                                                                     | GrpcClient                    | ''",
 			"-        | central-off  | ''                                                                     | GrpcClient                    | ''",
@@ -519,7 +519,7 @@ class AgentContextTest {
 			"-        | none         | 'otel:\n  otel.exporter.otlp.metrics.endpoint: http://localhost:4317\notel/lab:\n  otel.exporter.otlp.metrics.protocol: noop' | GrpcClient | ''",
 			"-        | central      | 'otel/lab:\n  otel.exporter.otlp.metrics.protocol: http/protobuf\n  otel.exporter.otlp.metrics.endpoint: http://localhost:14318/v1/metrics' | HttpProtobufClient | ''" }
 	)
-	void testTheDefaultDestinationAppliesOnlyWithoutCentralAndWithoutOtel(
+	void testTheDefaultDestinationAppliesOnlyWithoutAnEnrolledIdentityAndWithoutOtel(
 		final String identity,
 		final String central,
 		final String otel,
