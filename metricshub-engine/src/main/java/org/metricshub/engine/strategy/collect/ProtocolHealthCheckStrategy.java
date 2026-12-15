@@ -185,13 +185,17 @@ public class ProtocolHealthCheckStrategy extends AbstractStrategy {
 			strategyTime
 		);
 
+		final String authenticationKey = UP_METRIC_FORMAT.formatted(identifier, AUTHENTICATION);
 		if (result.authentication() != null) {
 			metricFactory.collectNumberMetric(
 				endpointHostMonitor,
-				UP_METRIC_FORMAT.formatted(identifier, AUTHENTICATION),
+				authenticationKey,
 				result.authentication() ? UP : DOWN,
 				strategyTime
 			);
+		} else {
+			// No verdict this cycle: the verdict of a previous cycle must not be read as the current one
+			endpointHostMonitor.getMetrics().remove(authenticationKey);
 		}
 		// A protocol whose credentials are refused collects nothing: it does not make the host observed
 		return answers && !Boolean.FALSE.equals(result.authentication());

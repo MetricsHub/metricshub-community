@@ -391,6 +391,31 @@ class ProtocolHealthCheckStrategyTest {
 	}
 
 	@Test
+	void testAuthenticationVerdictOfAPreviousCycleIsRemovedWithoutAVerdict() {
+		final TelemetryManager telemetryManager = runCheck(Optional.of(true), Optional.of(false));
+		assertEquals(ProtocolHealthCheckStrategy.DOWN, upMetric(telemetryManager, "wbem", "authentication").getValue());
+
+		// Next cycle: the service answers, the authentication check has no verdict (a timeout)
+		doReturn(Optional.empty()).when(protocolExtensionMock).checkProtocol(any(TelemetryManager.class));
+		final ExtensionManager extensionManager = ExtensionManager.builder()
+			.withProtocolExtensions(List.of(protocolExtensionMock))
+			.build();
+		new ProtocolHealthCheckStrategy(
+			telemetryManager,
+			CURRENT_TIME_MILLIS + 120_000,
+			clientsExecutorMock,
+			extensionManager
+		).run();
+
+		assertEquals(ProtocolHealthCheckStrategy.UP, upMetric(telemetryManager, "wbem", "connectivity").getValue());
+		assertNull(upMetric(telemetryManager, "wbem", "authentication"));
+		assertEquals(
+			ProtocolHealthCheckStrategy.UP,
+			telemetryManager.getEndpointHostMonitor().getMetric(HOST_OBSERVED_METRIC_NAME, NumberMetric.class).getValue()
+		);
+	}
+
+	@Test
 	void testObservedWhenOneProtocolRefusesTheCredentialsAndAnotherAcceptsThem() {
 		final TelemetryManager telemetryManager = createTelemetryManagerWithTestConfig();
 		// The accepted protocol is checked first: the refused one checked last must not undo the observation
