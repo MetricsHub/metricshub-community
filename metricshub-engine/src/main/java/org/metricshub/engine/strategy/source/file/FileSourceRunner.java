@@ -59,8 +59,8 @@ import org.metricshub.engine.telemetry.PollTimes;
  * <code>readFile</code> with <code>log: true</code> returns the complete lines appended since the previous poll:
  * <ul>
  * <li>On the first poll of the source, a file starts at its end, after its last line feed. A file first found by a
- * later poll is read from its start when it was created after the previous poll (less one poll interval, for the
- * clock skew of the host), from its last <code>maxSize</code> bytes otherwise.</li>
+ * later poll is read from its start when it was created after the previous poll (on the clock of the host, less one
+ * poll interval for a clock offset not measured yet), from its last <code>maxSize</code> bytes otherwise.</li>
  * <li>A file is replaced when it is smaller than its cursor, or when the {@link #TAIL_LENGTH} bytes before its cursor
  * changed. A replaced or new file first takes over the cursor of a file replaced or not found lately whose bytes
  * before its offset match it (a renamed file, after a rotation), then reads from its start.</li>
@@ -183,6 +183,8 @@ public class FileSourceRunner {
 	 * @param hostType     The type of the host, which gives the path syntax and the case-sensitivity of paths
 	 * @param namespace    The namespace of the connector, which keeps the cursors
 	 * @param strategyTime The strategy time, in milliseconds, which identifies the poll
+	 * @param clockOffset  The clock offset of the host, in seconds, which puts the creation times of its files on the
+	 *                     clock of the polls
 	 * @param hostname     The hostname, for the logs
 	 * @return the text, or a failure when the transport fails
 	 */
@@ -192,6 +194,7 @@ public class FileSourceRunner {
 		final DeviceKind hostType,
 		final ConnectorNamespace namespace,
 		final long strategyTime,
+		final long clockOffset,
 		final String hostname
 	) {
 		final String path = source.getPath();
@@ -204,7 +207,8 @@ public class FileSourceRunner {
 				: Charset.forName(source.getEncoding());
 			final int window = (int) (source.getMaxSize() < 0 ? MAX_WINDOW : Math.min(source.getMaxSize(), MAX_WINDOW));
 			final String text = source.isLog()
-				? new LogPoll(source, transport, hostType, namespace, strategyTime, hostname, requested, window).read()
+				? new LogPoll(source, transport, hostType, namespace, strategyTime, clockOffset, hostname, requested, window)
+					.read()
 				: readWhole(transport, path, requested, window);
 			return SourceResult.ofText(text);
 		} catch (Exception e) {
@@ -519,6 +523,7 @@ public class FileSourceRunner {
 		private final Charset requested;
 		private final int window;
 		private final long now;
+		private final long clockOffset;
 		private final PollTimes polls;
 		private final Map<String, FileCursor> cursors;
 		private final Set<String> toStartAtEnd;
@@ -530,6 +535,7 @@ public class FileSourceRunner {
 			final DeviceKind hostType,
 			final ConnectorNamespace namespace,
 			final long now,
+			final long clockOffset,
 			final String hostname,
 			final Charset requested,
 			final int window
@@ -542,6 +548,7 @@ public class FileSourceRunner {
 			this.requested = requested;
 			this.window = window;
 			this.now = now;
+			this.clockOffset = clockOffset;
 			this.polls = namespace.beginPollAt(sourceKey, now);
 			this.cursors = namespace.getFileCursors(sourceKey);
 			this.toStartAtEnd = namespace.getFilesToStartAtEnd(sourceKey);
@@ -795,16 +802,17 @@ public class FileSourceRunner {
 
 		/**
 		 * Whether the file was created after the previous poll, false when the transport cannot tell. The creation time
-		 * is on the clock of the host and the polls on the one of the collector: a skew up to the poll interval is
-		 * tolerated, a file created less than one interval before the previous poll counting as created after it.
+		 * is on the clock of the host, put on the one of the polls with the clock offset of the host. A file created
+		 * less than one interval before the previous poll counts as created after it: the offset is not measured before
+		 * the first collect, nor on every protocol, and the clock of the host drifts between two measurements.
 		 */
 		private boolean isCreatedSincePreviousPoll() throws IOException {
-			// ponytail: a skew larger than the poll interval reads a new file from its tail; ask the host its time then
 			final long since = polls.previous() - (polls.current() - polls.previous());
 			final PathPattern pattern = FileHelper.parsePathPattern(path, hostType);
 			for (final FileEntry entry : transport.list(new FileQuery(pattern, false, 1, null))) {
 				if (cursorKey.equals(DeviceKind.WINDOWS == hostType ? entry.path().toLowerCase(Locale.ROOT) : entry.path())) {
-					return entry.creationTime() != null && entry.creationTime() >= TimeUnit.MILLISECONDS.toSeconds(since);
+					return (entry.creationTime() != null &&
+						entry.creationTime() - clockOffset >= TimeUnit.MILLISECONDS.toSeconds(since));
 				}
 			}
 			return false;

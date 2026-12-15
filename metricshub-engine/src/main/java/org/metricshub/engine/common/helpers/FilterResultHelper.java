@@ -58,8 +58,8 @@ public class FilterResultHelper {
 	 * @param lines The lines to be filtered. (mandatory)
 	 * @param removeHeader The number of lines to ignored from the start.
 	 * @param removeFooter  The number of lines to ignored from the end.
-	 * @param excludeRegExp The PSL regexp to exclude lines.
-	 * @param keepOnlyRegExp The PSL regexp for lines to keep.
+	 * @param excludeRegExp The regular expression (case-insensitive) of the lines to exclude.
+	 * @param keepOnlyRegExp The regular expression (case-insensitive) of the lines to keep.
 	 * @return The filterd lines.
 	 */
 	public static List<String> filterLines(
@@ -77,11 +77,11 @@ public class FilterResultHelper {
 
 		final Pattern excludePattern = excludeRegExp == null || excludeRegExp.isEmpty()
 			? null
-			: Pattern.compile(PslUtils.psl2JavaRegex(excludeRegExp));
+			: Pattern.compile(excludeRegExp, Pattern.CASE_INSENSITIVE);
 
 		final Pattern keepOnlyPattern = keepOnlyRegExp == null || keepOnlyRegExp.isEmpty()
 			? null
-			: Pattern.compile(PslUtils.psl2JavaRegex(keepOnlyRegExp));
+			: Pattern.compile(keepOnlyRegExp, Pattern.CASE_INSENSITIVE);
 
 		// Remove lines containing a given regular expression excludeRegExp
 		// Keep only the lines containing a given regular expression

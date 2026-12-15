@@ -86,6 +86,9 @@ public class ResourceConfig {
 	@JsonDeserialize(using = TimeDeserializer.class)
 	private Long jobTimeout;
 
+	@JsonDeserialize(using = TimeDeserializer.class)
+	private Long clockOffsetPeriod;
+
 	@Default
 	@JsonSetter(nulls = SKIP)
 	@JsonDeserialize(using = AttributesDeserializer.class)
@@ -141,6 +144,7 @@ public class ResourceConfig {
 			.monitorFilters(monitorFilters)
 			.resolveHostnameToFqdn(resolveHostnameToFqdn)
 			.jobTimeout(jobTimeout)
+			.clockOffsetPeriod(clockOffsetPeriod)
 			.attributes(
 				attributes.entrySet()
 					.stream()

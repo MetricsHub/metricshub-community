@@ -104,7 +104,7 @@ public class WmiConfiguration implements IWinConfiguration {
 			case "username":
 				return getUsername();
 			case "password":
-				return String.valueOf(getPassword());
+				return getPassword() == null ? null : String.valueOf(getPassword());
 			case "namespace":
 				return getNamespace();
 			case "hostname":
