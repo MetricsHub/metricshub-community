@@ -64,12 +64,17 @@ const TO_YAML = {
 	enrichments: (value) => (value === "bmchelix" ? ["bmchelix"] : []),
 };
 
+/** `${env::NAME:-default}` → its default; the agent resolves the variable itself. */
+const ENV_DEFAULT = /^\$\{env::[\w-]+:-([^}]*)\}$/;
+
 const toForm = (key, raw) => {
 	if (TO_FORM[key]) {
 		return TO_FORM[key](raw);
 	}
 	if (typeof AGENT_DEFAULTS[key] === "boolean") {
-		return raw === true || String(raw).toLowerCase() === "true";
+		// ponytail: shows the default of an environment-backed boolean, not the variable's value.
+		const text = String(raw).trim();
+		return raw === true || (ENV_DEFAULT.exec(text)?.[1] ?? text).trim().toLowerCase() === "true";
 	}
 	return String(raw);
 };
@@ -132,6 +137,9 @@ export const agentSettingsToState = (settings = {}, defaults = AGENT_DEFAULTS) =
 		metricRows: objectToKvRows(settings.metrics),
 		// Keeps the alerting keys this page does not edit: PUT /agent-settings removes what it is not sent.
 		alertingSystemConfig: settings.alertingSystemConfig,
+		// YAML values as loaded, written back as is while their field is untouched (e.g. ${env::...}).
+		raw: settings,
+		loaded: { ...values },
 	};
 };
 
@@ -156,6 +164,14 @@ export const resetAgentField = (state, key, defaults = AGENT_DEFAULTS) => {
 	return { ...state, values: { ...state.values, [key]: defaults[key] ?? "" }, explicit };
 };
 
+/** YAML value of an explicit key: the loaded one while the field is untouched, else the form value. */
+const yamlValue = (state, key) => {
+	const raw = rawValue(state.raw, key);
+	return !isAbsent(raw) && state.loaded?.[key] === state.values[key]
+		? raw
+		: toYaml(key, state.values[key]);
+};
+
 /**
  * Builds the PUT /agent-settings payload: explicit keys only. Implicit keys are left out, so
  * the backend removes them from metricshub-ui.yaml.
@@ -170,9 +186,9 @@ export const agentStateToSettings = (state) => {
 	for (const key of Object.keys(AGENT_DEFAULTS)) {
 		if (ALERTING_KEYS[key]) {
 			delete alerting[ALERTING_KEYS[key]];
-			if (state.explicit[key]) alerting[ALERTING_KEYS[key]] = toYaml(key, state.values[key]);
+			if (state.explicit[key]) alerting[ALERTING_KEYS[key]] = yamlValue(state, key);
 		} else if (state.explicit[key]) {
-			out[key] = toYaml(key, state.values[key]);
+			out[key] = yamlValue(state, key);
 		}
 	}
 	const attributes = kvRowsToObject(state.attributeRows);

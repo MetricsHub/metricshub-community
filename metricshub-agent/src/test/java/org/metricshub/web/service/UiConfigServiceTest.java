@@ -657,9 +657,15 @@ class UiConfigServiceTest {
 				"patchDirectory",
 				"/opt/patches",
 				"enrichments",
-				List.of()
+				List.of(),
+				"monitorFilters",
+				List.of(),
+				"jobPoolSize",
+				8
 			)
 		);
+		assertEquals(List.of(), result.getSettings().get("monitorFilters"), "An empty list clears the inherited filters");
+		assertEquals(8, ((Number) result.getSettings().get("jobPoolSize")).intValue());
 		assertEquals("debug", result.getSettings().get("loggerLevel"));
 		assertEquals(Map.of("site", "Paris"), result.getSettings().get("attributes"));
 		assertFalse(result.getSettings().containsKey("outputDirectory"), "Blank values are not written");

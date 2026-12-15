@@ -31,7 +31,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
-import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -617,8 +616,8 @@ public class UiConfigService {
 	/**
 	 * Replaces the agent-level settings in {@code metricshub-ui.yaml}. A key absent from the
 	 * request (or null, blank or empty) is removed so the value from the other configuration
-	 * files, or the MetricsHub default, applies again. An empty {@code enrichments} list is kept:
-	 * it clears the enrichments the other files enable.
+	 * files, or the MetricsHub default, applies again. An empty list ({@code enrichments},
+	 * {@code monitorFilters}) is kept: it clears the list the other files set.
 	 *
 	 * @param settings agent settings keyed by their YAML name, see {@link #AGENT_SETTINGS_KEYS}
 	 * @return the agent settings after persistence
@@ -648,7 +647,7 @@ public class UiConfigService {
 		final ObjectNode updated = yamlMapper.createObjectNode();
 		for (final String key : AGENT_SETTINGS_KEYS) {
 			final Object value = requested.get(key);
-			if (isSet(value) || "enrichments".equals(key) && value instanceof Collection<?>) {
+			if (isSet(value)) {
 				updated.set(key, yamlMapper.valueToTree(value));
 			}
 		}
@@ -664,14 +663,12 @@ public class UiConfigService {
 
 	/**
 	 * @param value a requested setting value
-	 * @return {@code false} for null, a blank string or an empty collection or map
+	 * @return {@code false} for null, a blank string or an empty map. An empty list is set: it clears the
+	 *         list inherited from the other configuration files.
 	 */
 	private static boolean isSet(final Object value) {
 		if (value instanceof String text) {
 			return !text.isBlank();
-		}
-		if (value instanceof Collection<?> collection) {
-			return !collection.isEmpty();
 		}
 		if (value instanceof Map<?, ?> map) {
 			return !map.isEmpty();

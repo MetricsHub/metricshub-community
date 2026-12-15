@@ -98,4 +98,17 @@ describe("agent settings explicit/implicit serialization", () => {
 			alertingSystemConfig: { other: "kept", problemTemplate: "Alert ${MONITOR_NAME}" },
 		});
 	});
+
+	it("writes environment-backed values back untouched", () => {
+		const settings = {
+			enableSelfMonitoring: "${env::SELF_MONITORING:-true}",
+			collectPeriod: "${env::PERIOD}",
+		};
+		let state = agentSettingsToState(settings);
+		expect(state.values.enableSelfMonitoring).toBe(true);
+		state = setAgentField(state, "loggerLevel", "debug");
+		expect(agentStateToSettings(state)).toEqual({ ...settings, loggerLevel: "debug" });
+		state = setAgentField(state, "enableSelfMonitoring", false);
+		expect(agentStateToSettings(state).enableSelfMonitoring).toBe(false);
+	});
 });
