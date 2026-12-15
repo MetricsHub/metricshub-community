@@ -63,6 +63,7 @@ import org.metricshub.engine.tool.ToolResult;
 import org.metricshub.engine.tool.ToolTable;
 import org.metricshub.extension.jdbc.client.JdbcClient;
 import org.metricshub.extension.jdbc.client.JdbcClient.RequestNotSentException;
+import org.metricshub.extension.jdbc.driver.DriverResolutionException;
 import org.metricshub.extension.jdbc.driver.JdbcDriverRegistryHolder;
 import org.metricshub.extension.jdbc.driver.JdbcDriverSelection;
 
@@ -505,6 +506,20 @@ public class JdbcExtension implements IProtocolExtension {
 				"isDatabaseAlive: no JDBC driver accepts URL {}; declare jdbc.driver.className on the resource " +
 					"or install the driver JAR (operator-default drivers directory or agent classpath).",
 				jdbcUrl
+			);
+			return false;
+		}
+		// The driver is loaded on this thread, before the request: loading its JAR sends nothing, and an interrupt
+		// meanwhile is caught by the check below; openConnection then finds it in the cache of the registry
+		try {
+			JdbcDriverRegistryHolder.get().resolve(effective.driverClass(), effective.explicitJarPath());
+		} catch (DriverResolutionException e) {
+			log.warn(
+				"isDatabaseAlive: failed to resolve declared JDBC driver {} (jarPath={}) for URL {}: {}",
+				effective.driverClass(),
+				effective.explicitJarPath(),
+				jdbcUrl,
+				e.getMessage()
 			);
 			return false;
 		}

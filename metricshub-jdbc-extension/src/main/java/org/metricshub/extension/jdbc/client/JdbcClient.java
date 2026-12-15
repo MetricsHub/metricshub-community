@@ -137,8 +137,8 @@ public class JdbcClient {
 	 * Opens a {@link Connection} via the resolved {@link Driver} obtained from
 	 * {@link JdbcDriverRegistryHolder}: the one connection setup of the queries and the health check.
 	 *
-	 * <p>The MySQL driver gets {@code autoReconnect=false} and {@code retriesAllDown=1}, which override the
-	 * parameters of the URL, so a refused login is sent once per host instead of being retried. MariaDB
+	 * <p>The MySQL driver gets {@code autoReconnect=false}, which overrides the parameter of the URL, so a refused
+	 * login is sent once per host instead of being retried. MariaDB
 	 * Connector/J gets nothing: it never retries a refused login, whatever the URL (failover, sequential and
 	 * load-balance included), and its URL parameters would override the properties anyway.
 	 *
@@ -175,7 +175,6 @@ public class JdbcClient {
 		}
 		if (MYSQL_DRIVERS.contains(selection.driverClass())) {
 			props.setProperty("autoReconnect", "false");
-			props.setProperty("retriesAllDown", "1");
 		}
 
 		final Connection connection = loaded.driver().connect(url, props);
