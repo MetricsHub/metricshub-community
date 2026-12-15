@@ -261,7 +261,7 @@ public class WbemRequestExecutor {
 	 * @param requestStats The request statistics of the resource, or {@code null} to record nothing.
 	 * @param outcome      The outcome of the attempt.
 	 */
-	private static void record(final RequestStats requestStats, final RequestOutcome outcome) {
+	static void record(final RequestStats requestStats, final RequestOutcome outcome) {
 		if (requestStats != null) {
 			requestStats.record(WBEM_OPERATION_TYPE, outcome);
 		}
