@@ -46,7 +46,8 @@ public class SurroundingSourceDepUpdate extends SourceConnectorUpdateChain {
 						),
 						Pattern.MULTILINE
 					),
-					3
+					3,
+					"beforeAll"
 				)
 			);
 		}
@@ -63,7 +64,8 @@ public class SurroundingSourceDepUpdate extends SourceConnectorUpdateChain {
 						),
 						Pattern.MULTILINE
 					),
-					3
+					3,
+					"afterAll"
 				)
 			);
 		}

@@ -40,9 +40,6 @@ import org.metricshub.agent.config.UpgradeConfig;
 import org.metricshub.agent.context.AgentContext;
 import org.metricshub.agent.fleet.AgentCredentialStore;
 import org.metricshub.agent.fleet.AgentInstanceUid;
-import org.metricshub.agent.fleet.AgentStatus;
-import org.metricshub.agent.fleet.AgentStatus.Channel;
-import org.metricshub.agent.fleet.AgentStatus.ChannelState;
 import org.metricshub.agent.fleet.EnrollmentCoordinator;
 import org.metricshub.agent.fleet.FleetHeaders;
 import org.metricshub.agent.upgrade.opamp.OpampUpgradeAdapter;
@@ -117,16 +114,11 @@ public class OpAmpService {
 	 */
 	private EnrollmentCoordinator enrollment = EnrollmentCoordinator.global();
 
-	/**
-	 * The agent status file, told what the channel does. Tests may replace it.
-	 */
-	private AgentStatus status = AgentStatus.global();
-
 	private OpampClient client;
 	private OpAmpConfig activeConfig;
 	/**
-	 * What of {@code central.auth} the client was started with ({@link EnrollmentCoordinator#authState}): a change
-	 * reconnects through the enrollment.
+	 * What of the enrolled agent's authentication the client was started with
+	 * ({@link EnrollmentCoordinator#authState}): a change reconnects.
 	 */
 	private List<String> activeAuth;
 	private Boolean activeUpgradeEnabled;
@@ -151,10 +143,7 @@ public class OpAmpService {
 		this(
 			agentContextHolder,
 			packagesHandler,
-			settings -> HttpPollingOpampClient.builder()
-				.withSettings(settings)
-				.withCallbacks(new LoggingCallbacks(AgentStatus.global(), settings))
-				.build()
+			settings -> HttpPollingOpampClient.builder().withSettings(settings).withCallbacks(new LoggingCallbacks()).build()
 		);
 	}
 
@@ -237,18 +226,14 @@ public class OpAmpService {
 
 		final OpAmpConfig config = agentContext.getAgentConfig().getCentral().opamp();
 		final boolean upgradeEnabled = isUpgradeEnabled(agentContext);
-		final List<String> auth = EnrollmentCoordinator.authState(
-			agentContext.getAgentConfig().getCentral(),
-			enrollment.isReady()
-		);
+		final List<String> auth = EnrollmentCoordinator.authState(agentContext.getAgentConfig().getCentral());
 		if (
 			!Objects.equals(config, activeConfig) ||
 				!Objects.equals(upgradeEnabled, activeUpgradeEnabled) ||
 				!Objects.equals(auth, activeAuth)
 		) {
 			reconfigure(agentContext, config, upgradeEnabled);
-			// After it: the reconfiguration may have found the agent enrolled, which drops the key from the state
-			activeAuth = EnrollmentCoordinator.authState(agentContext.getAgentConfig().getCentral(), enrollment.isReady());
+			activeAuth = auth;
 		}
 
 		if (client != null && client.isStarted()) {
@@ -309,15 +294,6 @@ public class OpAmpService {
 	}
 
 	/**
-	 * Replaces the agent status file (used by tests).
-	 *
-	 * @param status the status to tell
-	 */
-	void setStatus(final AgentStatus status) {
-		this.status = status;
-	}
-
-	/**
 	 * Replaces the check of a persisted enrolled identity (used by tests).
 	 *
 	 * @param enrolledIdentity whether one exists
@@ -341,24 +317,21 @@ public class OpAmpService {
 		activeConfig = newConfig;
 		activeUpgradeEnabled = upgradeEnabled;
 
-		// Asked first, whatever the channel: it also stops an enrollment a reload no longer configures
+		// Asked first, whatever the channel: it also stops the first token request a reload no longer configures
 		final boolean enrolled = enrollment.ready(agentContext);
 		if (newConfig == null || !newConfig.isEnabled()) {
-			status.set(Channel.OPAMP, null, ChannelState.DISABLED);
 			log.info("OpAMP is disabled.");
 			return;
 		}
 		final String endpoint = newConfig.getEndpoint();
 		if (endpoint == null || endpoint.isBlank()) {
-			status.set(Channel.OPAMP, null, ChannelState.NO_ENDPOINT);
 			log.warn("OpAMP is enabled but no endpoint is configured; the OpAMP client is not started.");
 			return;
 		}
 		if (!enrolled) {
-			// Retried on the next tick: with central.auth, nothing connects before the agent is enrolled
-			status.set(Channel.OPAMP, null, ChannelState.WAITING);
+			// Retried on the next tick: nothing connects before the enrolled identity is read
 			activeConfig = null;
-			log.debug("OpAMP waits for the enrollment of the agent into MetricsHub Central.");
+			log.debug("OpAMP waits for the identity of the agent enrolled into MetricsHub Central.");
 			return;
 		}
 
@@ -378,8 +351,6 @@ public class OpAmpService {
 			// Report a complete first message
 			newClient.setAgentDescription(buildAgentDescription(agentContext));
 			newClient.setHealth(OpAmpHealthMapper.map(applicationStatusService.reportApplicationStatus()));
-			// Before the start: the callbacks of the client built with these settings report from then on
-			status.set(Channel.OPAMP, settings, ChannelState.CONNECTING);
 			newClient.start();
 			if (packagesHandler instanceof OpampUpgradeAdapter adapter && upgradeEnabled) {
 				// The client seeded its package statuses from a pre-start snapshot: re-report the
@@ -388,8 +359,6 @@ public class OpAmpService {
 			}
 			client = newClient;
 		} catch (Exception e) {
-			// Retried at the next tick; the failed client's callbacks no longer report
-			status.set(Channel.OPAMP, null, ChannelState.CONNECTING);
 			// Release the resources of a client whose startup failed: the retry below builds a
 			// fresh one, and leaking an executor and HTTP client on every attempt must not happen.
 			closeQuietly(newClient);
@@ -441,7 +410,7 @@ public class OpAmpService {
 	}
 
 	/**
-	 * Builds the OpAMP client settings. With {@code central.auth}, every POST carries the current token, a
+	 * Builds the OpAMP client settings. For an enrolled agent, every POST carries the current token, a
 	 * {@code 401} drops it so the next POST carries a new one, and the uid is the enrolled one: a
 	 * {@code new_instance_uid} from the server is refused.
 	 *
@@ -464,7 +433,7 @@ public class OpAmpService {
 			} : null)
 			// The token of the POST Central refused, never a newer one renewed meanwhile
 			.withOnUnauthorized(usesToken ? () -> coordinator.invalidateToken(sent.get()) : () -> {})
-			// Never once an identity was enrolled, even with central.auth removed: the uid is the one its secret belongs to
+			// Never once an identity was enrolled, even with Central turned off since: the uid is the one its secret belongs to
 			.withAcceptsNewInstanceUid(!usesToken && !enrolledIdentity.getAsBoolean())
 			.withCertificateFile(config.getCertificateFile())
 			.withPollInterval(
@@ -506,33 +475,14 @@ public class OpAmpService {
 	}
 
 	/**
-	 * Callbacks logging that the OpAMP server answered, and telling the agent status file whether the
-	 * client is connected. A failure is not logged here: the client logs every one itself, with its
-	 * cause and the next attempt.
+	 * Callbacks logging that the OpAMP server answered. A failure is not logged here: the client logs every one
+	 * itself, with its cause and the next attempt.
 	 */
 	static class LoggingCallbacks implements OpampClientCallbacks {
-
-		private final AgentStatus status;
-		private final Object owner;
-
-		/**
-		 * @param status the agent status file
-		 * @param owner  the settings the client was built with, which the supervisor gave the status file
-		 */
-		LoggingCallbacks(final AgentStatus status, final Object owner) {
-			this.status = status;
-			this.owner = owner;
-		}
 
 		@Override
 		public void onConnect() {
 			log.info("Connected to the OpAMP server.");
-			status.report(Channel.OPAMP, owner, ChannelState.CONNECTED);
-		}
-
-		@Override
-		public void onConnectFailed(final Throwable error, final Duration nextAttemptDelay) {
-			status.report(Channel.OPAMP, owner, ChannelState.CONNECTING);
 		}
 	}
 }

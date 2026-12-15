@@ -170,7 +170,7 @@ public class TunnelClient {
 	private ScheduledFuture<?> stability;
 
 	/**
-	 * With {@code central.auth}: the headers of each connection, the current token included, and how to drop a token
+	 * For an enrolled agent: the headers of each connection, the current token included, and how to drop a token
 	 * Central refused. {@code null}: the static headers of the settings, as before.
 	 */
 	private volatile Supplier<Map<String, String>> credentialHeaders;

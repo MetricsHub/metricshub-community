@@ -123,6 +123,23 @@ class JdbcExtensionTest {
 	}
 
 	@Test
+	void testGetHostTime() {
+		// A real H2 database: the query of its dialect runs
+		initSql(JDBC_URL);
+		final long now = System.currentTimeMillis() / 1000;
+		final long hostTime = new JdbcExtension().getHostTime(telemetryManager).orElseThrow();
+		assertTrue(Math.abs(hostTime - now) <= 2, () -> "H2 time " + hostTime + ", now " + now);
+
+		assertEquals("SELECT UNIX_TIMESTAMP()", JdbcExtension.timeQuery("jdbc:mariadb://db:3306/app"));
+		assertEquals(
+			"SELECT DATEDIFF_BIG(SECOND, '1970-01-01', SYSUTCDATETIME())",
+			JdbcExtension.timeQuery("jdbc:sqlserver://db:1433;decrypt=true")
+		);
+		assertEquals(null, JdbcExtension.timeQuery("jdbc:derby://db:1527/app"));
+		assertEquals(null, JdbcExtension.timeQuery("not a url"));
+	}
+
+	@Test
 	void testCheckSqlDownHealth() throws Exception {
 		initSql("jdbc:h2:invalidUrl");
 		final Optional<Boolean> result = jdbcExtension.checkProtocol(telemetryManager);

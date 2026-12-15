@@ -72,6 +72,9 @@ public class ResourceGroupConfig {
 	@JsonDeserialize(using = TimeDeserializer.class)
 	private Long jobTimeout;
 
+	@JsonDeserialize(using = TimeDeserializer.class)
+	private Long clockOffsetPeriod;
+
 	@Default
 	@JsonSetter(nulls = SKIP)
 	@JsonDeserialize(using = AttributesDeserializer.class)

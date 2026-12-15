@@ -462,9 +462,15 @@ public class ConnectorStoreComposer {
 			connector.setEmbeddedFiles(embeddedFiles);
 		}
 
-		// Run the update chain
+		// Run the update chain: a connector it rejects, for instance for a source dependency cycle, does not load
 		if (updateChain != null) {
-			updateChain.update(connector);
+			try {
+				updateChain.update(connector);
+			} catch (RuntimeException e) {
+				final String message = "Connector " + intermediateConnector.getConnectorId() + " - " + e.getMessage();
+				log.error(message);
+				throw new IOException(message, e);
+			}
 		}
 
 		// Update the compiled filename
@@ -480,8 +486,8 @@ public class ConnectorStoreComposer {
 
 	/**
 	 * Logs why a connector does not load. A deserialization error says why at ERROR, for instance a
-	 * <code>defaultRightLine</code> without <code>joinType: left</code>; the content type check has already logged
-	 * each of its findings at ERROR.
+	 * <code>defaultRightLine</code> without <code>joinType: left</code>; the update chain and the content type
+	 * check have already logged their findings at ERROR.
 	 *
 	 * @param connectorId The identifier of the connector
 	 * @param e           The error

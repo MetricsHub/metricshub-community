@@ -120,8 +120,6 @@ public class CentralTokenProvider {
 	private final Random random;
 	private final Duration margin;
 	private final RetrySchedule retrySchedule;
-	private final AgentStatus agentStatus;
-
 	private URI tokenEndpoint;
 	private String token;
 	private Instant renewAt;
@@ -140,26 +138,13 @@ public class CentralTokenProvider {
 	 * @param credentials     supplies the agent's credential at each request
 	 * @param certificateFile the PEM file that verifies Central's certificate, or {@code null} for the system trust
 	 *                        store
-	 * @param agentStatus     the agent status file, told when the workspace is suspended
 	 * @throws IOException              when the certificate file cannot be read
 	 * @throws IllegalArgumentException when the issuer is neither {@code https} nor {@code http} on a loopback
 	 *                                  literal: its metadata names where the credential goes
 	 */
-	public CentralTokenProvider(
-		final String issuer,
-		final Supplier<Credential> credentials,
-		final String certificateFile,
-		final AgentStatus agentStatus
-	) throws IOException {
-		this(
-			issuer,
-			credentials,
-			httpClient(certificateFile),
-			Clock.systemUTC(),
-			new Random(),
-			DEFAULT_MARGIN,
-			agentStatus
-		);
+	public CentralTokenProvider(final String issuer, final Supplier<Credential> credentials, final String certificateFile)
+		throws IOException {
+		this(issuer, credentials, httpClient(certificateFile), Clock.systemUTC(), new Random(), DEFAULT_MARGIN);
 	}
 
 	/**
@@ -171,7 +156,6 @@ public class CentralTokenProvider {
 	 * @param clock       the clock
 	 * @param random      the jitter's random source
 	 * @param margin      the renewal margin {@code M}
-	 * @param agentStatus the agent status file
 	 */
 	CentralTokenProvider(
 		final String issuer,
@@ -179,8 +163,7 @@ public class CentralTokenProvider {
 		final HttpClient httpClient,
 		final Clock clock,
 		final Random random,
-		final Duration margin,
-		final AgentStatus agentStatus
+		final Duration margin
 	) {
 		if (!isAcceptable(URI.create(issuer))) {
 			throw new IllegalArgumentException(
@@ -194,7 +177,6 @@ public class CentralTokenProvider {
 		this.random = random;
 		this.margin = margin;
 		this.retrySchedule = new RetrySchedule(Duration.ofSeconds(1), MAX_BACKOFF, random);
-		this.agentStatus = agentStatus;
 	}
 
 	/**
@@ -244,7 +226,6 @@ public class CentralTokenProvider {
 		}
 		try {
 			fetch();
-			agentStatus.suspended(this, false);
 			retrySchedule.reset();
 			nextAttemptAt = Instant.MIN;
 			return token;
@@ -383,7 +364,6 @@ public class CentralTokenProvider {
 			throw new InvalidClientException("The agent credential was refused by Central (invalid_client).");
 		}
 		if (status == 400 && "unauthorized_client".equals(error)) {
-			agentStatus.suspended(this, true);
 			log.warn(
 				"Central refused a token to agent {}: its workspace is suspended. Retrying later.",
 				credential.agentUid()

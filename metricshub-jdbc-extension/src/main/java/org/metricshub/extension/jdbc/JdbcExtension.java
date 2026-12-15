@@ -117,6 +117,70 @@ public class JdbcExtension implements IProtocolExtension {
 	}
 
 	/**
+	 * The query that reads the current time of the database server in seconds since the epoch (UTC, whatever the
+	 * time zone of the session), by the subprotocol of the JDBC URL.
+	 */
+	private static final Map<String, String> TIME_QUERIES = Map.of(
+		"postgresql",
+		"SELECT EXTRACT(EPOCH FROM CURRENT_TIMESTAMP)",
+		"h2",
+		"SELECT EXTRACT(EPOCH FROM CURRENT_TIMESTAMP)",
+		"mysql",
+		"SELECT UNIX_TIMESTAMP()",
+		"mariadb",
+		"SELECT UNIX_TIMESTAMP()",
+		"oracle",
+		"SELECT (CAST(SYS_EXTRACT_UTC(SYSTIMESTAMP) AS DATE) - DATE '1970-01-01') * 86400 FROM DUAL",
+		"sqlserver",
+		"SELECT DATEDIFF_BIG(SECOND, '1970-01-01', SYSUTCDATETIME())",
+		"informix-sqli",
+		"SELECT DBINFO('utc_current') FROM sysmaster:sysdual",
+		"clickhouse",
+		"SELECT toUnixTimestamp(now())"
+	);
+
+	/**
+	 * Returns the query that reads the time of the database server of a JDBC URL.
+	 *
+	 * @param url the JDBC URL, such as <code>jdbc:postgresql://host:5432/db</code>
+	 * @return the query, or {@code null} for a database whose time is not read
+	 */
+	static String timeQuery(final String url) {
+		final String[] parts = url.split(":", 3);
+		return parts.length < 3 ? null : TIME_QUERIES.get(parts[1].toLowerCase());
+	}
+
+	/**
+	 * Reads the time of the database server, with a query of its SQL dialect.
+	 */
+	@Override
+	public Optional<Long> getHostTime(final TelemetryManager telemetryManager) {
+		final JdbcConfiguration jdbcConfiguration = (JdbcConfiguration) telemetryManager.getHostConfiguration()
+			.getConfigurations()
+			.get(JdbcConfiguration.class);
+		if (jdbcConfiguration == null || jdbcConfiguration.getUrl() == null) {
+			return Optional.empty();
+		}
+		final String query = timeQuery(String.valueOf(jdbcConfiguration.getUrl()));
+		if (query == null) {
+			return Optional.empty();
+		}
+		try {
+			final List<List<String>> result = sqlRequestExecutor.executeSql(
+				jdbcConfiguration.getHostname(),
+				jdbcConfiguration,
+				query,
+				false,
+				telemetryManager,
+				resolveHealthCheckSelection(jdbcConfiguration, telemetryManager)
+			);
+			return Optional.of((long) Double.parseDouble(result.get(0).get(0)));
+		} catch (Exception e) {
+			return Optional.empty();
+		}
+	}
+
+	/**
 	 * Opens a TCP connection to the database port, without logging in. Empty when the URL does not connect to the
 	 * configured hostname and port (a URL-only configuration, a URL to another host or port), and for MySQL and
 	 * MariaDB, whose server counts a bare connection toward {@code max_connect_errors} and then blocks the host:
