@@ -63,7 +63,8 @@ describe("parseProtocolUpMetrics", () => {
 		expect(
 			parseProtocolUpMetrics({
 				'metricshub.host.up{protocol="jdbc", check="connectivity"}': "n/a",
-				'metricshub.host.response_time{protocol="jdbc"}': 0.2,
+				'metricshub.host.response_time{protocol="jdbc", check="connectivity"}': 0.2,
+				'metricshub.host.response_time{protocol="jdbc", check="authentication"}': 0,
 				"metricshub.host.observed": 1,
 			}),
 		).toEqual({ jdbc: null });

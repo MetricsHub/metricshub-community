@@ -30,15 +30,22 @@ import org.metricshub.engine.telemetry.TelemetryManager;
  * The outcome of the health checks of one protocol extension on one host: whether the service answers
  * (connectivity) and whether it accepts the credentials (authentication).
  *
- * @param connectivity       Whether the service answers, {@code null} when there is no verdict
- * @param authentication     Whether the credentials are accepted, {@code null} when there is no verdict
- * @param responseTimeMillis The duration of the call that produced the connectivity, in milliseconds
+ * @param connectivity             Whether the service answers, {@code null} when there is no verdict
+ * @param authentication           Whether the credentials are accepted, {@code null} when there is no verdict
+ * @param connectivityTimeMillis   The duration of the call that produced the connectivity, in milliseconds
+ * @param authenticationTimeMillis The duration of the call that produced the authentication, in milliseconds,
+ *                                 {@code null} when there is no authentication verdict
  */
-public record ProtocolCheckResult(Boolean connectivity, Boolean authentication, long responseTimeMillis) {
+public record ProtocolCheckResult(
+	Boolean connectivity,
+	Boolean authentication,
+	long connectivityTimeMillis,
+	Long authenticationTimeMillis
+) {
 	/**
 	 * No verdict at all: nothing is reported for this protocol.
 	 */
-	private static final ProtocolCheckResult NONE = new ProtocolCheckResult(null, null, 0);
+	private static final ProtocolCheckResult NONE = new ProtocolCheckResult(null, null, 0, null);
 
 	/**
 	 * Runs the checks of the given extension:
@@ -66,15 +73,19 @@ public record ProtocolCheckResult(Boolean connectivity, Boolean authentication, 
 			startTime = System.currentTimeMillis();
 			final Boolean connectivity = extension.checkProtocol(telemetryManager).orElse(null);
 			final long responseTime = System.currentTimeMillis() - startTime;
-			return ThreadHelper.isCancelled() ? NONE : new ProtocolCheckResult(connectivity, null, responseTime);
+			return ThreadHelper.isCancelled() ? NONE : new ProtocolCheckResult(connectivity, null, responseTime, null);
 		}
 
 		final long responseTime = System.currentTimeMillis() - startTime;
 		if (Boolean.FALSE.equals(answers.get())) {
-			return new ProtocolCheckResult(false, null, responseTime);
+			return new ProtocolCheckResult(false, null, responseTime, null);
 		}
 
+		startTime = System.currentTimeMillis();
 		final Boolean authentication = extension.checkProtocol(telemetryManager).orElse(null);
-		return ThreadHelper.isCancelled() ? NONE : new ProtocolCheckResult(true, authentication, responseTime);
+		final Long authenticationTime = authentication == null ? null : System.currentTimeMillis() - startTime;
+		return ThreadHelper.isCancelled()
+			? NONE
+			: new ProtocolCheckResult(true, authentication, responseTime, authenticationTime);
 	}
 }
