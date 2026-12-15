@@ -66,7 +66,6 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.metricshub.agent.config.AgentConfig;
-import org.metricshub.agent.config.CentralAuthConfig;
 import org.metricshub.agent.config.CentralConfig;
 import org.metricshub.agent.config.CentralMetricsConfig;
 import org.metricshub.agent.fleet.CentralTokenProvider;
@@ -354,19 +353,15 @@ class MetricsExporterTest {
 		assertTrue(logged.contains("Metrics not sent"), logged);
 	}
 
-	/** A configured central.auth: never enrolled in these tests, so nothing is sent with it. */
+	/** An enrolled agent, whose coordinator never read the identity in these tests: nothing is sent with it. */
 	private static final CentralConfig CENTRAL = central(CentralMetricsConfig.builder().build());
 
 	/**
 	 * @param metrics the {@code central.metrics} settings
-	 * @return an enabled {@code central} with {@code central.auth}
+	 * @return the {@code central} of an enrolled agent
 	 */
 	private static CentralConfig central(final CentralMetricsConfig metrics) {
-		return CentralConfig.builder()
-			.enabled(true)
-			.auth(CentralAuthConfig.builder().issuerUrl("https://central.example.com").build())
-			.metrics(metrics)
-			.build();
+		return CentralConfig.builder().enabled(true).issuerUrl("https://central.example.com").metrics(metrics).build();
 	}
 
 	@Test

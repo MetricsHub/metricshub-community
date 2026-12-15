@@ -497,6 +497,7 @@ class UiConfigServiceTest {
 		request.setProtocols(Map.of("ping", Map.of("timeout", 5)));
 		request.setLoggerLevel("debug");
 		request.setCollectPeriod("3m");
+		request.setClockOffsetPeriod("0s");
 		request.setDiscoveryCycle(15);
 		request.setMetrics(Map.of("hw.host.configured", 1.0));
 		request.setEnrichments(List.of("site"));
@@ -511,6 +512,7 @@ class UiConfigServiceTest {
 		assertNotNull(host, "Host should be present in snapshot");
 		assertEquals("debug", host.get("loggerLevel"));
 		assertEquals("3m", host.get("collectPeriod"));
+		assertEquals("0s", host.get("clockOffsetPeriod"));
 		assertEquals(15, host.get("discoveryCycle"));
 		assertEquals(1.0, ((Map<?, ?>) host.get("metrics")).get("hw.host.configured"));
 		assertEquals(List.of("site"), host.get("enrichments"));

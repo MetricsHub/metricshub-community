@@ -88,6 +88,33 @@ public class JmxExtension implements IProtocolExtension {
 		return Set.of(JmxCriterion.class);
 	}
 
+	/**
+	 * Reads the time of the JVM: <code>StartTime + Uptime</code> of <code>java.lang:type=Runtime</code>, the only
+	 * clock that every JVM exposes. A clock set after the JVM started is not seen until the JVM restarts.
+	 */
+	@Override
+	public Optional<Long> getHostTime(final TelemetryManager telemetryManager) {
+		final JmxConfiguration configuration = (JmxConfiguration) telemetryManager.getHostConfiguration()
+			.getConfigurations()
+			.get(JmxConfiguration.class);
+		if (configuration == null) {
+			return Optional.empty();
+		}
+		try {
+			final List<String> runtime = jmxRequestExecutor.fetchMBean(
+				configuration,
+				"java.lang:type=Runtime",
+				List.of("StartTime", "Uptime"),
+				List.of(),
+				telemetryManager.getRequestStats(),
+				null
+			).get(0);
+			return Optional.of((Long.parseLong(runtime.get(0)) + Long.parseLong(runtime.get(1))) / 1000);
+		} catch (Exception e) {
+			return Optional.empty();
+		}
+	}
+
 	@Override
 	public Optional<Boolean> checkProtocol(final TelemetryManager telemetryManager) {
 		final JmxConfiguration configuration = (JmxConfiguration) telemetryManager.getHostConfiguration()

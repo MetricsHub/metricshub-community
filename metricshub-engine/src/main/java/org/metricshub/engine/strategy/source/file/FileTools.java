@@ -29,6 +29,9 @@ import java.io.IOException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
+import java.util.function.LongSupplier;
+import java.util.stream.Stream;
 import org.metricshub.engine.common.helpers.FileHelper;
 import org.metricshub.engine.common.helpers.JsonHelper;
 import org.metricshub.engine.connector.model.common.DeviceKind;
@@ -71,6 +74,14 @@ public final class FileTools {
 		"creationTime",
 		"readOnly"
 	);
+
+	/**
+	 * The columns of the table of the <code>listFiles</code> tool: those of the source, and the age of each file.
+	 */
+	public static final List<String> LIST_FILES_TOOL_COLUMNS = Stream.concat(
+		LIST_FILES_COLUMNS.stream(),
+		Stream.of("age")
+	).toList();
 
 	/**
 	 * The largest <code>maxSize</code> of a tool, which an assistant chooses: the agent holds the bytes, the characters
@@ -132,8 +143,9 @@ public final class FileTools {
 				"Lists the files that match path patterns on a host " +
 					through +
 					", sorted by path, with their " +
-					String.join(", ", LIST_FILES_COLUMNS) +
-					" (size in bytes, times in ISO 8601 UTC, on the clock of the host)."
+					String.join(", ", LIST_FILES_TOOL_COLUMNS) +
+					" (size in bytes, times in ISO 8601 UTC on the clock of the host, age in seconds since the last" +
+					" modification, on the current time of the host)."
 			)
 				.requiredParameter(
 					PATH,
@@ -196,6 +208,8 @@ public final class FileTools {
 	 * @param toolName  {@link #READ_FILE} or {@link #LIST_FILES}
 	 * @param transport The file access to the host
 	 * @param arguments The arguments of the tool, its parameters by name
+	 * @param hostTime  Reads the current time of the host, in seconds since the epoch: the reference of the ages and of
+	 *                  <code>modifiedSince</code>, read by {@link #LIST_FILES} only
 	 * @param hostname  The hostname, for the logs
 	 * @return the text of the file, or the table of the files
 	 * @throws IOException              When an argument cannot be read, the host cannot be reached, or the file does
@@ -207,6 +221,7 @@ public final class FileTools {
 		final String toolName,
 		final FileTransport transport,
 		final JsonNode arguments,
+		final LongSupplier hostTime,
 		final String hostname
 	) throws IOException {
 		return switch (toolName) {
@@ -229,6 +244,7 @@ public final class FileTools {
 						"modifiedSince"
 					),
 					transport,
+					hostTime,
 					hostname
 				);
 			default -> throw new IllegalArgumentException("Unknown file tool: " + toolName);
@@ -271,7 +287,7 @@ public final class FileTools {
 		if (source.getMaxSize() < 0 || source.getMaxSize() > MAX_SIZE) {
 			throw new IllegalArgumentException("maxSize must be at most 64MB.");
 		}
-		final String text = check(FileSourceRunner.readFile(source, transport, transport.hostType(), null, 0, hostname))
+		final String text = check(FileSourceRunner.readFile(source, transport, transport.hostType(), null, 0, 0, hostname))
 			.getText();
 		if (text.isEmpty() && transport.read(source.getPath(), 0, 1).isEmpty()) {
 			throw new FileNotFoundException("No such file: " + source.getPath());
@@ -280,11 +296,13 @@ public final class FileTools {
 	}
 
 	/**
-	 * Lists files. No pattern, or a pattern that the source would skip, is an error.
+	 * Lists files, with their age on the current time of the host. No pattern, or a pattern that the source would skip,
+	 * is an error.
 	 */
 	private static ToolResult listFiles(
 		final ListFilesSource source,
 		final FileTransport transport,
+		final LongSupplier hostTime,
 		final String hostname
 	) throws IOException {
 		if (source.getPath().isEmpty()) {
@@ -295,8 +313,9 @@ public final class FileTools {
 				throw new IllegalArgumentException("Not an absolute path pattern: " + path);
 			}
 		}
+		final long now = hostTime.getAsLong();
 		final SourceResult result = check(
-			FileSourceRunner.listFiles(source, transport, transport.hostType(), System.currentTimeMillis(), hostname)
+			FileSourceRunner.listFiles(source, transport, transport.hostType(), TimeUnit.SECONDS.toMillis(now), hostname)
 		);
 		final List<List<String>> rows = new ArrayList<>();
 		for (final List<String> row : result.getTable()) {
@@ -304,9 +323,11 @@ public final class FileTools {
 			for (final int column : TIME_COLUMNS) {
 				isoRow.set(column, isoTime(row.get(column)));
 			}
+			final String lastModified = row.get(TIME_COLUMNS[0]);
+			isoRow.add(lastModified.isEmpty() ? "" : String.valueOf(now - Long.parseLong(lastModified)));
 			rows.add(isoRow);
 		}
-		return new ToolTable(LIST_FILES_COLUMNS, rows);
+		return new ToolTable(LIST_FILES_TOOL_COLUMNS, rows);
 	}
 
 	/**
