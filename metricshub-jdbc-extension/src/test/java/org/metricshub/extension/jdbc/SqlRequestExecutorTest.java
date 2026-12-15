@@ -1,6 +1,7 @@
 package org.metricshub.extension.jdbc;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -27,6 +28,7 @@ import java.sql.SQLTimeoutException;
 import java.sql.Statement;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Properties;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
@@ -227,7 +229,7 @@ class SqlRequestExecutorTest {
 	 * @return The result of the health check.
 	 * @throws Exception never (mock stubbing)
 	 */
-	private static boolean isAliveWhenValidIs(final boolean valid, final RequestStats stats) throws Exception {
+	private static Optional<Boolean> isAliveWhenValidIs(final boolean valid, final RequestStats stats) throws Exception {
 		final Connection connection = mock(Connection.class);
 		when(connection.isValid(30)).thenReturn(valid);
 		final Driver driver = mock(Driver.class);
@@ -433,14 +435,15 @@ class SqlRequestExecutorTest {
 	@Test
 	void testHealthCheckValidIsCompleted() throws Exception {
 		final RequestStats stats = new RequestStats();
-		assertTrue(isAliveWhenValidIs(true, stats));
+		assertEquals(Optional.of(true), isAliveWhenValidIs(true, stats));
 		assertEquals(counts(1, 0, 0), stats.snapshot());
 	}
 
 	@Test
 	void testHealthCheckNotValidIsFailed() throws Exception {
 		final RequestStats stats = new RequestStats();
-		assertEquals(false, isAliveWhenValidIs(false, stats));
+		// Logged in, but not valid: no verdict on the credentials
+		assertEquals(Optional.empty(), isAliveWhenValidIs(false, stats));
 		assertEquals(counts(0, 0, 1), stats.snapshot());
 	}
 
@@ -454,9 +457,10 @@ class SqlRequestExecutorTest {
 			.thenThrow(new SQLTimeoutException("Login timed out"))
 			.thenThrow(new SQLException("password authentication failed", "28P01"));
 		try (AutoCloseable registry = mockDriver(driver)) {
-			for (int i = 0; i < 3; i++) {
-				assertEquals(false, JdbcExtension.isDatabaseAlive(URL, "sa", new char[0], 30, H2_SELECTION, stats));
-			}
+			// Timeouts give no verdict, a refusal gives false
+			assertEquals(Optional.empty(), JdbcExtension.isDatabaseAlive(URL, "sa", new char[0], 30, H2_SELECTION, stats));
+			assertEquals(Optional.empty(), JdbcExtension.isDatabaseAlive(URL, "sa", new char[0], 30, H2_SELECTION, stats));
+			assertEquals(Optional.of(false), JdbcExtension.isDatabaseAlive(URL, "sa", new char[0], 30, H2_SELECTION, stats));
 		}
 		assertEquals(counts(0, 2, 1), stats.snapshot());
 	}
@@ -469,7 +473,7 @@ class SqlRequestExecutorTest {
 			// An earlier deadline of the job interrupted the thread: nothing is sent
 			Thread.currentThread().interrupt();
 			try {
-				assertEquals(false, JdbcExtension.isDatabaseAlive(URL, "sa", new char[0], 30, H2_SELECTION, stats));
+				assertEquals(Optional.empty(), JdbcExtension.isDatabaseAlive(URL, "sa", new char[0], 30, H2_SELECTION, stats));
 				assertTrue(Thread.currentThread().isInterrupted());
 			} finally {
 				Thread.interrupted();
@@ -482,8 +486,12 @@ class SqlRequestExecutorTest {
 	@Test
 	void testHealthCheckWithRealDatabase() {
 		final RequestStats stats = new RequestStats();
-		assertTrue(JdbcExtension.isDatabaseAlive(URL, "sa", new char[0], 30, H2_SELECTION, stats));
-		assertEquals(false, JdbcExtension.isDatabaseAlive(URL, "sa", "wrong".toCharArray(), 30, H2_SELECTION, stats));
+		assertEquals(Optional.of(true), JdbcExtension.isDatabaseAlive(URL, "sa", new char[0], 30, H2_SELECTION, stats));
+		// H2 refuses with SQLState 28000
+		assertEquals(
+			Optional.of(false),
+			JdbcExtension.isDatabaseAlive(URL, "sa", "wrong".toCharArray(), 30, H2_SELECTION, stats)
+		);
 		assertEquals(counts(1, 0, 1), stats.snapshot());
 	}
 
@@ -495,7 +503,7 @@ class SqlRequestExecutorTest {
 		when(driver.connect(anyString(), any())).thenAnswer(invocation -> blockIgnoringInterrupts(connection));
 		final RequestStats stats = new RequestStats();
 
-		final boolean alive;
+		final Optional<Boolean> alive;
 		final long elapsedMillis;
 		final boolean interrupted;
 		try (AutoCloseable registry = mockDriver(driver)) {
@@ -506,7 +514,7 @@ class SqlRequestExecutorTest {
 			interrupted = Thread.interrupted();
 		}
 
-		assertEquals(false, alive);
+		assertEquals(Optional.empty(), alive);
 		assertTrue(elapsedMillis < 1000, "Returned after " + elapsedMillis + " ms");
 		assertTrue(interrupted, "The interrupt status is kept");
 		assertEquals(counts(0, 1, 0), stats.snapshot());
@@ -517,14 +525,14 @@ class SqlRequestExecutorTest {
 		final Driver driver = mock(Driver.class);
 		final RequestStats stats = new RequestStats();
 
-		final boolean alive;
+		final Optional<Boolean> alive;
 		try (AutoCloseable registry = mockDriver(driver)) {
 			Thread.currentThread().interrupt();
 			alive = JdbcExtension.isDatabaseAlive(URL, "sa", new char[0], 30, H2_SELECTION, stats);
 		}
 		assertTrue(Thread.interrupted(), "The interrupt status is kept");
 
-		assertEquals(false, alive);
+		assertEquals(Optional.empty(), alive);
 		verify(driver, never()).connect(anyString(), any());
 		assertEquals(Map.of(), stats.snapshot());
 	}
@@ -538,7 +546,10 @@ class SqlRequestExecutorTest {
 		when(driver.connect(anyString(), properties.capture())).thenReturn(connection);
 		final JdbcDriverSelection mysql = new JdbcDriverSelection("com.mysql.cj.jdbc.Driver", null);
 		try (AutoCloseable registry = mockDriver(driver)) {
-			assertTrue(JdbcExtension.isDatabaseAlive("jdbc:mysql://db/x", "sa", new char[0], 30, mysql, null));
+			assertEquals(
+				Optional.of(true),
+				JdbcExtension.isDatabaseAlive("jdbc:mysql://db/x", "sa", new char[0], 30, mysql, null)
+			);
 		}
 		assertEquals("false", properties.getValue().getProperty("autoReconnect"));
 		assertEquals(null, properties.getValue().getProperty("retriesAllDown"));
@@ -555,7 +566,7 @@ class SqlRequestExecutorTest {
 				caller.interrupt();
 				return new LoadedDriver(driver, null, null);
 			});
-			assertEquals(false, JdbcExtension.isDatabaseAlive(URL, "sa", new char[0], 30, H2_SELECTION, stats));
+			assertEquals(Optional.empty(), JdbcExtension.isDatabaseAlive(URL, "sa", new char[0], 30, H2_SELECTION, stats));
 		} finally {
 			Thread.interrupted();
 		}
@@ -567,10 +578,13 @@ class SqlRequestExecutorTest {
 	void testHealthCheckLocalExitsRecordNothing() {
 		final RequestStats stats = new RequestStats();
 		// The driver does not accept the URL
-		assertEquals(false, JdbcExtension.isDatabaseAlive("jdbc:unknown://db/x", "sa", null, 30, H2_SELECTION, stats));
+		assertEquals(
+			Optional.empty(),
+			JdbcExtension.isDatabaseAlive("jdbc:unknown://db/x", "sa", null, 30, H2_SELECTION, stats)
+		);
 		// The driver cannot be resolved
 		assertEquals(
-			false,
+			Optional.empty(),
 			JdbcExtension.isDatabaseAlive(
 				URL,
 				"sa",
@@ -581,11 +595,31 @@ class SqlRequestExecutorTest {
 			)
 		);
 		// No driver accepts the URL
-		assertEquals(false, JdbcExtension.isDatabaseAlive("jdbc:unknown://db/x", "sa", null, 30, null, stats));
+		assertEquals(Optional.empty(), JdbcExtension.isDatabaseAlive("jdbc:unknown://db/x", "sa", null, 30, null, stats));
 		assertEquals(Map.of(), stats.snapshot());
 		// No request counters
-		assertTrue(JdbcExtension.isDatabaseAlive(URL, "sa", new char[0], 30, H2_SELECTION, null));
+		assertEquals(Optional.of(true), JdbcExtension.isDatabaseAlive(URL, "sa", new char[0], 30, H2_SELECTION, null));
 		// No selection: the registered driver that accepts the URL
-		assertTrue(JdbcExtension.isDatabaseAlive(URL, "sa", new char[0], 30, null, null));
+		assertEquals(Optional.of(true), JdbcExtension.isDatabaseAlive(URL, "sa", new char[0], 30, null, null));
+	}
+
+	@Test
+	void testLoginRefusedBySqlStateOrVendorCode() {
+		assertTrue(SqlRequestExecutor.isLoginRefused(new SQLException("invalid authorization", "28000")));
+		assertTrue(SqlRequestExecutor.isLoginRefused(new SQLException("password authentication failed", "28P01")));
+		assertTrue(SqlRequestExecutor.isLoginRefused(new SQLException("MySQL, MariaDB: access denied", null, 1045)));
+		assertTrue(SqlRequestExecutor.isLoginRefused(new SQLException("SQL Server: login failed", "S0001", 18456)));
+		assertTrue(SqlRequestExecutor.isLoginRefused(new SQLException("ORA-01017", "72000", 1017)));
+		assertTrue(SqlRequestExecutor.isLoginRefused(new SQLException("ClickHouse: AUTHENTICATION_FAILED", null, 516)));
+		// Found in the causes and in the next-exception chain
+		assertTrue(SqlRequestExecutor.isLoginRefused(new SQLException("wrapper", new SQLException("refused", "28000"))));
+		final SQLException chained = new SQLException("first");
+		chained.setNextException(new SQLException("refused", null, 18456));
+		assertTrue(SqlRequestExecutor.isLoginRefused(chained));
+
+		assertFalse(SqlRequestExecutor.isLoginRefused(new SQLException("connection refused", "08001")));
+		assertFalse(SqlRequestExecutor.isLoginRefused(new SQLException("unknown database", "42000", 1049)));
+		assertFalse(SqlRequestExecutor.isLoginRefused(new SQLTimeoutException("Login timed out")));
+		assertFalse(SqlRequestExecutor.isLoginRefused(new SQLException("no state")));
 	}
 }

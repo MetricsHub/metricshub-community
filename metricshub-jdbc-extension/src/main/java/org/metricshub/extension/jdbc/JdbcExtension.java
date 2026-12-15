@@ -30,15 +30,19 @@ import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
 import java.util.function.UnaryOperator;
+import java.util.regex.Pattern;
 import lombok.extern.slf4j.Slf4j;
 import org.metricshub.engine.common.exception.InvalidConfigurationException;
 import org.metricshub.engine.common.helpers.KnownMonitorType;
 import org.metricshub.engine.common.helpers.MetricsHubConstants;
+import org.metricshub.engine.common.helpers.NetworkHelper;
 import org.metricshub.engine.common.helpers.TextTableHelper;
 import org.metricshub.engine.common.helpers.ThreadHelper;
 import org.metricshub.engine.configuration.IConfiguration;
@@ -78,6 +82,11 @@ public class JdbcExtension implements IProtocolExtension {
 	 * The identifier for jdbc.
 	 */
 	public static final String IDENTIFIER = "jdbc";
+
+	/**
+	 * The database types (and URL schemes) of MySQL and MariaDB, which have no connectivity probe.
+	 */
+	private static final Set<String> MYSQL_TYPES = Set.of("mysql", "mariadb");
 
 	private SqlRequestExecutor sqlRequestExecutor;
 
@@ -172,12 +181,59 @@ public class JdbcExtension implements IProtocolExtension {
 		}
 	}
 
+	/**
+	 * Opens a TCP connection to the database port, without logging in. Empty when the URL does not connect to the
+	 * configured hostname and port (a URL-only configuration, a URL to another host or port), and for MySQL and
+	 * MariaDB, whose server counts a bare connection toward {@code max_connect_errors} and then blocks the host:
+	 * {@link #checkProtocol} reports their connectivity.
+	 *
+	 * @param telemetryManager The telemetry manager of the host.
+	 * @return Whether the database port accepts a connection, or empty when there is no probe.
+	 */
+	@Override
+	public Optional<Boolean> checkConnectivity(final TelemetryManager telemetryManager) {
+		final JdbcConfiguration jdbcConfiguration = getJdbcConfiguration(telemetryManager);
+		// A thread already interrupted (an expired deadline of its job) connects to nothing and counts nothing
+		if (!hasConnectivityProbe(jdbcConfiguration) || Thread.currentThread().isInterrupted()) {
+			return Optional.empty();
+		}
+		final String hostname = jdbcConfiguration.getHostname();
+		final int port = jdbcConfiguration.getPort();
+		final int timeoutMillis = (int) Math.min(
+			Integer.MAX_VALUE,
+			TimeUnit.SECONDS.toMillis(jdbcConfiguration.getTimeout())
+		);
+		final boolean answers;
+		try {
+			answers = ThreadHelper.executeInterruptibly(() -> NetworkHelper.connectTcp(hostname, port, timeoutMillis));
+		} catch (InterruptedException e) {
+			// An interrupt that came before the probe started sent nothing
+			if (!ThreadHelper.neverStarted(e)) {
+				SqlRequestExecutor.recordOutcome(telemetryManager.getRequestStats(), RequestOutcome.TIMEOUT);
+			}
+			return Optional.empty();
+		} catch (ExecutionException e) {
+			throw new IllegalStateException("TCP probe of port " + port + " failed on hostname " + hostname, e.getCause());
+		}
+		// A refused connection, a timeout and an unknown host alike: counted as failed
+		SqlRequestExecutor.recordOutcome(
+			telemetryManager.getRequestStats(),
+			answers ? RequestOutcome.COMPLETED : RequestOutcome.FAILED
+		);
+		return Optional.of(answers);
+	}
+
+	/**
+	 * Logs in and validates the connection. When {@link #checkConnectivity} has a probe, this is the authentication
+	 * check: {@code false} only when the database refuses the credentials, empty on any other failure. Otherwise it
+	 * reports the connectivity: {@code false} whenever the database is not usable.
+	 *
+	 * @param telemetryManager The telemetry manager of the host.
+	 * @return The verdict, or empty when there is none.
+	 */
 	@Override
 	public Optional<Boolean> checkProtocol(TelemetryManager telemetryManager) {
-		// Retrieve SQL Configuration from the telemetry manager host configuration
-		final JdbcConfiguration jdbcConfiguration = (JdbcConfiguration) telemetryManager.getHostConfiguration()
-			.getConfigurations()
-			.get(JdbcConfiguration.class);
+		final JdbcConfiguration jdbcConfiguration = getJdbcConfiguration(telemetryManager);
 
 		// Stop the health check if there is not an SQL configuration
 		if (jdbcConfiguration == null) {
@@ -200,7 +256,7 @@ public class JdbcExtension implements IProtocolExtension {
 		final JdbcDriverSelection selection = resolveHealthCheckSelection(jdbcConfiguration, telemetryManager);
 
 		// Check database availability using Connection.isValid()
-		boolean isAlive = isDatabaseAlive(
+		final Optional<Boolean> isAlive = isDatabaseAlive(
 			jdbcUrl,
 			username,
 			password,
@@ -209,11 +265,64 @@ public class JdbcExtension implements IProtocolExtension {
 			telemetryManager.getRequestStats()
 		);
 
-		if (!isAlive) {
-			log.warn("Hostname {} - Database health check failed", hostname);
+		if (Boolean.FALSE.equals(isAlive.orElse(null))) {
+			log.warn("Hostname {} - The database refused the credentials of {}", hostname, username);
 		}
 
-		return Optional.of(isAlive);
+		return hasConnectivityProbe(jdbcConfiguration) ? isAlive : Optional.of(isAlive.orElse(false));
+	}
+
+	/**
+	 * Gets the JDBC configuration of the host.
+	 *
+	 * @param telemetryManager The telemetry manager of the host.
+	 * @return The JDBC configuration, {@code null} when there is none.
+	 */
+	private static JdbcConfiguration getJdbcConfiguration(final TelemetryManager telemetryManager) {
+		return (JdbcConfiguration) telemetryManager.getHostConfiguration().getConfigurations().get(JdbcConfiguration.class);
+	}
+
+	/**
+	 * Whether {@link #checkConnectivity} probes this configuration:
+	 * <ul>
+	 * <li>its URL connects to its hostname and port, as a generated URL always does: the port of a configuration
+	 * with a URL is not validated and may not be the one the URL uses;</li>
+	 * <li>its URL names no other endpoint (a comma, as in {@code //primary:5432,standby:5432}, or a SQL Server
+	 * {@code failoverPartner}): the driver could connect through another host when this one is down;</li>
+	 * <li>it is neither MySQL nor MariaDB, by type or by a URL scheme that names them
+	 * ({@code jdbc:mysql+srv:}, {@code jdbc:aws-wrapper:mysql:}...).</li>
+	 * </ul>
+	 *
+	 * @param jdbcConfiguration The JDBC configuration, may be {@code null}.
+	 * @return {@code true} when the database port is probed.
+	 */
+	static boolean hasConnectivityProbe(final JdbcConfiguration jdbcConfiguration) {
+		if (
+			jdbcConfiguration == null ||
+				jdbcConfiguration.getHostname() == null ||
+				jdbcConfiguration.getPort() == null ||
+				jdbcConfiguration.getPort() < 1 ||
+				jdbcConfiguration.getPort() > 65535 ||
+				jdbcConfiguration.getUrl() == null
+		) {
+			return false;
+		}
+		final String jdbcUrl = String.valueOf(jdbcConfiguration.getUrl()).toLowerCase(Locale.ROOT);
+		final String hostAndPort = (jdbcConfiguration.getHostname() + ":" + jdbcConfiguration.getPort()).toLowerCase(
+			Locale.ROOT
+		);
+		// The address of the URL (after "//", or "@" for Oracle thin) is the host and port, not a longer port number
+		final boolean urlUsesHostAndPort = Pattern.compile("(?<=//|@)" + Pattern.quote(hostAndPort) + "(?!\\d)")
+			.matcher(jdbcUrl)
+			.find();
+		final String type = jdbcConfiguration.getType() == null ? "" : jdbcConfiguration.getType().toLowerCase(Locale.ROOT);
+		final int schemeEnd = jdbcUrl.indexOf("//");
+		final String scheme = schemeEnd < 0 ? jdbcUrl : jdbcUrl.substring(0, schemeEnd);
+		final boolean singleEndpoint = jdbcUrl.indexOf(',') < 0 && !jdbcUrl.contains("failoverpartner=");
+		return (urlUsesHostAndPort &&
+			singleEndpoint &&
+			!MYSQL_TYPES.contains(type) &&
+			MYSQL_TYPES.stream().noneMatch(scheme::contains));
 	}
 
 	@Override
@@ -487,9 +596,11 @@ public class JdbcExtension implements IProtocolExtension {
 	 *                  driver that accepts the URL (nothing is sent when there is none).
 	 * @param requestStats The request counters of the monitored resource, which receive the outcome of the
 	 *                     attempt; {@code null} to record nothing.
-	 * @return true if the database is reachable, false otherwise
+	 * @return {@code true} when the connection is valid, {@code false} only when the database refused the credentials
+	 *         ({@link SqlRequestExecutor#isLoginRefused}), empty on any other failure: nothing sent, a connection
+	 *         error, a timeout, an invalid connection
 	 */
-	static boolean isDatabaseAlive(
+	static Optional<Boolean> isDatabaseAlive(
 		final String jdbcUrl,
 		final String username,
 		final char[] password,
@@ -507,7 +618,7 @@ public class JdbcExtension implements IProtocolExtension {
 					"or install the driver JAR (operator-default drivers directory or agent classpath).",
 				jdbcUrl
 			);
-			return false;
+			return Optional.empty();
 		}
 		// The driver is loaded on this thread, before the request: loading its JAR sends nothing, and an interrupt
 		// meanwhile is caught by the check below; openConnection then finds it in the cache of the registry
@@ -521,11 +632,11 @@ public class JdbcExtension implements IProtocolExtension {
 				jdbcUrl,
 				e.getMessage()
 			);
-			return false;
+			return Optional.empty();
 		}
 		// A thread already interrupted (an expired deadline of its job) connects to nothing and counts nothing
 		if (Thread.currentThread().isInterrupted()) {
-			return false;
+			return Optional.empty();
 		}
 		// One attempt: connect, isValid and close, on the thread of the request
 		final boolean isValid;
@@ -540,20 +651,21 @@ public class JdbcExtension implements IProtocolExtension {
 			if (!ThreadHelper.neverStarted(e)) {
 				SqlRequestExecutor.recordOutcome(requestStats, RequestOutcome.TIMEOUT);
 			}
-			return false;
+			return Optional.empty();
 		} catch (ExecutionException e) {
 			final SQLException cause = SqlRequestExecutor.sqlCause(e);
 			if (cause instanceof RequestNotSentException) {
 				// The driver could not be resolved or did not accept the URL: nothing was sent
 				log.warn("isDatabaseAlive: {}", cause.getMessage());
-			} else {
-				SqlRequestExecutor.recordOutcome(requestStats, SqlRequestExecutor.classify(cause));
+				return Optional.empty();
 			}
-			return false;
+			SqlRequestExecutor.recordOutcome(requestStats, SqlRequestExecutor.classify(cause));
+			log.debug("isDatabaseAlive: connection to {} failed: {}", jdbcUrl, cause.getMessage());
+			return SqlRequestExecutor.isLoginRefused(cause) ? Optional.of(false) : Optional.empty();
 		}
-		// isValid returns false on a failed validation and on a timeout alike: counted as failed
+		// isValid returns false on a failed validation and on a timeout alike: counted as failed, no verdict
 		SqlRequestExecutor.recordOutcome(requestStats, isValid ? RequestOutcome.COMPLETED : RequestOutcome.FAILED);
-		return isValid;
+		return isValid ? Optional.of(true) : Optional.empty();
 	}
 
 	/**
