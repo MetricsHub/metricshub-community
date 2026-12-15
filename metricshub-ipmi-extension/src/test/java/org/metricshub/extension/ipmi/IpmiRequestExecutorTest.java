@@ -14,6 +14,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import java.time.Duration;
@@ -28,6 +29,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.metricshub.engine.connector.model.monitor.task.source.IpmiRawSource;
 import org.metricshub.extension.ipmi.IpmiRequestExecutor.SelCursor;
 import org.metricshub.extension.ipmi.IpmiRequestExecutor.SelRead;
+import org.metricshub.ipmi.client.BmcCapabilities;
 import org.metricshub.ipmi.client.FrusRequest;
 import org.metricshub.ipmi.client.IpmiAuthenticationException;
 import org.metricshub.ipmi.client.IpmiClient;
@@ -80,6 +82,18 @@ class IpmiRequestExecutorTest {
 
 		assertEquals("System power state is up", executor().executeIpmiDetection(HOSTNAME, ipmiConfiguration));
 		verify(bmc).close();
+	}
+
+	@Test
+	void testCheckCapabilities() {
+		final BmcCapabilities capabilities = mock(BmcCapabilities.class);
+		when(bmc.capabilities()).thenReturn(capabilities);
+
+		assertSame(capabilities, executor().checkCapabilities(HOSTNAME, ipmiConfiguration));
+		// Sessionless: no other request
+		verify(bmc).capabilities();
+		verify(bmc).close();
+		verifyNoMoreInteractions(bmc);
 	}
 
 	@Test
