@@ -28,18 +28,23 @@ import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
 import java.io.IOException;
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import java.util.function.UnaryOperator;
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 import org.metricshub.engine.common.exception.InvalidConfigurationException;
+import org.metricshub.engine.common.helpers.NetworkHelper;
 import org.metricshub.engine.common.helpers.TextTableHelper;
+import org.metricshub.engine.common.helpers.ThreadHelper;
 import org.metricshub.engine.configuration.IConfiguration;
 import org.metricshub.engine.connector.model.identity.criterion.CommandLineCriterion;
 import org.metricshub.engine.connector.model.identity.criterion.Criterion;
@@ -57,12 +62,14 @@ import org.metricshub.engine.strategy.detection.CriterionTestResult;
 import org.metricshub.engine.strategy.source.SourceResult;
 import org.metricshub.engine.strategy.source.file.FileTools;
 import org.metricshub.engine.strategy.source.file.FileTransport;
+import org.metricshub.engine.telemetry.RequestOutcome;
 import org.metricshub.engine.telemetry.TelemetryManager;
 import org.metricshub.engine.tool.ToolDefinition;
 import org.metricshub.engine.tool.ToolResult;
 import org.metricshub.engine.tool.ToolTable;
 import org.metricshub.engine.tool.ToolText;
 import org.metricshub.extension.win.IWinConfiguration;
+import org.metricshub.extension.win.IWinRequestExecutor;
 import org.metricshub.extension.win.WinCommandService;
 import org.metricshub.extension.win.WmiRecorder;
 import org.metricshub.extension.win.detection.WinCommandLineCriterionProcessor;
@@ -79,16 +86,6 @@ import org.metricshub.extension.win.source.WmiSourceProcessor;
  */
 @Slf4j
 public class WinRmExtension implements IProtocolExtension, IFileTransportExtension {
-
-	/**
-	 * WinRm Test Query
-	 */
-	public static final String WINRM_TEST_QUERY = "Select Name FROM Win32_ComputerSystem";
-
-	/**
-	 * WinRm namespace
-	 */
-	public static final String WINRM_TEST_NAMESPACE = "root\\cimv2";
 
 	/**
 	 * The identifier for the WinRm protocol.
@@ -137,6 +134,70 @@ public class WinRmExtension implements IProtocolExtension, IFileTransportExtensi
 		return Set.of(WmiCriterion.class, ServiceCriterion.class, CommandLineCriterion.class);
 	}
 
+	/**
+	 * Whether the WinRM service answers a {@code POST /wsman} sent without credentials, to the URL of the WinRM
+	 * requests: any HTTP status, 401 included, means it answers; an answer that is not HTTP does not. The configured
+	 * {@code trustAllCertificates} applies, so a strict TLS configuration that cannot be met reads as not answering.
+	 * Counted under {@value #IDENTIFIER}. A hostname that cannot form a URL, or a job that runs out of time, gets no
+	 * verdict and counts nothing.
+	 */
+	@Override
+	public Optional<Boolean> checkConnectivity(final TelemetryManager telemetryManager) {
+		final WinRmConfiguration winRmConfiguration = (WinRmConfiguration) telemetryManager.getHostConfiguration()
+			.getConfigurations()
+			.get(WinRmConfiguration.class);
+		if (winRmConfiguration == null) {
+			return Optional.empty();
+		}
+
+		final String hostname = telemetryManager.getHostname(List.of(WinRmConfiguration.class));
+		// The same URL as the WinRM requests (WinRMEndpoint of winrm-java)
+		final URI uri;
+		try {
+			uri = new URI(
+				String.format("%s://%s:%d/wsman", winRmConfiguration.getProtocol(), hostname, winRmConfiguration.getPort())
+			);
+		} catch (URISyntaxException e) {
+			// Nothing was sent: no verdict
+			log.debug("Hostname {} - Checking WinRM connectivity. Invalid hostname: ", hostname, e);
+			return Optional.empty();
+		}
+
+		log.info("Hostname {} - Checking WinRM connectivity. Sending POST {} without credentials.", hostname, uri);
+		try {
+			final int status = NetworkHelper.postWithoutCredentials(
+				uri,
+				TimeUnit.SECONDS.toMillis(winRmConfiguration.getTimeout()),
+				winRmConfiguration.isTrustAllCertificates()
+			);
+			IWinRequestExecutor.record(telemetryManager.getRequestStats(), IDENTIFIER, RequestOutcome.COMPLETED);
+			log.debug("Hostname {} - Checking WinRM connectivity. HTTP status {}.", hostname, status);
+			return Optional.of(true);
+		} catch (IOException e) {
+			if (ThreadHelper.isCancelled()) {
+				// Not started, or given up by its job: no verdict
+				return Optional.empty();
+			}
+			IWinRequestExecutor.record(telemetryManager.getRequestStats(), IDENTIFIER, RequestOutcome.of(e));
+			log.debug("Hostname {} - Checking WinRM connectivity. No HTTP answer to POST {}: ", hostname, uri, e);
+			return Optional.of(false);
+		}
+	}
+
+	@Override
+	public Optional<Boolean> checkProtocol(final TelemetryManager telemetryManager) {
+		final WinRmConfiguration winRmConfiguration = (WinRmConfiguration) telemetryManager.getHostConfiguration()
+			.getConfigurations()
+			.get(WinRmConfiguration.class);
+		if (winRmConfiguration == null) {
+			return Optional.empty();
+		}
+
+		final String hostname = telemetryManager.getHostname(List.of(WinRmConfiguration.class));
+		log.info("Hostname {} - Checking WinRM authentication. Sending a WQL SELECT request.", hostname);
+		return winRmRequestExecutor.checkWqlCredentials(hostname, winRmConfiguration, telemetryManager);
+	}
+
 	@Override
 	public Optional<Long> getHostTime(final TelemetryManager telemetryManager) {
 		final WinRmConfiguration winRmConfiguration = (WinRmConfiguration) telemetryManager.getHostConfiguration()
@@ -149,55 +210,6 @@ public class WinRmExtension implements IProtocolExtension, IFileTransportExtensi
 				winRmConfiguration,
 				telemetryManager.getRequestStats()
 			);
-	}
-
-	@Override
-	public Optional<Boolean> checkProtocol(TelemetryManager telemetryManager) {
-		// Retrieve WinRM Configuration from the telemetry manager host configuration
-		final WinRmConfiguration winRmConfiguration = (WinRmConfiguration) telemetryManager.getHostConfiguration()
-			.getConfigurations()
-			.get(WinRmConfiguration.class);
-
-		// Stop the health check if there is not an WinRM configuration
-		if (winRmConfiguration == null) {
-			return Optional.empty();
-		}
-
-		// Create and set the WinRM result to null
-		List<List<String>> winRmResult = null;
-
-		// Retrieve the hostname from the WinRmConfiguration, otherwise from the telemetryManager
-		final String hostname = telemetryManager.getHostname(List.of(WinRmConfiguration.class));
-
-		log.info("Hostname {} - Performing {} protocol health check.", hostname, getIdentifier());
-		log.info(
-			"Hostname {} - Checking WinRM protocol status. Sending a WQL SELECT request on {} namespace.",
-			hostname,
-			WINRM_TEST_NAMESPACE
-		);
-
-		try {
-			winRmResult = winRmRequestExecutor.executeWmi(
-				hostname,
-				winRmConfiguration,
-				WINRM_TEST_QUERY,
-				WINRM_TEST_NAMESPACE,
-				telemetryManager.getRecordOutputDirectory(),
-				telemetryManager.getRequestStats()
-			);
-		} catch (Exception e) {
-			if (winRmRequestExecutor.isAcceptableException(e)) {
-				return Optional.of(true);
-			}
-			log.debug(
-				"Hostname {} - Checking WinRM protocol status. WinRM exception when performing a WQL SELECT request on {} namespace: ",
-				hostname,
-				WINRM_TEST_NAMESPACE,
-				e
-			);
-		}
-
-		return Optional.of(winRmResult != null);
 	}
 
 	@Override

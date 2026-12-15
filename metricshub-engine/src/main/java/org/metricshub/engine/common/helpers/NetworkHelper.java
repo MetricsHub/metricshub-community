@@ -325,6 +325,25 @@ public class NetworkHelper {
 	}
 
 	/**
+	 * Opens a TCP connection to the given port and closes it at once, without sending any data.
+	 *
+	 * @param hostname      The host to connect to.
+	 * @param port          The TCP port.
+	 * @param timeoutMillis The connection timeout, in milliseconds.
+	 * @return {@code true} when the connection is accepted, {@code false} when it is refused, times out or the host
+	 *         cannot be resolved.
+	 */
+	public static boolean connectTcp(@NonNull final String hostname, final int port, final int timeoutMillis) {
+		try (Socket socket = new Socket()) {
+			socket.connect(new InetSocketAddress(hostname, port), timeoutMillis);
+			return true;
+		} catch (IOException e) {
+			log.debug("Hostname {} - TCP connection to port {} failed: {}", hostname, port, e.getMessage());
+			return false;
+		}
+	}
+
+	/**
 	 * Sends a {@code POST} with an empty body and without credentials, and returns the HTTP status of the answer. A
 	 * challenge (401) is returned as is: no authenticator answers it, and no redirect is followed. The request runs on
 	 * a thread of its own, so an interrupted caller does not wait for it (see {@link ThreadHelper#executeInterruptibly}).
@@ -411,25 +430,6 @@ public class NetworkHelper {
 		} catch (GeneralSecurityException e) {
 			// The JDK always provides TLS
 			throw new IllegalStateException("Cannot create a TLS context", e);
-		}
-	}
-
-	/**
-	 * Opens a TCP connection to the given port and closes it at once, without sending any data.
-	 *
-	 * @param hostname      The host to connect to.
-	 * @param port          The TCP port.
-	 * @param timeoutMillis The connection timeout, in milliseconds.
-	 * @return {@code true} when the connection is accepted, {@code false} when it is refused, times out or the host
-	 *         cannot be resolved.
-	 */
-	public static boolean connectTcp(@NonNull final String hostname, final int port, final int timeoutMillis) {
-		try (Socket socket = new Socket()) {
-			socket.connect(new InetSocketAddress(hostname, port), timeoutMillis);
-			return true;
-		} catch (IOException e) {
-			log.debug("Hostname {} - TCP connection to port {} failed: {}", hostname, port, e.getMessage());
-			return false;
 		}
 	}
 }
