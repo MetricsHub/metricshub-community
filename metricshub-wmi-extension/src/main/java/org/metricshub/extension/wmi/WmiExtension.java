@@ -127,7 +127,7 @@ public class WmiExtension implements IProtocolExtension {
 	 * Whether the DCOM endpoint mapper accepts a TCP connection on port {@value #DCOM_PORT}, counted under
 	 * {@value #IDENTIFIER}: completed when accepted, timeout when the configured timeout elapsed, failed otherwise.
 	 * WMI calls also use dynamic ports, which a firewall may still block. A job that runs out of time gets no verdict
-	 * and counts nothing.
+	 * and counts nothing, and so does the local host, whose WMI requests use no network.
 	 */
 	@Override
 	public Optional<Boolean> checkConnectivity(final TelemetryManager telemetryManager) {
@@ -139,6 +139,10 @@ public class WmiExtension implements IProtocolExtension {
 		}
 
 		final String hostname = telemetryManager.getHostname(List.of(WmiConfiguration.class));
+		// Same test as WmiRequestExecutor.executeWmi, which then queries the local namespace through COM, not DCOM
+		if (NetworkHelper.isLocalhost(hostname)) {
+			return Optional.empty();
+		}
 		log.info("Hostname {} - Checking WMI connectivity. Connecting to TCP port {}.", hostname, DCOM_PORT);
 		final int timeoutMillis = (int) TimeUnit.SECONDS.toMillis(wmiConfiguration.getTimeout());
 		final long start = System.nanoTime();
