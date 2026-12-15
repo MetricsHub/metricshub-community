@@ -622,7 +622,7 @@ public class UiConfigService {
 	 * @param settings agent settings keyed by their YAML name, see {@link #AGENT_SETTINGS_KEYS}
 	 * @return the agent settings after persistence
 	 * @throws org.springframework.web.server.ResponseStatusException with {@link HttpStatus#BAD_REQUEST}
-	 *         for a key that is not an agent setting, a job pool size below 1, or if validation, read or write fails
+	 *         for a key that is not an agent setting, or if validation, read or write fails
 	 */
 	public UiAgentSettingsDto updateAgentSettings(final Map<String, Object> settings) {
 		final Map<String, Object> requested = settings == null ? Map.of() : settings;
@@ -632,14 +632,6 @@ public class UiConfigService {
 			.toList();
 		if (!unsupported.isEmpty()) {
 			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unsupported agent settings: " + unsupported);
-		}
-		// The scheduler refuses a pool size below 1, and the agent would no longer start.
-		final Object jobPoolSize = requested.get("jobPoolSize");
-		if (isSet(jobPoolSize) && !String.valueOf(jobPoolSize).trim().matches("0*[1-9]\\d*")) {
-			throw new ResponseStatusException(
-				HttpStatus.BAD_REQUEST,
-				"Invalid job pool size: " + jobPoolSize + ". It must be a whole number of at least 1."
-			);
 		}
 
 		// Agent settings first, then everything else (resources, resource groups, ...) untouched.
@@ -789,10 +781,13 @@ public class UiConfigService {
 	}
 
 	/**
-	 * Deserializes the UI configuration into {@link AgentConfig} to ensure schema validity.
+	 * Deserializes the UI configuration into {@link AgentConfig} to ensure schema validity, and refuses the agent
+	 * settings the schedulers reject, as the agent would no longer start.
 	 *
 	 * @param root the configuration root node to validate
 	 * @throws IOException if Jackson cannot map the tree to {@link AgentConfig}
+	 * @throws ResponseStatusException with {@link HttpStatus#BAD_REQUEST} for a collect period or job pool size
+	 *         below 1
 	 */
 	private void validate(final ObjectNode root) throws IOException {
 		final var context = getAgentContext();
@@ -806,7 +801,21 @@ public class UiConfigService {
 				environment.process(block.getValue());
 			}
 		}
-		mapper.treeToValue(substituted, AgentConfig.class);
+		// And in the agent settings, which hold no secret: a ${env::...} boolean or duration only deserializes resolved.
+		final ObjectNode agentSettings = substituted.objectNode();
+		AGENT_SETTINGS_KEYS.stream().filter(substituted::has).forEach(key -> agentSettings.set(key, substituted.get(key)));
+		environment.process(agentSettings).properties().forEach(entry -> substituted.set(entry.getKey(), entry.getValue()));
+
+		final AgentConfig config = mapper.treeToValue(substituted, AgentConfig.class);
+		if (config.getCollectPeriod() < 1) {
+			throw new ResponseStatusException(
+				HttpStatus.BAD_REQUEST,
+				"Invalid collect period: it must be at least 1 second."
+			);
+		}
+		if (config.getJobPoolSize() < 1) {
+			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid job pool size: it must be at least 1.");
+		}
 	}
 
 	/**

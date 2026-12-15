@@ -692,6 +692,15 @@ class UiConfigServiceTest {
 			() -> svc.updateAgentSettings(Map.of("jobPoolSize", 0))
 		);
 		assertEquals(400, poolSize.getStatusCode().value());
+		final ResponseStatusException period = assertThrows(
+			ResponseStatusException.class,
+			() -> svc.updateAgentSettings(Map.of("collectPeriod", -2))
+		);
+		assertEquals(400, period.getStatusCode().value());
 		assertTrue(svc.getAgentSettings().getSettings().isEmpty());
+
+		// An environment-backed value is validated resolved, and written as is.
+		result = svc.updateAgentSettings(Map.of("enableSelfMonitoring", "${env::MH_UI_CONFIG_TEST_UNSET_VARIABLE:-true}"));
+		assertEquals("${env::MH_UI_CONFIG_TEST_UNSET_VARIABLE:-true}", result.getSettings().get("enableSelfMonitoring"));
 	}
 }

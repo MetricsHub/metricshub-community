@@ -103,6 +103,7 @@ describe("agent settings explicit/implicit serialization", () => {
 		const settings = {
 			enableSelfMonitoring: "${env::SELF_MONITORING:-true}",
 			collectPeriod: "${env::PERIOD}",
+			metrics: { "hw.site.pue": "${env::PUE:-1.8}" },
 		};
 		let state = agentSettingsToState(settings);
 		expect(state.values.enableSelfMonitoring).toBe(true);

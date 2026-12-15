@@ -130,11 +130,14 @@ export const agentSettingsToState = (settings = {}, defaults = AGENT_DEFAULTS) =
 			explicit[key] = true;
 		}
 	}
+	const metricRows = objectToKvRows(settings.metrics);
 	return {
 		values,
 		explicit,
 		attributeRows: objectToKvRows(settings.attributes),
-		metricRows: objectToKvRows(settings.metrics),
+		metricRows,
+		// Untouched metric rows are written back as loaded: a ${env::...} value is not a number yet.
+		loadedMetricRows: metricRows,
 		// Keeps the alerting keys this page does not edit: PUT /agent-settings removes what it is not sent.
 		alertingSystemConfig: settings.alertingSystemConfig,
 		// YAML values as loaded, written back as is while their field is untouched (e.g. ${env::...}).
@@ -193,7 +196,10 @@ export const agentStateToSettings = (state) => {
 	}
 	const attributes = kvRowsToObject(state.attributeRows);
 	if (Object.keys(attributes).length > 0) out.attributes = attributes;
-	const metrics = kvRowsToNumericObject(state.metricRows);
+	const metrics =
+		state.metricRows === state.loadedMetricRows && state.raw?.metrics
+			? state.raw.metrics
+			: kvRowsToNumericObject(state.metricRows);
 	if (Object.keys(metrics).length > 0) out.metrics = metrics;
 	if (Object.keys(alerting).length > 0) out.alertingSystemConfig = alerting;
 	return out;
