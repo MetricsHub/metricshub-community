@@ -927,4 +927,26 @@ class MappingEvaluatorTest {
 		assertFalse(nothingStored.hasFailedPrepare());
 		assertEquals(Map.of("read", "0"), attributesOf(nothingStored));
 	}
+
+	@Test
+	void hostTimeOnTheClockOfTheHost() {
+		final TelemetryManager telemetryManager = TelemetryManager.builder().build();
+		telemetryManager.getHostProperties().setClockOffset(86400L);
+		final MappingEvaluator evaluator = new MappingEvaluator(
+			telemetryManager,
+			new Connector(),
+			prepareMapping(
+				"BEGIN { prepared = hostTime() - systime() }",
+				false,
+				"prepared",
+				"= sprintf(\"%.0f\", prepared / 3600)",
+				"value",
+				"= sprintf(\"%.0f\", (hostTime() - systime()) / 3600)"
+			),
+			JOB_INFO,
+			0L,
+			null
+		);
+		assertEquals(Map.of("prepared", "24", "value", "24"), attributesOf(evaluator));
+	}
 }

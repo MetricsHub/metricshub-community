@@ -57,8 +57,8 @@ public class CentralMetricsConfig {
 	public static final int DEFAULT_POOL_SIZE = 20;
 
 	/**
-	 * Whether the agent sends its metrics to Central itself, which {@code central.enabled} and {@code central.auth}
-	 * still have to allow. {@code false} lets the embedded OpenTelemetry Collector export them instead, with the token
+	 * Whether the agent sends its metrics to Central itself, which {@code central.enabled} and its enrollment still
+	 * have to allow. {@code false} lets the embedded OpenTelemetry Collector export them instead, with the token
 	 * file; OpAMP and the tunnel are not affected.
 	 */
 	@Default

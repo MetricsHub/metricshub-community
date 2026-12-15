@@ -80,7 +80,7 @@ public class SnmpConfiguration implements ISnmpConfiguration {
 
 	@Override
 	public String toString() {
-		return version.getDisplayName() + " (" + new String(community) + ")";
+		return version.getDisplayName();
 	}
 
 	/**
@@ -207,7 +207,7 @@ public class SnmpConfiguration implements ISnmpConfiguration {
 		}
 		switch (property.toLowerCase()) {
 			case "community":
-				return String.valueOf(getCommunity());
+				return getCommunity() == null ? null : String.valueOf(getCommunity());
 			case "port":
 				return getPort().toString();
 			case "timeout":

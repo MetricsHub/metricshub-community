@@ -17,8 +17,10 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Collections;
 import java.util.List;
+import java.util.Optional;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -397,6 +399,17 @@ class IpmiRequestExecutorTest {
 		when(rawRequest.execute()).thenReturn(IpmiClientResults.rawResponse(0xC0, new byte[0]));
 		final IpmiRequestExecutor executor = executor();
 		assertThrows(IpmiClientException.class, () -> executor.executeIpmiSelEnd(HOSTNAME, ipmiConfiguration));
+	}
+
+	@Test
+	void testExecuteIpmiSelTime() {
+		when(bmc.selTime()).thenReturn(Optional.of(Instant.ofEpochSecond(1797071405L, 500_000_000L)));
+		assertEquals(Optional.of(1797071405L), executor().executeIpmiSelTime(HOSTNAME, ipmiConfiguration));
+		verify(bmc).close();
+
+		// A BMC that does not have the time
+		when(bmc.selTime()).thenReturn(Optional.empty());
+		assertEquals(Optional.empty(), executor().executeIpmiSelTime(HOSTNAME, ipmiConfiguration));
 	}
 
 	@Test
