@@ -130,14 +130,11 @@ export const agentSettingsToState = (settings = {}, defaults = AGENT_DEFAULTS) =
 			explicit[key] = true;
 		}
 	}
-	const metricRows = objectToKvRows(settings.metrics);
 	return {
 		values,
 		explicit,
 		attributeRows: objectToKvRows(settings.attributes),
-		metricRows,
-		// Untouched metric rows are written back as loaded: a ${env::...} value is not a number yet.
-		loadedMetricRows: metricRows,
+		metricRows: objectToKvRows(settings.metrics),
 		// Keeps the alerting keys this page does not edit: PUT /agent-settings removes what it is not sent.
 		alertingSystemConfig: settings.alertingSystemConfig,
 		// YAML values as loaded, written back as is while their field is untouched (e.g. ${env::...}).
@@ -176,6 +173,20 @@ const yamlValue = (state, key) => {
 };
 
 /**
+ * Writes back as loaded the rows still showing their loaded value: the editor shows a list
+ * attribute or a ${env::...} metric as text, which is not what the YAML holds.
+ */
+const keepLoadedRows = (converted, rows, raw) => {
+	for (const row of rows || []) {
+		const key = row?.key?.trim();
+		if (key && raw?.[key] != null && String(raw[key]) === row.value) {
+			converted[key] = raw[key];
+		}
+	}
+	return converted;
+};
+
+/**
  * Builds the PUT /agent-settings payload: explicit keys only. Implicit keys are left out, so
  * the backend removes them from metricshub-ui.yaml.
  *
@@ -194,12 +205,17 @@ export const agentStateToSettings = (state) => {
 			out[key] = yamlValue(state, key);
 		}
 	}
-	const attributes = kvRowsToObject(state.attributeRows);
+	const attributes = keepLoadedRows(
+		kvRowsToObject(state.attributeRows),
+		state.attributeRows,
+		state.raw?.attributes,
+	);
 	if (Object.keys(attributes).length > 0) out.attributes = attributes;
-	const metrics =
-		state.metricRows === state.loadedMetricRows && state.raw?.metrics
-			? state.raw.metrics
-			: kvRowsToNumericObject(state.metricRows);
+	const metrics = keepLoadedRows(
+		kvRowsToNumericObject(state.metricRows),
+		state.metricRows,
+		state.raw?.metrics,
+	);
 	if (Object.keys(metrics).length > 0) out.metrics = metrics;
 	if (Object.keys(alerting).length > 0) out.alertingSystemConfig = alerting;
 	return out;

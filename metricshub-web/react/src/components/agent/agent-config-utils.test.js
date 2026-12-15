@@ -104,6 +104,7 @@ describe("agent settings explicit/implicit serialization", () => {
 			enableSelfMonitoring: "${env::SELF_MONITORING:-true}",
 			collectPeriod: "${env::PERIOD}",
 			metrics: { "hw.site.pue": "${env::PUE:-1.8}" },
+			attributes: { site: ["Paris", "Boston"] },
 		};
 		let state = agentSettingsToState(settings);
 		expect(state.values.enableSelfMonitoring).toBe(true);
@@ -111,5 +112,14 @@ describe("agent settings explicit/implicit serialization", () => {
 		expect(agentStateToSettings(state)).toEqual({ ...settings, loggerLevel: "debug" });
 		state = setAgentField(state, "enableSelfMonitoring", false);
 		expect(agentStateToSettings(state).enableSelfMonitoring).toBe(false);
+		// Editing another row keeps the untouched ones as loaded.
+		state = {
+			...state,
+			metricRows: [...state.metricRows, { id: "new", key: "hw.other", value: "2" }],
+		};
+		expect(agentStateToSettings(state).metrics).toEqual({
+			"hw.site.pue": "${env::PUE:-1.8}",
+			"hw.other": 2,
+		});
 	});
 });
