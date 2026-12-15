@@ -482,8 +482,8 @@ public class JdbcExtension implements IProtocolExtension {
 	 * @param username  The database username
 	 * @param password  The database password
 	 * @param timeout   The timeout duration in seconds
-	 * @param selection Pre-resolved driver selection; {@code null} when no driver accepts the URL, then nothing is
-	 *                  sent.
+	 * @param selection Pre-resolved driver selection; may be {@code null} to fall back to the first registered
+	 *                  driver that accepts the URL (nothing is sent when there is none).
 	 * @param requestStats The request counters of the monitored resource, which receive the outcome of the
 	 *                     attempt; {@code null} to record nothing.
 	 * @return true if the database is reachable, false otherwise
@@ -496,7 +496,11 @@ public class JdbcExtension implements IProtocolExtension {
 		final JdbcDriverSelection selection,
 		final RequestStats requestStats
 	) {
-		if (selection == null) {
+		// Built-in and external drivers alike (classpath, drivers directory), when nothing declared one
+		final JdbcDriverSelection effective = selection != null
+			? selection
+			: JdbcDriverRegistryHolder.findSelectionForUrl(jdbcUrl);
+		if (effective == null) {
 			log.warn(
 				"isDatabaseAlive: no JDBC driver accepts URL {}; declare jdbc.driver.className on the resource " +
 					"or install the driver JAR (operator-default drivers directory or agent classpath).",
@@ -512,7 +516,7 @@ public class JdbcExtension implements IProtocolExtension {
 		final boolean isValid;
 		try {
 			isValid = ThreadHelper.executeInterruptibly(() -> {
-				try (Connection connection = JdbcClient.openConnection(jdbcUrl, username, password, selection)) {
+				try (Connection connection = JdbcClient.openConnection(jdbcUrl, username, password, effective)) {
 					return connection.isValid((int) timeout);
 				}
 			});

@@ -566,5 +566,7 @@ class SqlRequestExecutorTest {
 		assertEquals(Map.of(), stats.snapshot());
 		// No request counters
 		assertTrue(JdbcExtension.isDatabaseAlive(URL, "sa", new char[0], 30, H2_SELECTION, null));
+		// No selection: the registered driver that accepts the URL
+		assertTrue(JdbcExtension.isDatabaseAlive(URL, "sa", new char[0], 30, null, null));
 	}
 }
