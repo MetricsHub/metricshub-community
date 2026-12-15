@@ -83,14 +83,16 @@ public class WmiRequestExecutor implements IWinRequestExecutor {
 	/**
 	 * The HRESULTs of a COM call whose credentials were refused: HRESULT_FROM_WIN32 of ERROR_LOGON_FAILURE,
 	 * ERROR_ACCOUNT_LOCKED_OUT, ERROR_PASSWORD_EXPIRED and ERROR_ACCOUNT_DISABLED, and E_ACCESSDENIED, which DCOM
-	 * returns for a wrong password and for an account that may not use DCOM or WMI.
+	 * returns for a wrong password and for an account that may not use DCOM or WMI, and WBEM_E_ACCESS_DENIED, which
+	 * WMI returns for an account without the Remote Enable permission on the namespace.
 	 */
 	private static final Set<Integer> AUTH_REFUSED_HRESULTS = Set.of(
 		0x8007052E,
 		0x80070775,
 		0x80070532,
 		0x80070533,
-		0x80070005
+		0x80070005,
+		0x80041003
 	);
 
 	/**
