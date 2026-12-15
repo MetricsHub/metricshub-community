@@ -34,6 +34,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.ExecutionException;
 import java.util.function.Function;
 import java.util.stream.Stream;
 import lombok.extern.slf4j.Slf4j;
@@ -48,6 +49,7 @@ import org.metricshub.engine.connector.model.monitor.task.source.Source;
 import org.metricshub.engine.extension.IProtocolExtension;
 import org.metricshub.engine.strategy.detection.CriterionTestResult;
 import org.metricshub.engine.strategy.source.SourceResult;
+import org.metricshub.engine.telemetry.RequestOutcome;
 import org.metricshub.engine.telemetry.TelemetryManager;
 import org.metricshub.engine.tool.ToolDefinition;
 import org.metricshub.engine.tool.ToolResult;
@@ -57,6 +59,7 @@ import org.metricshub.extension.snmp.detection.SnmpGetCriterionProcessor;
 import org.metricshub.extension.snmp.detection.SnmpGetNextCriterionProcessor;
 import org.metricshub.extension.snmp.source.SnmpGetSourceProcessor;
 import org.metricshub.extension.snmp.source.SnmpTableSourceProcessor;
+import uk.co.westhawk.snmp.stack.AgentException;
 
 /**
  * An abstract base class for SNMP protocol extensions.
@@ -171,9 +174,6 @@ public abstract class AbstractSnmpExtension implements IProtocolExtension {
 		// Retrieve the hostname from the Snmp Configuration, otherwise from the telemetryManager
 		final String hostname = telemetryManager.getHostname(List.of(configurationClass));
 
-		// Create and set the SNMP result to null
-		String result = null;
-
 		// Retrieve SNMP Configuration from the telemetry manager host configuration
 		final ISnmpConfiguration configuration = (ISnmpConfiguration) telemetryManager.getHostConfiguration()
 			.getConfigurations()
@@ -187,15 +187,16 @@ public abstract class AbstractSnmpExtension implements IProtocolExtension {
 		log.info("Hostname {} - Performing {} protocol health check.", hostname, getIdentifier());
 		log.info("Hostname {} - Checking SNMP protocol status. Sending Get Next request on {}.", hostname, SNMP_OID);
 
-		// Execute SNMP test command
+		// Execute SNMP test command. A null result is an answer without a value (noSuchName, endOfMibView)
 		try {
-			result = getRequestExecutor().executeSNMPGetNext(
+			getRequestExecutor().executeSNMPGetNext(
 				SNMP_OID,
 				configuration,
 				hostname,
 				true,
 				telemetryManager.getRequestStats()
 			);
+			return Optional.of(true);
 		} catch (Exception e) {
 			log.debug(
 				"Hostname {} - Checking SNMP protocol status. SNMP exception when performing a SNMP Get Next query on {}: ",
@@ -203,8 +204,21 @@ public abstract class AbstractSnmpExtension implements IProtocolExtension {
 				SNMP_OID,
 				e
 			);
+			return Optional.of(isAgentErrorStatus(e));
 		}
-		return Optional.of(result != null);
+	}
+
+	/**
+	 * Tells whether an SNMP request failed because the agent answered with an error status (genErr, noAccess...),
+	 * which proves that the agent answers.
+	 *
+	 * @param e The exception thrown by the SNMP request.
+	 * @return {@code true} when the agent answered with an error status, {@code false} on a timeout or a local error.
+	 */
+	private static boolean isAgentErrorStatus(final Exception e) {
+		return e instanceof ExecutionException &&
+			e.getCause() instanceof AgentException agentException &&
+			AbstractSnmpRequestExecutor.classify(agentException) != RequestOutcome.TIMEOUT;
 	}
 
 	@Override
