@@ -28,10 +28,10 @@ import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
 import java.sql.Connection;
+import java.sql.SQLException;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Properties;
 import java.util.Set;
 import java.util.concurrent.ExecutionException;
 import java.util.function.UnaryOperator;
@@ -61,10 +61,11 @@ import org.metricshub.engine.telemetry.TelemetryManager;
 import org.metricshub.engine.tool.ToolDefinition;
 import org.metricshub.engine.tool.ToolResult;
 import org.metricshub.engine.tool.ToolTable;
+import org.metricshub.extension.jdbc.client.JdbcClient;
+import org.metricshub.extension.jdbc.client.JdbcClient.RequestNotSentException;
 import org.metricshub.extension.jdbc.driver.DriverResolutionException;
 import org.metricshub.extension.jdbc.driver.JdbcDriverRegistryHolder;
 import org.metricshub.extension.jdbc.driver.JdbcDriverSelection;
-import org.metricshub.extension.jdbc.driver.LoadedDriver;
 
 /**
  * This class implements the {@link IProtocolExtension} contract, reports the supported features,
@@ -475,18 +476,15 @@ public class JdbcExtension implements IProtocolExtension {
 	}
 
 	/**
-	 * Checks if the database is reachable using {@link Connection#isValid(int)}.
-	 *
-	 * <p>When {@code selection} is non-null the supplied driver is used. Otherwise the URL prefix is
-	 * matched against the built-in driver inference table; this keeps zero-config liveness checks
-	 * working for built-in drivers (MariaDB, PostgreSQL, MySQL, ClickHouse, H2).
+	 * Checks if the database is reachable using {@link Connection#isValid(int)}, through the connection setup of the
+	 * queries ({@link JdbcClient#openConnection}).
 	 *
 	 * @param jdbcUrl   The JDBC URL of the database
 	 * @param username  The database username
 	 * @param password  The database password
 	 * @param timeout   The timeout duration in seconds
-	 * @param selection Pre-resolved driver selection; may be {@code null} to fall back to URL
-	 *                  inference.
+	 * @param selection Pre-resolved driver selection; may be {@code null} to fall back to the first registered
+	 *                  driver that accepts the URL (nothing is sent when there is none).
 	 * @param requestStats The request counters of the monitored resource, which receive the outcome of the
 	 *                     attempt; {@code null} to record nothing.
 	 * @return true if the database is reachable, false otherwise
@@ -499,28 +497,22 @@ public class JdbcExtension implements IProtocolExtension {
 		final JdbcDriverSelection selection,
 		final RequestStats requestStats
 	) {
-		final JdbcDriverSelection effective;
-		if (selection != null) {
-			effective = selection;
-		} else {
-			// Walk every registered descriptor (built-in + external via ServiceLoader) and pick
-			// the first one whose Driver instance accepts this URL. Catches enterprise
-			// distributions where Oracle/JTOpen/DB2/etc. ship on the agent classpath without an
-			// explicit jdbc.driver declaration.
-			final JdbcDriverSelection inferred = JdbcDriverRegistryHolder.findSelectionForUrl(jdbcUrl);
-			if (inferred == null) {
-				log.warn(
-					"isDatabaseAlive: no JDBC driver accepts URL {}; declare jdbc.driver.className on the resource " +
-						"or install the driver JAR (operator-default drivers directory or agent classpath).",
-					jdbcUrl
-				);
-				return false;
-			}
-			effective = inferred;
+		// Built-in and external drivers alike (classpath, drivers directory), when nothing declared one
+		final JdbcDriverSelection effective = selection != null
+			? selection
+			: JdbcDriverRegistryHolder.findSelectionForUrl(jdbcUrl);
+		if (effective == null) {
+			log.warn(
+				"isDatabaseAlive: no JDBC driver accepts URL {}; declare jdbc.driver.className on the resource " +
+					"or install the driver JAR (operator-default drivers directory or agent classpath).",
+				jdbcUrl
+			);
+			return false;
 		}
-		final LoadedDriver loaded;
+		// The driver is loaded on this thread, before the request: loading its JAR sends nothing, and an interrupt
+		// meanwhile is caught by the check below; openConnection then finds it in the cache of the registry
 		try {
-			loaded = JdbcDriverRegistryHolder.get().resolve(effective.driverClass(), effective.explicitJarPath());
+			JdbcDriverRegistryHolder.get().resolve(effective.driverClass(), effective.explicitJarPath());
 		} catch (DriverResolutionException e) {
 			log.warn(
 				"isDatabaseAlive: failed to resolve declared JDBC driver {} (jarPath={}) for URL {}: {}",
@@ -531,24 +523,16 @@ public class JdbcExtension implements IProtocolExtension {
 			);
 			return false;
 		}
-		final Properties props = new Properties();
-		if (username != null) {
-			props.setProperty("user", username);
-		}
-		if (password != null) {
-			props.setProperty("password", new String(password));
-		}
 		// A thread already interrupted (an expired deadline of its job) connects to nothing and counts nothing
 		if (Thread.currentThread().isInterrupted()) {
 			return false;
 		}
 		// One attempt: connect, isValid and close, on the thread of the request
-		final Boolean isValid;
+		final boolean isValid;
 		try {
 			isValid = ThreadHelper.executeInterruptibly(() -> {
-				try (Connection connection = loaded.driver().connect(jdbcUrl, props)) {
-					// null: the driver did not accept the URL, nothing was sent
-					return connection == null ? null : connection.isValid((int) timeout);
+				try (Connection connection = JdbcClient.openConnection(jdbcUrl, username, password, effective)) {
+					return connection.isValid((int) timeout);
 				}
 			});
 		} catch (InterruptedException e) {
@@ -558,10 +542,13 @@ public class JdbcExtension implements IProtocolExtension {
 			}
 			return false;
 		} catch (ExecutionException e) {
-			SqlRequestExecutor.recordOutcome(requestStats, SqlRequestExecutor.classify(SqlRequestExecutor.sqlCause(e)));
-			return false;
-		}
-		if (isValid == null) {
+			final SQLException cause = SqlRequestExecutor.sqlCause(e);
+			if (cause instanceof RequestNotSentException) {
+				// The driver could not be resolved or did not accept the URL: nothing was sent
+				log.warn("isDatabaseAlive: {}", cause.getMessage());
+			} else {
+				SqlRequestExecutor.recordOutcome(requestStats, SqlRequestExecutor.classify(cause));
+			}
 			return false;
 		}
 		// isValid returns false on a failed validation and on a timeout alike: counted as failed

@@ -17,6 +17,7 @@ import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.lang.reflect.Field;
 import java.net.SocketTimeoutException;
 import java.sql.Connection;
 import java.sql.Driver;
@@ -26,8 +27,10 @@ import java.sql.SQLTimeoutException;
 import java.sql.Statement;
 import java.util.List;
 import java.util.Map;
+import java.util.Properties;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.LockSupport;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -43,6 +46,7 @@ import org.metricshub.extension.jdbc.driver.JdbcDriverRegistry;
 import org.metricshub.extension.jdbc.driver.JdbcDriverRegistryHolder;
 import org.metricshub.extension.jdbc.driver.JdbcDriverSelection;
 import org.metricshub.extension.jdbc.driver.LoadedDriver;
+import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
 
 /**
@@ -158,17 +162,24 @@ class SqlRequestExecutorTest {
 	}
 
 	/**
-	 * Mocks the driver registry so that the resolved driver is the given one.
+	 * Replaces the driver registry with one whose resolved driver is the given one. The connection is opened on the
+	 * thread of the request, where a static mock does not apply, so the singleton itself is replaced. The real
+	 * registry is kept, not closed: closing it would deregister the H2 driver from {@link DriverManager} for the
+	 * other tests of the JVM.
 	 *
 	 * @param driver The driver.
-	 * @return The static mock, to close.
+	 * @return What restores the previous registry, to close.
+	 * @throws ReflectiveOperationException never
 	 */
-	private static MockedStatic<JdbcDriverRegistryHolder> mockDriver(final Driver driver) {
+	@SuppressWarnings("unchecked")
+	private static AutoCloseable mockDriver(final Driver driver) throws ReflectiveOperationException {
 		final JdbcDriverRegistry registry = mock(JdbcDriverRegistry.class);
 		when(registry.resolve(anyString(), any())).thenReturn(new LoadedDriver(driver, null, null));
-		final MockedStatic<JdbcDriverRegistryHolder> holder = mockStatic(JdbcDriverRegistryHolder.class);
-		holder.when(JdbcDriverRegistryHolder::get).thenReturn(registry);
-		return holder;
+		final Field instance = JdbcDriverRegistryHolder.class.getDeclaredField("INSTANCE");
+		instance.setAccessible(true);
+		final AtomicReference<JdbcDriverRegistry> holder = (AtomicReference<JdbcDriverRegistry>) instance.get(null);
+		final JdbcDriverRegistry previous = holder.getAndSet(registry);
+		return () -> holder.set(previous);
 	}
 
 	/**
@@ -214,14 +225,14 @@ class SqlRequestExecutorTest {
 	 * @param valid The answer of isValid.
 	 * @param stats The request counters.
 	 * @return The result of the health check.
-	 * @throws SQLException never (mock stubbing)
+	 * @throws Exception never (mock stubbing)
 	 */
-	private static boolean isAliveWhenValidIs(final boolean valid, final RequestStats stats) throws SQLException {
+	private static boolean isAliveWhenValidIs(final boolean valid, final RequestStats stats) throws Exception {
 		final Connection connection = mock(Connection.class);
 		when(connection.isValid(30)).thenReturn(valid);
 		final Driver driver = mock(Driver.class);
 		when(driver.connect(anyString(), any())).thenReturn(connection);
-		try (MockedStatic<JdbcDriverRegistryHolder> holder = mockDriver(driver)) {
+		try (AutoCloseable registry = mockDriver(driver)) {
 			return JdbcExtension.isDatabaseAlive(URL, "sa", new char[0], 30, H2_SELECTION, stats);
 		}
 	}
@@ -420,21 +431,21 @@ class SqlRequestExecutorTest {
 	}
 
 	@Test
-	void testHealthCheckValidIsCompleted() throws SQLException {
+	void testHealthCheckValidIsCompleted() throws Exception {
 		final RequestStats stats = new RequestStats();
 		assertTrue(isAliveWhenValidIs(true, stats));
 		assertEquals(counts(1, 0, 0), stats.snapshot());
 	}
 
 	@Test
-	void testHealthCheckNotValidIsFailed() throws SQLException {
+	void testHealthCheckNotValidIsFailed() throws Exception {
 		final RequestStats stats = new RequestStats();
 		assertEquals(false, isAliveWhenValidIs(false, stats));
 		assertEquals(counts(0, 0, 1), stats.snapshot());
 	}
 
 	@Test
-	void testHealthCheckExceptions() throws SQLException {
+	void testHealthCheckExceptions() throws Exception {
 		final RequestStats stats = new RequestStats();
 		final Driver driver = mock(Driver.class);
 		when(driver.connect(anyString(), any())).thenThrow(
@@ -442,7 +453,7 @@ class SqlRequestExecutorTest {
 		)
 			.thenThrow(new SQLTimeoutException("Login timed out"))
 			.thenThrow(new SQLException("password authentication failed", "28P01"));
-		try (MockedStatic<JdbcDriverRegistryHolder> holder = mockDriver(driver)) {
+		try (AutoCloseable registry = mockDriver(driver)) {
 			for (int i = 0; i < 3; i++) {
 				assertEquals(false, JdbcExtension.isDatabaseAlive(URL, "sa", new char[0], 30, H2_SELECTION, stats));
 			}
@@ -451,10 +462,10 @@ class SqlRequestExecutorTest {
 	}
 
 	@Test
-	void testHealthCheckOnAnInterruptedThreadCountsNothing() throws SQLException {
+	void testHealthCheckOnAnInterruptedThreadCountsNothing() throws Exception {
 		final RequestStats stats = new RequestStats();
 		final Driver driver = mock(Driver.class);
-		try (MockedStatic<JdbcDriverRegistryHolder> holder = mockDriver(driver)) {
+		try (AutoCloseable registry = mockDriver(driver)) {
 			// An earlier deadline of the job interrupted the thread: nothing is sent
 			Thread.currentThread().interrupt();
 			try {
@@ -477,7 +488,7 @@ class SqlRequestExecutorTest {
 	}
 
 	@Test
-	void testInterruptedHealthCheckIsOneTimeout() throws SQLException {
+	void testInterruptedHealthCheckIsOneTimeout() throws Exception {
 		final Connection connection = mock(Connection.class);
 		when(connection.isValid(30)).thenReturn(true);
 		final Driver driver = mock(Driver.class);
@@ -487,7 +498,7 @@ class SqlRequestExecutorTest {
 		final boolean alive;
 		final long elapsedMillis;
 		final boolean interrupted;
-		try (MockedStatic<JdbcDriverRegistryHolder> holder = mockDriver(driver)) {
+		try (AutoCloseable registry = mockDriver(driver)) {
 			final long start = System.nanoTime();
 			interruptIn200Millis();
 			alive = JdbcExtension.isDatabaseAlive(URL, "sa", new char[0], 30, H2_SELECTION, stats);
@@ -502,18 +513,52 @@ class SqlRequestExecutorTest {
 	}
 
 	@Test
-	void testHealthCheckInterruptedBeforeSendsAndRecordsNothing() throws SQLException {
+	void testHealthCheckInterruptedBeforeSendsAndRecordsNothing() throws Exception {
 		final Driver driver = mock(Driver.class);
 		final RequestStats stats = new RequestStats();
 
 		final boolean alive;
-		try (MockedStatic<JdbcDriverRegistryHolder> holder = mockDriver(driver)) {
+		try (AutoCloseable registry = mockDriver(driver)) {
 			Thread.currentThread().interrupt();
 			alive = JdbcExtension.isDatabaseAlive(URL, "sa", new char[0], 30, H2_SELECTION, stats);
 		}
 		assertTrue(Thread.interrupted(), "The interrupt status is kept");
 
 		assertEquals(false, alive);
+		verify(driver, never()).connect(anyString(), any());
+		assertEquals(Map.of(), stats.snapshot());
+	}
+
+	@Test
+	void testHealthCheckUsesTheConnectionSetupOfTheQueries() throws Exception {
+		final Connection connection = mock(Connection.class);
+		when(connection.isValid(30)).thenReturn(true);
+		final Driver driver = mock(Driver.class);
+		final ArgumentCaptor<Properties> properties = ArgumentCaptor.forClass(Properties.class);
+		when(driver.connect(anyString(), properties.capture())).thenReturn(connection);
+		final JdbcDriverSelection mysql = new JdbcDriverSelection("com.mysql.cj.jdbc.Driver", null);
+		try (AutoCloseable registry = mockDriver(driver)) {
+			assertTrue(JdbcExtension.isDatabaseAlive("jdbc:mysql://db/x", "sa", new char[0], 30, mysql, null));
+		}
+		assertEquals("false", properties.getValue().getProperty("autoReconnect"));
+		assertEquals(null, properties.getValue().getProperty("retriesAllDown"));
+	}
+
+	@Test
+	void testHealthCheckInterruptedWhileTheDriverLoadsCountsNothing() throws Exception {
+		final Driver driver = mock(Driver.class);
+		final RequestStats stats = new RequestStats();
+		final Thread caller = Thread.currentThread();
+		try (AutoCloseable registry = mockDriver(driver)) {
+			// The deadline of the job expires while the JAR of the driver loads
+			when(JdbcDriverRegistryHolder.get().resolve(anyString(), any())).thenAnswer(invocation -> {
+				caller.interrupt();
+				return new LoadedDriver(driver, null, null);
+			});
+			assertEquals(false, JdbcExtension.isDatabaseAlive(URL, "sa", new char[0], 30, H2_SELECTION, stats));
+		} finally {
+			Thread.interrupted();
+		}
 		verify(driver, never()).connect(anyString(), any());
 		assertEquals(Map.of(), stats.snapshot());
 	}
@@ -540,5 +585,7 @@ class SqlRequestExecutorTest {
 		assertEquals(Map.of(), stats.snapshot());
 		// No request counters
 		assertTrue(JdbcExtension.isDatabaseAlive(URL, "sa", new char[0], 30, H2_SELECTION, null));
+		// No selection: the registered driver that accepts the URL
+		assertTrue(JdbcExtension.isDatabaseAlive(URL, "sa", new char[0], 30, null, null));
 	}
 }
