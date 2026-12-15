@@ -152,12 +152,15 @@ public class FileSourceRunner {
 	 * <ul>
 	 * <li>The first poll of the source lists nothing: it only sets the mark. A set of path patterns first polled later
 	 * (a new entry of an <code>executeForEachEntryOf</code>) lists the files modified since the previous poll of the
-	 * source, less one poll interval, on the clock of the collector, as a new file of <code>readFile</code> with
+	 * source, less one poll interval, on the clock of the host, as a new file of <code>readFile</code> with
 	 * <code>log: true</code> is read from its start.</li>
 	 * <li>The next poll lists the files modified at or after the mark, less the duration of the listing (a file written
 	 * during a listing, in a directory already walked, may be older than the highest modification time it found), except
 	 * the files a poll listed with the same modification time and size: modification times have a resolution of one
 	 * second.</li>
+	 * <li>The mark never passes the time of the host when the job started: a file modified in the future does not hide
+	 * the files modified after it, until that future comes. A mark below the modification times only lists their files
+	 * once more, which the remembered files prevent.</li>
 	 * </ul>
 	 * Each set of path patterns (one per entry of an <code>executeForEachEntryOf</code>) has its own mark, kept in the
 	 * namespace as the cursor of the source: a rollback of the poll and a configuration reload handle it as the cursor of
@@ -168,6 +171,8 @@ public class FileSourceRunner {
 	 * @param hostType     The type of the host, which gives the path syntax and the case-sensitivity of paths
 	 * @param namespace    The namespace of the connector, which keeps the marks
 	 * @param strategyTime The strategy time, in milliseconds, which identifies the poll
+	 * @param hostTime     The strategy time on the clock of the host, in milliseconds (the strategy time when the clock
+	 *                     offset of the host is unknown)
 	 * @param hostname     The hostname, for the logs
 	 * @return the table, or a failure when the transport fails
 	 */
@@ -177,6 +182,7 @@ public class FileSourceRunner {
 		final DeviceKind hostType,
 		final ConnectorNamespace namespace,
 		final long strategyTime,
+		final long hostTime,
 		final String hostname
 	) {
 		final String patterns = String.join("\n", source.getPath());
@@ -188,8 +194,8 @@ public class FileSourceRunner {
 		} else if (polls.isFirst()) {
 			since = null;
 		} else {
-			// ponytail: the collector's clock, one interval of skew tolerated (as readFile); the host's clock (#1832) if it hurts
-			since = TimeUnit.MILLISECONDS.toSeconds(polls.previous() - (polls.current() - polls.previous()));
+			// One more poll interval tolerates an unknown or stale clock offset, as readFile
+			since = TimeUnit.MILLISECONDS.toSeconds(hostTime - 2 * (polls.current() - polls.previous()));
 		}
 		final long start = System.nanoTime();
 		final Map<String, FileEntry> files;
@@ -200,12 +206,15 @@ public class FileSourceRunner {
 		}
 		final long duration = (System.nanoTime() - start + TimeUnit.SECONDS.toNanos(1) - 1) / TimeUnit.SECONDS.toNanos(1);
 
-		// ponytail: a file modified in the future moves the mark there; cap it at the host's time (#1832) if it shows up
 		Long next = since;
 		for (final FileEntry file : files.values()) {
 			if (file.lastModified() != null && (next == null || file.lastModified() - duration > next)) {
 				next = file.lastModified() - duration;
 			}
+		}
+		final long hostSeconds = TimeUnit.MILLISECONDS.toSeconds(hostTime);
+		if (next != null && next > hostSeconds) {
+			next = hostSeconds;
 		}
 		final Map<String, String> seen = mark == null ? Map.of() : mark.seen();
 		final Map<String, String> nextSeen = new HashMap<>();

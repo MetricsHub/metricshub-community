@@ -604,16 +604,27 @@ class SftpFileTransportTest {
 		// resolution of mtime), except a.csv already seen with the same mtime and size
 		assertEquals(
 			List.of(),
-			FileSourceRunner.listFilesSinceLastPoll(source, transport, DeviceKind.LINUX, namespace, 60_000, HOSTNAME)
-				.getTable()
+			FileSourceRunner.listFilesSinceLastPoll(
+				source,
+				transport,
+				DeviceKind.LINUX,
+				namespace,
+				6_000_000,
+				6_000_000,
+				HOSTNAME
+			).getTable()
 		);
 		assertEquals(
 			List.of("/drop/b.csv"),
-			FileSourceRunner.listFilesSinceLastPoll(source, transport, DeviceKind.LINUX, namespace, 120_000, HOSTNAME)
-				.getTable()
-				.stream()
-				.map(row -> row.get(0))
-				.toList()
+			FileSourceRunner.listFilesSinceLastPoll(
+				source,
+				transport,
+				DeviceKind.LINUX,
+				namespace,
+				6_060_000,
+				6_060_000,
+				HOSTNAME
+			).getTable().stream().map(row -> row.get(0)).toList()
 		);
 	}
 

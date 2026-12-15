@@ -886,6 +886,9 @@ class FileSourceRunnerTest {
 	// The strategy time of the next poll, a minute apart
 	private long pollTime = 1_000_000;
 
+	// The clock offset of the host, in milliseconds: host minus collector
+	private long hostOffset;
+
 	private static ListFilesSource sinceLastPoll(final String path) {
 		final ListFilesSource source = ListFilesSource.builder()
 			.path(new java.util.LinkedHashSet<>(List.of(path)))
@@ -911,6 +914,7 @@ class FileSourceRunnerTest {
 			DeviceKind.WINDOWS,
 			namespace,
 			time,
+			time + hostOffset,
 			"host"
 		);
 		assertFalse(result.isFailed(), result::getError);
@@ -1006,6 +1010,32 @@ class FileSourceRunnerTest {
 	}
 
 	@Test
+	void lastPollMarkNeverPassesTheTimeOfTheHost() {
+		// Modified in the future of the host (1,060 s at the first poll)
+		listing.modified.put("C:\\drop\\future.csv", 5000L);
+		assertEquals(List.of(), listSinceLastPoll(namespace));
+
+		listing.modified.put("C:\\drop\\b.csv", 1100L);
+		assertEquals(List.of("C:\\drop\\b.csv"), listSinceLastPoll(namespace));
+		assertEquals(List.of(), listSinceLastPoll(namespace));
+		assertEquals(Arrays.asList(null, 1060L, 1120L), listing.queries);
+	}
+
+	@Test
+	void lastPollNewSetOfPatternsListsTheFilesOfThePreviousIntervalOnTheClockOfTheHost() {
+		// The host is an hour ahead of the collector
+		hostOffset = 3_600_000;
+		listSinceLastPoll(namespace);
+		pollTime += 60_000;
+
+		// Since the previous poll less one interval, on the host's clock: 4,720 s - 120 s
+		listing.modified.put("C:\\c\\old.csv", 1050L);
+		listing.modified.put("C:\\c\\new.csv", 4650L);
+		assertEquals(List.of("C:\\c\\new.csv"), listSinceLastPoll(namespace, "C:\\c\\*", pollTime));
+		assertEquals(4600L, listing.queries.get(1));
+	}
+
+	@Test
 	void lastPollFailedListingKeepsTheMark() {
 		listing.modified.put("C:\\drop\\a.csv", 100L);
 		listSinceLastPoll(namespace);
@@ -1018,6 +1048,7 @@ class FileSourceRunnerTest {
 				listing,
 				DeviceKind.WINDOWS,
 				namespace,
+				pollTime + 60_000,
 				pollTime + 60_000,
 				"host"
 			).isFailed()

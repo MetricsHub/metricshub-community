@@ -174,8 +174,15 @@ class WinRmFileTransportTest {
 		listing(client, "C:\\drop", info("C:\\drop\\a.csv", 1));
 		assertEquals(
 			List.of(),
-			FileSourceRunner.listFilesSinceLastPoll(source, transport, DeviceKind.WINDOWS, namespace, 60_000, "host")
-				.getTable()
+			FileSourceRunner.listFilesSinceLastPoll(
+				source,
+				transport,
+				DeviceKind.WINDOWS,
+				namespace,
+				6_000_000,
+				6_000_000,
+				"host"
+			).getTable()
 		);
 
 		// Then the files modified since, except A.CSV (a.csv on Windows) already listed with the same time and size
@@ -187,11 +194,15 @@ class WinRmFileTransportTest {
 		);
 		assertEquals(
 			List.of("C:\\drop\\b.csv"),
-			FileSourceRunner.listFilesSinceLastPoll(source, transport, DeviceKind.WINDOWS, namespace, 120_000, "host")
-				.getTable()
-				.stream()
-				.map(row -> row.get(0))
-				.toList()
+			FileSourceRunner.listFilesSinceLastPoll(
+				source,
+				transport,
+				DeviceKind.WINDOWS,
+				namespace,
+				6_060_000,
+				6_060_000,
+				"host"
+			).getTable().stream().map(row -> row.get(0)).toList()
 		);
 		// The mark less the duration of the listing, at least one second
 		verify(listing).modifiedAfter(Instant.ofEpochSecond(999L).minusNanos(100));

@@ -535,6 +535,7 @@ public class SourceProcessor implements AutoCloseable {
 					transport.hostType(),
 					telemetryManager.getHostProperties().getConnectorNamespace(connectorId),
 					strategyTime(),
+					telemetryManager.getHostProperties().toHostTime(strategyTime()),
 					telemetryManager.getHostname()
 				)
 				: FileSourceRunner.listFiles(
