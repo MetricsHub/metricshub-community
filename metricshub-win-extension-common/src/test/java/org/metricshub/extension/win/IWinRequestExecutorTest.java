@@ -72,4 +72,17 @@ class IWinRequestExecutorTest {
 		doReturn(true).when(executor).isAcceptableException(same(timeout));
 		assertEquals(Optional.of(true), executor.checkWqlCredentials(HOSTNAME, configuration, telemetryManager));
 	}
+
+	@Test
+	void testReadHostTime() throws Exception {
+		final IWinRequestExecutor executor = mock(IWinRequestExecutor.class, CALLS_REAL_METHODS);
+		final WmiTestConfiguration configuration = WmiTestConfiguration.builder().build();
+		doReturn(List.of(List.of("2026", "12", "12", "10", "30", "5"))).when(executor)
+			.executeWmi("host", configuration, IWinRequestExecutor.UTC_TIME_QUERY, "root\\cimv2", null, null);
+		assertEquals(Optional.of(1797071405L), executor.readHostTime("host", configuration, null));
+
+		doThrow(new ClientException("timeout")).when(executor)
+			.executeWmi("host", configuration, IWinRequestExecutor.UTC_TIME_QUERY, "root\\cimv2", null, null);
+		assertEquals(Optional.empty(), executor.readHostTime("host", configuration, null));
+	}
 }

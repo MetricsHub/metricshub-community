@@ -34,129 +34,14 @@ import lombok.extern.slf4j.Slf4j;
 import org.metricshub.engine.strategy.source.SourceResult;
 
 /**
- * Utility class for handling PSL (PATROL Script Language) regular expressions
- * and formatting data in an extended JSON format.
+ * Utility class for the PSL (PATROL Script Language) functions used by the connectors:
+ * ntharg, nthargf and the extended JSON format.
  */
 @Slf4j
 public class PslUtils {
 
-	private static final String SPECIAL_CHARACTERS = "^$.*+?[]\\";
-	private static final String BACKSLASH_B = "\\b";
-	private static final String DOT_PLUS = ".+";
-	private static final String DOT = ".";
-	private static final char BACKSLASH_CHAR = '\\';
-	private static final char OPENING_PARENTHESIS_CHAR = '(';
-	private static final char CLOSING_PARENTHESIS_CHAR = ')';
-	private static final char PIPE_CHAR = '|';
-	private static final char OPENING_CURLY_BRACKET_CHAR = '{';
-	private static final char CLOSING_CURLY_BRACKET_CHAR = '}';
-	private static final char OPENING_SQUARE_BRACKET_CHAR = '[';
-	private static final char CLOSING_SQUARE_BRACKET_CHAR = ']';
-	private static final char LOWER_THAN_CHAR = '<';
-	private static final char GREATER_THAN_CHAR = '>';
-
 	// Private constructor to prevent instantiation of PslUtils
 	private PslUtils() {}
-
-	/**
-	 * Converts a PSL regex into its Java equivalent.
-	 * Method shamelessly taken from somewhere else.
-	 * <br>
-	 * @param pslRegex Regular expression as used in PSL's grep() function.
-	 * @return Regular expression that can be used in Java's Pattern.compile.
-	 */
-	public static String psl2JavaRegex(final String pslRegex) {
-		if (pslRegex == null || pslRegex.isEmpty()) {
-			return "";
-		}
-
-		if (DOT.equals(pslRegex)) {
-			return DOT_PLUS;
-		}
-
-		// We 're going to build the regex char by char
-		StringBuilder javaRegex = new StringBuilder();
-
-		// Parse the PSL regex char by char (the very last char will be added unconditionally)
-		int i;
-		boolean inRange = false;
-		for (i = 0; i < pslRegex.length(); i++) {
-			char c = pslRegex.charAt(i);
-
-			if (c == BACKSLASH_CHAR && i < pslRegex.length() - 1) {
-				i = handleBackSlash(pslRegex, inRange, i, javaRegex);
-			} else
-				if (
-					c == OPENING_PARENTHESIS_CHAR ||
-						c == CLOSING_PARENTHESIS_CHAR ||
-						c == PIPE_CHAR ||
-						c == OPENING_CURLY_BRACKET_CHAR ||
-						c == CLOSING_CURLY_BRACKET_CHAR
-				) {
-					javaRegex.append(BACKSLASH_CHAR).append(c);
-				} else if (c == OPENING_SQUARE_BRACKET_CHAR) {
-					// Regex ranges have a different escaping system, so we need to
-					// know when we're inside a [a-z] range or not
-					javaRegex.append(c);
-					inRange = true;
-				} else if (c == CLOSING_SQUARE_BRACKET_CHAR) {
-					// Getting out of a [] range
-					javaRegex.append(c);
-					inRange = false;
-				} else {
-					// Other cases
-					javaRegex.append(c);
-				}
-		}
-
-		return javaRegex.toString();
-	}
-
-	/**
-	 * Properly converts a backslash (present in the given PSL regular expression)
-	 * to its Java regular expression version,
-	 * and appends the result to the given Java regular expression {@link StringBuilder}.
-	 *
-	 * @param pslRegex	Regular expression as used in PSL's grep() function.
-	 * @param inRange	Indicate whether the backslash is within a range (i.e. between '[' and ']').
-	 * @param index		The index of the backslash in the regular expression.
-	 * @param javaRegex	The {@link StringBuilder} holding the resulting Java regular expression.
-	 *
-	 * @return			The new value of the index
-	 */
-	private static int handleBackSlash(
-		final String pslRegex,
-		final boolean inRange,
-		final int index,
-		final StringBuilder javaRegex
-	) {
-		int result = index;
-
-		if (inRange) {
-			// Escape works differently in [] ranges
-			// We simply need to double backslashes
-			javaRegex.append("\\\\");
-		} else {
-			// Backslashes in PSL regex are utterly broken
-			// We need to handle all cases here to convert to proper regex in Java
-			char nextChar = pslRegex.charAt(index + 1);
-			if (nextChar == LOWER_THAN_CHAR || nextChar == GREATER_THAN_CHAR) {
-				// Replace \< and \> with \b
-				javaRegex.append(BACKSLASH_B);
-				result++;
-			} else if (SPECIAL_CHARACTERS.indexOf(nextChar) > -1) {
-				// Append the backslash and what it's protecting, as is
-				javaRegex.append(BACKSLASH_CHAR).append(nextChar);
-				result++;
-			} else {
-				// Append the next character
-				javaRegex.append(nextChar);
-				result++;
-			}
-		}
-
-		return result;
-	}
 
 	/**
 	 * Converts an entry and its result into an extended JSON format:

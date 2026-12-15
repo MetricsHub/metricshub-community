@@ -40,6 +40,8 @@ public interface UiResourceGroupConfigFields {
 
 	String getJobTimeout();
 
+	String getClockOffsetPeriod();
+
 	String getStateSetCompression();
 
 	Boolean getSequential();

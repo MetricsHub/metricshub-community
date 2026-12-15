@@ -145,6 +145,24 @@ class WbemExtensionTest {
 		}
 	}
 
+	@Test
+	void testGetHostTime() throws ClientException {
+		initWbem();
+		doReturn(List.of(List.of("1797071405123"))).when(wbemRequestExecutorSpy)
+			.doWbemQuery(
+				anyString(),
+				any(WbemConfiguration.class),
+				eq(WbemExtension.TIME_QUERY),
+				eq(WbemExtension.TIME_NAMESPACE),
+				any()
+			);
+		assertEquals(Optional.of(1797071405L), wbemExtension.getHostTime(telemetryManager));
+
+		doThrow(new ClientException("CIM_ERR_INVALID_CLASS")).when(wbemRequestExecutorSpy)
+			.doWbemQuery(anyString(), any(WbemConfiguration.class), anyString(), anyString(), any());
+		assertEquals(Optional.empty(), wbemExtension.getHostTime(telemetryManager));
+	}
+
 	/**
 	 * Returns the WBEM request counts of the telemetry manager, by outcome.
 	 *

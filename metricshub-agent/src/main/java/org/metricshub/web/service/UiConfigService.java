@@ -544,6 +544,11 @@ public class UiConfigService {
 				group != null && group.getMonitorFilters() != null ? group.getMonitorFilters() : agentConfig.getMonitorFilters()
 			)
 			.jobTimeout(group != null && group.getJobTimeout() != null ? group.getJobTimeout() : agentConfig.getJobTimeout())
+			.clockOffsetPeriod(
+				group != null && group.getClockOffsetPeriod() != null
+					? group.getClockOffsetPeriod()
+					: agentConfig.getClockOffsetPeriod()
+			)
 			.stateSetCompression(
 				group != null && group.getStateSetCompression() != null
 					? group.getStateSetCompression()
@@ -786,6 +791,7 @@ public class UiConfigService {
 			hostNode.put("discoveryCycle", request.getDiscoveryCycle());
 		}
 		putIfPresent(hostNode, "jobTimeout", request.getJobTimeout());
+		putIfPresent(hostNode, "clockOffsetPeriod", request.getClockOffsetPeriod());
 		putIfPresent(hostNode, "stateSetCompression", request.getStateSetCompression());
 
 		putIfPresent(hostNode, "sequential", request.getSequential());
@@ -825,6 +831,7 @@ public class UiConfigService {
 		"collectPeriod",
 		"discoveryCycle",
 		"jobTimeout",
+		"clockOffsetPeriod",
 		"stateSetCompression",
 		"sequential",
 		"enableSelfMonitoring",
@@ -851,6 +858,7 @@ public class UiConfigService {
 			groupNode.put("discoveryCycle", fields.getDiscoveryCycle());
 		}
 		putIfPresent(groupNode, "jobTimeout", fields.getJobTimeout());
+		putIfPresent(groupNode, "clockOffsetPeriod", fields.getClockOffsetPeriod());
 		putIfPresent(groupNode, "stateSetCompression", fields.getStateSetCompression());
 		putIfPresent(groupNode, "sequential", fields.getSequential());
 		putIfPresent(groupNode, "enableSelfMonitoring", fields.getEnableSelfMonitoring());
