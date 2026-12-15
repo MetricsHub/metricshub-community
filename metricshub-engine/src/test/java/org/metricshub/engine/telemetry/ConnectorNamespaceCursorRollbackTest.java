@@ -151,12 +151,15 @@ class ConnectorNamespaceCursorRollbackTest {
 		final ConnectorNamespace namespace = new ConnectorNamespace();
 		final long poll = namespace.beginPoll(KEY);
 		final SourceCursors before = namespace.getSourceCursors(KEY);
+		namespace.beginPollAt(KEY, 1000L);
 		namespace.setSourceCursor(KEY, "sel-20");
 
-		// A first poll returns nothing: the cursor it created stays, so that the next poll is not a first poll again
+		// A first poll returns nothing: the cursor it created stays with its poll times, so that the next poll is not a
+		// first poll again
 		namespace.rollBackSourceCursors(KEY, poll, before, namespace.getSourceCursors(KEY));
 
 		assertEquals("sel-20", namespace.getSourceCursor(KEY));
+		assertEquals(1000L, namespace.getPollTimes().get(KEY).current());
 	}
 
 	@Test

@@ -1081,6 +1081,9 @@ class FileSourceRunnerTest {
 		// The first poll listed nothing: its mark stays, and the files modified since are not lost
 		listing.modified.put("C:\\drop\\b.csv", 101L);
 		assertEquals(List.of("C:\\drop\\b.csv"), listSinceLastPoll(namespace));
+		// Its poll time stays too: a new entry is not a first poll, it lists the files of the previous interval
+		listing.modified.put("C:\\c\\new.csv", 1050L);
+		assertEquals(List.of("C:\\c\\new.csv"), listSinceLastPoll(namespace, "C:\\c\\*", pollTime));
 	}
 
 	@Test

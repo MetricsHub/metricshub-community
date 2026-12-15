@@ -320,8 +320,9 @@ public class ConnectorNamespace {
 	 * poll returned no line of a file it started at its end, or left to start there: such a cursor stays, as do the files
 	 * to start at their end, also when another instance of the same first poll keeps the source past its first poll.
 	 * Likewise, the cursor of an extension or of a listFiles source that the first poll of the source created (no cursor
-	 * nor poll time before it) stays: a first poll returns nothing. A cursor created by a later poll (the first entry of
-	 * an executeForEachEntryOf without entry at the first poll) is removed.
+	 * nor poll time before it) stays with the poll times of that first poll: a first poll returns nothing, and a set of
+	 * path patterns first polled after it (a new entry of an executeForEachEntryOf) is not a first poll. A cursor created
+	 * by a later poll (the first entry of an executeForEachEntryOf without entry at the first poll) is removed.
 	 *
 	 * @param sourceKey the source key
 	 * @param poll      the number of the poll, returned by {@link #beginPoll}
@@ -338,10 +339,10 @@ public class ConnectorNamespace {
 			return;
 		}
 		rollBack(eventLogSourceCursors, sourceKey, before.eventLog(), after.eventLog());
-		if (before.source() != null || before.pollTimes() != null) {
+		if (before.source() != null || before.pollTimes() != null || after.source() == null) {
 			rollBack(sourceCursors, sourceKey, before.source(), after.source());
+			rollBack(pollTimes, sourceKey, before.pollTimes(), after.pollTimes());
 		}
-		rollBack(pollTimes, sourceKey, before.pollTimes(), after.pollTimes());
 		// A cursor the poll created is removed, a cursor it pruned comes back
 		final Map<String, FileCursor> cursors = getFileCursors(sourceKey);
 		final Set<String> keys = new HashSet<>(before.fileCursors().keySet());
