@@ -183,6 +183,38 @@ class MonitorJobsDeserializerTest {
 	}
 
 	@Test
+	void testDeserializeSkipsTheMonitorWhoseMappingReadsTheTextOfAnotherMonitor() throws IOException {
+		// The mapping of consumer reads the http text of producer as a table: only consumer is skipped
+		doReturn(ConfigHelper.newObjectMapper().readTree("""
+			producer:
+			  simple:
+			    sources:
+			      health:
+			        type: http
+			        url: https://localhost/api/health
+			    mapping:
+			      attributes:
+			        id: grafana
+			consumer:
+			  simple:
+			    sources:
+			      health:
+			        type: http
+			        url: https://localhost/api/health
+			        computes:
+			        - type: toTable
+			    mapping:
+			      source: ${source::monitors.producer.simple.sources.health}
+			      attributes:
+			        id: $1
+			""")).when(yamlParserMock).readValueAs(JsonNode.class);
+		doReturn(jsonReadContext).when(yamlParserMock).getParsingContext();
+		doReturn(ResourceConfig.builder().build()).when(jsonReadContext).getCurrentValue();
+
+		assertEquals(Set.of("producer"), new MonitorJobsDeserializer().deserialize(yamlParserMock, null).keySet());
+	}
+
+	@Test
 	void testDeserializeSkipsAllTheMonitorsWhenWhatRemainsBreaksTheContentTypes() throws IOException {
 		// readsBroken reads a source of broken: once broken is skipped, its reference resolves to nothing
 		doReturn(ConfigHelper.newObjectMapper().readTree("""

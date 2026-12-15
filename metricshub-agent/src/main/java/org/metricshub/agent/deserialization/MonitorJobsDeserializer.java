@@ -137,7 +137,9 @@ public class MonitorJobsDeserializer extends JsonDeserializer<Map<String, Monito
 	}
 
 	/**
-	 * Whether the finding is in the given monitor: its location or its source is in the job of the monitor.
+	 * Whether the finding is in the given monitor. A finding of a mapping or of the keys of a job is located in its
+	 * monitor, and its source is the one the mapping reads, which may be of another monitor. A finding of a source is
+	 * located in a field of that source.
 	 *
 	 * @param finding The finding
 	 * @param name    The name of the monitor
@@ -145,7 +147,9 @@ public class MonitorJobsDeserializer extends JsonDeserializer<Map<String, Monito
 	 */
 	private static boolean isOfMonitor(final ContentTypeFinding finding, final String name) {
 		final String prefix = "monitors." + name + ".";
-		return finding.location().startsWith(prefix) || finding.sourceKey().startsWith("${source::" + prefix);
+		return finding.location().startsWith("monitors.")
+			? finding.location().startsWith(prefix)
+			: finding.sourceKey().startsWith("${source::" + prefix);
 	}
 
 	/**
