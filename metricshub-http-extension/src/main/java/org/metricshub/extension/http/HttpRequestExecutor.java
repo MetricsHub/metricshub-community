@@ -541,7 +541,18 @@ public class HttpRequestExecutor {
 		}
 		final HttpResponse httpResponse;
 		try {
-			httpResponse = sendInterruptibly(url, method, username, password, headerContent, bodyContent, timeout);
+			// The probe takes a redirection as the answer: following it to a login page that does not answer would
+			// make a service that answered look down
+			httpResponse = sendInterruptibly(
+				url,
+				method,
+				username,
+				password,
+				headerContent,
+				bodyContent,
+				timeout,
+				!connectivityCheck
+			);
 		} catch (MalformedURLException e) {
 			// The URL is invalid: nothing was sent
 			throw e;
@@ -575,6 +586,7 @@ public class HttpRequestExecutor {
 	 * @param headerContent The {@link Map} of properties-values in the header.
 	 * @param bodyContent   The body as a plain text.
 	 * @param timeout       The timeout of the request.
+	 * @param followRedirects Whether a redirection is followed, or is itself the response.
 	 * @return The {@link HttpResponse} returned by the server.
 	 * @throws IOException If a reading or writing operation fails, an {@link InterruptedIOException} when the caller
 	 *                     is interrupted (its interrupt status is kept).
@@ -586,11 +598,12 @@ public class HttpRequestExecutor {
 		final char[] password,
 		final Map<String, String> headerContent,
 		final String bodyContent,
-		final int timeout
+		final int timeout,
+		final boolean followRedirects
 	) throws IOException {
 		try {
 			return ThreadHelper.executeInterruptibly(
-				() -> send(url, method, username, password, headerContent, bodyContent, timeout)
+				() -> send(url, method, username, password, headerContent, bodyContent, timeout, followRedirects)
 			);
 		} catch (InterruptedException e) {
 			final InterruptedIOException interrupted = new InterruptedIOException("HTTP request interrupted");
@@ -621,6 +634,7 @@ public class HttpRequestExecutor {
 	 * @param headerContent The {@link Map} of properties-values in the header.
 	 * @param bodyContent   The body as a plain text.
 	 * @param timeout       The timeout of the request.
+	 * @param followRedirects Whether a redirection is followed, or is itself the response.
 	 * @return The {@link HttpResponse} returned by the server.
 	 * @throws IOException If a reading or writing operation fails.
 	 */
@@ -631,9 +645,19 @@ public class HttpRequestExecutor {
 		final char[] password,
 		final Map<String, String> headerContent,
 		final String bodyContent,
-		final int timeout
+		final int timeout,
+		final boolean followRedirects
 	) throws IOException {
-		return HttpClient.sendRequest(url, method, username, password, headerContent, bodyContent, timeout);
+		return HttpClient.sendRequest(
+			url,
+			method,
+			username,
+			password,
+			headerContent,
+			bodyContent,
+			timeout,
+			followRedirects
+		);
 	}
 
 	/**

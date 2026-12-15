@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doReturn;
@@ -65,7 +66,7 @@ class HttpRequestExecutorTest {
 		final String expecteBody = "{ \"key\": \"value\" }";
 		httpResponse.appendBody(expecteBody);
 		doReturn(httpResponse).when(executor)
-			.send("https://hostname:443/", method, username, password, headerContent, bodyContent, timeout);
+			.send("https://hostname:443/", method, username, password, headerContent, bodyContent, timeout, true);
 
 		final String hostname = "hostname";
 		final HttpConfiguration httpConfiguration = HttpConfiguration.builder()
@@ -113,7 +114,7 @@ class HttpRequestExecutorTest {
 		httpResponse.appendHeader("Content-Type", "application/json");
 		httpResponse.appendBody("{\"error\":\"bad token\"}");
 		doReturn(httpResponse).when(executor)
-			.send("https://hostname:443/", method, username, password, headerContent, "{}", timeout);
+			.send("https://hostname:443/", method, username, password, headerContent, "{}", timeout, true);
 
 		final String hostname = "hostname";
 		final HttpConfiguration httpConfiguration = HttpConfiguration.builder()
@@ -181,7 +182,7 @@ class HttpRequestExecutorTest {
 		httpResponse.setStatusCode(200);
 		httpResponse.appendHeader("token", "value");
 		doReturn(httpResponse).when(executor)
-			.send("https://hostname:443/", method, username, password, headerContent, bodyContent, timeout);
+			.send("https://hostname:443/", method, username, password, headerContent, bodyContent, timeout, true);
 
 		final String hostname = "hostname";
 		final HttpConfiguration httpConfiguration = HttpConfiguration.builder()
@@ -225,7 +226,7 @@ class HttpRequestExecutorTest {
 		final HttpResponse httpResponse = new HttpResponse();
 		httpResponse.setStatusCode(200);
 		doReturn(httpResponse).when(executor)
-			.send("https://hostname:443/", method, username, password, headerContent, bodyContent, timeout);
+			.send("https://hostname:443/", method, username, password, headerContent, bodyContent, timeout, true);
 
 		final String hostname = "hostname";
 		final HttpConfiguration httpConfiguration = HttpConfiguration.builder()
@@ -271,7 +272,7 @@ class HttpRequestExecutorTest {
 		httpResponse.appendBody("body");
 		httpResponse.appendHeader("key", "value");
 		doReturn(httpResponse).when(executor)
-			.send("https://hostname:443/", method, username, password, headerContent, bodyContent, timeout);
+			.send("https://hostname:443/", method, username, password, headerContent, bodyContent, timeout, true);
 
 		final String hostname = "hostname";
 		final HttpConfiguration httpConfiguration = HttpConfiguration.builder()
@@ -317,7 +318,7 @@ class HttpRequestExecutorTest {
 		httpResponse.appendBody("body");
 		httpResponse.appendHeader("key", "value");
 		doThrow(new IOException("Connection refused")).when(executor)
-			.send("https://hostname:443/", method, username, password, headerContent, bodyContent, timeout);
+			.send("https://hostname:443/", method, username, password, headerContent, bodyContent, timeout, true);
 
 		final String hostname = "hostname";
 		final HttpConfiguration httpConfiguration = HttpConfiguration.builder()
@@ -373,7 +374,7 @@ class HttpRequestExecutorTest {
 		expecteBody = "{ \"key\": \"success\" }";
 		httpResponse2.appendBody(expecteBody);
 		doReturn(httpResponse1, httpResponse2).when(executor)
-			.send("https://hostname:443/", method, username, password, headerContent, bodyContent, timeout);
+			.send("https://hostname:443/", method, username, password, headerContent, bodyContent, timeout, true);
 
 		final String hostname = "hostname";
 		final HttpConfiguration httpConfiguration = HttpConfiguration.builder()
@@ -420,7 +421,7 @@ class HttpRequestExecutorTest {
 		final String expectedBody = "recorded response";
 		httpResponse.appendBody(expectedBody);
 		doReturn(httpResponse).when(executor)
-			.send("https://hostname:443/api/test", method, username, password, headerContent, bodyContent, timeout);
+			.send("https://hostname:443/api/test", method, username, password, headerContent, bodyContent, timeout, true);
 
 		final String hostname = "hostname";
 		final HttpConfiguration httpConfiguration = HttpConfiguration.builder()
@@ -549,7 +550,7 @@ class HttpRequestExecutorTest {
 		assertNull(result);
 		assertTrue(interrupted, "The interrupt status is kept");
 		assertTrue(elapsedMillis < 1200, "Returned after " + elapsedMillis + " ms");
-		verify(executor, times(1)).send(anyString(), anyString(), any(), any(), any(), any(), anyInt());
+		verify(executor, times(1)).send(anyString(), anyString(), any(), any(), any(), any(), anyInt(), anyBoolean());
 		assertFalse(Files.exists(tempDir.resolve("http")), "Nothing is recorded");
 		assertEquals(1, abandoned.size());
 		assertTrue(abandoned.get(0).awaitTermination(5, TimeUnit.SECONDS));
@@ -587,7 +588,7 @@ class HttpRequestExecutorTest {
 		}
 
 		assertNull(result);
-		verify(executor, never()).send(anyString(), anyString(), any(), any(), any(), any(), anyInt());
+		verify(executor, never()).send(anyString(), anyString(), any(), any(), any(), any(), anyInt(), anyBoolean());
 		assertEquals(Map.of(), telemetryManager.getRequestStats().snapshot());
 	}
 }

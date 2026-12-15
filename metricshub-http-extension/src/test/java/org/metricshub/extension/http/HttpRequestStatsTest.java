@@ -6,8 +6,10 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.ArgumentMatchers.startsWith;
 import static org.mockito.Mockito.doReturn;
@@ -55,7 +57,7 @@ class HttpRequestStatsTest {
 	 * @throws IOException never, the stubbed call sends nothing
 	 */
 	private static void stubSend(final Stubber stubber, final HttpRequestExecutor executor) throws IOException {
-		stubber.when(executor).send(anyString(), anyString(), any(), any(), any(), any(), anyInt());
+		stubber.when(executor).send(anyString(), anyString(), any(), any(), any(), any(), anyInt(), anyBoolean());
 	}
 
 	/**
@@ -66,7 +68,7 @@ class HttpRequestStatsTest {
 	 * @throws IOException never, the verification sends nothing
 	 */
 	private static void verifySent(final HttpRequestExecutor executor, final int count) throws IOException {
-		verify(executor, times(count)).send(anyString(), anyString(), any(), any(), any(), any(), anyInt());
+		verify(executor, times(count)).send(anyString(), anyString(), any(), any(), any(), any(), anyInt(), anyBoolean());
 	}
 
 	/**
@@ -306,7 +308,7 @@ class HttpRequestStatsTest {
 		assertEquals(Optional.of(true), new HttpExtension(executor).checkConnectivity(telemetryManager));
 
 		// Sent once, without the configured credentials: the probe's 401 refused nothing, and an error is not retried
-		verify(executor).send(anyString(), anyString(), isNull(), isNull(), any(), any(), anyInt());
+		verify(executor).send(anyString(), anyString(), isNull(), isNull(), any(), any(), anyInt(), eq(false));
 		assertCounts(telemetryManager, completed, 0, failed);
 	}
 
@@ -365,7 +367,16 @@ class HttpRequestStatsTest {
 		assertEquals(Optional.of(true), new HttpExtension(executor).checkConnectivity(telemetryManager));
 
 		// The request goes to the configured hostname, and counts on the resource
-		verify(executor).send(startsWith("https://other-host:"), anyString(), any(), any(), any(), any(), anyInt());
+		verify(executor).send(
+			startsWith("https://other-host:"),
+			anyString(),
+			any(),
+			any(),
+			any(),
+			any(),
+			anyInt(),
+			anyBoolean()
+		);
 		assertCounts(telemetryManager, 1, 0, 0);
 	}
 

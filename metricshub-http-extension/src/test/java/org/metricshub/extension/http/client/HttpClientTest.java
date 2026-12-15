@@ -1,6 +1,7 @@
 package org.metricshub.extension.http.client;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.sun.net.httpserver.HttpServer;
 import java.io.ByteArrayOutputStream;
@@ -47,6 +48,12 @@ class HttpClientTest {
 			false
 		);
 		respond("/error", 404, "text/plain", null, "not found".getBytes(StandardCharsets.UTF_8), false);
+		// A redirection to a login page that does not answer (port 1 refuses the connection)
+		server.createContext("/redirect", exchange -> {
+			exchange.getResponseHeaders().add("Location", "http://127.0.0.1:1/login");
+			exchange.sendResponseHeaders(302, -1);
+			exchange.close();
+		});
 		server.start();
 		baseUrl = "http://127.0.0.1:" + server.getAddress().getPort();
 	}
@@ -89,6 +96,24 @@ class HttpClientTest {
 
 	private static HttpResponse get(String path) throws IOException {
 		return HttpClient.sendRequest(baseUrl + path, "GET", null, null, null, null, 10);
+	}
+
+	@Test
+	void testRedirectionIsTheResponseWhenNotFollowed() throws IOException {
+		// Not followed (the connectivity probe): the 302 itself is the answer of the service
+		final HttpResponse response = HttpClient.sendRequest(
+			baseUrl + "/redirect",
+			"GET",
+			null,
+			null,
+			null,
+			null,
+			10,
+			false
+		);
+		assertEquals(302, response.getStatusCode());
+		// Followed (the default): the request goes on to the login page, which does not answer
+		assertThrows(IOException.class, () -> get("/redirect"));
 	}
 
 	@Test

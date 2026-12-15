@@ -151,6 +151,33 @@ public class HttpClient {
 		String body,
 		int timeout
 	) throws IOException {
+		return sendRequest(url, method, username, password, addHeaderMap, body, timeout, true);
+	}
+
+	/**
+	 * Sends an HTTP request and reads its response as a text.
+	 *
+	 * @param url The URL to be requested (e.g. https://w3.test.org/site/list.jsp)
+	 * @param method GET|POST|PUT|DELETE or whatever HTTP verb is supported
+	 * @param username Username to access the specified URL
+	 * @param password Password associated to username
+	 * @param addHeaderMap Additional headers to be added to the HTTP request (pairs of key and value)
+	 * @param body Body of the HTTP request to be sent
+	 * @param timeout Timeout in seconds before the operation is canceled
+	 * @param followRedirects Whether a redirection (3xx) is followed, or is itself the response
+	 * @return an HttpResponse, which itself contains the HTTP status code, the headers and the body of the response
+	 * @throws IOException when the URL is invalid or anything wrong happens during the connection and while reading the response
+	 */
+	public static HttpResponse sendRequest(
+		final String url,
+		final String method,
+		final String username,
+		final char[] password,
+		final Map<String, String> addHeaderMap,
+		final String body,
+		final int timeout,
+		final boolean followRedirects
+	) throws IOException {
 		final HttpURLConnection httpURL = (HttpURLConnection) new URL(url).openConnection();
 
 		// In order to accept to connect to all invalid HTTPS servers, we need to setup
@@ -168,7 +195,7 @@ public class HttpClient {
 		httpURL.setConnectTimeout(timeout * 1000);
 		httpURL.setReadTimeout(timeout * 1000);
 		httpURL.setAllowUserInteraction(false);
-		httpURL.setInstanceFollowRedirects(true);
+		httpURL.setInstanceFollowRedirects(followRedirects);
 
 		// User agent
 		httpURL.addRequestProperty("User-Agent", DEFAULT_USER_AGENT);
