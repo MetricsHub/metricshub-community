@@ -23,37 +23,16 @@ package org.metricshub.agent.fleet;
 
 /**
  * A Central configuration the agent refuses to start with. Its message names the key or the file to fix, never a
- * value, so the boot writes it to the status file with its reason ({@link AgentStatus}).
+ * value.
  */
 public class CentralConfigurationException extends IllegalStateException {
 
 	private static final long serialVersionUID = 1L;
 
-	private final String reason;
-
 	/**
-	 * @param reason  the status file's reason
 	 * @param message the message, which never quotes a value
 	 */
-	CentralConfigurationException(final String reason, final String message) {
+	CentralConfigurationException(final String message) {
 		super(message);
-		this.reason = reason;
-	}
-
-	/**
-	 * @param reason  the status file's reason
-	 * @param message the message, which never quotes a value
-	 * @param cause   the cause
-	 */
-	CentralConfigurationException(final String reason, final String message, final Throwable cause) {
-		super(message, cause);
-		this.reason = reason;
-	}
-
-	/**
-	 * @return the status file's reason
-	 */
-	String getReason() {
-		return reason;
 	}
 }

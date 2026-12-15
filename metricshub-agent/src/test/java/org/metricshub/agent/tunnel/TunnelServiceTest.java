@@ -36,13 +36,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.metricshub.agent.config.AgentConfig;
-import org.metricshub.agent.config.CentralAuthConfig;
 import org.metricshub.agent.config.CentralConfig;
 import org.metricshub.agent.config.ResourceConfig;
 import org.metricshub.agent.config.TunnelConfig;
-import org.metricshub.agent.fleet.AgentStatus;
-import org.metricshub.agent.fleet.AgentStatus.Channel;
-import org.metricshub.agent.fleet.AgentStatus.ChannelState;
 import org.metricshub.agent.fleet.EnrollmentCoordinator;
 import org.metricshub.agent.context.AgentContext;
 import org.metricshub.agent.context.AgentInfo;
@@ -215,60 +211,6 @@ class TunnelServiceTest {
 	}
 
 	@Test
-	void theStatusFileShouldFollowWhatTheSupervisorDoes() {
-		final AgentStatus status = mock(AgentStatus.class);
-		service.setStatus(status);
-		final EnrollmentCoordinator enrollment = mock(EnrollmentCoordinator.class);
-		when(enrollment.isReadyFor(any())).thenReturn(false, true);
-		when(enrollment.agentUid()).thenReturn(UID);
-		service.setEnrollment(enrollment);
-
-		service.supervise();
-		verify(status).set(Channel.TUNNEL, null, ChannelState.DISABLED);
-
-		configure(TunnelConfig.builder().enabled(true).build());
-		service.supervise();
-		verify(status).set(Channel.TUNNEL, null, ChannelState.NO_ENDPOINT);
-
-		configure(TunnelConfig.builder().enabled(true).endpoint(ENDPOINT).build());
-		agentConfig.getCentral().setAuth(CentralAuthConfig.builder().issuerUrl("https://issuer.example.com").build());
-		service.supervise();
-		verify(status).set(Channel.TUNNEL, null, ChannelState.WAITING);
-
-		service.supervise();
-		final ArgumentCaptor<Object> owner = ArgumentCaptor.forClass(Object.class);
-		final InOrder order = inOrder(status, createdClients.get(0));
-		order.verify(status).set(eq(Channel.TUNNEL), owner.capture(), eq(ChannelState.CONNECTING));
-		order.verify(createdClients.get(0)).start();
-
-		final TunnelListener listener = capturedListeners.get(0);
-		listener.onRegistered(new AgentRegistered(30, 1_048_576L, 2));
-		verify(status).report(Channel.TUNNEL, owner.getValue(), ChannelState.CONNECTED);
-		listener.onDisconnected(1006, "lost", 1);
-		verify(status).report(Channel.TUNNEL, owner.getValue(), ChannelState.CONNECTING);
-		listener.onDisconnected(TunnelClient.CLOSE_SUPERSEDED, "superseded", 2);
-		verify(status).superseded(owner.getValue());
-	}
-
-	@Test
-	void aReplacedTunnelShouldReportForItsOwnClientOnly() {
-		final AgentStatus status = mock(AgentStatus.class);
-		service.setStatus(status);
-		configure(TunnelConfig.builder().enabled(true).endpoint(ENDPOINT).build());
-		service.supervise();
-		configure(TunnelConfig.builder().enabled(true).endpoint("wss://other.example.com/ws/agent").build());
-		service.supervise();
-		final ArgumentCaptor<Object> owners = ArgumentCaptor.forClass(Object.class);
-		verify(status, times(2)).set(eq(Channel.TUNNEL), owners.capture(), eq(ChannelState.CONNECTING));
-
-		capturedListeners.get(0).onRegistered(new AgentRegistered(30, 1_048_576L, 2));
-
-		// The former listener names the former client, which the status file no longer follows
-		verify(status).report(Channel.TUNNEL, owners.getAllValues().get(0), ChannelState.CONNECTED);
-		assertNotSame(owners.getAllValues().get(0), owners.getAllValues().get(1));
-	}
-
-	@Test
 	void shouldNotStartWhenDisabled() {
 		service.supervise();
 
@@ -282,7 +224,7 @@ class TunnelServiceTest {
 		when(enrollment.agentUid()).thenReturn(UID);
 		service.setEnrollment(enrollment);
 		configure(TunnelConfig.builder().enabled(true).endpoint(ENDPOINT).build());
-		agentConfig.getCentral().setAuth(CentralAuthConfig.builder().issuerUrl("https://issuer.example.com").build());
+		agentConfig.getCentral().setIssuerUrl("https://issuer.example.com");
 
 		service.supervise();
 		assertTrue(createdClients.isEmpty());
@@ -296,8 +238,8 @@ class TunnelServiceTest {
 		final EnrollmentCoordinator enrollment = mock(EnrollmentCoordinator.class);
 		service.setEnrollment(enrollment);
 		configure(TunnelConfig.builder().enabled(true).endpoint(ENDPOINT).build());
-		agentConfig.getCentral().setAuth(CentralAuthConfig.builder().issuerUrl("https://issuer.example.com").build());
-		// A reload swaps the context between the settings read and the gate: the newer one has no central.auth
+		agentConfig.getCentral().setIssuerUrl("https://issuer.example.com");
+		// A reload swaps the context between the settings read and the gate: the newer one is not enrolled
 		final AgentContext reloaded = mock(AgentContext.class);
 		when(reloaded.getAgentConfig()).thenReturn(
 			AgentConfig.builder()
@@ -323,8 +265,8 @@ class TunnelServiceTest {
 		when(enrollment.agentUid()).thenReturn(UID);
 		service.setEnrollment(enrollment);
 		configure(TunnelConfig.builder().enabled(true).endpoint(ENDPOINT).build());
-		agentConfig.getCentral().setAuth(CentralAuthConfig.builder().issuerUrl("https://issuer.example.com").build());
-		// A reload swaps in a context without central.auth while this pass builds the tunnel of the former one
+		agentConfig.getCentral().setIssuerUrl("https://issuer.example.com");
+		// A reload swaps in a context that is not enrolled while this pass builds the tunnel of the former one
 		final AgentContext reloaded = mock(AgentContext.class);
 		when(reloaded.getAgentConfig()).thenReturn(
 			AgentConfig.builder()
@@ -345,34 +287,34 @@ class TunnelServiceTest {
 	}
 
 	@Test
-	void theTunnelShouldNeverStartTheEnrollmentItself() {
+	void theTunnelShouldNeverReconcileTheCoordinatorItself() {
 		final EnrollmentCoordinator enrollment = mock(EnrollmentCoordinator.class);
 		service.setEnrollment(enrollment);
 		configure(TunnelConfig.builder().enabled(true).endpoint(ENDPOINT).build());
-		agentConfig.getCentral().setAuth(CentralAuthConfig.builder().issuerUrl("https://issuer.example.com").build());
+		agentConfig.getCentral().setIssuerUrl("https://issuer.example.com");
 
 		service.supervise();
 
-		// The OpAMP supervisor starts it, once its own client, which may write the uid file, is stopped
+		// The OpAMP supervisor does
 		verify(enrollment, never()).ready(any());
 		assertTrue(createdClients.isEmpty());
 	}
 
 	@Test
-	void aReloadAddingCentralAuthShouldWaitForTheEnrollment() {
+	void aReloadThatFindsTheAgentEnrolledShouldWaitForItsIdentity() {
 		final EnrollmentCoordinator enrollment = mock(EnrollmentCoordinator.class);
 		when(enrollment.isReadyFor(any())).thenReturn(false, true);
 		when(enrollment.agentUid()).thenReturn(UID);
 		service.setEnrollment(enrollment);
 		configure(TunnelConfig.builder().enabled(true).endpoint(ENDPOINT).build());
 		service.supervise();
-		assertEquals(1, createdClients.size(), "without central.auth, nothing waits");
+		assertEquals(1, createdClients.size(), "not enrolled, nothing waits");
 
-		// Same channel settings, a new central.auth
-		agentConfig.getCentral().setAuth(CentralAuthConfig.builder().issuerUrl("https://issuer.example.com").build());
+		// Same channel settings, and the issuer of an agent enrolled meanwhile
+		agentConfig.getCentral().setIssuerUrl("https://issuer.example.com");
 		service.supervise();
 		verify(createdClients.get(0)).stop(anyString());
-		assertEquals(1, createdClients.size(), "nothing connects before the enrollment");
+		assertEquals(1, createdClients.size(), "nothing connects before the identity is read");
 
 		service.supervise();
 		assertEquals(2, createdClients.size());
@@ -412,7 +354,7 @@ class TunnelServiceTest {
 		when(enrollment.currentToken()).thenReturn("one", "two");
 		renewing.setEnrollment(enrollment);
 		configure(TunnelConfig.builder().enabled(true).endpoint(ENDPOINT).build());
-		agentConfig.getCentral().setAuth(CentralAuthConfig.builder().issuerUrl("https://issuer.example.com").build());
+		agentConfig.getCentral().setIssuerUrl("https://issuer.example.com");
 		try {
 			renewing.supervise();
 			assertEquals("0192a6f4-7c1e-7b3a-9f20-4d5e6a7b8c91", capturedSettings.get(0).agentUid());
@@ -447,7 +389,7 @@ class TunnelServiceTest {
 		when(enrollment.tokenExpiresAt("renewed")).thenReturn(Instant.now().plusSeconds(900));
 		service.setEnrollment(enrollment);
 		configure(TunnelConfig.builder().enabled(true).endpoint(ENDPOINT).build());
-		agentConfig.getCentral().setAuth(CentralAuthConfig.builder().issuerUrl("https://issuer.example.com").build());
+		agentConfig.getCentral().setIssuerUrl("https://issuer.example.com");
 
 		service.supervise();
 		service.supervise();
@@ -471,7 +413,7 @@ class TunnelServiceTest {
 		when(enrollment.tokenExpiresAt("renewed")).thenReturn(Instant.now().plusSeconds(900));
 		service.setEnrollment(enrollment);
 		configure(TunnelConfig.builder().enabled(true).endpoint(ENDPOINT).build());
-		agentConfig.getCentral().setAuth(CentralAuthConfig.builder().issuerUrl("https://issuer.example.com").build());
+		agentConfig.getCentral().setIssuerUrl("https://issuer.example.com");
 
 		service.supervise();
 		final ArgumentCaptor<Supplier<Map<String, String>>> credential = ArgumentCaptor.forClass(Supplier.class);
@@ -594,12 +536,8 @@ class TunnelServiceTest {
 	void shouldRetryAFailedStartupOnTheNextTick() {
 		configure(TunnelConfig.builder().enabled(true).endpoint(ENDPOINT).build());
 		failClientCreation = true;
-		final AgentStatus status = mock(AgentStatus.class);
-		service.setStatus(status);
 		service.supervise();
 		assertTrue(createdClients.isEmpty());
-		// Never the value of the client it replaces: retried at the next tick
-		verify(status).set(Channel.TUNNEL, null, ChannelState.CONNECTING);
 
 		failClientCreation = false;
 		service.supervise();

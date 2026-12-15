@@ -23,6 +23,7 @@ package org.metricshub.agent.config;
 
 import static com.fasterxml.jackson.annotation.Nulls.SKIP;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonSetter;
 import java.util.HashMap;
 import java.util.Map;
@@ -115,11 +116,12 @@ public class CentralConfig {
 	private Map<String, String> attributes = new HashMap<>();
 
 	/**
-	 * Enrollment into Central's issuer and the agent's tokens; {@code null} when the agent presents static headers
-	 * only, as before.
+	 * Central's issuer, which gives its tokens to an enrolled agent; {@code null} when the agent presents static
+	 * headers only, as before. Never read from the YAML: the {@code enroll} command writes it in
+	 * {@code security/bootstrap.json}.
 	 */
-	@JsonSetter(nulls = SKIP)
-	private CentralAuthConfig auth;
+	@JsonIgnore
+	private String issuerUrl;
 
 	/**
 	 * The metrics destination the agent sends to Central itself once enrolled: its settings only override or tune it.

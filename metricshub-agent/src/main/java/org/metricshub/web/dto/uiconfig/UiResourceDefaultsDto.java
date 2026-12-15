@@ -61,6 +61,9 @@ public class UiResourceDefaultsDto {
 	/** Job timeout in seconds. */
 	private Long jobTimeout;
 
+	/** Period of the clock offset measure in seconds, 0 for none. */
+	private Long clockOffsetPeriod;
+
 	private String stateSetCompression;
 
 	private List<String> enrichments;
