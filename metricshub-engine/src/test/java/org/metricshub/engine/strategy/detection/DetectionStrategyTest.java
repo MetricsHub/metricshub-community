@@ -739,8 +739,21 @@ class DetectionStrategyTest {
 			)
 		);
 
-		assertEquals(Set.of(DeviceKind.LINUX), hostConfiguration.getDetectedHostTypes());
+		// The management card the probes allow stays: its connectors may have failed this time
+		assertEquals(Set.of(DeviceKind.LINUX, DeviceKind.OOB), hostConfiguration.getDetectedHostTypes());
 		assertEquals(DeviceKind.LINUX, hostConfiguration.getEffectiveHostType());
+	}
+
+	@Test
+	void testNarrowHostTypesWithoutManagementCard() {
+		// The probes exclude a management card (an SSH host that says it runs AIX, for example)
+		final HostConfiguration hostConfiguration = remoteHost(null, Set.of(DeviceKind.AIX, DeviceKind.LINUX));
+
+		detectionStrategy(hostConfiguration, ExtensionManager.empty()).narrowHostTypes(
+			List.of(connectorTestResult(true, DeviceKind.LINUX))
+		);
+
+		assertEquals(Set.of(DeviceKind.LINUX), hostConfiguration.getDetectedHostTypes());
 	}
 
 	@Test
@@ -874,7 +887,8 @@ class DetectionStrategyTest {
 			extensionManager(ssh)
 		).run();
 
-		assertEquals(Set.of(DeviceKind.LINUX), hostConfiguration.getDetectedHostTypes());
+		// A management card stays a candidate beside the system: the host is reported as a Linux system
+		assertEquals(Set.of(DeviceKind.LINUX, DeviceKind.OOB), hostConfiguration.getDetectedHostTypes());
 		final Monitor hostMonitor = telemetryManager.getEndpointHostMonitor();
 		assertEquals("linux", hostMonitor.getAttribute("os.type"));
 		assertEquals("compute", hostMonitor.getAttribute("host.type"));

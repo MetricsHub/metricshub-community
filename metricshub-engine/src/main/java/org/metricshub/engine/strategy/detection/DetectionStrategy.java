@@ -240,7 +240,8 @@ public class DetectionStrategy extends AbstractStrategy {
 	 * When the type of the host is not declared and the host may be several types, keeps the type that every connector
 	 * the automatic detection matched applies to, when there is only one. The next detections test the connectors of
 	 * this type only. A connector that applies only to out-of-band management is a management card beside the system,
-	 * as in {@link HostTypeDetector}: it does not take part in the choice, and OOB stays next to the type chosen.
+	 * as in {@link HostTypeDetector}: it does not take part in the choice. OOB stays next to the type chosen when the probes allow it, whether the
+	 * connectors of the management card matched or not.
 	 *
 	 * @param automaticDetectionResults The connectors the automatic detection matched.
 	 */
@@ -260,7 +261,6 @@ public class DetectionStrategy extends AbstractStrategy {
 		final Set<DeviceKind> managementCard = Set.of(DeviceKind.OOB);
 		final Set<DeviceKind> agreedHostTypes = new HashSet<>(hostTypes);
 		boolean matchedSystem = false;
-		boolean matchedManagementCard = false;
 		for (final ConnectorTestResult connectorTestResult : automaticDetectionResults) {
 			if (!connectorTestResult.isSuccess()) {
 				continue;
@@ -269,9 +269,7 @@ public class DetectionStrategy extends AbstractStrategy {
 				.getConnectorIdentity()
 				.getDetection()
 				.getAppliesTo();
-			if (managementCard.equals(appliesTo)) {
-				matchedManagementCard = true;
-			} else {
+			if (!managementCard.equals(appliesTo)) {
 				matchedSystem = true;
 				agreedHostTypes.retainAll(appliesTo);
 			}
@@ -283,8 +281,10 @@ public class DetectionStrategy extends AbstractStrategy {
 			return;
 		}
 
+		// A management card the probes allow stays, whether its connectors matched this time or not: they may have
+		// failed this time too
 		final DeviceKind agreedHostType = agreedHostTypes.iterator().next();
-		if (matchedManagementCard && hostTypes.contains(DeviceKind.OOB)) {
+		if (hostTypes.contains(DeviceKind.OOB)) {
 			agreedHostTypes.add(DeviceKind.OOB);
 		}
 		if (agreedHostTypes.equals(hostTypes)) {
