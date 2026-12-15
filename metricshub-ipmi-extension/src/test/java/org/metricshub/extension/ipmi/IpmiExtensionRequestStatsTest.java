@@ -20,6 +20,7 @@ import java.io.IOException;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -29,21 +30,27 @@ import org.metricshub.engine.connector.model.identity.criterion.IpmiCriterion;
 import org.metricshub.engine.connector.model.monitor.task.source.IpmiRawSource;
 import org.metricshub.engine.connector.model.monitor.task.source.IpmiSelSource;
 import org.metricshub.engine.connector.model.monitor.task.source.IpmiSource;
+import org.metricshub.engine.strategy.collect.ProtocolCheckResult;
 import org.metricshub.engine.strategy.detection.CriterionTestResult;
 import org.metricshub.engine.strategy.source.SourceResult;
 import org.metricshub.engine.telemetry.ConnectorNamespace;
 import org.metricshub.engine.telemetry.TelemetryManager;
 import org.metricshub.extension.ipmi.IpmiRequestExecutor.SelCursor;
 import org.metricshub.extension.ipmi.IpmiRequestExecutor.SelRead;
+import org.metricshub.ipmi.client.BmcCapabilities;
 import org.metricshub.ipmi.client.FrusRequest;
 import org.metricshub.ipmi.client.IpmiAuthenticationException;
 import org.metricshub.ipmi.client.IpmiClient;
 import org.metricshub.ipmi.client.IpmiClientException;
 import org.metricshub.ipmi.client.IpmiClientResults;
+import org.metricshub.ipmi.client.IpmiCompletionCodeException;
 import org.metricshub.ipmi.client.IpmiConnectionException;
 import org.metricshub.ipmi.client.IpmiTimeoutException;
 import org.metricshub.ipmi.client.SelEntry;
 import org.metricshub.ipmi.client.SensorsRequest;
+import org.metricshub.ipmi.core.coding.payload.CompletionCode;
+import org.metricshub.ipmi.core.coding.payload.lan.IPMIException;
+import org.metricshub.ipmi.core.connection.Ipmi20UnsupportedException;
 import org.mockito.InjectMocks;
 import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -186,33 +193,151 @@ class IpmiExtensionRequestStatsTest {
 		doThrow(new IllegalArgumentException("Invalid response payload length")).when(ipmiRequestExecutor)
 			.executeIpmiDetection(HOST_NAME, configuration);
 
-		assertFalse(ipmiExtension.checkProtocol(telemetryManager).get());
+		assertEquals(Optional.empty(), ipmiExtension.checkProtocol(telemetryManager));
+		assertCounts(0, 0, 1);
+	}
+
+	@Test
+	void testCheckConnectivityAnswered() {
+		doReturn(mock(BmcCapabilities.class)).when(ipmiRequestExecutor).checkCapabilities(HOST_NAME, configuration);
+
+		assertEquals(Optional.of(true), ipmiExtension.checkConnectivity(telemetryManager));
+		assertCounts(1, 0, 0);
+	}
+
+	@Test
+	void testCheckConnectivityTimeout() {
+		doThrow(new IpmiTimeoutException("No reply")).when(ipmiRequestExecutor).checkCapabilities(HOST_NAME, configuration);
+
+		assertEquals(Optional.of(false), ipmiExtension.checkConnectivity(telemetryManager));
+		assertCounts(0, 1, 0);
+	}
+
+	@Test
+	void testCheckConnectivityConnectionFailed() {
+		doThrow(new IpmiConnectionException("Cannot connect", new IOException("unreachable"))).when(ipmiRequestExecutor)
+			.checkCapabilities(HOST_NAME, configuration);
+
+		assertEquals(Optional.of(false), ipmiExtension.checkConnectivity(telemetryManager));
+		assertCounts(0, 0, 1);
+	}
+
+	@Test
+	void testCheckConnectivityOtherErrorGivesNoVerdict() {
+		// A local error: nothing tells whether the BMC answers
+		doThrow(new IpmiClientException("Cannot open the session")).when(ipmiRequestExecutor)
+			.checkCapabilities(HOST_NAME, configuration);
+
+		assertEquals(Optional.empty(), ipmiExtension.checkConnectivity(telemetryManager));
+		assertCounts(0, 0, 1);
+	}
+
+	@Test
+	void testCheckConnectivityErrorAnswerIsUp() {
+		// An IPMI 1.5-only BMC answers without IPMI 2.0 support
+		doThrow(
+			new IpmiClientException("The BMC does not support IPMI 2.0", new Ipmi20UnsupportedException("No IPMI v2.0"))
+		).when(ipmiRequestExecutor).checkCapabilities(HOST_NAME, configuration);
+		assertEquals(Optional.of(true), ipmiExtension.checkConnectivity(telemetryManager));
+
+		// A BMC answers with an error completion code
+		doThrow(new IpmiClientException("The BMC refused the session", new IPMIException(CompletionCode.InvalidCommand)))
+			.when(ipmiRequestExecutor)
+			.checkCapabilities(HOST_NAME, configuration);
+		assertEquals(Optional.of(true), ipmiExtension.checkConnectivity(telemetryManager));
+
+		assertCounts(0, 0, 2);
+	}
+
+	@Test
+	void testCheckProtocolNoSessionLeftGivesNoVerdict() {
+		// ipmi-java reports a BMC without a free session for the role as a refused login
+		doThrow(
+			new IpmiAuthenticationException("The BMC refused the login", CompletionCode.InsufficientResourcesForRole, null)
+		).when(ipmiRequestExecutor).executeIpmiDetection(HOST_NAME, configuration);
+
+		assertEquals(Optional.empty(), ipmiExtension.checkProtocol(telemetryManager));
+		assertCounts(0, 0, 1);
+	}
+
+	@Test
+	void testSkipAuthKeepsTheLegacyCheck() {
+		// No capabilities request for a skipAuth BMC: the session check reports the connectivity, false on any error
+		configuration.setSkipAuth(true);
+		doThrow(new IpmiCompletionCodeException("Node busy", new IPMIException(CompletionCode.NodeBusy))).when(
+			ipmiRequestExecutor
+		).executeIpmiDetection(HOST_NAME, configuration);
+
+		final ProtocolCheckResult result = ProtocolCheckResult.check(ipmiExtension, telemetryManager);
+		assertEquals(false, result.connectivity());
+		assertNull(result.authentication());
+		verify(ipmiRequestExecutor, never()).checkCapabilities(HOST_NAME, configuration);
+		assertCounts(0, 0, 1);
+	}
+
+	@Test
+	void testCheckProtocolCompletionCodeGivesNoVerdict() {
+		doThrow(new IpmiCompletionCodeException("Node busy", new IPMIException(CompletionCode.NodeBusy))).when(
+			ipmiRequestExecutor
+		).executeIpmiDetection(HOST_NAME, configuration);
+
+		assertEquals(Optional.empty(), ipmiExtension.checkProtocol(telemetryManager));
+		assertCounts(0, 0, 1);
+	}
+
+	@Test
+	void testCheckProtocolRefusedLoginInTheCauses() {
+		doThrow(new IpmiClientException("Session failed", new IpmiAuthenticationException("Login refused", null))).when(
+			ipmiRequestExecutor
+		).executeIpmiDetection(HOST_NAME, configuration);
+
+		assertEquals(Optional.of(false), ipmiExtension.checkProtocol(telemetryManager));
 		assertCounts(0, 0, 1);
 	}
 
 	@Test
 	void testHealthCheckUp() {
+		doReturn(mock(BmcCapabilities.class)).when(ipmiRequestExecutor).checkCapabilities(HOST_NAME, configuration);
 		doReturn("System power state is up").when(ipmiRequestExecutor).executeIpmiDetection(HOST_NAME, configuration);
 
-		assertTrue(ipmiExtension.checkProtocol(telemetryManager).get());
-		assertCounts(1, 0, 0);
+		final ProtocolCheckResult result = ProtocolCheckResult.check(ipmiExtension, telemetryManager);
+		assertEquals(true, result.connectivity());
+		assertEquals(true, result.authentication());
+		// The probe and the check
+		assertCounts(2, 0, 0);
 	}
 
 	@Test
 	void testHealthCheckDown() {
+		doReturn(mock(BmcCapabilities.class)).when(ipmiRequestExecutor).checkCapabilities(HOST_NAME, configuration);
 		doThrow(new IpmiAuthenticationException("Login refused", null)).when(ipmiRequestExecutor)
 			.executeIpmiDetection(HOST_NAME, configuration);
 
-		assertFalse(ipmiExtension.checkProtocol(telemetryManager).get());
-		assertCounts(0, 0, 1);
+		final ProtocolCheckResult result = ProtocolCheckResult.check(ipmiExtension, telemetryManager);
+		assertEquals(true, result.connectivity());
+		assertEquals(false, result.authentication());
+		assertCounts(1, 0, 1);
+	}
+
+	@Test
+	void testHealthCheckNoAnswerSendsNoCredentials() {
+		doThrow(new IpmiTimeoutException("No reply")).when(ipmiRequestExecutor).checkCapabilities(HOST_NAME, configuration);
+
+		final ProtocolCheckResult result = ProtocolCheckResult.check(ipmiExtension, telemetryManager);
+		assertEquals(false, result.connectivity());
+		assertNull(result.authentication());
+		verify(ipmiRequestExecutor, never()).executeIpmiDetection(HOST_NAME, configuration);
+		assertCounts(0, 1, 0);
 	}
 
 	@Test
 	void testSensorsWithoutChassisStatusCompleted() {
-		// The session reads FRUs and sensors although Get Chassis Status got no reply: a partial result
+		// The session reads FRUs and sensors although the BMC refused Get Chassis Status: a partial result
 		final IpmiClient bmc = mock(IpmiClient.class);
 		doReturn(bmc).when(ipmiRequestExecutor).newClient(HOST_NAME, configuration);
-		when(bmc.chassisStatus()).thenThrow(new IpmiTimeoutException("No reply"));
+		when(bmc.chassisStatus()).thenThrow(
+			new IpmiCompletionCodeException("Invalid command", new IPMIException(CompletionCode.InvalidCommand))
+		);
 		final FrusRequest frusRequest = mock(FrusRequest.class);
 		when(frusRequest.execute()).thenReturn(IpmiClientResults.fruList(IpmiResultConverterTest.buildSystemBoardFrus()));
 		when(bmc.frus()).thenReturn(frusRequest);
