@@ -431,8 +431,9 @@ class NetworkHelperTest {
 				assertEquals(InterruptedIOException.class, exception.getClass());
 				assertTrue(Thread.currentThread().isInterrupted());
 			} finally {
-				interrupter.join();
+				// Cleared first: the interrupter may still be alive after its interrupt, and an interrupted join throws
 				Thread.interrupted();
+				interrupter.join();
 			}
 		}
 	}
