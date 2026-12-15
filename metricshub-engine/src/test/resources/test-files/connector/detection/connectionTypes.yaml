@@ -1,0 +1,6 @@
+---
+connector:
+  detection:
+    appliesTo: [ linux ]
+    # Obsolete property of older connectors: ignored
+    connectionTypes: [ "local" ]

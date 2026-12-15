@@ -36,7 +36,6 @@ const linuxSshConnector = {
 	displayName: "Linux",
 	appliesToHostTypes: ["linux"],
 	appliesToDisplayNames: ["Linux"],
-	connectionTypes: ["REMOTE"],
 	requiredProtocols: ["ssh"],
 };
 
@@ -46,7 +45,6 @@ const tapeLibrarySnmpConnector = {
 	displayName: "Dell PowerVault TL2000/4000 Tape Libraries",
 	appliesToHostTypes: ["other"],
 	appliesToDisplayNames: ["Other"],
-	connectionTypes: ["REMOTE", "LOCAL"],
 	requiredProtocols: ["snmp"],
 	tags: ["hardware", "dell", "storage"],
 	platforms: ["Dell PowerVault"],
@@ -57,7 +55,6 @@ const diskArraySnmpConnector = {
 	displayName: "Some Disk Array",
 	appliesToHostTypes: ["storage"],
 	appliesToDisplayNames: ["Storage"],
-	connectionTypes: ["REMOTE"],
 	requiredProtocols: ["snmp"],
 	tags: ["hardware", "storage"],
 	platforms: ["Some Vendor"],
@@ -434,7 +431,6 @@ const windowsWmiConnector = {
 	id: "WindowsOS",
 	displayName: "Windows",
 	appliesToHostTypes: ["windows"],
-	connectionTypes: ["REMOTE", "LOCAL"],
 	requiredProtocols: ["wmi", "winrm"],
 };
 

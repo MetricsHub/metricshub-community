@@ -37,7 +37,6 @@ import org.metricshub.engine.connector.model.ConnectorStore;
 import org.metricshub.engine.connector.model.RawConnector;
 import org.metricshub.engine.connector.model.RawConnectorStore;
 import org.metricshub.engine.connector.model.common.DeviceKind;
-import org.metricshub.engine.connector.model.identity.ConnectionType;
 import org.metricshub.engine.connector.model.identity.ConnectorIdentity;
 import org.metricshub.engine.connector.model.identity.Detection;
 import org.metricshub.engine.connector.model.monitor.task.source.CommandLineSource;
@@ -67,13 +66,7 @@ class UiConnectorCompatibilityServiceTest {
 				ConnectorIdentity.builder()
 					.displayName("Linux Monitoring")
 					.information("Monitor Linux servers and hardware")
-					.detection(
-						Detection.builder()
-							.appliesTo(Set.of(DeviceKind.LINUX))
-							.connectionTypes(Set.of(ConnectionType.REMOTE))
-							.tags(Set.of("os"))
-							.build()
-					)
+					.detection(Detection.builder().appliesTo(Set.of(DeviceKind.LINUX)).tags(Set.of("os")).build())
 					.build()
 			)
 			.sourceTypes(Set.of(CommandLineSource.class))
@@ -83,12 +76,7 @@ class UiConnectorCompatibilityServiceTest {
 			.connectorIdentity(
 				ConnectorIdentity.builder()
 					.displayName("Windows Monitoring")
-					.detection(
-						Detection.builder()
-							.appliesTo(Set.of(DeviceKind.WINDOWS))
-							.connectionTypes(Set.of(ConnectionType.REMOTE))
-							.build()
-					)
+					.detection(Detection.builder().appliesTo(Set.of(DeviceKind.WINDOWS)).build())
 					.build()
 			)
 			.sourceTypes(Set.of(CommandLineSource.class))
@@ -98,12 +86,7 @@ class UiConnectorCompatibilityServiceTest {
 			.connectorIdentity(
 				ConnectorIdentity.builder()
 					.displayName("Template Connector")
-					.detection(
-						Detection.builder()
-							.appliesTo(Set.of(DeviceKind.LINUX))
-							.connectionTypes(Set.of(ConnectionType.REMOTE))
-							.build()
-					)
+					.detection(Detection.builder().appliesTo(Set.of(DeviceKind.LINUX)).build())
 					.build()
 			)
 			.sourceTypes(Set.of(CommandLineSource.class))
@@ -267,9 +250,7 @@ class UiConnectorCompatibilityServiceTest {
 			.connectorIdentity(
 				ConnectorIdentity.builder()
 					.displayName(appliesTo.getDisplayName() + " WMI")
-					.detection(
-						Detection.builder().appliesTo(Set.of(appliesTo)).connectionTypes(Set.of(ConnectionType.REMOTE)).build()
-					)
+					.detection(Detection.builder().appliesTo(Set.of(appliesTo)).build())
 					.build()
 			)
 			.sourceTypes(Set.of(WmiSource.class))
@@ -356,39 +337,6 @@ class UiConnectorCompatibilityServiceTest {
 	}
 
 	@Test
-	void testListConnectorsReportsConnectionTypeMismatch() {
-		final Connector localOnly = Connector.builder()
-			.connectorIdentity(
-				ConnectorIdentity.builder()
-					.displayName("Local Only")
-					.detection(
-						Detection.builder()
-							.appliesTo(Set.of(DeviceKind.LINUX))
-							.connectionTypes(Set.of(ConnectionType.LOCAL))
-							.build()
-					)
-					.build()
-			)
-			.sourceTypes(Set.of(CommandLineSource.class))
-			.build();
-
-		final ConnectorStore store = new ConnectorStore();
-		store.setStore(Map.of("LocalOnly", localOnly));
-
-		final List<UiConnectorSummaryDto> all = service.listConnectors(
-			"linux",
-			List.of("ssh"),
-			true,
-			store,
-			extensionManager
-		);
-
-		assertEquals(1, all.size());
-		assertFalse(all.get(0).isCompatible());
-		assertTrue(all.get(0).getIncompatibilityReasons().stream().anyMatch(r -> r.contains("remote connection")));
-	}
-
-	@Test
 	void testGetConnectorCatalogIgnoresInvalidVariableYaml() {
 		final RawConnector invalidTemplate = new RawConnector();
 		invalidTemplate.setByteConnector("not: valid: yaml: [[[".getBytes(StandardCharsets.UTF_8));
@@ -400,12 +348,7 @@ class UiConnectorCompatibilityServiceTest {
 			.connectorIdentity(
 				ConnectorIdentity.builder()
 					.displayName("Broken Template")
-					.detection(
-						Detection.builder()
-							.appliesTo(Set.of(DeviceKind.LINUX))
-							.connectionTypes(Set.of(ConnectionType.REMOTE))
-							.build()
-					)
+					.detection(Detection.builder().appliesTo(Set.of(DeviceKind.LINUX)).build())
 					.build()
 			)
 			.build();

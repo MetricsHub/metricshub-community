@@ -28,7 +28,6 @@ import org.metricshub.engine.configuration.IConfiguration;
 import org.metricshub.engine.connector.model.Connector;
 import org.metricshub.engine.connector.model.ConnectorStore;
 import org.metricshub.engine.connector.model.common.DeviceKind;
-import org.metricshub.engine.connector.model.identity.ConnectionType;
 import org.metricshub.engine.connector.model.identity.ConnectorIdentity;
 import org.metricshub.engine.connector.model.identity.Detection;
 import org.metricshub.engine.connector.model.identity.criterion.Criterion;
@@ -165,7 +164,6 @@ class AutomaticDetectionTest {
 		// Disable Auto detection
 		detection.setDisableAutoDetection(true);
 		detection.setAppliesTo(Set.of(DeviceKind.WINDOWS));
-		detection.setConnectionTypes(Set.of(ConnectionType.LOCAL));
 
 		final ConnectorIdentity connectorIdentity = new ConnectorIdentity();
 		connectorIdentity.setDetection(detection);
@@ -228,70 +226,6 @@ class AutomaticDetectionTest {
 		detection.setDisableAutoDetection(false);
 		// appliesTo Linux when host is Windows
 		detection.setAppliesTo(Set.of(DeviceKind.LINUX));
-		detection.setConnectionTypes(Set.of(ConnectionType.LOCAL));
-
-		final ConnectorIdentity connectorIdentity = new ConnectorIdentity();
-		connectorIdentity.setDetection(detection);
-
-		final Connector connector = new Connector();
-		connector.setConnectorIdentity(connectorIdentity);
-		connector.setSourceTypes(Set.of(SnmpSource.class));
-
-		final ConnectorStore connectorStore = new ConnectorStore(storePath);
-		connectorStore.getStore().put(CONNECTOR, connector);
-
-		final TelemetryManager telemetryManager = new TelemetryManager(
-			monitors,
-			hostProperties,
-			hostConfiguration,
-			connectorStore,
-			STRATEGY_TIME,
-			null
-		);
-		final ClientsExecutor clientsExecutor = new ClientsExecutor(telemetryManager);
-		final StagedConnectorIdentifiers stagedConnectorIdentifiers = new ConnectorStagingManager(LOCALHOST).stage(
-			connectorStore,
-			connectors
-		);
-		assertEquals(
-			new ArrayList<>(),
-			new AutomaticDetection(
-				telemetryManager,
-				clientsExecutor,
-				stagedConnectorIdentifiers.getAutoDetectionConnectorIds(),
-				ExtensionManager.empty()
-			).run()
-		);
-	}
-
-	@Test
-	void testConnectionTypesFiltering() {
-		final Map<String, Map<String, Monitor>> monitors = new HashMap<>();
-		final HostProperties hostProperties = new HostProperties();
-		hostProperties.setLocalhost(true);
-
-		final Set<String> connectors = new HashSet<>();
-		connectors.add(CONNECTOR);
-		final Map<Class<? extends IConfiguration>, IConfiguration> configurations = new HashMap<>();
-		configurations.put(TestConfiguration.class, new TestConfiguration());
-		final HostConfiguration hostConfiguration = HostConfiguration.builder()
-			.hostname(LOCALHOST)
-			.hostId("hostId")
-			.hostType(DeviceKind.WINDOWS)
-			.resolveHostnameToFqdn(false)
-			.connectors(connectors)
-			.configurations(configurations)
-			.retryDelay(0)
-			.build();
-
-		final File store = new File(DETECTION_FOLDER);
-		final Path storePath = store.toPath();
-
-		final Detection detection = new Detection();
-		detection.setDisableAutoDetection(false);
-		detection.setAppliesTo(Set.of(DeviceKind.WINDOWS));
-		// Connection type Remote
-		detection.setConnectionTypes(Set.of(ConnectionType.REMOTE));
 
 		final ConnectorIdentity connectorIdentity = new ConnectorIdentity();
 		connectorIdentity.setDetection(detection);
@@ -353,7 +287,6 @@ class AutomaticDetectionTest {
 		final Detection detection = new Detection();
 		detection.setDisableAutoDetection(false);
 		detection.setAppliesTo(Set.of(DeviceKind.WINDOWS));
-		detection.setConnectionTypes(Set.of(ConnectionType.LOCAL));
 
 		final ConnectorIdentity connectorIdentity = new ConnectorIdentity();
 		connectorIdentity.setDetection(detection);

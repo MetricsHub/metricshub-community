@@ -37,7 +37,6 @@ import org.metricshub.engine.configuration.HostConfiguration;
 import org.metricshub.engine.connector.model.Connector;
 import org.metricshub.engine.connector.model.ConnectorStore;
 import org.metricshub.engine.connector.model.common.DeviceKind;
-import org.metricshub.engine.connector.model.identity.ConnectionType;
 import org.metricshub.engine.connector.model.monitor.task.source.Source;
 import org.metricshub.engine.extension.ExtensionManager;
 import org.metricshub.engine.telemetry.TelemetryManager;
@@ -47,12 +46,12 @@ import org.metricshub.engine.telemetry.TelemetryManager;
  * It extends the {@link AbstractConnectorProcessor} class and implements the connector detection logic.
  *
  * <p>
- * The automatic detection process involves filtering connectors based on various criteria such as device kind, connection type,
+ * The automatic detection process involves filtering connectors based on various criteria such as device kind,
  * accepted sources, and exclusion tags. The results of the detection are stored in {@link ConnectorTestResult} objects.
  * </p>
  *
  * <p>
- * The detection process includes device kind filtering, connection type filtering, and accepted sources filtering.
+ * The detection process includes device kind filtering and accepted sources filtering.
  * It also checks if auto-detection is disabled for connectors.
  * </p>
  */
@@ -129,8 +128,6 @@ public class AutomaticDetection extends AbstractConnectorProcessor {
 					.stream()
 					.anyMatch(hostTypes::contains)
 			)
-			// ConnectionType Filtering
-			.filter(connector -> hasSameConnectionTypeAsHost(connector, isLocalhost))
 			// Accepted Sources Filtering
 			.filter(connector -> hasMatchingSourceTypeInAcceptedSources(connector.getSourceTypes(), acceptedSources))
 			.collect(Collectors.toList()); //NOSONAR
@@ -169,20 +166,6 @@ public class AutomaticDetection extends AbstractConnectorProcessor {
 	@Override
 	protected boolean stopsAtFirstFailedCriterion() {
 		return true;
-	}
-
-	/**
-	 * Return true if the connector has the same type of connection as the host (local or remote).
-	 *
-	 * @param connector   The connector to test.
-	 * @param isLocalhost True if the host is a local machine.
-	 * @return True if the connector has the same connection type as the host, false otherwise.
-	 */
-	private boolean hasSameConnectionTypeAsHost(final Connector connector, final boolean isLocalhost) {
-		return connector.getConnectorIdentity()
-			.getDetection()
-			.getConnectionTypes()
-			.contains(isLocalhost ? ConnectionType.LOCAL : ConnectionType.REMOTE);
 	}
 
 	/**

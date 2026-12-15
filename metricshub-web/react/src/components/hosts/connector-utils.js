@@ -694,12 +694,12 @@ const formatConnectorAppliesTo = (connector) => {
  * Evaluates connector compatibility for a resource context (client-side).
  *
  * @param {object} connector
- * @param {{ hostType?: string; protocols?: string[]; isLocalhost?: boolean }} context
+ * @param {{ hostType?: string; protocols?: string[] }} context
  * @returns {{ compatible: boolean; incompatibilityReasons: string[] }}
  */
 export const evaluateConnectorCompatibility = (
 	connector,
-	{ hostType = "", protocols = [], isLocalhost = false } = {},
+	{ hostType = "", protocols = [] } = {},
 ) => {
 	/** @type {string[]} */
 	const reasons = [];
@@ -738,17 +738,6 @@ export const evaluateConnectorCompatibility = (
 		return { compatible: false, incompatibilityReasons: reasons };
 	}
 
-	const expectedConnection = isLocalhost ? "LOCAL" : "REMOTE";
-	const connectionTypes = (connector?.connectionTypes || []).map((c) => String(c).toUpperCase());
-	if (!connectionTypes.includes(expectedConnection)) {
-		reasons.push(
-			`Requires ${expectedConnection.toLowerCase()} connection (connector allows: ${connectionTypes
-				.map((c) => c.toLowerCase())
-				.join(", ")}).`,
-		);
-		return { compatible: false, incompatibilityReasons: reasons };
-	}
-
 	const requiredProtocols = (connector?.requiredProtocols || []).map(String);
 	if (!requiredProtocols.some((protocol) => configuredSet.has(protocol))) {
 		reasons.push(
@@ -764,7 +753,7 @@ export const evaluateConnectorCompatibility = (
  * Annotates each catalog entry with compatibility for the given resource context.
  *
  * @param {object[]} catalog
- * @param {{ hostType?: string; protocols?: string[]; isLocalhost?: boolean }} context
+ * @param {{ hostType?: string; protocols?: string[] }} context
  * @returns {object[]}
  */
 export const annotateConnectorCatalog = (catalog = [], context = {}) =>

@@ -45,7 +45,6 @@ import org.metricshub.engine.connector.model.ConnectorStore;
 import org.metricshub.engine.connector.model.RawConnector;
 import org.metricshub.engine.connector.model.RawConnectorStore;
 import org.metricshub.engine.connector.model.common.DeviceKind;
-import org.metricshub.engine.connector.model.identity.ConnectionType;
 import org.metricshub.engine.connector.model.identity.ConnectorIdentity;
 import org.metricshub.engine.connector.model.identity.Detection;
 import org.metricshub.engine.connector.model.monitor.task.source.Source;
@@ -215,23 +214,6 @@ public class UiConnectorCompatibilityService {
 			);
 			return false;
 		}
-		final ConnectionType expected = probe.isLocalhost ? ConnectionType.LOCAL : ConnectionType.REMOTE;
-		final Set<String> allowedConnections = summary.getConnectionTypes() == null
-			? Set.of()
-			: summary.getConnectionTypes()
-				.stream()
-				.map(String::toUpperCase)
-				.collect(Collectors.toCollection(LinkedHashSet::new));
-		if (!allowedConnections.contains(expected.name())) {
-			reasons.add(
-				"Requires " +
-					expected.name().toLowerCase() +
-					" connection (connector allows: " +
-					allowedConnections.stream().map(String::toLowerCase).collect(Collectors.joining(", ")) +
-					")."
-			);
-			return false;
-		}
 		final Set<String> requiredProtocols = summary.getRequiredProtocols() == null
 			? Set.of()
 			: new LinkedHashSet<>(summary.getRequiredProtocols());
@@ -303,10 +285,6 @@ public class UiConnectorCompatibilityService {
 			? detection.getAppliesTo().stream().map(DeviceKind::getDisplayName).sorted().toList()
 			: List.of();
 
-		final List<String> connectionTypes = detection != null && detection.getConnectionTypes() != null
-			? detection.getConnectionTypes().stream().map(Enum::name).sorted().toList()
-			: List.of();
-
 		final Set<String> requiredProtocols = resolveRequiredProtocolKeys(connector.getSourceTypes(), extensionManager);
 		final boolean autoDetectionDisabled = detection == null || detection.isDisableAutoDetection();
 
@@ -322,7 +300,6 @@ public class UiConnectorCompatibilityService {
 			.tags(tags)
 			.appliesToHostTypes(appliesToHostTypes)
 			.appliesToDisplayNames(appliesToDisplayNames)
-			.connectionTypes(connectionTypes)
 			.requiredProtocols(requiredProtocols.stream().sorted().toList())
 			.autoDetectionDisabled(autoDetectionDisabled)
 			.patched(connector.isPatched())
@@ -519,7 +496,6 @@ public class UiConnectorCompatibilityService {
 			invalidHostType,
 			configuredProtocols,
 			acceptedSources,
-			false,
 			extensionManager,
 			hostConfiguration
 		);
@@ -541,7 +517,6 @@ public class UiConnectorCompatibilityService {
 	 * @param invalidHostType     whether host.type could not be resolved
 	 * @param configuredProtocols protocol keys configured on the resource
 	 * @param acceptedSources     sources accepted for the host (from {@link HostConfiguration#determineAcceptedSources})
-	 * @param isLocalhost         whether the resource is localhost
 	 * @param extensionManager    extension manager
 	 * @param hostConfiguration   built host configuration probe
 	 */
@@ -551,7 +526,6 @@ public class UiConnectorCompatibilityService {
 		boolean invalidHostType,
 		Set<String> configuredProtocols,
 		Set<Class<? extends Source>> acceptedSources,
-		boolean isLocalhost,
 		ExtensionManager extensionManager,
 		HostConfiguration hostConfiguration
 	) {}

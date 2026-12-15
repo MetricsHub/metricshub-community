@@ -8,9 +8,6 @@ connector:
   version: 1.0
   information: This connector enables hardware monitoring through the Dell OpenManage Server Administrator SNMP agent which supports almost all Dell PowerEdge servers.
   detection:
-    connectionTypes:
-    - remote
-    - local
     appliesTo:
     - NT
     - Linux
