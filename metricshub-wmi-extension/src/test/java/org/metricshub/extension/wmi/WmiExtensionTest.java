@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.metricshub.engine.common.helpers.KnownMonitorType.HOST;
+import static org.metricshub.engine.common.helpers.MetricsHubConstants.WMI_DEFAULT_NAMESPACE;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -55,10 +56,10 @@ import org.metricshub.engine.telemetry.HostProperties;
 import org.metricshub.engine.telemetry.Monitor;
 import org.metricshub.engine.telemetry.TelemetryManager;
 import org.metricshub.extension.win.IWinConfiguration;
+import org.metricshub.extension.win.IWinRequestExecutor;
 import org.metricshub.extension.win.WinCommandService;
 import org.metricshub.extension.win.WmiRecorder;
 import org.metricshub.extension.win.detection.WmiDetectionService;
-import org.metricshub.wmi.exceptions.WmiComException;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.MockedStatic;
@@ -135,69 +136,29 @@ class WmiExtensionTest {
 	}
 
 	@Test
-	void testCheckProtocolUp() throws ClientException {
-		// Create a telemetry manager using a WMI HostConfiguration
+	void testCheckProtocolSendsTheSharedWqlQuery() throws ClientException {
 		initWmi();
-
-		{
-			// Mock a positive WMI protocol health check response
-			doReturn(WQL_SUCCESS_RESPONSE).when(wmiRequestExecutorMock)
-				.executeWmi(
-					anyString(),
-					any(WmiConfiguration.class),
-					eq(WmiExtension.WMI_TEST_QUERY),
-					eq(WmiExtension.WMI_TEST_NAMESPACE),
-					isNull(),
-					any()
-				);
-
-			// Start the WMI Health Check strategy
-			Optional<Boolean> result = wmiExtension.checkProtocol(telemetryManager);
-
-			assertTrue(result.get());
-		}
-
-		{
-			// Mock an acceptable WMI protocol health check exception
-			doThrow(new RuntimeException(new WmiComException("WBEM_E_INVALID_NAMESPACE"))).when(wmiRequestExecutorMock)
-				.executeWmi(
-					anyString(),
-					any(WmiConfiguration.class),
-					eq(WmiExtension.WMI_TEST_QUERY),
-					eq(WmiExtension.WMI_TEST_NAMESPACE),
-					isNull(),
-					any()
-				);
-
-			doCallRealMethod().when(wmiRequestExecutorMock).isAcceptableException(any());
-
-			// Start the WMI Health Check
-			Optional<Boolean> result = wmiExtension.checkProtocol(telemetryManager);
-
-			assertTrue(result.get());
-		}
-	}
-
-	@Test
-	void testCheckProtocolDown() throws ClientException {
-		// Create a telemetry manager using a WMI HostConfiguration
-		initWmi();
-
-		// Mock a null WMI protocol health check response
-		doReturn(null).when(wmiRequestExecutorMock)
+		doCallRealMethod().when(wmiRequestExecutorMock).checkWqlCredentials(any(), any(), any());
+		doReturn(WQL_SUCCESS_RESPONSE).when(wmiRequestExecutorMock)
 			.executeWmi(
-				anyString(),
+				eq(HOST_NAME),
 				any(WmiConfiguration.class),
-				eq(WmiExtension.WMI_TEST_QUERY),
-				eq(WmiExtension.WMI_TEST_NAMESPACE),
+				eq(IWinRequestExecutor.WQL_TEST_QUERY),
+				eq(WMI_DEFAULT_NAMESPACE),
 				isNull(),
 				any()
 			);
 
-		// Start the WMI Health Check
-		Optional<Boolean> result = wmiExtension.checkProtocol(telemetryManager);
+		assertEquals(Optional.of(true), wmiExtension.checkProtocol(telemetryManager));
+	}
 
-		assertFalse(result.get());
+	@Test
+	void testChecksWithoutConfiguration() {
+		initWmi();
+		telemetryManager.getHostConfiguration().setConfigurations(Map.of());
+
+		assertEquals(Optional.empty(), wmiExtension.checkConnectivity(telemetryManager));
+		assertEquals(Optional.empty(), wmiExtension.checkProtocol(telemetryManager));
 	}
 
 	@Test

@@ -261,7 +261,7 @@ public class WbemRequestExecutor {
 	 * @param requestStats The request statistics of the resource, or {@code null} to record nothing.
 	 * @param outcome      The outcome of the attempt.
 	 */
-	private static void record(final RequestStats requestStats, final RequestOutcome outcome) {
+	static void record(final RequestStats requestStats, final RequestOutcome outcome) {
 		if (requestStats != null) {
 			requestStats.record(WBEM_OPERATION_TYPE, outcome);
 		}
@@ -299,6 +299,30 @@ public class WbemRequestExecutor {
 
 		// Now check recursively the cause
 		return isRefreshTicketNeeded(t.getCause());
+	}
+
+	/**
+	 * Assess whether the exception (or any of its causes) says that the CIM server refused the credentials:
+	 * wbem-java reports an HTTP 401 or 407 as a {@code CIM_ERR_ACCESS_DENIED} whose message starts with
+	 * {@code HTTP} (for example {@code HTTP401 - Unauthorized}). A {@code CIM_ERR_ACCESS_DENIED} in a CIM-XML
+	 * answer is an authorization failure on the queried namespace or class: the credentials were accepted.
+	 *
+	 * @param t Exception to verify
+	 * @return whether the specified exception is a refused login
+	 */
+	public boolean isLoginRefused(Throwable t) {
+		if (t == null) {
+			return false;
+		}
+
+		if (t instanceof WBEMException wbemException) {
+			final String message = wbemException.getMessage();
+			final boolean httpError = message != null && message.startsWith("HTTP");
+			return httpError && wbemException.getID() == WBEMException.CIM_ERR_ACCESS_DENIED;
+		}
+
+		// Now check recursively the cause
+		return isLoginRefused(t.getCause());
 	}
 
 	/**
