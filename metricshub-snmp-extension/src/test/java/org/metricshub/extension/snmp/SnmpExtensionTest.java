@@ -46,6 +46,7 @@ import org.metricshub.extension.snmp.SnmpConfiguration.SnmpVersion;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import uk.co.westhawk.snmp.stack.AgentException;
 
 @ExtendWith(MockitoExtension.class)
 class SnmpExtensionTest {
@@ -499,12 +500,23 @@ class SnmpExtensionTest {
 	}
 
 	@Test
+	void testCheckSnmpAnswerWithoutValueIsUp() throws InterruptedException, ExecutionException, TimeoutException {
+		initSnmp();
+
+		// noSuchName, noSuchObject and endOfMibView come back as null: the agent answered
+		doReturn(null).when(snmpRequestExecutorMock)
+			.executeSNMPGetNext(eq(SnmpExtension.SNMP_OID), any(SnmpConfiguration.class), anyString(), anyBoolean(), any());
+
+		assertTrue(snmpExtension.checkProtocol(telemetryManager).get());
+	}
+
+	@Test
 	void testCheckSnmpDownHealth() throws InterruptedException, ExecutionException, TimeoutException {
 		// Create a telemetry manager using an SNMP HostConfiguration.
 		initSnmp();
 
 		// Mock SNMP protocol health check response
-		doReturn(null).when(snmpRequestExecutorMock)
+		doThrow(new ExecutionException(new AgentException("Timed out"))).when(snmpRequestExecutorMock)
 			.executeSNMPGetNext(eq(SnmpExtension.SNMP_OID), any(SnmpConfiguration.class), anyString(), anyBoolean(), any());
 
 		// Start the SNMP protocol check

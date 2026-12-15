@@ -26,14 +26,17 @@ import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import javax.security.auth.login.LoginException;
 import org.junit.jupiter.api.Test;
 import org.metricshub.engine.common.exception.ClientException;
 import org.metricshub.engine.configuration.TransportProtocols;
 import org.metricshub.winrm.AuthScheme;
 import org.metricshub.winrm.CommandResult;
 import org.metricshub.winrm.WinRMClient;
+import org.metricshub.winrm.exceptions.WinRMAuthenticationException;
 import org.metricshub.winrm.exceptions.WinRMClientException;
 import org.metricshub.winrm.exceptions.WinRMFaultException;
+import org.metricshub.winrm.exceptions.WinRMTimeoutException;
 import org.metricshub.winrm.exceptions.WindowsRemoteException;
 import org.metricshub.winrm.exceptions.WqlQuerySyntaxException;
 import org.metricshub.winrm.exceptions.WqlSyntaxException;
@@ -376,5 +379,57 @@ class WinRmRequestExecutorTest {
 		transport.close();
 		// A caller that is not interrupted returns once its client is closed, as before
 		assertEquals(0, closed.getCount());
+	}
+
+	/**
+	 * The failure of a Kerberos login refused by the KDC, as Krb5LoginModule reports it: a {@link LoginException} caused
+	 * by the JDK's internal {@code KrbException} (exported to the tests by the surefire argLine).
+	 *
+	 * @param returnCode The Kerberos error code
+	 * @return the exception
+	 */
+	static LoginException kerberosLoginFailure(final int returnCode) throws ReflectiveOperationException {
+		final Exception krbException = (Exception) Class.forName("sun.security.krb5.KrbException")
+			.getConstructor(int.class)
+			.newInstance(returnCode);
+		final LoginException loginException = new LoginException(krbException.getMessage());
+		loginException.initCause(krbException);
+		return loginException;
+	}
+
+	@Test
+	void testIsAuthenticationRefused() throws Exception {
+		final WinRmRequestExecutor executor = new WinRmRequestExecutor();
+
+		// Every configured scheme got HTTP 401
+		assertTrue(
+			executor.isAuthenticationRefused(
+				new ClientException("WinRM WQL request failed on host.", new WinRMAuthenticationException("denied"))
+			)
+		);
+		// KDC_ERR_PREAUTH_FAILED: a wrong Kerberos password
+		assertTrue(
+			executor.isAuthenticationRefused(
+				new ClientException(
+					"WinRM WQL request failed on host.",
+					new IllegalStateException("All requested authentication schemes failed", kerberosLoginFailure(24))
+				)
+			)
+		);
+
+		// KDC_ERR_CLIENT_REVOKED (locked or disabled account) and KDC_ERR_KEY_EXPIRED (expired password)
+		assertTrue(executor.isAuthenticationRefused(kerberosLoginFailure(18)));
+		assertTrue(executor.isAuthenticationRefused(kerberosLoginFailure(23)));
+
+		// A WMI fault, a timeout, an unknown Kerberos principal or a KDC that cannot be reached are no refusal
+		assertFalse(
+			executor.isAuthenticationRefused(
+				new ClientException("failed", new WinRMFaultException("Fault", 500, null, "reason", "other"))
+			)
+		);
+		assertFalse(executor.isAuthenticationRefused(new WinRMTimeoutException("timed out", null)));
+		assertFalse(executor.isAuthenticationRefused(kerberosLoginFailure(6)));
+		assertFalse(executor.isAuthenticationRefused(new LoginException("Receive timed out")));
+		assertFalse(executor.isAuthenticationRefused(null));
 	}
 }

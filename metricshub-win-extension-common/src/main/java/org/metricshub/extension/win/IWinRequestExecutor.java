@@ -89,6 +89,18 @@ public interface IWinRequestExecutor {
 	boolean isAcceptableException(Throwable t);
 
 	/**
+	 * Whether an exception (or any of its causes) says that the host refused the configured credentials. Sending them
+	 * again would only be refused again, and count toward the lockout of the account.
+	 *
+	 * @param t Throwable to verify.
+	 * @return {@code true} only when the host refused the configured account (wrong password, locked, disabled, or not
+	 *         allowed to use the service); {@code false} by default.
+	 */
+	default boolean isAuthenticationRefused(final Throwable t) {
+		return false;
+	}
+
+	/**
 	 * Perform a Windows remote command query, either WinRM or WMI.
 	 * <br>
 	 *

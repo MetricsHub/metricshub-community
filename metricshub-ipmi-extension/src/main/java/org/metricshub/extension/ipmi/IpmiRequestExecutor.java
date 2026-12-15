@@ -35,10 +35,14 @@ import lombok.extern.slf4j.Slf4j;
 import org.metricshub.engine.common.helpers.ArrayHelper;
 import org.metricshub.engine.common.helpers.LoggingHelper;
 import org.metricshub.engine.connector.model.monitor.task.source.IpmiRawSource;
+import org.metricshub.ipmi.client.BmcCapabilities;
 import org.metricshub.ipmi.client.ChassisStatus;
 import org.metricshub.ipmi.client.FruList;
+import org.metricshub.ipmi.client.IpmiAuthenticationException;
 import org.metricshub.ipmi.client.IpmiClient;
 import org.metricshub.ipmi.client.IpmiClientException;
+import org.metricshub.ipmi.client.IpmiConnectionException;
+import org.metricshub.ipmi.client.IpmiTimeoutException;
 import org.metricshub.ipmi.client.RawResponse;
 import org.metricshub.ipmi.client.SelEntry;
 import org.metricshub.ipmi.client.SelRequest;
@@ -102,6 +106,26 @@ public class IpmiRequestExecutor {
 	}
 
 	/**
+	 * Asks the BMC for its authentication capabilities (Get Channel Authentication Capabilities, then Get Channel
+	 * Cipher Suites): sessionless requests that send no credentials. A BMC that supports IPMI 1.5 only fails it, as
+	 * it fails the login.
+	 *
+	 * @param hostname          The host name or IP address of the BMC
+	 * @param ipmiConfiguration The MetricsHub {@link IpmiConfiguration} instance with required fields for IPMI requests.
+	 * @return the capabilities of the BMC
+	 * @throws IpmiClientException If the BMC does not reply in time, cannot be reached or fails the request.
+	 */
+	@WithSpan("IPMI Capabilities")
+	public BmcCapabilities checkCapabilities(
+		@SpanAttribute("host.hostname") String hostname,
+		@SpanAttribute("ipmi.config") @NonNull IpmiConfiguration ipmiConfiguration
+	) {
+		try (IpmiClient bmc = newClient(hostname, ipmiConfiguration)) {
+			return bmc.capabilities();
+		}
+	}
+
+	/**
 	 * Creates the IPMI client of one request. The {@link IpmiConfiguration#isSkipAuth() skipAuth} option uses cipher
 	 * suite 3 without asking the BMC which suites it offers, as ipmi-java 1.x did.
 	 *
@@ -144,16 +168,22 @@ public class IpmiRequestExecutor {
 	}
 
 	/**
-	 * Reads the chassis status without failing the request: the FRUs and the sensors are worth collecting from a BMC
-	 * that refuses or does not answer Get Chassis Status.
+	 * Reads the chassis status without failing the request when the BMC fails Get Chassis Status: the FRUs and the
+	 * sensors are worth collecting from a BMC that refuses this command. A refused login, an unreachable BMC or a
+	 * timeout fails the request: the next requests would open the session again, or wait for it again.
 	 *
 	 * @param hostname The host name or IP address of the BMC
 	 * @param bmc      The client of the request
-	 * @return the chassis status, or {@code null} when the BMC did not give it
+	 * @return the chassis status, or {@code null} when the BMC failed the command
+	 * @throws IpmiAuthenticationException If the BMC refuses the login
+	 * @throws IpmiConnectionException     If the BMC cannot be reached
+	 * @throws IpmiTimeoutException        If the BMC does not reply in time
 	 */
 	private static ChassisStatus chassisStatusOrNull(final String hostname, final IpmiClient bmc) {
 		try {
 			return bmc.chassisStatus();
+		} catch (IpmiAuthenticationException | IpmiConnectionException | IpmiTimeoutException e) {
+			throw e;
 		} catch (IpmiClientException e) {
 			log.warn(
 				"Hostname {} - IPMI chassis status not read, the Chassis line is left out: {}",
@@ -166,16 +196,22 @@ public class IpmiRequestExecutor {
 	}
 
 	/**
-	 * Reads the sensors to name those of the SEL entries without failing the request: the entries are worth
-	 * returning without their sensor names when the SDR repository cannot be walked.
+	 * Reads the sensors to name those of the SEL entries without failing the request when the BMC fails the walk of
+	 * the SDR repository: the entries are worth returning without their sensor names. A refused login, an
+	 * unreachable BMC or a timeout fails the request.
 	 *
 	 * @param hostname The host name or IP address of the BMC
 	 * @param bmc      The client of the request
-	 * @return the sensors, or {@code null} when the BMC did not give them
+	 * @return the sensors, or {@code null} when the BMC failed the walk
+	 * @throws IpmiAuthenticationException If the BMC refuses the login
+	 * @throws IpmiConnectionException     If the BMC cannot be reached
+	 * @throws IpmiTimeoutException        If the BMC does not reply in time
 	 */
 	private static SensorList sensorsOrNull(final String hostname, final IpmiClient bmc) {
 		try {
 			return bmc.sensors().execute();
+		} catch (IpmiAuthenticationException | IpmiConnectionException | IpmiTimeoutException e) {
+			throw e;
 		} catch (IpmiClientException e) {
 			log.warn(
 				"Hostname {} - IPMI sensors not read, the SEL entries are returned without sensor names: {}",

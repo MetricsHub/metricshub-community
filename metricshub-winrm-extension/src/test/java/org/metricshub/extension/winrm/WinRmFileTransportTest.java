@@ -40,6 +40,7 @@ import java.io.IOException;
 import java.net.ConnectException;
 import java.nio.file.NoSuchFileException;
 import java.time.Instant;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.regex.Pattern;
@@ -47,8 +48,10 @@ import org.junit.jupiter.api.Test;
 import org.metricshub.engine.common.helpers.FileHelper;
 import org.metricshub.engine.common.helpers.FileHelper.PathPattern;
 import org.metricshub.engine.connector.model.common.DeviceKind;
+import org.metricshub.engine.connector.model.monitor.task.source.ListFilesSource;
 import org.metricshub.engine.strategy.source.file.FileEntry;
 import org.metricshub.engine.strategy.source.file.FileQuery;
+import org.metricshub.engine.strategy.source.file.FileSourceRunner;
 import org.metricshub.engine.strategy.source.file.ReadResult;
 import org.metricshub.engine.telemetry.RequestOutcome;
 import org.metricshub.engine.telemetry.RequestStats;
@@ -202,6 +205,56 @@ class WinRmFileTransportTest {
 		doThrow(new WinRMClientException("unreachable", new ConnectException("refused"))).when(listing).execute();
 		assertThrows(IOException.class, () -> transport.list(query));
 		verify(directory, times(2)).info();
+	}
+
+	@Test
+	void testARefusedLoginIsSentOncePerSourcePoll() throws Exception {
+		final WinRMClient client = mock(WinRMClient.class);
+		final RemoteDirectoryListing listing = listing(client, "C:\\logs");
+		final RemoteFile directory = client.file("C:\\logs");
+		listing(client, "C:\\data");
+		listing(client, "C:\\temp");
+		final RemoteFile file = mock(RemoteFile.class, RETURNS_SELF);
+		when(client.file("C:\\logs\\app.log")).thenReturn(file);
+		// A wrong Kerberos password: no HTTP 401, the KDC refuses the pre-authentication
+		doThrow(new WinRMClientException("Kerberos login failed", WinRmRequestExecutorTest.kerberosLoginFailure(24))).when(
+			listing
+		).execute();
+		final RequestStats stats = new RequestStats();
+		final WinRmFileTransport transport = new WinRmFileTransport(client, "host", stats);
+		final ListFilesSource source = ListFilesSource.builder()
+			.key("files")
+			.path(new LinkedHashSet<>(List.of("C:\\logs\\*.log", "C:\\data\\*.log", "C:\\temp\\*.log")))
+			.build();
+
+		// Three patterns, one refused login: no question whether the directory exists, no other pattern listed
+		assertTrue(FileSourceRunner.listFiles(source, transport, DeviceKind.WINDOWS, 0, "host").isFailed());
+		verify(directory, never()).info();
+		verify(client, never()).file("C:\\data");
+		verify(client, never()).file("C:\\temp");
+
+		// A later request of the same poll fails at once, without sending the refused credentials again
+		assertThrows(IOException.class, () -> transport.read("C:\\logs\\app.log", 0, 10));
+		assertThrows(IOException.class, () -> transport.list(query("C:\\logs\\*.log", false, 1, null)));
+		verify(file, never()).readRange();
+		verify(listing, times(1)).execute();
+		assertEquals(1L, stats.snapshot().get(WinRmExtension.IDENTIFIER).get(RequestOutcome.FAILED));
+	}
+
+	@Test
+	void testAFailureThatIsNoRefusalDoesNotStopTheNextRequest() throws Exception {
+		final WinRMClient client = mock(WinRMClient.class);
+		final RemoteDirectoryListing listing = listing(client, "C:\\logs");
+		final RemoteFile file = mock(RemoteFile.class, RETURNS_SELF);
+		final RemoteFile.Range range = mock(RemoteFile.Range.class);
+		when(client.file("C:\\logs\\app.log")).thenReturn(file);
+		doReturn(range).when(file).readRange();
+		when(range.bytes()).thenReturn(new byte[0]);
+		doThrow(new WinRMTimeoutException("timed out", null)).when(listing).execute();
+		final WinRmFileTransport transport = new WinRmFileTransport(client, "host", null);
+
+		assertThrows(IOException.class, () -> transport.list(query("C:\\logs\\*.log", false, 1, null)));
+		assertTrue(transport.read("C:\\logs\\app.log", 0, 10).isPresent());
 	}
 
 	@Test
