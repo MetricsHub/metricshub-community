@@ -1105,23 +1105,43 @@ public abstract class AbstractStrategy implements IStrategy {
 		if (endpointHostMonitor == null || criteria == null || criteria.stream().noneMatch(this::verifiesCredentials)) {
 			return;
 		}
-		// Only an HTTP criterion verifies the credentials
-		final String key = ProtocolHealthCheckStrategy.CONNECTOR_UP_METRIC_FORMAT.formatted(
-			HTTP_PROTOCOL,
-			ProtocolHealthCheckStrategy.AUTHENTICATION,
-			connectorTestResult.getConnector().getCompiledFilename()
-		);
+		final String connectorId = connectorTestResult.getConnector().getCompiledFilename();
 		connectorTestResult.getAuthenticationVerdict()
 			.ifPresentOrElse(
 				accepted -> new MetricFactory(telemetryManager.getHostname(), telemetryManager.getConnectorStore())
 					.collectNumberMetric(
 						endpointHostMonitor,
-						key,
+						authenticationVerdictKey(connectorId),
 						accepted ? ProtocolHealthCheckStrategy.UP : ProtocolHealthCheckStrategy.DOWN,
 						telemetryManager.getStrategyTime()
 					),
-				() -> endpointHostMonitor.getMetrics().remove(key)
+				() -> removeAuthenticationVerdict(connectorId)
 			);
+	}
+
+	/**
+	 * Removes the authentication verdict of a connector, so that the verdict of a previous run is not read as the
+	 * current one.
+	 *
+	 * @param connectorId The compiled file name of the connector
+	 */
+	protected void removeAuthenticationVerdict(final String connectorId) {
+		final Monitor endpointHostMonitor = telemetryManager.getEndpointHostMonitor();
+		if (endpointHostMonitor != null) {
+			endpointHostMonitor.getMetrics().remove(authenticationVerdictKey(connectorId));
+		}
+	}
+
+	/**
+	 * @param connectorId The compiled file name of the connector
+	 * @return the name of its authentication verdict: only an HTTP criterion verifies the credentials
+	 */
+	private static String authenticationVerdictKey(final String connectorId) {
+		return ProtocolHealthCheckStrategy.CONNECTOR_UP_METRIC_FORMAT.formatted(
+			HTTP_PROTOCOL,
+			ProtocolHealthCheckStrategy.AUTHENTICATION,
+			connectorId
+		);
 	}
 
 	/**

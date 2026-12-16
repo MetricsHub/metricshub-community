@@ -26,6 +26,7 @@ import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.when;
@@ -357,15 +358,23 @@ class DetectionStrategyTest {
 	}
 
 	/**
-	 * Automatic detection: a verdict for each connector it keeps, none for a candidate it drops.
+	 * Automatic detection: a verdict for each connector it keeps, none for a candidate it drops, even one it kept in an
+	 * earlier detection.
 	 */
 	@Test
 	void testAutomaticDetectionCollectsTheVerdictOfKeptConnectors() {
 		final TelemetryManager telemetryManager = newAuthenticationTelemetryManager(null);
+		final IProtocolExtension extension = newAuthenticationExtension();
 
-		runDetection(telemetryManager, newAuthenticationExtension());
+		runDetection(telemetryManager, extension);
 		assertEquals(1.0, authenticationVerdict(telemetryManager, "api"));
 		assertNull(authenticationVerdict(telemetryManager, "web"));
+
+		// The credentials of "api" are now refused: automatic detection drops it, its earlier 1 is not the current verdict
+		doReturn(CriterionTestResult.builder().success(false).authentication(false).build()).when(extension)
+			.processCriterion(any(), anyString(), any(), anyBoolean());
+		runDetection(telemetryManager, extension);
+		assertNull(authenticationVerdict(telemetryManager, "api"));
 	}
 
 	/**
