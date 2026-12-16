@@ -466,6 +466,7 @@ public abstract class AbstractConnectorProcessor {
 			}
 
 			final CriterionTestResult criterionTestResult = processCriterion(criterion, connector);
+			connectorTestResult.getCriterionTestResults().add(criterionTestResult);
 			if (!criterionTestResult.isSuccess()) {
 				log.debug(
 					"Hostname {} - Detected failed criterion for connector {}. Message: {}.",
@@ -473,8 +474,10 @@ public abstract class AbstractConnectorProcessor {
 					connector.getConnectorIdentity().getCompiledFilename(),
 					criterionTestResult.getMessage()
 				);
+				if (stopsAtFirstFailure()) {
+					return connectorTestResult;
+				}
 			}
-			connectorTestResult.getCriterionTestResults().add(criterionTestResult);
 		}
 
 		// The interrupt may arrive while the last criterion is tested, which may still report a success
@@ -483,6 +486,16 @@ public abstract class AbstractConnectorProcessor {
 		}
 
 		return connectorTestResult;
+	}
+
+	/**
+	 * Whether the criteria of a connector stop at the first one that fails: the connector cannot match any more, so the
+	 * next criteria are not sent (fewer requests and credential attempts on a device the connector does not match).
+	 *
+	 * @return {@code false}: by default every criterion is tested, so that the status of the connector shows them all
+	 */
+	protected boolean stopsAtFirstFailure() {
+		return false;
 	}
 
 	/**
