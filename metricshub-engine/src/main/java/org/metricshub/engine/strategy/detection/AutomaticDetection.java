@@ -77,6 +77,16 @@ public class AutomaticDetection extends AbstractConnectorProcessor {
 		super(telemetryManager, clientsExecutor, connectorIds, extensionManager, false);
 	}
 
+	/**
+	 * Automatic detection does not send the credentials to a candidate connector that an earlier criterion rejected.
+	 *
+	 * @return {@code true}
+	 */
+	@Override
+	protected boolean skipsAuthenticationCheckAfterFailure() {
+		return true;
+	}
+
 	@Override
 	public List<ConnectorTestResult> run() {
 		final HostConfiguration hostConfiguration = telemetryManager.getHostConfiguration();

@@ -46,6 +46,7 @@ import org.metricshub.engine.connector.model.Connector;
 import org.metricshub.engine.connector.model.identity.ConnectorIdentity;
 import org.metricshub.engine.connector.model.identity.Detection;
 import org.metricshub.engine.connector.model.identity.criterion.Criterion;
+import org.metricshub.engine.connector.model.identity.criterion.HttpCriterion;
 import org.metricshub.engine.connector.model.monitor.MonitorJob;
 import org.metricshub.engine.connector.model.monitor.SimpleMonitorJob;
 import org.metricshub.engine.connector.model.monitor.StandardMonitorJob;
@@ -465,7 +466,9 @@ public abstract class AbstractConnectorProcessor {
 				return connectorTestResult;
 			}
 
-			final CriterionTestResult criterionTestResult = processCriterion(criterion, connector);
+			final CriterionTestResult criterionTestResult = skipsAuthenticationCheck(connectorTestResult, criterion)
+				? CriterionTestResult.error(criterion, "Not sent: an earlier criterion failed")
+				: processCriterion(criterion, connector);
 			if (!criterionTestResult.isSuccess()) {
 				log.debug(
 					"Hostname {} - Detected failed criterion for connector {}. Message: {}.",
@@ -483,6 +486,31 @@ public abstract class AbstractConnectorProcessor {
 		}
 
 		return connectorTestResult;
+	}
+
+	/**
+	 * Whether a criterion flagged {@code authenticationCheck} is not sent once an earlier criterion of the same connector
+	 * failed, so that the credentials are not sent to a device the connector does not match.
+	 *
+	 * @return {@code false}: by default every criterion is processed
+	 */
+	protected boolean skipsAuthenticationCheckAfterFailure() {
+		return false;
+	}
+
+	/**
+	 * Tells whether the given criterion is not sent: it is an authentication check, an earlier criterion failed and
+	 * {@link #skipsAuthenticationCheckAfterFailure()} is set.
+	 *
+	 * @param connectorTestResult The result of the criteria tested so far
+	 * @param criterion           The criterion about to be tested
+	 * @return {@code true} if the criterion must not be sent
+	 */
+	private boolean skipsAuthenticationCheck(final ConnectorTestResult connectorTestResult, final Criterion criterion) {
+		return (criterion instanceof HttpCriterion httpCriterion &&
+			httpCriterion.isAuthenticationCheck() &&
+			skipsAuthenticationCheckAfterFailure() &&
+			connectorTestResult.getCriterionTestResults().stream().anyMatch(result -> !result.isSuccess()));
 	}
 
 	/**

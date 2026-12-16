@@ -24,11 +24,14 @@ import static org.metricshub.engine.strategy.AbstractStrategy.HOST_OBSERVED_METR
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.io.IOException;
@@ -58,6 +61,7 @@ import org.metricshub.engine.connector.model.identity.ConnectionType;
 import org.metricshub.engine.connector.model.identity.ConnectorIdentity;
 import org.metricshub.engine.connector.model.identity.Detection;
 import org.metricshub.engine.connector.model.identity.criterion.CommandLineCriterion;
+import org.metricshub.engine.connector.model.identity.criterion.Criterion;
 import org.metricshub.engine.connector.model.identity.criterion.HttpCriterion;
 import org.metricshub.engine.connector.model.monitor.task.source.HttpSource;
 import org.metricshub.engine.connector.model.metric.MetricDefinition;
@@ -378,6 +382,73 @@ class DetectionStrategyTest {
 	}
 
 	/**
+	 * Automatic detection does not send a criterion that verifies the credentials once an earlier criterion of the same
+	 * connector failed, and records why; a connector whose such criterion comes first still sends it.
+	 */
+	@Test
+	void testAutomaticDetectionSkipsTheAuthenticationCheckAfterAFailure() {
+		final TelemetryManager telemetryManager = newIdentityTelemetryManager(null);
+		final IProtocolExtension extension = newAuthenticationExtension();
+
+		runDetection(telemetryManager, extension);
+		verifyRequests(extension, "/web", 2);
+		verifyRequests(extension, "/api", 1);
+
+		final ConnectorTestResult result = new AutomaticDetection(
+			telemetryManager,
+			new ClientsExecutor(telemetryManager),
+			Set.of(),
+			ExtensionManager.builder().withProtocolExtensions(List.of(extension)).build()
+		).runConnectorDetectionCriteria(telemetryManager.getConnectorStore().getStore().get("identity"), LOCALHOST);
+		final CriterionTestResult skipped = result.getCriterionTestResults().get(1);
+		assertFalse(skipped.isSuccess());
+		assertTrue(skipped.getMessage().endsWith("Not sent: an earlier criterion failed"));
+		assertNull(skipped.getAuthentication());
+	}
+
+	/**
+	 * Forced connectors (connector selection) still send a criterion that verifies the credentials after a failure.
+	 */
+	@Test
+	void testForcedConnectorsSendTheAuthenticationCheckAfterAFailure() {
+		final IProtocolExtension extension = newAuthenticationExtension();
+
+		runDetection(newIdentityTelemetryManager(Set.of("+identity", "+first")), extension);
+		verifyRequests(extension, "/web", 2);
+		verifyRequests(extension, "/api", 2);
+	}
+
+	/**
+	 * @param connectors The connector directives of the host
+	 * @return a telemetry manager with two connectors: "identity" tests the refused "/web" then the accepted "/api" that
+	 *         verifies the credentials, "first" tests them the other way round
+	 */
+	private static TelemetryManager newIdentityTelemetryManager(final Set<String> connectors) {
+		final TelemetryManager telemetryManager = newAuthenticationTelemetryManager(connectors);
+		final HttpCriterion web = HttpCriterion.builder().type("http").url("/web").build();
+		final HttpCriterion api = HttpCriterion.builder().type("http").url("/api").authenticationCheck(true).build();
+		telemetryManager.getConnectorStore()
+			.setStore(
+				Map.of(
+					"identity",
+					newAuthenticationConnector("identity", List.of(web, api)),
+					"first",
+					newAuthenticationConnector("first", List.of(api, web))
+				)
+			);
+		return telemetryManager;
+	}
+
+	private static void verifyRequests(final IProtocolExtension extension, final String url, final int count) {
+		verify(extension, times(count)).processCriterion(
+			argThat(criterion -> url.equals(((HttpCriterion) criterion).getUrl())),
+			anyString(),
+			any(),
+			anyBoolean()
+		);
+	}
+
+	/**
 	 * @param connectors The connector directives of the host
 	 * @return a telemetry manager with two connectors whose criterion verifies the credentials: "web" is refused,
 	 *         "api" accepted
@@ -403,6 +474,13 @@ class DetectionStrategyTest {
 	}
 
 	private static Connector newAuthenticationConnector(final String id, final String url) {
+		return newAuthenticationConnector(
+			id,
+			List.of(HttpCriterion.builder().type("http").url(url).authenticationCheck(true).build())
+		);
+	}
+
+	private static Connector newAuthenticationConnector(final String id, final List<Criterion> criteria) {
 		return Connector.builder()
 			.connectorIdentity(
 				ConnectorIdentity.builder()
@@ -411,7 +489,7 @@ class DetectionStrategyTest {
 						Detection.builder()
 							.appliesTo(Set.of(DeviceKind.LINUX))
 							.connectionTypes(Set.of(ConnectionType.LOCAL, ConnectionType.REMOTE))
-							.criteria(List.of(HttpCriterion.builder().type("http").url(url).authenticationCheck(true).build()))
+							.criteria(criteria)
 							.build()
 					)
 					.build()
