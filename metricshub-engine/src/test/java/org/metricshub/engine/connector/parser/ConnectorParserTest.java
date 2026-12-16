@@ -19,6 +19,7 @@ import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.metricshub.engine.common.helpers.JsonHelper;
 import org.metricshub.engine.connector.model.Connector;
+import org.metricshub.engine.connector.model.common.EmbeddedFile;
 import org.metricshub.engine.connector.model.monitor.MonitorJob;
 import org.metricshub.engine.connector.model.monitor.SimpleMonitorJob;
 import org.metricshub.engine.connector.model.monitor.StandardMonitorJob;
@@ -883,5 +884,25 @@ class ConnectorParserTest {
 		// A negative delay is rejected like an invalid duration, -1 included
 		assertThrows(Exception.class, () -> parser.parse("negativeRemovalDelay"));
 		assertThrows(Exception.class, () -> parser.parse("minusOneRemovalDelay"));
+	}
+
+	@Test
+	void testUsesDeprecatedSudo() throws IOException {
+		final ObjectMapper yaml = JsonHelper.buildYamlMapper();
+		final String connector = "monitors: { disk: { simple: { sources: { s: { type: commandLine, commandLine: '%s' } } } } }";
+		final JsonNode deprecated = yaml.readTree(String.format(connector, "%{sudo:ioscan} ioscan"));
+		final JsonNode current = yaml.readTree(
+			String.format(connector, "${sudo::ioscan} ioscan -u %{USERNAME} ${file::1}")
+		);
+
+		// The warning is for the percent form, whatever its case, in a YAML field or in an embedded file
+		assertTrue(ConnectorParser.usesDeprecatedSudo(deprecated, null));
+		assertFalse(ConnectorParser.usesDeprecatedSudo(current, null));
+		assertTrue(ConnectorParser.usesDeprecatedSudo(current, Map.of(1, script("%{SUDO:ioscan} ioscan\n"))));
+		assertFalse(ConnectorParser.usesDeprecatedSudo(current, Map.of(1, script("${sudo::ioscan} ioscan\n"))));
+	}
+
+	private static EmbeddedFile script(final String content) {
+		return EmbeddedFile.builder().content(content.getBytes()).filename("script.sh").id(1).build();
 	}
 }
