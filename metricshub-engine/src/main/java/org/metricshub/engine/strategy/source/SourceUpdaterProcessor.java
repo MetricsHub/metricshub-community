@@ -526,8 +526,9 @@ public class SourceUpdaterProcessor {
 		final BooleanSupplier cancelled = ThreadHelper.cancellation();
 		// The failure of the source, in row order: the running entries are awaited
 		SourceResult failure = null;
-		// Set by the entry that fails, at once: the queued entries send no request
-		final AtomicBoolean entryFailed = new AtomicBoolean();
+		// Set by the entry that fails, at once, and by this thread when it leaves: the queued entries send no request. They
+		// cannot rely on the interrupt of this thread alone, which awaitTermination clears while it waits for them
+		final AtomicBoolean stopEntries = new AtomicBoolean();
 
 		try {
 			for (List<String> row : table) {
@@ -565,12 +566,12 @@ public class SourceUpdaterProcessor {
 				if (pool != null) {
 					pendingRows.add(row);
 					final FutureTask<SourceResult> pendingResult = new FutureTask<>(() -> {
-						if (cancelled.getAsBoolean() || entryFailed.get()) {
+						if (cancelled.getAsBoolean() || stopEntries.get()) {
 							return SourceResult.empty();
 						}
 						final SourceResult entryResult = runEntry(source, copy, row);
 						if (entryResult.isFailed() && !source.isContinueOnFailure()) {
-							entryFailed.set(true);
+							stopEntries.set(true);
 						}
 						return entryResult;
 					}) {
@@ -641,6 +642,7 @@ public class SourceUpdaterProcessor {
 			throw (RuntimeException) e.getCause();
 		} finally {
 			if (pool != null) {
+				stopEntries.set(true);
 				pool.shutdownNow();
 				// The interrupted entries end before the source returns, so that what they store (the cursor of a log) is
 				// in the snapshot that a cancelled job rolls back
