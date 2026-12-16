@@ -46,6 +46,7 @@ import org.metricshub.engine.configuration.HostConfiguration;
 import org.metricshub.engine.configuration.IConfiguration;
 import org.metricshub.engine.connector.model.Connector;
 import org.metricshub.engine.connector.model.identity.ConnectorIdentity;
+import org.metricshub.engine.connector.model.identity.Detection;
 import org.metricshub.engine.connector.model.identity.criterion.CommandLineCriterion;
 import org.metricshub.engine.connector.model.identity.criterion.Criterion;
 import org.metricshub.engine.connector.model.monitor.task.source.CommandLineSource;
@@ -161,7 +162,9 @@ public class DetectionStrategy extends AbstractStrategy {
 
 		// Process automatic detection if connectors are staged for automatic detection.
 		// If a custom connector has been created then the automatic detection is skipped.
+		final Set<String> automaticCandidates = new HashSet<>();
 		if (stagedConnectorIdentifiers.isAutoDetectionStaged() && configuredConnectorId == null) {
+			automaticCandidates.addAll(stagedConnectorIdentifiers.getAutoDetectionConnectorIds());
 			connectorTestResults.addAll(
 				new AutomaticDetection(
 					telemetryManager,
@@ -176,6 +179,15 @@ public class DetectionStrategy extends AbstractStrategy {
 		if (Thread.currentThread().isInterrupted()) {
 			log.warn("Hostname {} - Thread interrupted: the connector monitors are left unchanged.", hostname);
 		} else {
+			connectorTestResults.forEach(result -> {
+				final Detection detection = result.getConnector().getConnectorIdentity().getDetection();
+				collectAuthenticationVerdict(result, detection == null ? null : detection.getCriteria());
+			});
+			// Automatic detection returns only the connectors it keeps: a candidate it drops (its credentials refused,
+			// for one) has no verdict, and the one of an earlier detection that kept it is removed
+			connectorTestResults.forEach(result -> automaticCandidates.remove(result.getConnector().getCompiledFilename()));
+			automaticCandidates.forEach(this::removeAuthenticationVerdict);
+
 			// Create monitors
 			createConnectorMonitors(connectorTestResults);
 

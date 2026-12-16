@@ -108,6 +108,21 @@ public class EmulationHttpRequestExecutor extends HttpRequestExecutor {
 		return text == null ? SourceResult.failed("No recorded response.") : SourceResult.ofText(text);
 	}
 
+	/**
+	 * The recorded text, as the response whose text it is: a recording keeps no status unless it was recorded with
+	 * it, so a replayed criterion that verifies the credentials gives the verdict its recording allows. A request
+	 * that was not recorded gets no response, and sends nothing.
+	 */
+	@Override
+	public HttpResult executeHttpResponse(
+		final HttpRequest httpRequest,
+		final boolean logMode,
+		final TelemetryManager telemetryManager
+	) {
+		final String text = executeHttp(httpRequest, logMode, telemetryManager);
+		return text == null ? null : HttpResult.fromText(httpRequest.getResultContent(), text);
+	}
+
 	@Override
 	public String executeHttp(
 		final HttpRequest httpRequest,

@@ -53,6 +53,12 @@ public class CriterionTestResult {
 	private Criterion criterion;
 
 	/**
+	 * The authentication verdict of a criterion that verifies the credentials: {@code true} when they are accepted,
+	 * {@code false} when they are refused, {@code null} without a verdict (no such criterion, or no answer).
+	 */
+	private Boolean authentication;
+
+	/**
 	 * Creates an empty criterion test result.
 	 *
 	 * @return A new {@link CriterionTestResult} instance.

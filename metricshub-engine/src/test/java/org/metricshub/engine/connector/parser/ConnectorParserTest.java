@@ -51,6 +51,14 @@ class ConnectorParserTest {
 		new ConnectorParserExtendsManagement("arrayObjectsMergeOneExtends").test();
 	}
 
+	/**
+	 * The flag of a criterion that verifies the credentials is kept through extends
+	 */
+	@Test
+	void testExtendsManagementAuthenticationCheck() throws IOException {
+		new ConnectorParserExtendsManagement("authenticationCheck").test();
+	}
+
 	@Test
 	void testExtendsManagementMergeObjects() throws IOException {
 		new ConnectorParserExtendsManagement("mergeObjects").test();

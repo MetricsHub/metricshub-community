@@ -89,15 +89,31 @@ public class HttpRequestExecutor {
 	 * @param telemetryManager The telemetry manager providing access to host configuration.
 	 * @return The result of the execution of the given HTTP request.
 	 */
-	@WithSpan("HTTP")
 	public String executeHttp(
-		@SpanAttribute("http.config") @NonNull HttpRequest httpRequest,
+		@NonNull final HttpRequest httpRequest,
 		final boolean logMode,
 		final TelemetryManager telemetryManager
 	) {
-		final ResultContent resultContent = httpRequest.getResultContent();
+		return toText(executeHttpResponse(httpRequest, logMode, telemetryManager), httpRequest.getResultContent());
+	}
+
+	/**
+	 * Executes the given HTTP request and gives its response, recorded with the result content of the request: the
+	 * text of {@link #executeHttp} is {@link #toText(HttpResult, ResultContent)} of it.
+	 *
+	 * @param httpRequest      The {@link HttpRequest} values.
+	 * @param logMode          Whether or not logging is enabled.
+	 * @param telemetryManager The telemetry manager providing access to host configuration.
+	 * @return The response, <code>null</code> when the request got none.
+	 */
+	@WithSpan("HTTP")
+	public HttpResult executeHttpResponse(
+		@SpanAttribute("http.config") @NonNull final HttpRequest httpRequest,
+		final boolean logMode,
+		final TelemetryManager telemetryManager
+	) {
 		try {
-			return toText(execute(httpRequest, logMode, telemetryManager, resultContent), resultContent);
+			return execute(httpRequest, logMode, telemetryManager, httpRequest.getResultContent());
 		} catch (UncheckedIOException e) {
 			return null;
 		}
