@@ -70,7 +70,8 @@ class EmulationOsCommandServiceTest {
 			null,
 			true,
 			true,
-			Map.of()
+			Map.of(),
+			null
 		);
 
 		assertEquals("ok", result.getResult());
@@ -88,7 +89,15 @@ class EmulationOsCommandServiceTest {
 
 		assertThrows(
 			ClientException.class,
-			() -> service.runOsCommand("echo test", buildTelemetryManager(tempDir.toString()), null, true, true, Map.of())
+			() -> service.runOsCommand(
+				"echo test",
+				buildTelemetryManager(tempDir.toString()),
+				null,
+				true,
+				true,
+				Map.of(),
+				null
+			)
 		);
 
 	}
@@ -107,9 +116,33 @@ class EmulationOsCommandServiceTest {
 
 		final TelemetryManager telemetryManager = buildTelemetryManager(tempDir.toString());
 
-		final OsCommandResult result1 = service.runOsCommand("echo test", telemetryManager, null, true, true, Map.of());
-		final OsCommandResult result2 = service.runOsCommand("echo test", telemetryManager, null, true, true, Map.of());
-		final OsCommandResult result3 = service.runOsCommand("echo test", telemetryManager, null, true, true, Map.of());
+		final OsCommandResult result1 = service.runOsCommand(
+			"echo test",
+			telemetryManager,
+			null,
+			true,
+			true,
+			Map.of(),
+			null
+		);
+		final OsCommandResult result2 = service.runOsCommand(
+			"echo test",
+			telemetryManager,
+			null,
+			true,
+			true,
+			Map.of(),
+			null
+		);
+		final OsCommandResult result3 = service.runOsCommand(
+			"echo test",
+			telemetryManager,
+			null,
+			true,
+			true,
+			Map.of(),
+			null
+		);
 
 		assertEquals("first", result1.getResult());
 		assertEquals("second", result2.getResult());
@@ -120,7 +153,15 @@ class EmulationOsCommandServiceTest {
 	void testRunOsCommandMissingIndex(@TempDir Path tempDir) throws Exception {
 		assertThrows(
 			ClientException.class,
-			() -> service.runOsCommand("echo test", buildTelemetryManager(tempDir.toString()), null, true, true, Map.of())
+			() -> service.runOsCommand(
+				"echo test",
+				buildTelemetryManager(tempDir.toString()),
+				null,
+				true,
+				true,
+				Map.of(),
+				null
+			)
 		);
 
 	}
@@ -131,7 +172,15 @@ class EmulationOsCommandServiceTest {
 
 		assertThrows(
 			ClientException.class,
-			() -> service.runOsCommand("echo test", buildTelemetryManager(tempDir.toString()), null, true, true, Map.of())
+			() -> service.runOsCommand(
+				"echo test",
+				buildTelemetryManager(tempDir.toString()),
+				null,
+				true,
+				true,
+				Map.of(),
+				null
+			)
 		);
 
 	}

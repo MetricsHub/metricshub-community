@@ -32,6 +32,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeoutException;
@@ -87,6 +88,13 @@ public class TelemetryManager {
 	private ConnectorStore connectorStore;
 	private Long strategyTime;
 	private String recordOutputDirectory;
+
+	/**
+	 * Whether the call of the connector tool run on this telemetry manager elevates the tool's
+	 * <code>${sudo::command}</code>, every one of them; <code>null</code> outside a tool, where <code>useSudoCommands</code>,
+	 * or by default the connector's <code>sudoCommands</code>, tell which commands are elevated.
+	 */
+	private Boolean toolSudo;
 
 	/**
 	 * Executes the given {@link IStrategy} instances.
@@ -390,5 +398,15 @@ public class TelemetryManager {
 	 */
 	public Map<Integer, EmbeddedFile> getEmbeddedFiles(final String connectorId) {
 		return connectorStore.getStore().get(connectorId).getEmbeddedFiles();
+	}
+
+	/**
+	 * Get the commands that a connector elevates through <code>${sudo::command}</code>, from its <code>sudoCommands</code>.
+	 *
+	 * @param connectorId The connector identifier
+	 * @return the commands, by path or file name
+	 */
+	public Set<String> getSudoCommands(final String connectorId) {
+		return connectorStore.getStore().get(connectorId).getSudoCommands();
 	}
 }

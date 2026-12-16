@@ -19,6 +19,7 @@ import org.metricshub.engine.client.ClientsExecutor;
 import org.metricshub.engine.common.helpers.MetricsHubConstants;
 import org.metricshub.engine.configuration.HostConfiguration;
 import org.metricshub.engine.connector.model.Connector;
+import org.metricshub.engine.connector.model.tool.ConnectorTool;
 import org.metricshub.engine.connector.model.ConnectorStore;
 import org.metricshub.engine.connector.model.common.DeviceKind;
 import org.metricshub.engine.extension.ExtensionManager;
@@ -108,6 +109,21 @@ class ToolStrategyTest {
 
 		// The filter ran on the first source, the append on the second: both read ${param::...}
 		assertEquals(List.of(List.of("beta", "2-me")), strategy.getResult().getTable());
+	}
+
+	@Test
+	void testTheCallDecidesWhetherTheToolElevates() {
+		// A tool without sudo commands, and one called without useSudo, elevate nothing: useSudoCommands is ignored
+		final ToolStrategy plain = newStrategy(TOOL, Map.of("owner", "me"));
+		plain.run();
+		assertEquals(Boolean.FALSE, plain.getTelemetryManager().getToolSudo());
+		final ToolStrategy withoutSudo = newStrategy("sudoNotes", Map.of());
+		withoutSudo.run();
+		assertEquals(Boolean.FALSE, withoutSudo.getTelemetryManager().getToolSudo());
+
+		final ToolStrategy withSudo = newStrategy("sudoNotes", Map.of(ConnectorTool.USE_SUDO, "true"));
+		withSudo.run();
+		assertEquals(Boolean.TRUE, withSudo.getTelemetryManager().getToolSudo());
 	}
 
 	@Test

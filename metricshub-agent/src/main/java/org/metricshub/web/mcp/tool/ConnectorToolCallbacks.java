@@ -113,7 +113,33 @@ public final class ConnectorToolCallbacks {
 				log.warn("Connector {}: tool {} is not exposed: {}", connectorId, toolName, e.getMessage());
 			}
 		}));
+
+		// One tool runs the others with sudo, when a host enables it
+		if (
+			callbacks.stream().anyMatch(InvokeHostToolWithSudo::runs) &&
+				agentContext.getTelemetryManagers()
+					.values()
+					.stream()
+					.flatMap(telemetryManagers -> telemetryManagers.values().stream())
+					.anyMatch(ConnectorToolCallbacks::enablesSudo)
+		) {
+			callbacks.add(InvokeHostToolWithSudo.callback(List.copyOf(callbacks), agentContext));
+		}
 		return callbacks;
+	}
+
+	/**
+	 * @param telemetryManager a host
+	 * @return whether one of its configurations sets <code>useSudo</code>: only then may a tool run with sudo there
+	 */
+	public static boolean enablesSudo(final TelemetryManager telemetryManager) {
+		return (telemetryManager.getHostConfiguration() != null &&
+			telemetryManager.getHostConfiguration().getConfigurations() != null &&
+			telemetryManager.getHostConfiguration()
+				.getConfigurations()
+				.values()
+				.stream()
+				.anyMatch(configuration -> configuration != null && "true".equals(configuration.getProperty("useSudo"))));
 	}
 
 	/**
@@ -183,6 +209,9 @@ public final class ConnectorToolCallbacks {
 			.orElse(null);
 		if (hostTelemetryManager == null) {
 			return QueryResponse.builder().error(OTHER_DECLARATION_ERROR.formatted(connectorId, toolName, hostname)).build();
+		}
+		if (Boolean.parseBoolean(arguments.get(ConnectorTool.USE_SUDO)) && !enablesSudo(hostTelemetryManager)) {
+			return QueryResponse.builder().error("Host %s does not enable sudo (useSudo).".formatted(hostname)).build();
 		}
 		final Connector connector = hostTelemetryManager.getConnectorStore().getStore().get(connectorId);
 		final ConnectorTool tool = connector.getTools().get(toolName);

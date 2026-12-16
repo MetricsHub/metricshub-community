@@ -1,6 +1,8 @@
 package org.metricshub.cli.service.protocol;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.mockito.Mockito.mockStatic;
 
@@ -47,6 +49,11 @@ class SshConfigCliTest {
 			assertEquals(username, sshConfiguration.getUsername());
 			assertEquals(String.valueOf(password), String.valueOf(sshConfiguration.getPassword()));
 			assertEquals("ssh-host", sshConfiguration.getHostname());
+			assertTrue(sshConfiguration.isUseSudo());
+
+			// Without commands, no sudo: useSudo alone would elevate the sudoCommands of the connectors
+			sshConfigCli.setUseSudoCommands(null);
+			assertFalse(((SshConfiguration) sshConfigCli.toConfiguration(username, password)).isUseSudo());
 		}
 	}
 

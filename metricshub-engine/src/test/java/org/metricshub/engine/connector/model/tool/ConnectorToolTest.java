@@ -2,6 +2,7 @@ package org.metricshub.engine.connector.model.tool;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -92,5 +93,27 @@ class ConnectorToolTest {
 		assertThrows(IllegalArgumentException.class, () -> optional.toDefinition("logs"));
 		// And one escaped with an unknown type
 		assertThrows(IllegalArgumentException.class, () -> definition("echo ${esc(power-shell)::param::service}"));
+	}
+
+	@Test
+	void testSudoCommandsAddTheUseSudoParameter() {
+		// A tool without sudo commands has none
+		assertFalse(definition("journalctl -u ${param::service}").parameters().containsKey(ConnectorTool.USE_SUDO));
+
+		// One with sudo commands, whatever the case of the macro, runs them without sudo unless the call asks for it
+		final ToolDefinition definition = definition("${SUDO::journalctl} -u ${param::service}");
+		final ToolParameter useSudo = definition.parameters().get(ConnectorTool.USE_SUDO);
+		assertEquals("boolean", useSudo.type());
+		assertEquals("false", useSudo.defaultValue());
+		assertFalse(useSudo.required());
+		final Map<String, String> arguments = Map.of("service", "sshd", "signal", "TERM", "path", "/var/log/a.log");
+		assertEquals("false", definition.resolveArguments(arguments).get(ConnectorTool.USE_SUDO));
+
+		// A connector may not declare it: MetricsHub decides what it means
+		final ConnectorTool declaring = ConnectorTool.builder()
+			.sources(Map.of("logs", CommandLineSource.builder().commandLine("${sudo::du}").build()))
+			.parameters(Map.of(ConnectorTool.USE_SUDO, new ToolParameter("boolean", "mine", false, "true")))
+			.build();
+		assertThrows(IllegalArgumentException.class, () -> declaring.toDefinition("logs"));
 	}
 }

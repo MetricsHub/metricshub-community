@@ -27,6 +27,7 @@ import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonSetter;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
@@ -55,6 +56,14 @@ import org.metricshub.engine.tool.ToolParameter;
 public class ConnectorTool extends AbstractMonitorTask {
 
 	private static final long serialVersionUID = 1L;
+
+	/**
+	 * The parameter MetricsHub adds to a tool whose commands use <code>${sudo::command}</code>: with <code>true</code>,
+	 * every one of them is elevated; otherwise none, whatever <code>useSudoCommands</code> lists.
+	 */
+	public static final String USE_SUDO = "useSudo";
+
+	private static final String SUDO_MACRO = "${sudo::";
 
 	/**
 	 * A {@code ${param::name}} reference, with its optional {@code esc(TYPE)::} prefix. {@code ${attribute::name}}
@@ -132,7 +141,8 @@ public class ConnectorTool extends AbstractMonitorTask {
 	 *                                  default, or an unknown escape type: the reference would stay in the source
 	 */
 	public ToolDefinition toDefinition(final String name) {
-		final Matcher matcher = PARAMETER_REFERENCE.matcher(serializedSources(name));
+		final String serializedSources = serializedSources(name);
+		final Matcher matcher = PARAMETER_REFERENCE.matcher(serializedSources);
 		while (matcher.find()) {
 			final String reference = matcher.group();
 			final ToolParameter parameter = parameters.get(matcher.group("name").trim());
@@ -152,8 +162,24 @@ public class ConnectorTool extends AbstractMonitorTask {
 				throw new IllegalArgumentException("Tool %s uses an unknown escape type in %s".formatted(name, reference));
 			}
 		}
+		if (parameters.containsKey(USE_SUDO)) {
+			throw new IllegalArgumentException("Tool %s declares %s, which MetricsHub reserves".formatted(name, USE_SUDO));
+		}
 		final Map<String, ToolParameter> constrained = new LinkedHashMap<>();
 		parameters.forEach((key, parameter) -> constrained.put(key, parameter.withDefaultPattern()));
+		// ponytail: inline commands only, a ${sudo::} inside an embedded file of the tool is not seen
+		if (serializedSources.toLowerCase(Locale.ROOT).contains(SUDO_MACRO)) {
+			constrained.put(
+				USE_SUDO,
+				new ToolParameter(
+					"boolean",
+					"Runs the commands of the tool that need elevated privileges with sudo, on a host that enables sudo. " +
+						"Only when the tool fails without it: the user approves each such call.",
+					false,
+					"false"
+				)
+			);
+		}
 		return new ToolDefinition(name, description, constrained, destructive);
 	}
 

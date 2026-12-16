@@ -408,6 +408,50 @@ class OsCommandHelperTest {
 	}
 
 	@Test
+	void testSudoInformation() {
+		final String commands = "${sudo::ethtool} -i eth0; ${sudo::/usr/sbin/du} -s; ${sudo::ls}";
+		final Set<String> connectorSudoCommands = Set.of("ethtool", "du");
+		final OsCommandConfiguration useSudo = OsCommandConfiguration.builder().useSudo(true).sudoCommand("sudo").build();
+
+		// Monitoring: useSudo alone elevates the commands the connector declares
+		assertEquals(
+			"sudo ethtool -i eth0; sudo /usr/sbin/du -s; ls",
+			OsCommandHelper.replaceSudo(commands, OsCommandService.sudoInformation(useSudo, null, connectorSudoCommands))
+		);
+		// useSudoCommands overrides them
+		final OsCommandConfiguration listed = OsCommandConfiguration.builder()
+			.useSudo(true)
+			.useSudoCommands(Set.of("ls"))
+			.sudoCommand("sudo")
+			.build();
+		assertEquals(
+			"ethtool -i eth0; /usr/sbin/du -s; sudo ls",
+			OsCommandHelper.replaceSudo(commands, OsCommandService.sudoInformation(listed, null, connectorSudoCommands))
+		);
+		// Nothing without useSudo
+		final OsCommandConfiguration noSudo = OsCommandConfiguration.builder().sudoCommand("sudo").build();
+		final String plain = "ethtool -i eth0; /usr/sbin/du -s; ls";
+		assertEquals(
+			plain,
+			OsCommandHelper.replaceSudo(commands, OsCommandService.sudoInformation(noSudo, null, connectorSudoCommands))
+		);
+
+		// A tool: neither list applies, the call elevates every command or none, and only on a host that enables sudo
+		assertEquals(
+			"sudo ethtool -i eth0; sudo /usr/sbin/du -s; sudo ls",
+			OsCommandHelper.replaceSudo(commands, OsCommandService.sudoInformation(listed, true, connectorSudoCommands))
+		);
+		assertEquals(
+			plain,
+			OsCommandHelper.replaceSudo(commands, OsCommandService.sudoInformation(listed, false, connectorSudoCommands))
+		);
+		assertEquals(
+			plain,
+			OsCommandHelper.replaceSudo(commands, OsCommandService.sudoInformation(noSudo, true, connectorSudoCommands))
+		);
+	}
+
+	@Test
 	void testRunLocalCommandKO() throws Exception {
 		final OsCommandService osCommandService = new OsCommandService();
 		assertThrows(IllegalArgumentException.class, () -> osCommandService.runLocalCommand(null, 1, null));
@@ -640,7 +684,15 @@ class OsCommandHelperTest {
 		final Map<Integer, EmbeddedFile> connectorEmbeddedFiles = Map.of();
 		assertThrows(
 			IllegalArgumentException.class,
-			() -> new OsCommandService().runOsCommand(null, telemetryManager, 120L, false, false, connectorEmbeddedFiles)
+			() -> new OsCommandService().runOsCommand(
+				null,
+				telemetryManager,
+				120L,
+				false,
+				false,
+				connectorEmbeddedFiles,
+				null
+			)
 		);
 	}
 
@@ -649,7 +701,7 @@ class OsCommandHelperTest {
 		final Map<Integer, EmbeddedFile> connectorEmbeddedFiles = Map.of();
 		assertThrows(
 			IllegalArgumentException.class,
-			() -> new OsCommandService().runOsCommand(CMD, null, 120L, false, false, connectorEmbeddedFiles)
+			() -> new OsCommandService().runOsCommand(CMD, null, 120L, false, false, connectorEmbeddedFiles, null)
 		);
 	}
 
@@ -671,7 +723,15 @@ class OsCommandHelperTest {
 
 		assertThrows(
 			NoCredentialProvidedException.class,
-			() -> new OsCommandService().runOsCommand(NAVISECCLI_COMMAND, telemetryManager, 120L, false, false, Map.of())
+			() -> new OsCommandService().runOsCommand(
+				NAVISECCLI_COMMAND,
+				telemetryManager,
+				120L,
+				false,
+				false,
+				Map.of(),
+				null
+			)
 		);
 	}
 
@@ -695,7 +755,7 @@ class OsCommandHelperTest {
 
 		assertThrows(
 			TimeoutException.class,
-			() -> new OsCommandService().runOsCommand(PAUSE, telemetryManager, 1L, false, true, connectorEmbeddedFiles)
+			() -> new OsCommandService().runOsCommand(PAUSE, telemetryManager, 1L, false, true, connectorEmbeddedFiles, null)
 		);
 	}
 
@@ -743,7 +803,8 @@ class OsCommandHelperTest {
 					120L,
 					false,
 					false,
-					embeddedFiles
+					embeddedFiles,
+					null
 				)
 			);
 		}
@@ -762,7 +823,7 @@ class OsCommandHelperTest {
 
 		assertThrows(
 			TimeoutException.class,
-			() -> new OsCommandService().runOsCommand(SLEEP_5, telemetryManager, 1L, false, true, Map.of())
+			() -> new OsCommandService().runOsCommand(SLEEP_5, telemetryManager, 1L, false, true, Map.of(), null)
 		);
 	}
 
@@ -781,7 +842,7 @@ class OsCommandHelperTest {
 
 		assertEquals(
 			expect,
-			new OsCommandService().runOsCommand(ECHO_TEST_UPPER_CASE, telemetryManager, 120L, false, true, Map.of())
+			new OsCommandService().runOsCommand(ECHO_TEST_UPPER_CASE, telemetryManager, 120L, false, true, Map.of(), null)
 		);
 	}
 
@@ -806,7 +867,7 @@ class OsCommandHelperTest {
 
 		assertEquals(
 			expect,
-			new OsCommandService().runOsCommand(ECHO_TEST_LOWER_CASE, telemetryManager, 120L, false, true, Map.of())
+			new OsCommandService().runOsCommand(ECHO_TEST_LOWER_CASE, telemetryManager, 120L, false, true, Map.of(), null)
 		);
 	}
 
@@ -825,7 +886,7 @@ class OsCommandHelperTest {
 
 		assertEquals(
 			expect,
-			new OsCommandService().runOsCommand(ECHO_TEST_UPPER_CASE, telemetryManager, 120L, true, false, Map.of())
+			new OsCommandService().runOsCommand(ECHO_TEST_UPPER_CASE, telemetryManager, 120L, true, false, Map.of(), null)
 		);
 	}
 
@@ -844,7 +905,7 @@ class OsCommandHelperTest {
 
 		assertEquals(
 			expect,
-			new OsCommandService().runOsCommand(ECHO_TEST_LOWER_CASE, telemetryManager, 120L, true, false, Map.of())
+			new OsCommandService().runOsCommand(ECHO_TEST_LOWER_CASE, telemetryManager, 120L, true, false, Map.of(), null)
 		);
 	}
 
@@ -894,7 +955,10 @@ class OsCommandHelperTest {
 
 			final OsCommandResult expect = new OsCommandResult(AGENT_REV_RESULT, NO_PASSWORD_COMMAND);
 
-			assertEquals(expect, spyService.runOsCommand(NAVISECCLI_COMMAND, telemetryManager, 120L, false, false, Map.of()));
+			assertEquals(
+				expect,
+				spyService.runOsCommand(NAVISECCLI_COMMAND, telemetryManager, 120L, false, false, Map.of(), null)
+			);
 		}
 	}
 
@@ -955,7 +1019,10 @@ class OsCommandHelperTest {
 
 			final OsCommandResult expect = new OsCommandResult(AGENT_REV_RESULT, NO_PASSWORD_COMMAND);
 
-			assertEquals(expect, spyService.runOsCommand(NAVISECCLI_COMMAND, telemetryManager, 120L, false, false, Map.of()));
+			assertEquals(
+				expect,
+				spyService.runOsCommand(NAVISECCLI_COMMAND, telemetryManager, 120L, false, false, Map.of(), null)
+			);
 		}
 	}
 
@@ -1017,7 +1084,10 @@ class OsCommandHelperTest {
 
 			final OsCommandResult expect = new OsCommandResult(AGENT_REV_RESULT, NO_PASSWORD_COMMAND);
 
-			assertEquals(expect, spyService.runOsCommand(NAVISECCLI_COMMAND, telemetryManager, 120L, false, false, Map.of()));
+			assertEquals(
+				expect,
+				spyService.runOsCommand(NAVISECCLI_COMMAND, telemetryManager, 120L, false, false, Map.of(), null)
+			);
 		}
 	}
 
@@ -1082,7 +1152,10 @@ class OsCommandHelperTest {
 				SUDO_KEYWORD + SINGLE_SPACE + NO_PASSWORD_COMMAND
 			);
 
-			assertEquals(expect, spyService.runOsCommand(NAVISECCLI_COMMAND, telemetryManager, 120L, false, false, Map.of()));
+			assertEquals(
+				expect,
+				spyService.runOsCommand(NAVISECCLI_COMMAND, telemetryManager, 120L, false, false, Map.of(), null)
+			);
 		}
 	}
 
@@ -1118,7 +1191,7 @@ class OsCommandHelperTest {
 
 		assertEquals(
 			new OsCommandResult(AGENT_REV_RESULT, SUDO_KEYWORD + SINGLE_SPACE + NO_PASSWORD_COMMAND),
-			spyService.runOsCommand(NAVISECCLI_COMMAND, telemetryManager, 120L, false, false, Map.of())
+			spyService.runOsCommand(NAVISECCLI_COMMAND, telemetryManager, 120L, false, false, Map.of(), null)
 		);
 	}
 
@@ -1201,7 +1274,8 @@ class OsCommandHelperTest {
 				120L,
 				false,
 				false,
-				commandLineEmbeddedFiles
+				commandLineEmbeddedFiles,
+				null
 			);
 			assertEquals(expect, actual);
 		}

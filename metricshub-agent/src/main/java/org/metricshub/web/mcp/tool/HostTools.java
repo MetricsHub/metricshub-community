@@ -35,6 +35,7 @@ import java.util.function.BiFunction;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import org.metricshub.engine.common.helpers.NumberHelper;
+import org.metricshub.engine.connector.model.tool.ConnectorTool;
 import org.metricshub.engine.tool.ToolDefinition;
 import org.metricshub.engine.tool.ToolParameter;
 import org.metricshub.web.mcp.HostToolResponse;
@@ -155,7 +156,25 @@ public final class HostTools {
 		final String description = definition.description() == null || definition.description().isBlank()
 			? definition.name()
 			: definition.description();
-		return definition.destructive() ? "DESTRUCTIVE: " + description : description;
+		if (definition.destructive()) {
+			return "DESTRUCTIVE: " + description;
+		}
+		return definition.parameters().containsKey(ConnectorTool.USE_SUDO)
+			? description +
+				" If it fails for lack of privileges, run it with sudo through " +
+				InvokeHostToolWithSudo.NAME +
+				"."
+			: description;
+	}
+
+	/**
+	 * @param definition    a tool
+	 * @param parameterName one of its parameters
+	 * @return whether the parameter is {@link ConnectorTool#USE_SUDO} of a tool that does not change the state of a host:
+	 *         such a tool runs with sudo through {@link InvokeHostToolWithSudo} only, whose every call is approved
+	 */
+	private static boolean hidesSudo(final ToolDefinition definition, final String parameterName) {
+		return !definition.destructive() && ConnectorTool.USE_SUDO.equals(parameterName);
 	}
 
 	/**
@@ -174,6 +193,9 @@ public final class HostTools {
 		required.add(HOSTNAME);
 
 		definition.parameters().forEach((parameterName, parameter) -> {
+			if (hidesSudo(definition, parameterName)) {
+				return;
+			}
 			final ObjectNode property = properties.putObject(parameterName).put("type", parameter.type());
 			final StringBuilder description = new StringBuilder();
 			if (parameter.description() != null) {
@@ -226,6 +248,18 @@ public final class HostTools {
 			resolvedArguments = definition.resolveArguments(declaredArguments(definition, arguments));
 		} catch (IllegalArgumentException e) {
 			return MultiHostToolResponse.buildError(e.getMessage());
+		}
+		if (
+			hidesSudo(definition, ConnectorTool.USE_SUDO) &&
+				Boolean.parseBoolean(resolvedArguments.get(ConnectorTool.USE_SUDO)) &&
+				!InvokeHostToolWithSudo.APPROVED.isBound()
+		) {
+			return MultiHostToolResponse.buildError(
+				"Running %s with sudo needs the user's approval: call %s.".formatted(
+					definition.name(),
+					InvokeHostToolWithSudo.NAME
+				)
+			);
 		}
 
 		final JsonNode poolSizeNode = arguments.get(POOL_SIZE);

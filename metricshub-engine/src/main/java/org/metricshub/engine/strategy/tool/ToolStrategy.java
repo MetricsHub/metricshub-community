@@ -115,6 +115,10 @@ public class ToolStrategy extends AbstractStrategy {
 		// Defaults applied, required arguments checked
 		final Map<String, String> resolvedArguments = tool.toDefinition(toolName).resolveArguments(arguments);
 
+		// The call decides whether the tool's commands are elevated, never useSudoCommands: they are the user's choice
+		// for the monitoring, and a tool's commands (du, kill...) are approved call by call
+		telemetryManager.setToolSudo(Boolean.parseBoolean(resolvedArguments.get(ConnectorTool.USE_SUDO)));
+
 		// The names only: a value may be a token or a password
 		log.debug(
 			"Hostname {} - Running tool {} of connector {} with argument(s) {}.",

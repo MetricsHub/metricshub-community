@@ -149,7 +149,7 @@ class OsCommandRequestStatsTest {
 	private static OsCommandResult runLocally(final TelemetryManager telemetryManager, final String command)
 		throws Exception {
 		// A generous timeout: starting a shell can be slow on a loaded build machine
-		return new OsCommandService().runOsCommand(command, telemetryManager, 30L, false, true, Map.of());
+		return new OsCommandService().runOsCommand(command, telemetryManager, 30L, false, true, Map.of(), null);
 	}
 
 	@Test
@@ -176,7 +176,7 @@ class OsCommandRequestStatsTest {
 
 		assertThrows(
 			TimeoutException.class,
-			() -> osCommandService.runOsCommand(LONG_COMMAND, telemetryManager, 1L, false, true, Map.of())
+			() -> osCommandService.runOsCommand(LONG_COMMAND, telemetryManager, 1L, false, true, Map.of(), null)
 		);
 
 		assertEquals(counts(OS_COMMAND_IDENTIFIER, 0, 1, 0), telemetryManager.getRequestStats().snapshot());
@@ -203,7 +203,7 @@ class OsCommandRequestStatsTest {
 		try {
 			assertThrows(
 				InterruptedException.class,
-				() -> osCommandService.runOsCommand(LONG_COMMAND, telemetryManager, 20L, false, true, Map.of())
+				() -> osCommandService.runOsCommand(LONG_COMMAND, telemetryManager, 20L, false, true, Map.of(), null)
 			);
 		} finally {
 			// Clear the interrupt flag first: join would throw on it
@@ -225,7 +225,7 @@ class OsCommandRequestStatsTest {
 		try {
 			assertThrows(
 				InterruptedException.class,
-				() -> osCommandService.runOsCommand(LONG_COMMAND, telemetryManager, 20L, false, true, Map.of())
+				() -> osCommandService.runOsCommand(LONG_COMMAND, telemetryManager, 20L, false, true, Map.of(), null)
 			);
 			assertTrue(Thread.currentThread().isInterrupted());
 		} finally {
@@ -244,7 +244,7 @@ class OsCommandRequestStatsTest {
 
 		assertThrows(
 			IOException.class,
-			() -> osCommandService.runOsCommand(COMMAND, telemetryManager, 5L, false, true, Map.of())
+			() -> osCommandService.runOsCommand(COMMAND, telemetryManager, 5L, false, true, Map.of(), null)
 		);
 
 		assertEquals(counts(OS_COMMAND_IDENTIFIER, 0, 0, 1), telemetryManager.getRequestStats().snapshot());
@@ -256,7 +256,10 @@ class OsCommandRequestStatsTest {
 		final OsCommandService osCommandService = spy(new OsCommandService());
 		doReturn(null).when(osCommandService).runLocalCommand(anyString(), anyLong(), any());
 
-		assertEquals("", osCommandService.runOsCommand(COMMAND, telemetryManager, 5L, false, true, Map.of()).getResult());
+		assertEquals(
+			"",
+			osCommandService.runOsCommand(COMMAND, telemetryManager, 5L, false, true, Map.of(), null).getResult()
+		);
 
 		assertEquals(counts(OS_COMMAND_IDENTIFIER, 0, 0, 1), telemetryManager.getRequestStats().snapshot());
 	}
@@ -269,7 +272,7 @@ class OsCommandRequestStatsTest {
 		// Rejected before the process starts
 		assertThrows(
 			IllegalArgumentException.class,
-			() -> osCommandService.runOsCommand(COMMAND, telemetryManager, 0L, false, true, Map.of())
+			() -> osCommandService.runOsCommand(COMMAND, telemetryManager, 0L, false, true, Map.of(), null)
 		);
 
 		assertTrue(telemetryManager.getRequestStats().snapshot().isEmpty());
@@ -326,7 +329,7 @@ class OsCommandRequestStatsTest {
 			MockedStatic<OsCommandRequestExecutor> executor = mockStatic(OsCommandRequestExecutor.class, CALLS_REAL_METHODS)
 		) {
 			executor.when(() -> OsCommandRequestExecutor.createSshClientInstance(anyString())).thenReturn(sshClient);
-			return onTheCallingThread().runOsCommand(COMMAND, telemetryManager, 5L, false, false, Map.of()).getResult();
+			return onTheCallingThread().runOsCommand(COMMAND, telemetryManager, 5L, false, false, Map.of(), null).getResult();
 		}
 	}
 
@@ -459,7 +462,7 @@ class OsCommandRequestStatsTest {
 		) {
 			// Only the SSH hostname gets a client
 			executor.when(() -> OsCommandRequestExecutor.createSshClientInstance(SSH_HOSTNAME)).thenReturn(sshClient);
-			onTheCallingThread().runOsCommand(COMMAND, telemetryManager, 5L, false, false, Map.of());
+			onTheCallingThread().runOsCommand(COMMAND, telemetryManager, 5L, false, false, Map.of(), null);
 		}
 
 		assertEquals(counts(SSH_IDENTIFIER, 1, 0, 0), telemetryManager.getRequestStats().snapshot());
@@ -474,7 +477,7 @@ class OsCommandRequestStatsTest {
 
 		assertThrows(
 			ControlledSshException.class,
-			() -> osCommandService.runOsCommand(COMMAND, telemetryManager, 5L, false, false, Map.of())
+			() -> osCommandService.runOsCommand(COMMAND, telemetryManager, 5L, false, false, Map.of(), null)
 		);
 		assertTrue(telemetryManager.getRequestStats().snapshot().isEmpty());
 	}
@@ -487,7 +490,7 @@ class OsCommandRequestStatsTest {
 		Thread.currentThread().interrupt();
 		assertThrows(
 			InterruptedException.class,
-			() -> new OsCommandService().runOsCommand(COMMAND, telemetryManager, 5L, false, false, Map.of())
+			() -> new OsCommandService().runOsCommand(COMMAND, telemetryManager, 5L, false, false, Map.of(), null)
 		);
 
 		assertTrue(telemetryManager.getRequestStats().snapshot().isEmpty());

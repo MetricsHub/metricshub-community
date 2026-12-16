@@ -76,7 +76,8 @@ public class CommandLineCriterionProcessor {
 				commandLineCriterion.getTimeout(),
 				commandLineCriterion.getExecuteLocally(),
 				telemetryManager.getHostProperties().isLocalhost(),
-				telemetryManager.getEmbeddedFiles(connectorId)
+				telemetryManager.getEmbeddedFiles(connectorId),
+				telemetryManager.getSudoCommands(connectorId)
 			);
 
 			final CommandLineCriterion osCommandNoPassword = CommandLineCriterion.builder()
