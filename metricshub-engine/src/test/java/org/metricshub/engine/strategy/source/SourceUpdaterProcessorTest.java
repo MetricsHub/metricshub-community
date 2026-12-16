@@ -701,10 +701,12 @@ class SourceUpdaterProcessorTest {
 							}
 						)
 					);
-				coordinator.join(5_000);
-				final boolean stuck = coordinator.isAlive();
+				// A lost wakeup parks the coordinator forever, while a run starved by the busy cores (or by other builds) may
+				// take seconds on Windows: only the former must fail
+				coordinator.join(60_000);
+				final String stuck = coordinator.isAlive() ? Arrays.toString(coordinator.getStackTrace()) : null;
 				coordinator.interrupt();
-				assertFalse(stuck, "Coordinator still waiting at run " + run);
+				assertNull(stuck, "Coordinator still waiting at run " + run);
 				assertEquals(SourceResult.ofText("a\nb\nc\nd"), result[0]);
 			}
 		} finally {
