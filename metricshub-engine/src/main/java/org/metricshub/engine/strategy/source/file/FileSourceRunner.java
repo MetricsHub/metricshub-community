@@ -38,7 +38,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.TimeUnit;
 import lombok.AccessLevel;
@@ -389,7 +388,7 @@ public class FileSourceRunner {
 		final long strategyTime
 	) {
 		if (source.isLog() && namespace.beginPollAt(source.getKey(), strategyTime).isFirst()) {
-			namespace.getFilesToStartAtEnd(source.getKey()).add(source.getPath());
+			namespace.updateLogFiles(source.getKey(), files -> files.withStartAtEnd(source.getPath(), true));
 		}
 	}
 
@@ -682,8 +681,7 @@ public class FileSourceRunner {
 		private final long now;
 		private final long clockOffset;
 		private final PollTimes polls;
-		private final Map<String, FileCursor> cursors;
-		private final Set<String> toStartAtEnd;
+		private final ConnectorNamespace namespace;
 		private final String cursorKey;
 
 		private LogPoll(
@@ -707,8 +705,7 @@ public class FileSourceRunner {
 			this.now = now;
 			this.clockOffset = clockOffset;
 			this.polls = namespace.beginPollAt(sourceKey, now);
-			this.cursors = namespace.getFileCursors(sourceKey);
-			this.toStartAtEnd = namespace.getFilesToStartAtEnd(sourceKey);
+			this.namespace = namespace;
 			this.cursorKey = DeviceKind.WINDOWS == hostType ? path.toLowerCase(Locale.ROOT) : path;
 		}
 
@@ -719,12 +716,12 @@ public class FileSourceRunner {
 		 */
 		private String read() throws IOException {
 			prune();
-			final FileCursor cursor = cursors.get(cursorKey);
+			final FileCursor cursor = namespace.getFileCursors(sourceKey).get(cursorKey);
 			if (cursor == null) {
 				return readNew();
 			}
 			// A file that has a cursor goes on from it, also when a poll failed to read it
-			toStartAtEnd.remove(path);
+			namespace.updateLogFiles(sourceKey, files -> files.withStartAtEnd(path, false));
 			return readKnown(cursor);
 		}
 
@@ -734,9 +731,10 @@ public class FileSourceRunner {
 		 * <code>modifiedSince</code> while nobody writes it): its file continues where it stopped once written again.
 		 */
 		private void prune() {
-			for (final String key : List.copyOf(cursors.keySet())) {
-				final FileCursor cursor = cursors.get(key);
-				if (cursor == null || key.equals(cursorKey) || now - cursor.lastSeen() <= CURSOR_RETENTION) {
+			for (final Map.Entry<String, FileCursor> entry : namespace.getFileCursors(sourceKey).entrySet()) {
+				final String key = entry.getKey();
+				final FileCursor cursor = entry.getValue();
+				if (key.equals(cursorKey) || now - cursor.lastSeen() <= CURSOR_RETENTION) {
 					continue;
 				}
 				boolean exists;
@@ -745,15 +743,13 @@ public class FileSourceRunner {
 				} catch (IOException e) {
 					exists = true;
 				}
-				if (exists) {
-					cursors.replace(
-						key,
-						cursor,
-						new FileCursor(cursor.offset(), cursor.tail(), cursor.charset(), now, cursor.size(), cursor.orphan())
-					);
-				} else {
-					cursors.remove(key, cursor);
-				}
+				final FileCursor kept = exists
+					? new FileCursor(cursor.offset(), cursor.tail(), cursor.charset(), now, cursor.size(), cursor.orphan())
+					: null;
+				namespace.updateLogFiles(
+					sourceKey,
+					files -> cursor.equals(files.cursors().get(key)) ? files.withCursor(key, kept) : files
+				);
 			}
 		}
 
@@ -825,14 +821,14 @@ public class FileSourceRunner {
 			final Optional<ReadResult> head = transport.read(path, 0, UTF_8_BOM.length);
 			if (head.isEmpty()) {
 				// Created later, the file is a new one
-				toStartAtEnd.remove(path);
+				namespace.updateLogFiles(sourceKey, files -> files.withStartAtEnd(path, false));
 				return "";
 			}
 			final long size = head.get().size();
 			final Charset charset = resolveCharset(requested, head.get().bytes());
-			if (polls.isFirst() || toStartAtEnd.contains(path)) {
+			if (polls.isFirst() || namespace.getFilesToStartAtEnd(sourceKey).contains(path)) {
 				startAtEnd(size, charset);
-				toStartAtEnd.remove(path);
+				namespace.updateLogFiles(sourceKey, files -> files.withStartAtEnd(path, false));
 				return "";
 			}
 			final String adopted = adopt(size, null);
@@ -875,7 +871,16 @@ public class FileSourceRunner {
 				index = start == 0 ? from : end;
 			}
 			final long offset = bytes.from() + index;
-			cursors.put(cursorKey, new FileCursor(offset, bytes.tail(offset), charset.name(), now, bytes.size(), null, true));
+			final FileCursor cursor = new FileCursor(
+				offset,
+				bytes.tail(offset),
+				charset.name(),
+				now,
+				bytes.size(),
+				null,
+				true
+			);
+			namespace.updateLogFiles(sourceKey, files -> files.withCursor(cursorKey, cursor));
 		}
 
 		/**
@@ -903,7 +908,7 @@ public class FileSourceRunner {
 			// The path of the file of each candidate, null for an orphan (its file was replaced)
 			record Candidate(String key, FileCursor cursor) {}
 			final List<Candidate> candidates = new ArrayList<>();
-			for (final Map.Entry<String, FileCursor> entry : cursors.entrySet()) {
+			for (final Map.Entry<String, FileCursor> entry : namespace.getFileCursors(sourceKey).entrySet()) {
 				final FileCursor cursor = entry.getValue();
 				if (entry.getKey().equals(cursorKey)) {
 					continue;
@@ -1032,7 +1037,8 @@ public class FileSourceRunner {
 			}
 
 			final long offset = bytes.from() + chunk.stop();
-			cursors.put(cursorKey, new FileCursor(offset, bytes.tail(offset), charset.name(), now, bytes.size(), orphan));
+			final FileCursor cursor = new FileCursor(offset, bytes.tail(offset), charset.name(), now, bytes.size(), orphan);
+			namespace.updateLogFiles(sourceKey, files -> files.withCursor(cursorKey, cursor));
 			return chunk.text();
 		}
 
