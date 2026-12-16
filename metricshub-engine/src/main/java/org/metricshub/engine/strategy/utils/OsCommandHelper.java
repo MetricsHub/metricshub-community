@@ -21,7 +21,6 @@ package org.metricshub.engine.strategy.utils;
  * ╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱
  */
 
-import static org.metricshub.engine.common.helpers.MetricsHubConstants.EMPTY;
 import static org.metricshub.engine.common.helpers.MetricsHubConstants.FILE_PATTERN;
 import static org.metricshub.engine.common.helpers.MetricsHubConstants.NEW_LINE;
 import static org.springframework.util.Assert.state;
@@ -52,11 +51,10 @@ import org.metricshub.engine.connector.model.common.EmbeddedFile;
 public class OsCommandHelper {
 
 	/**
-	 * <code>${sudo::command}</code> (group 1 is the command), or the deprecated <code>%{SUDO:command}</code> (group 2),
-	 * case-insensitive.
+	 * <code>${sudo::command}</code>, case-insensitive: group 1 is the command.
 	 */
 	private static final Pattern SUDO_COMMAND_PATTERN = Pattern.compile(
-		"\\$\\{sudo::([^}]*)\\}|%\\{sudo:([^}]*)\\}",
+		"\\$\\{sudo::([^}]*)\\}",
 		Pattern.CASE_INSENSITIVE
 	);
 	/**
@@ -205,9 +203,7 @@ public class OsCommandHelper {
 	 * Replace every <code>${sudo::command}</code> in the given text with the command, preceded by the sudo command and
 	 * a space when the configuration enables sudo for it: <code>useSudo</code> is set, and <code>useSudoCommands</code>
 	 * lists the command, or a command with the same file name (<code>ethtool</code> elevates
-	 * <code>/usr/sbin/ethtool</code>).<br>
-	 * The deprecated <code>%{SUDO:command}</code> is replaced with the sudo command alone when <code>useSudoCommands</code>
-	 * lists exactly this command, and with nothing otherwise: the command follows it in the text.
+	 * <code>/usr/sbin/ethtool</code>).
 	 *
 	 * @param text            The text containing the sudo macros to be replaced.
 	 * @param sudoInformation The Sudo Information of the Os Command configuration, <code>null</code> when the system
@@ -222,11 +218,6 @@ public class OsCommandHelper {
 		final boolean useSudo = sudoInformation != null && sudoInformation.isUseSudo();
 		return SUDO_COMMAND_PATTERN.matcher(text).replaceAll(match -> {
 			final String command = match.group(1);
-			if (command == null) {
-				return useSudo && sudoInformation.useSudoCommands().contains(match.group(2))
-					? Matcher.quoteReplacement(sudoInformation.sudoCommand())
-					: EMPTY;
-			}
 			final String fileName = FILE_NAME.apply(command);
 			return Matcher.quoteReplacement(
 				useSudo &&

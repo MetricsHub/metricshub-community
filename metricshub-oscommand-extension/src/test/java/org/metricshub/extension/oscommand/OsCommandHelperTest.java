@@ -98,9 +98,6 @@ class OsCommandHelperTest {
 	public static final String END_OF_LINE = "\n";
 	public static final String TEXT = "text";
 	public static final String KEY = "key";
-	public static final String SPACE_KEY = SINGLE_SPACE + KEY;
-	public static final String SUDO_KEY = "%{SUDO:key} key";
-	public static final String SUDO_KEY_RESULT = "sudo key\nsudo key";
 	public static final String PAUSE = "PAUSE";
 	public static final String NAVISECCLI_CAMEL_CASE = "NaviSecCli";
 	public static final String SLEEP_5 = "sleep 5";
@@ -129,7 +126,7 @@ class OsCommandHelperTest {
 		"for CTRL in $DEVICES\n" +
 		"                do\n" +
 		"                echo MSHWController $CTRL\n" +
-		"                %{SUDO:/[opt|usr]/StorMan/arcconf} $STORMAN/arcconf getconfig $CTRL PD\n" +
+		"                ${sudo::$STORMAN/arcconf} getconfig $CTRL PD\n" +
 		"                done";
 	public static final String AWK_EMBEDDED_CONTENT_SUDO = "# Awk (or nawk)\n" +
 		"if [ -f /usr/xpg4/bin/awk ]; then\n" +
@@ -378,44 +375,23 @@ class OsCommandHelperTest {
 		assertEquals(TEXT, OsCommandHelper.replaceSudo(TEXT, null));
 		assertEquals(TEXT, OsCommandHelper.replaceSudo(TEXT, defaultSudoInformation));
 
-		// Check replace sudo tag with empty string.
-		assertEquals(SPACE_KEY, OsCommandHelper.replaceSudo(SUDO_KEY, null));
-		assertEquals(SPACE_KEY, OsCommandHelper.replaceSudo(SUDO_KEY, defaultSudoInformation));
 		final SudoInformation useSudoInformation = new SudoInformation(true, Set.of(), SudoInformation.SUDO);
-		assertEquals(SPACE_KEY, OsCommandHelper.replaceSudo(SUDO_KEY, useSudoInformation));
-		assertEquals(
-			SPACE_KEY + END_OF_LINE + SPACE_KEY,
-			OsCommandHelper.replaceSudo(SUDO_KEY + END_OF_LINE + SUDO_KEY, useSudoInformation)
-		);
-
 		final SudoInformation useSudoKeyInformation = new SudoInformation(true, Set.of(KEY), SudoInformation.SUDO);
-		assertEquals(SUDO_KEYWORD + SPACE_KEY, OsCommandHelper.replaceSudo(SUDO_KEY, useSudoKeyInformation));
-
-		assertEquals(
-			SUDO_KEY_RESULT,
-			OsCommandHelper.replaceSudo(SUDO_KEY + END_OF_LINE + SUDO_KEY, useSudoKeyInformation)
-		);
-
-		// Every name is replaced, with sudo only when it is in useSudoCommands, whatever the case of the tag
-		assertEquals(
-			"sudo key;  other; sudo key",
-			OsCommandHelper.replaceSudo("%{SUDO:key} key; %{SUDO:other} other; %{sudo:key} key", useSudoKeyInformation)
-		);
 
 		// ${sudo::command} is the command, elevated when useSudoCommands lists it or a command with the same file name,
-		// mixed with the deprecated percent form and other macros, which stay
+		// whatever the case of the macro. Other macros stay, and so does the former %{SUDO:command}, no longer replaced
 		final String dollarForm = "${sudo::key} -u %{USERNAME}; ${SUDO::other} ${file::1}; ${sudo::/usr/bin/key}; ${sudo::/bin/other}; %{SUDO:key} key";
 		assertEquals(
-			"sudo key -u %{USERNAME}; other ${file::1}; sudo /usr/bin/key; /bin/other; sudo key",
+			"sudo key -u %{USERNAME}; other ${file::1}; sudo /usr/bin/key; /bin/other; %{SUDO:key} key",
 			OsCommandHelper.replaceSudo(dollarForm, useSudoKeyInformation)
 		);
 		assertEquals(
-			"pfexec key -u %{USERNAME}; other ${file::1}; pfexec /usr/bin/key; /bin/other;  key",
+			"pfexec key -u %{USERNAME}; other ${file::1}; pfexec /usr/bin/key; /bin/other; %{SUDO:key} key",
 			OsCommandHelper.replaceSudo(dollarForm, new SudoInformation(true, Set.of("/usr/sbin/key"), "pfexec"))
 		);
 
 		// Without sudo, or without sudo for it, or on Windows: the command alone
-		final String commandsAlone = "key -u %{USERNAME}; other ${file::1}; /usr/bin/key; /bin/other;  key";
+		final String commandsAlone = "key -u %{USERNAME}; other ${file::1}; /usr/bin/key; /bin/other; %{SUDO:key} key";
 		assertEquals(commandsAlone, OsCommandHelper.replaceSudo(dollarForm, useSudoInformation));
 		assertEquals(commandsAlone, OsCommandHelper.replaceSudo(dollarForm, defaultSudoInformation));
 		assertEquals(commandsAlone, OsCommandHelper.replaceSudo(dollarForm, null));
