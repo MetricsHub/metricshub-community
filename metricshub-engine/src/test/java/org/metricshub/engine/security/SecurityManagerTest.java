@@ -4,9 +4,12 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeout;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -18,6 +21,7 @@ import java.nio.file.attribute.PosixFileAttributeView;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.nio.file.attribute.UserPrincipal;
 import java.nio.file.FileSystems;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.concurrent.ExecutorService;
@@ -145,6 +149,17 @@ class SecurityManagerTest {
 			holder.close();
 		}
 		assertEquals("new", Files.readString(target));
+	}
+
+	@Test
+	void moveDurablyShouldNotWaitForADirectoryInTheWay(@TempDir final Path directory) throws Exception {
+		final Path source = Files.writeString(directory.resolve("new"), "new");
+		final Path target = Files.createDirectories(directory.resolve("old").resolve("in-the-way")).getParent();
+		// Denied on Windows like a file held open, but no retry replaces a directory
+		assertTimeout(
+			Duration.ofSeconds(1),
+			() -> assertThrows(IOException.class, () -> SecurityManager.moveDurably(source, target))
+		);
 	}
 
 	@Test
