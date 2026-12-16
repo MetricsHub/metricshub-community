@@ -547,6 +547,24 @@ class DetectionStrategyTest {
 		assertFalse(telemetryManager.getHostProperties().isHttpCredentialsRefused());
 		assertNull(telemetryManager.findMonitorsByType(KnownMonitorType.CONNECTOR.getKey()));
 
+		// "api" has two criteria that verify the credentials: the second accepts them after the first failed
+		final TelemetryManager twoCriteriaHost = newAuthenticationTelemetryManager(null);
+		final Connector api = newAuthenticationConnector("api", "/api");
+		api.getConnectorIdentity()
+			.getDetection()
+			.setCriteria(
+				List.of(
+					HttpCriterion.builder().type("http").url("/missing").authenticationCheck(true).build(),
+					HttpCriterion.builder().type("http").url("/api").authenticationCheck(true).build()
+				)
+			);
+		twoCriteriaHost.getConnectorStore().setStore(Map.of("web", newAuthenticationConnector("web", "/web"), "api", api));
+		runDetection(
+			twoCriteriaHost,
+			newVerdictExtension(Map.of("/web", refused(), "/missing", notFound(), "/api", accepted()))
+		);
+		assertFalse(twoCriteriaHost.getHostProperties().isHttpCredentialsRefused());
+
 		// "api" passes and accepts them, but "boss" supersedes it
 		final TelemetryManager supersededHost = newAuthenticationTelemetryManager(null);
 		final Connector boss = newAuthenticationConnector("boss", "/boss");

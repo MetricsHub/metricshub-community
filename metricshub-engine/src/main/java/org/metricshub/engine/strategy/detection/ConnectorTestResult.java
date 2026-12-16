@@ -81,4 +81,11 @@ public class ConnectorTestResult {
 	public boolean isCredentialsRefused() {
 		return criterionTestResults.stream().anyMatch(CriterionTestResult::isCredentialsRefused);
 	}
+
+	/**
+	 * @return whether one of the criteria accepted the credentials, even after another one gave a verdict
+	 */
+	public boolean isCredentialsAccepted() {
+		return criterionTestResults.stream().map(CriterionTestResult::getAuthentication).anyMatch(Boolean.TRUE::equals);
+	}
 }

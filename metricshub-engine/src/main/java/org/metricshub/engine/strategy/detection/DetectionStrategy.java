@@ -248,8 +248,7 @@ public class DetectionStrategy extends AbstractStrategy {
 	 */
 	private boolean isHttpCredentialsRefused(final List<ConnectorTestResult> candidateResults) {
 		final boolean refused = candidateResults.stream().anyMatch(ConnectorTestResult::isCredentialsRefused);
-		final boolean accepted = candidateResults.stream()
-			.anyMatch(result -> result.getAuthenticationVerdict().orElse(false));
+		final boolean accepted = candidateResults.stream().anyMatch(ConnectorTestResult::isCredentialsAccepted);
 		return refused && !accepted && !hasConnectorVerifyingCredentials();
 	}
 
