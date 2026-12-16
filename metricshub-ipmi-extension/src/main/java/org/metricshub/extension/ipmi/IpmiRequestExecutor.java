@@ -298,46 +298,6 @@ public class IpmiRequestExecutor {
 	}
 
 	/**
-	 * The network function of the storage commands (IPMI 2.0 Table 5-1)
-	 */
-	private static final int STORAGE_NETFN = 0x0A;
-
-	/**
-	 * Get SEL Entry (IPMI 2.0 Table 31-2)
-	 */
-	private static final int GET_SEL_ENTRY = 0x43;
-
-	/**
-	 * Get SEL Entry request for the last entry of the log: no reservation, record ID FFFFh, whole record
-	 */
-	private static final int[] LAST_SEL_ENTRY_REQUEST = { 0x00, 0x00, 0xFF, 0xFF, 0x00, 0xFF };
-
-	/**
-	 * Completion code CBh, "requested sensor, data, or record not present": the answer of an empty log
-	 */
-	private static final int RECORD_NOT_PRESENT = 0xCB;
-
-	/**
-	 * The cursor of an ipmiSel source: the last entry returned, or the record ID and the bytes of the last entry when
-	 * the first poll located the end of the log without reading it. Either way the next poll tells a log cleared and
-	 * filled again up to the same ID from a log that only grew: ipmi-java compares the entry, the extension the bytes.
-	 *
-	 * @param entry    The last entry returned, or {@code null} before the first entry is returned
-	 * @param recordId The record ID of the last entry, 0 when the log was empty
-	 * @param record   The bytes of the last entry as the first poll read them, {@code null} with an entry or an
-	 *                 empty log
-	 */
-	public record SelCursor(SelEntry entry, int recordId, byte[] record) {
-		/**
-		 * @param entry The last entry returned
-		 * @return the cursor at that entry
-		 */
-		public static SelCursor of(final SelEntry entry) {
-			return new SelCursor(entry, entry.id(), null);
-		}
-	}
-
-	/**
 	 * Reads the time of the BMC: its SEL time in UTC, as ipmi-java dates the SEL entries.
 	 *
 	 * @param hostname          The host name or IP address of the BMC
@@ -357,70 +317,25 @@ public class IpmiRequestExecutor {
 	}
 
 	/**
-	 * Locates the end of the System Event Log without reading the log: Get SEL Entry of record FFFFh, the last one.
+	 * Locates the end of the System Event Log without reading the log: one Get SEL Entry of the last record.
 	 *
 	 * @param hostname          The host name or IP address of the BMC
 	 * @param ipmiConfiguration The MetricsHub {@link IpmiConfiguration} instance with required fields for IPMI requests.
-	 * @return the cursor at the last entry: its record ID and bytes, record ID 0 when the log is empty
-	 * @throws IpmiClientException If the BMC refuses the login, does not reply in time or fails the request.
+	 * @return the last entry, empty when the log is empty
+	 * @throws IpmiClientException If the BMC refuses the login, does not reply in time or fails the request: a busy
+	 *                             BMC is not an empty log, the next poll tries again
 	 */
 	@WithSpan("IPMI SEL End")
-	public SelCursor executeIpmiSelEnd(
+	public Optional<SelEntry> executeIpmiSelEnd(
 		@SpanAttribute("host.hostname") String hostname,
 		@SpanAttribute("ipmi.config") @NonNull IpmiConfiguration ipmiConfiguration
 	) {
-		final RawResponse response;
+		final Optional<SelEntry> last;
 		try (IpmiClient bmc = newClient(hostname, ipmiConfiguration)) {
-			response = bmc.raw(STORAGE_NETFN, GET_SEL_ENTRY).data(LAST_SEL_ENTRY_REQUEST).execute();
+			last = bmc.sel().last();
 		}
-
-		// Next record ID (2 bytes), then the record, which starts with its ID
-		final byte[] data = response.data();
-		if (response.rawCompletionCode() == RECORD_NOT_PRESENT || (response.rawCompletionCode() == 0 && data.length < 4)) {
-			log.debug("Hostname {} - The IPMI SEL has no last entry: {}", hostname, response);
-			return new SelCursor(null, 0, null);
-		}
-		if (response.rawCompletionCode() != 0) {
-			// A busy BMC or a refused command is not an empty log: the next poll tries again
-			throw new IpmiClientException("Get SEL Entry of the last record failed: " + response);
-		}
-		final int lastId = (data[2] & 0xFF) | ((data[3] & 0xFF) << 8);
-		log.debug("Hostname {} - The last IPMI SEL entry is record {}", hostname, lastId);
-		return new SelCursor(null, lastId, Arrays.copyOfRange(data, 2, data.length));
-	}
-
-	/**
-	 * Whether the log still holds, byte for byte, the last entry a first poll located. ipmi-java makes the same
-	 * check for a cursor made of an entry: a log cleared and filled again up to the same ID is read from its first
-	 * entry.
-	 *
-	 * @param bmc   The client of the request
-	 * @param since The cursor of the first poll
-	 * @return whether the record of the cursor is still in the log, unchanged
-	 * @throws IpmiClientException If the BMC fails the request otherwise than with "record not present": a busy BMC
-	 *                             is not a cleared log, the next poll tries again
-	 */
-	private static boolean holds(final IpmiClient bmc, final SelCursor since) {
-		final RawResponse response = bmc.raw(STORAGE_NETFN, GET_SEL_ENTRY)
-			.data(0x00, 0x00, since.recordId() & 0xFF, since.recordId() >> 8, 0x00, 0xFF)
-			.execute();
-		if (response.rawCompletionCode() != 0 && response.rawCompletionCode() != RECORD_NOT_PRESENT) {
-			throw new IpmiClientException("Get SEL Entry of record " + since.recordId() + " failed: " + response);
-		}
-		final byte[] data = response.data();
-		final byte[] record = since.record();
-		final boolean held = response.rawCompletionCode() == 0 &&
-			record != null &&
-			data.length >= 2 + record.length &&
-			Arrays.equals(data, 2, 2 + record.length, record, 0, record.length);
-		if (!held) {
-			log.debug(
-				"The IPMI SEL no longer holds record {} as first read, the whole log is read: {}",
-				since.recordId(),
-				response
-			);
-		}
-		return held;
+		log.debug("Hostname {} - The last IPMI SEL entry is {}", hostname, last.map(SelEntry::id).orElse(null));
+		return last;
 	}
 
 	/**
@@ -433,12 +348,12 @@ public class IpmiRequestExecutor {
 	public record SelRead(List<SelEntry> entries, SensorList sensors) {}
 
 	/**
-	 * Reads the System Event Log entries added after the cursor: the whole log when the cursor is {@code null} or
-	 * at an empty log, or when the log no longer holds the cursor (it was cleared).
+	 * Reads the System Event Log entries added after the given entry: the whole log when it is {@code null}, or
+	 * when the log no longer holds it (it was cleared, ipmi-java compares the entry).
 	 *
 	 * @param hostname          The host name or IP address of the BMC
 	 * @param ipmiConfiguration The MetricsHub {@link IpmiConfiguration} instance with required fields for IPMI requests.
-	 * @param since             The cursor of the previous read, or {@code null} for the whole log
+	 * @param since             The last entry of the previous read, or {@code null} for the whole log
 	 * @param withSensors       Whether to read the sensors too, to name the sensors of the system events read
 	 * @param limit             The most entries to read, the walk stops there and the others wait for the next read;
 	 *                          0 or negative for all of them
@@ -449,7 +364,7 @@ public class IpmiRequestExecutor {
 	public SelRead executeIpmiSel(
 		@SpanAttribute("host.hostname") String hostname,
 		@SpanAttribute("ipmi.config") @NonNull IpmiConfiguration ipmiConfiguration,
-		SelCursor since,
+		SelEntry since,
 		boolean withSensors,
 		int limit
 	) {
@@ -458,10 +373,8 @@ public class IpmiRequestExecutor {
 		final SelRead result;
 		try (IpmiClient bmc = newClient(hostname, ipmiConfiguration)) {
 			final SelRequest request = bmc.sel();
-			if (since != null && since.entry() != null) {
-				request.since(since.entry());
-			} else if (since != null && since.recordId() > 0 && holds(bmc, since)) {
-				request.since(since.recordId());
+			if (since != null) {
+				request.since(since);
 			}
 			final List<SelEntry> entries;
 			if (limit > 0) {
@@ -484,7 +397,7 @@ public class IpmiRequestExecutor {
 			"Hostname {} - Read {} IPMI SEL entries{} in {} ms",
 			hostname,
 			result.entries().size(),
-			since == null ? "" : " after record " + since.recordId(),
+			since == null ? "" : " after record " + since.id(),
 			System.currentTimeMillis() - startTime
 		);
 

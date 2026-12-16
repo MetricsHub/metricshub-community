@@ -528,14 +528,24 @@ public class SourceProcessor implements AutoCloseable {
 	private SourceResult processListFiles(final ListFilesSource listFilesSource) {
 		return processSourceThroughFileTransport(
 			listFilesSource,
-			transport -> FileSourceRunner.listFiles(
-				listFilesSource,
-				transport,
-				transport.hostType(),
-				// modifiedSince is compared with the modification times of the files, on the clock of the host
-				telemetryManager.getHostProperties().toHostTime(strategyTime()),
-				telemetryManager.getHostname()
-			)
+			transport -> listFilesSource.isModifiedSinceLastPoll()
+				? FileSourceRunner.listFilesSinceLastPoll(
+					listFilesSource,
+					transport,
+					transport.hostType(),
+					telemetryManager.getHostProperties().getConnectorNamespace(connectorId),
+					strategyTime(),
+					telemetryManager.getHostProperties().toHostTime(strategyTime()),
+					telemetryManager.getHostname()
+				)
+				: FileSourceRunner.listFiles(
+					listFilesSource,
+					transport,
+					transport.hostType(),
+					// modifiedSince is compared with the modification times of the files, on the clock of the host
+					telemetryManager.getHostProperties().toHostTime(strategyTime()),
+					telemetryManager.getHostname()
+				)
 		);
 	}
 

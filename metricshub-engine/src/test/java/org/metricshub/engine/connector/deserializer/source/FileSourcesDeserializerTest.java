@@ -1,7 +1,9 @@
 package org.metricshub.engine.connector.deserializer.source;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.util.LinkedHashMap;
@@ -48,6 +50,15 @@ class FileSourcesDeserializerTest extends DeserializerTest {
 				.path(new LinkedHashSet<>(List.of("/var/log/*.log")))
 				.build()
 		);
+		expected.put(
+			"changes",
+			ListFilesSource.builder()
+				.key("${source::beforeAll.changes}")
+				.type("listFiles")
+				.path(new LinkedHashSet<>(List.of("/drop/*")))
+				.modifiedSince(ListFilesSource.LAST_POLL)
+				.build()
+		);
 		final Map<String, Source> sources = getConnector("listFiles").getBeforeAll();
 		assertEquals(expected, sources);
 
@@ -57,6 +68,13 @@ class FileSourcesDeserializerTest extends DeserializerTest {
 		assertEquals(null, defaults.getModifiedSince());
 		assertEquals(ContentType.TABLE, defaults.getOutputContentType());
 		assertEquals(defaults, defaults.copy());
+		assertFalse(defaults.isIncremental());
+
+		final ListFilesSource changes = (ListFilesSource) sources.get("changes");
+		assertTrue(changes.isModifiedSinceLastPoll());
+		assertTrue(changes.isIncremental());
+		assertEquals(changes, changes.copy());
+		assertFalse(((ListFilesSource) sources.get("list")).isIncremental());
 	}
 
 	@Test

@@ -91,6 +91,17 @@ public class AutomaticDetection extends AbstractConnectorProcessor {
 		super(telemetryManager, clientsExecutor, connectorIds, extensionManager, false);
 	}
 
+	/**
+	 * Automatic detection drops a candidate connector at its first failed criterion and keeps only the connectors that
+	 * match: the next criteria, and the credentials they may carry, are not sent.
+	 *
+	 * @return {@code true}
+	 */
+	@Override
+	protected boolean stopsAtFirstFailure() {
+		return true;
+	}
+
 	@Override
 	public List<ConnectorTestResult> run() {
 		final HostConfiguration hostConfiguration = telemetryManager.getHostConfiguration();
