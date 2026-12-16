@@ -75,8 +75,10 @@ public class Mapping implements Serializable {
 	 * @param script An AWK program, written in the mapping or in an embedded file (<code>${file::...}</code>), run on
 	 *               that input before the values of the mapping are evaluated, with the lenient numbers of an awk
 	 *               source: the values read the variables and the arrays it leaves
+	 * @param persistent Whether the global variables the script leaves are kept from one successful run to the next,
+	 *               on the same host (see {@link org.metricshub.engine.awk.AwkMemory}): what the values assign is not
 	 */
-	public record Prepare(String input, String script) implements Serializable {}
+	public record Prepare(String input, String script, boolean persistent) implements Serializable {}
 
 	/**
 	 * The type of the mapping as written, <code>null</code> when it is not. Legacy, kept for one release: it only

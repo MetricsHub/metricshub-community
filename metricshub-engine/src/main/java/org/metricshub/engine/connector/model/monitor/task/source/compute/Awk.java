@@ -103,6 +103,12 @@ public class Awk extends Compute {
 	private Map<Integer, String> exitCodes = new LinkedHashMap<>();
 
 	/**
+	 * Whether the global variables the script leaves are kept from one successful run to the next, on the same host
+	 * (see {@link org.metricshub.engine.awk.AwkMemory}). Default false: every run starts with no variable.
+	 */
+	private boolean persistent;
+
+	/**
 	 * Whether the connector writes the deprecated, ignored <code>input</code> property, which the content-type check
 	 * reports. Never serialized, not part of the equality, not copied.
 	 */
@@ -157,6 +163,7 @@ public class Awk extends Compute {
 	 * @param variables The variables to expose to the AWK script.
 	 * @param output    What the script produces, null for text.
 	 * @param exitCodes What each exit code of the script means.
+	 * @param persistent Whether the global variables are kept from one run to the next.
 	 */
 	@Builder
 	@JsonCreator
@@ -165,13 +172,15 @@ public class Awk extends Compute {
 		@JsonProperty(value = "script", required = true) @NonNull String script,
 		@JsonProperty("variables") @JsonDeserialize(using = AwkVariablesDeserializer.class) Map<String, ?> variables,
 		@JsonProperty("output") ContentType output,
-		@JsonProperty("exitCodes") Map<Integer, String> exitCodes
+		@JsonProperty("exitCodes") Map<Integer, String> exitCodes,
+		@JsonProperty("persistent") Boolean persistent
 	) {
 		super(type);
 		this.script = script;
 		this.variables = variables == null ? new LinkedHashMap<>() : AwkVariablesDeserializer.copy(variables);
 		this.output = output == null ? ContentType.TEXT : output;
 		this.exitCodes = exitCodes == null ? new LinkedHashMap<>() : new LinkedHashMap<>(exitCodes);
+		this.persistent = Boolean.TRUE.equals(persistent);
 	}
 
 	/**
@@ -201,13 +210,21 @@ public class Awk extends Compute {
 		addNonNull(stringJoiner, "- variables=", variables != null && variables.isEmpty() ? null : variables);
 		addNonNull(stringJoiner, "- output=", output == ContentType.TABLE ? output : null);
 		addNonNull(stringJoiner, "- exitCodes=", exitCodes != null && exitCodes.isEmpty() ? null : exitCodes);
+		addNonNull(stringJoiner, "- persistent=", persistent ? true : null);
 
 		return stringJoiner.toString();
 	}
 
 	@Override
 	public Awk copy() {
-		return Awk.builder().type(type).script(script).variables(variables).output(output).exitCodes(exitCodes).build();
+		return Awk.builder()
+			.type(type)
+			.script(script)
+			.variables(variables)
+			.output(output)
+			.exitCodes(exitCodes)
+			.persistent(persistent)
+			.build();
 	}
 
 	@Override

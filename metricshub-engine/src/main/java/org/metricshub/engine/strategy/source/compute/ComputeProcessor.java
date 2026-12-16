@@ -70,6 +70,7 @@ import lombok.NoArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.metricshub.engine.awk.AwkExecutor;
 import org.metricshub.engine.awk.AwkExitException;
+import org.metricshub.engine.awk.AwkMemory;
 import org.metricshub.engine.awk.AwkVariableHelper;
 import org.metricshub.engine.awk.TableInputSource;
 import org.metricshub.engine.client.ClientsExecutor;
@@ -147,6 +148,12 @@ public class ComputeProcessor implements IComputeProcessor {
 	private SourceResult sourceResult;
 	private Integer index;
 	private Map<String, String> attributes;
+
+	/**
+	 * The id of the monitor when the job runs once per monitor, <code>null</code> otherwise: each monitor has the
+	 * globals of its own persistent awk computes.
+	 */
+	private String monitorId;
 
 	/**
 	 * The sources that ran before this source in this run of the job, by name: the AWK variables of an awk compute.
@@ -434,18 +441,30 @@ public class ComputeProcessor implements IComputeProcessor {
 				namedSources
 			);
 
+			final AwkMemory memory = awk.isPersistent()
+				? telemetryManager.getHostProperties()
+					.getConnectorNamespace(connectorId)
+					.getAwkMemory(computeKey, awkScript, monitorId)
+				: null;
+
 			if (awk.getOutputContentType() == ContentType.TABLE) {
 				// Each print is a row: no re-parsing
 				final List<List<String>> rows = tableInput
-					? AwkExecutor.executeAwkToTable(awkScript, new TableInputSource(sourceResult.getTable()), engine, variables)
-					: AwkExecutor.executeAwkToTable(awkScript, input, engine, variables);
+					? AwkExecutor.executeAwkToTable(
+						awkScript,
+						new TableInputSource(sourceResult.getTable()),
+						engine,
+						variables,
+						memory
+					)
+					: AwkExecutor.executeAwkToTable(awkScript, input, engine, variables, memory);
 				sourceResult.setTable(rows);
 				return;
 			}
 
 			String awkResult = tableInput
-				? AwkExecutor.executeAwk(awkScript, new TableInputSource(sourceResult.getTable()), engine, variables)
-				: AwkExecutor.executeAwk(awkScript, input, engine, variables);
+				? AwkExecutor.executeAwk(awkScript, new TableInputSource(sourceResult.getTable()), engine, variables, memory)
+				: AwkExecutor.executeAwk(awkScript, input, engine, variables, memory);
 
 			if (awkResult == null || awkResult.isEmpty()) {
 				log.warn(
