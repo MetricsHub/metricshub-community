@@ -1337,6 +1337,33 @@ class SourceUpdaterProcessorTest {
 	}
 
 	@Test
+	void testProcessCommandLineSourceKeepsSudoMacro() {
+		final ArgumentCaptor<CommandLineSource> captor = ArgumentCaptor.forClass(CommandLineSource.class);
+		doReturn(SourceResult.empty()).when(sourceProcessor).process(captor.capture());
+		final TelemetryManager telemetryManager = TelemetryManager.builder()
+			.hostConfiguration(HostConfiguration.builder().build())
+			.build();
+
+		new SourceUpdaterProcessor(
+			sourceProcessor,
+			telemetryManager,
+			MY_CONNECTOR_1_NAME,
+			Map.of(MONITOR_ATTRIBUTE_ID, MONITOR_ID_ATTRIBUTE_VALUE),
+			extensionManager
+		).process(
+			CommandLineSource.builder()
+				.commandLine("${sudo::/usr/sbin/ioscan} /usr/sbin/ioscan ${attribute::id} | awk '{print $$1}'")
+				.build()
+		);
+
+		// The attribute and $$ are replaced, the sudo macro is left to the OS command service
+		assertEquals(
+			"${sudo::/usr/sbin/ioscan} /usr/sbin/ioscan " + MONITOR_ID_ATTRIBUTE_VALUE + " | awk '{print $1}'",
+			captor.getValue().getCommandLine()
+		);
+	}
+
+	@Test
 	void testProcessIpmiSource() {
 		doReturn(SourceResult.empty()).when(sourceProcessor).process(any(IpmiSource.class));
 		assertEquals(

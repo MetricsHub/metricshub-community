@@ -37,10 +37,12 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
+import java.util.regex.Pattern;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.Getter;
+import lombok.extern.slf4j.Slf4j;
 import org.metricshub.engine.common.helpers.FileHelper;
 import org.metricshub.engine.common.helpers.JsonHelper;
 import org.metricshub.engine.connector.deserializer.ConnectorDeserializer;
@@ -59,7 +61,13 @@ import org.metricshub.engine.connector.update.SurroundingSourceDepUpdate;
 @AllArgsConstructor
 @Builder
 @Data
+@Slf4j
 public class ConnectorParser {
+
+	/**
+	 * The deprecated <code>%{SUDO:command}</code> form of <code>${sudo::command}</code>, case-insensitive.
+	 */
+	private static final Pattern DEPRECATED_SUDO_PATTERN = Pattern.compile("%\\{sudo:", Pattern.CASE_INSENSITIVE);
 
 	private ConnectorDeserializer deserializer;
 
@@ -128,12 +136,49 @@ public class ConnectorParser {
 			embeddedFiles = embeddedFilesResolver.collectEmbeddedFiles();
 		}
 
+		if (usesDeprecatedSudo(node, embeddedFiles)) {
+			log.warn("Connector {}: %{SUDO:command} is deprecated, write ${sudo::command} instead.", file.getName());
+		}
+
 		// Flag the node before it is serialized, so the flag costs no extra YAML round trip
 		if (patched && node instanceof ObjectNode objectNode) {
 			objectNode.put("patched", true);
 		}
 
 		return new RawConnector(node, embeddedFiles);
+	}
+
+	/**
+	 * Whether the connector, or one of its embedded files, writes the deprecated <code>%{SUDO:command}</code>.
+	 *
+	 * @param node          The connector node
+	 * @param embeddedFiles The embedded files of the connector, or <code>null</code>
+	 * @return <code>true</code> if a text holds it
+	 */
+	static boolean usesDeprecatedSudo(final JsonNode node, final Map<Integer, EmbeddedFile> embeddedFiles) {
+		return (hasDeprecatedSudo(node) ||
+			(embeddedFiles != null &&
+				embeddedFiles.values()
+					.stream()
+					.anyMatch(embeddedFile -> DEPRECATED_SUDO_PATTERN.matcher(embeddedFile.getContentAsString()).find())));
+	}
+
+	/**
+	 * Whether a text of the given node, or of its descendants, holds the deprecated <code>%{SUDO:command}</code>.
+	 *
+	 * @param node The connector node
+	 * @return <code>true</code> if a text holds it
+	 */
+	private static boolean hasDeprecatedSudo(final JsonNode node) {
+		if (node.isTextual()) {
+			return DEPRECATED_SUDO_PATTERN.matcher(node.asText()).find();
+		}
+		for (final JsonNode child : node) {
+			if (hasDeprecatedSudo(child)) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/**

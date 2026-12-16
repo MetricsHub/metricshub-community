@@ -90,7 +90,7 @@ class OsCommandHelperTest {
 	public static final String ARCCONF_PATH = "/[opt|usr]/StorMan/arcconf";
 	public static final String PWD_COMMAND = "pwd";
 	public static final String AGENT_REV_RESULT = "Agent Rev:";
-	public static final String NAVISECCLI_COMMAND = "%{SUDO:naviseccli} naviseccli -User %{USERNAME} -Password %{PASSWORD} -Address %{HOSTNAME} -Scope 1 getagent";
+	public static final String NAVISECCLI_COMMAND = "${sudo::naviseccli} naviseccli -User %{USERNAME} -Password %{PASSWORD} -Address %{HOSTNAME} -Scope 1 getagent";
 	public static final String ECHO_HELLO_WORLD = "echo Hello World";
 	public static final String WINDOWS_NT_HELLO_WORLD = "Windows_NT\nHello World";
 	public static final String END_OF_LINE = "\n";
@@ -108,7 +108,7 @@ class OsCommandHelperTest {
 	public static final String HARD_DRIVE = "Hard drive";
 
 	// Embedded files
-	public static final String AWK_EMBEDDED_CONTENT_PERCENT_SUDO = "# Awk (or nawk)\n" +
+	public static final String AWK_EMBEDDED_CONTENT_SUDO_MACROS = "# Awk (or nawk)\n" +
 		"if [ -f /usr/xpg4/bin/awk ]; then\n" +
 		"	AWK=\"/usr/xpg4/bin/awk\";\n" +
 		"elif [ -f /usr/bin/nawk ]; then\n" +
@@ -123,7 +123,7 @@ class OsCommandHelperTest {
 		"else\n" +
 		"	echo No Storman Installed; exit;\n" +
 		"fi\n" +
-		"DEVICES=`%{SUDO:/[opt|usr]/StorMan/arcconf} $STORMAN/arcconf getversion | $AWK '($1 ~ /Controller/ && $2 ~ /#[0-9]/) {controller=$2;gsub(/#/,\"\",controller);print(controller)}'`\n" +
+		"DEVICES=`${sudo::/[opt|usr]/StorMan/arcconf} $STORMAN/arcconf getversion | $AWK '($1 ~ /Controller/ && $2 ~ /#[0-9]/) {controller=$2;gsub(/#/,\"\",controller);print(controller)}'`\n" +
 		"for CTRL in $DEVICES\n" +
 		"                do\n" +
 		"                echo MSHWController $CTRL\n" +
@@ -324,7 +324,7 @@ class OsCommandHelperTest {
 
 			commandLineEmbeddedFiles.put(
 				EMBEDDED_FILE_2_REF,
-				new EmbeddedFile(AWK_EMBEDDED_CONTENT_PERCENT_SUDO.getBytes(), AWK_FILE_NAME, EMBEDDED_FILE_2_REF)
+				new EmbeddedFile(AWK_EMBEDDED_CONTENT_SUDO_MACROS.getBytes(), AWK_FILE_NAME, EMBEDDED_FILE_2_REF)
 			);
 
 			final Map<String, File> embeddedTempFiles = OsCommandHelper.createOsCommandEmbeddedFiles(
@@ -398,6 +398,15 @@ class OsCommandHelperTest {
 		assertEquals(
 			"sudo key;  other; sudo key",
 			OsCommandHelper.replaceSudo("%{SUDO:key} key; %{SUDO:other} other; %{sudo:key} key", useSudoKeyInformation)
+		);
+
+		// The dollar form, mixed with the deprecated percent form and other macros, which stay
+		assertEquals(
+			"sudo key -u %{USERNAME};  other ${file::1}; sudo key",
+			OsCommandHelper.replaceSudo(
+				"${sudo::key} key -u %{USERNAME}; ${SUDO::other} other ${file::1}; %{SUDO:key} key",
+				useSudoKeyInformation
+			)
 		);
 	}
 
@@ -1117,7 +1126,7 @@ class OsCommandHelperTest {
 	void testRunOsCommandRemoteLinuxWithEmbeddedFilesReplaced() throws Exception {
 		commandLineEmbeddedFiles.put(
 			EMBEDDED_FILE_1_REF,
-			new EmbeddedFile(AWK_EMBEDDED_CONTENT_PERCENT_SUDO.getBytes(), null, EMBEDDED_FILE_1_REF)
+			new EmbeddedFile(AWK_EMBEDDED_CONTENT_SUDO_MACROS.getBytes(), null, EMBEDDED_FILE_1_REF)
 		);
 
 		final File localFile = mock(File.class);

@@ -50,8 +50,12 @@ import org.metricshub.engine.connector.model.common.EmbeddedFile;
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public class OsCommandHelper {
 
+	/**
+	 * <code>${sudo::command}</code>, or the deprecated <code>%{SUDO:command}</code>, case-insensitive: group 1 is the
+	 * command.
+	 */
 	private static final Pattern SUDO_COMMAND_PATTERN = Pattern.compile(
-		"%\\{SUDO:([^\\}]*)\\}",
+		"(?:\\$\\{sudo::|%\\{sudo:)([^}]*)\\}",
 		Pattern.CASE_INSENSITIVE
 	);
 	public static final BiFunction<String, String, File> TEMP_FILE_CREATOR = OsCommandHelper::createEmbeddedTempFile;
@@ -137,7 +141,7 @@ public class OsCommandHelper {
 		final String contentAsString = embeddedFile.getContentAsString();
 
 		// Should we replace SUDO commands?
-		final byte[] content = contentAsString.contains("%{SUDO:")
+		final byte[] content = SUDO_COMMAND_PATTERN.matcher(contentAsString).find()
 			? replaceSudo(contentAsString, sudoInformation).getBytes(StandardCharsets.UTF_8)
 			: embeddedFile.getContent();
 
@@ -190,14 +194,14 @@ public class OsCommandHelper {
 	}
 
 	/**
-	 * Replace every %{SUDO:xxx} tag in the given text with the sudo command.
+	 * Replace every ${sudo::xxx} tag (or the deprecated %{SUDO:xxx}) in the given text with the sudo command.
 	 * The replacement is based on the configuration in the provided OsCommandConfiguration.
 	 * If the useSudo configuration is enabled and the sudo command is associated with the tag's name,
 	 * it replaces the tag with the sudo command; otherwise, it replaces it with an empty string.
 	 *
-	 * @param text            The text containing %{SUDO:xxx} tags to be replaced.
+	 * @param text            The text containing ${sudo::xxx} tags to be replaced.
 	 * @param sudoInformation The Sudo Information of the Os Command configuration.
-	 * @return The text with %{SUDO:xxx} tags replaced with the sudo command or empty string.
+	 * @return The text with ${sudo::xxx} tags replaced with the sudo command or empty string.
 	 */
 	public static String replaceSudo(final String text, final SudoInformation sudoInformation) {
 		if (text == null || text.isBlank()) {

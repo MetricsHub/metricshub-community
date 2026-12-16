@@ -36,7 +36,7 @@ class OsCommandHelperTest {
 	@Test
 	void testCreateTempFileWithEmbeddedFileContentWindows() throws IOException {
 		final EmbeddedFile embeddedFile = EmbeddedFile.builder()
-			.content("%{SUDO:cmd} cmd\nexit\n".getBytes())
+			.content("${sudo::cmd} cmd\nexit\n".getBytes())
 			.filename("script.bat")
 			.id(1)
 			.build();
@@ -54,7 +54,7 @@ class OsCommandHelperTest {
 	@Test
 	void testCreateTempFileWithEmbeddedFileContentSudo() throws IOException {
 		final EmbeddedFile embeddedFile = EmbeddedFile.builder()
-			.content("%{SUDO:ioscan} ioscan\n%{SUDO:fcmsutil} fcmsutil\n".getBytes())
+			.content("${sudo::ioscan} ioscan\n${SUDO::fcmsutil} fcmsutil\n%{SUDO:ioscan} ioscan -m\n%{sudo:x} x\n".getBytes())
 			.filename("script.sh")
 			.id(1)
 			.build();
@@ -66,6 +66,7 @@ class OsCommandHelperTest {
 			NEW_LINE
 		);
 
-		assertArrayEquals("sudo ioscan\n fcmsutil\n".getBytes(), Files.readAllBytes(file.toPath()));
+		// Both forms, whatever their case: sudo for a listed command, nothing for another
+		assertArrayEquals("sudo ioscan\n fcmsutil\nsudo ioscan -m\n x\n".getBytes(), Files.readAllBytes(file.toPath()));
 	}
 }
