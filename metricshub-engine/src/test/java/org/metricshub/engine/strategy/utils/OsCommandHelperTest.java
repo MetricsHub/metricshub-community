@@ -54,7 +54,7 @@ class OsCommandHelperTest {
 	@Test
 	void testCreateTempFileWithEmbeddedFileContentSudo() throws IOException {
 		final EmbeddedFile embeddedFile = EmbeddedFile.builder()
-			.content("${sudo::/usr/sbin/ioscan} -m\n${SUDO::fcmsutil} -l\n%{SUDO:ioscan} ioscan\n%{sudo:x} x\n".getBytes())
+			.content("${sudo::/usr/sbin/ioscan} -m\n${SUDO::fcmsutil} -l\n%{SUDO:ioscan} ioscan\n".getBytes())
 			.filename("script.sh")
 			.id(1)
 			.build();
@@ -66,9 +66,9 @@ class OsCommandHelperTest {
 			NEW_LINE
 		);
 
-		// Both forms, whatever their case: sudo for a listed command, nothing for another
+		// Whatever its case: sudo for a listed command, the command alone for another; the former %{SUDO:} stays
 		assertArrayEquals(
-			"sudo /usr/sbin/ioscan -m\nfcmsutil -l\nsudo ioscan\n x\n".getBytes(),
+			"sudo /usr/sbin/ioscan -m\nfcmsutil -l\n%{SUDO:ioscan} ioscan\n".getBytes(),
 			Files.readAllBytes(file.toPath())
 		);
 	}
