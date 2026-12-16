@@ -20,6 +20,7 @@ import java.io.IOException;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -33,7 +34,6 @@ import org.metricshub.engine.strategy.detection.CriterionTestResult;
 import org.metricshub.engine.strategy.source.SourceResult;
 import org.metricshub.engine.telemetry.ConnectorNamespace;
 import org.metricshub.engine.telemetry.TelemetryManager;
-import org.metricshub.extension.ipmi.IpmiRequestExecutor.SelCursor;
 import org.metricshub.extension.ipmi.IpmiRequestExecutor.SelRead;
 import org.metricshub.ipmi.client.FrusRequest;
 import org.metricshub.ipmi.client.IpmiAuthenticationException;
@@ -272,21 +272,22 @@ class IpmiExtensionRequestStatsTest {
 		final SelEntry entry6 = IpmiResultConverterTest.psuFailure(6);
 
 		// First poll: the end of the log
-		final SelCursor end = new SelCursor(null, 5, new byte[] { 0x05, 0x00, 0x02 });
+		final SelEntry entry5 = IpmiResultConverterTest.psuFailure(5);
+		final Optional<SelEntry> end = Optional.of(entry5);
 		doReturn(end).when(ipmiRequestExecutor).executeIpmiSelEnd(HOST_NAME, configuration);
 		assertEquals(SourceResult.empty(), ipmiExtension.processSource(source, CONNECTOR_ID, telemetryManager));
 		assertCounts(1, 0, 0);
 
 		// Next poll fails: the cursor stays
 		doThrow(new IpmiTimeoutException("No reply")).when(ipmiRequestExecutor)
-			.executeIpmiSel(HOST_NAME, configuration, end, true, 1);
+			.executeIpmiSel(HOST_NAME, configuration, entry5, true, 1);
 		assertTrue((ipmiExtension.processSource(source, CONNECTOR_ID, telemetryManager)).isFailed());
 		assertSame(end, namespace.getSourceCursor("sel"));
 		assertCounts(1, 1, 0);
 
 		// Next poll reads one entry
 		doReturn(new SelRead(IpmiClientResults.selEntryList(List.of(entry6), null), null)).when(ipmiRequestExecutor)
-			.executeIpmiSel(HOST_NAME, configuration, end, true, 1);
+			.executeIpmiSel(HOST_NAME, configuration, entry5, true, 1);
 		assertEquals(1, ipmiExtension.processSource(source, CONNECTOR_ID, telemetryManager).getTable().size());
 		assertCounts(2, 1, 0);
 	}

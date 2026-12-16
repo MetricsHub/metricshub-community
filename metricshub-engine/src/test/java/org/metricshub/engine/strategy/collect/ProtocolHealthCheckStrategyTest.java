@@ -3,6 +3,7 @@ package org.metricshub.engine.strategy.collect;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.metricshub.engine.common.helpers.KnownMonitorType.HOST;
 import static org.metricshub.engine.constants.Constants.HOSTNAME;
@@ -11,6 +12,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
 import java.util.HashMap;
@@ -120,6 +122,67 @@ class ProtocolHealthCheckStrategyTest {
 			ProtocolHealthCheckStrategy.UP,
 			telemetryManager.getEndpointHostMonitor().getMetric(HOST_OBSERVED_METRIC_NAME, NumberMetric.class).getValue()
 		);
+	}
+
+	@Test
+	void testClockOffsetIsMeasuredWithThePreferredProtocolOncePerPeriod() {
+		final TelemetryManager telemetryManager = createTelemetryManagerWithTestConfig();
+		final ProtocolHealthCheckStrategy strategy = new ProtocolHealthCheckStrategy(
+			telemetryManager,
+			CURRENT_TIME_MILLIS,
+			clientsExecutorMock,
+			ExtensionManager.empty()
+		);
+		doReturn("ipmi").when(protocolExtensionMock).getIdentifier(any(TelemetryManager.class));
+		doReturn("ssh").when(additionalProtocolExtensionMock).getIdentifier(any(TelemetryManager.class));
+		// The host is an hour ahead
+		doReturn(Optional.of(System.currentTimeMillis() / 1000 + 3600)).when(additionalProtocolExtensionMock)
+			.getHostTime(any(TelemetryManager.class));
+
+		strategy.measureClockOffset(List.of(protocolExtensionMock, additionalProtocolExtensionMock));
+
+		// SSH reads the clock of the operating system: the BMC is not asked
+		verify(protocolExtensionMock, never()).getHostTime(any(TelemetryManager.class));
+		final long offset = telemetryManager.getHostProperties().getClockOffset();
+		assertTrue(offset == 3600 || offset == 3599, () -> "offset " + offset);
+		assertEquals(
+			(double) offset,
+			telemetryManager.getEndpointHostMonitor()
+				.getMetric(ProtocolHealthCheckStrategy.CLOCK_OFFSET_METRIC, NumberMetric.class)
+				.getValue()
+		);
+
+		// Not measured again within the period
+		strategy.measureClockOffset(List.of(protocolExtensionMock, additionalProtocolExtensionMock));
+		verify(additionalProtocolExtensionMock, times(1)).getHostTime(any(TelemetryManager.class));
+	}
+
+	@Test
+	void testClockOffsetUnreadableOrDisabled() {
+		final TelemetryManager telemetryManager = createTelemetryManagerWithTestConfig();
+		final ProtocolHealthCheckStrategy strategy = new ProtocolHealthCheckStrategy(
+			telemetryManager,
+			CURRENT_TIME_MILLIS,
+			clientsExecutorMock,
+			ExtensionManager.empty()
+		);
+
+		// No protocol reads the time: no offset, no metric, not asked again before the next period
+		strategy.measureClockOffset(List.of(protocolExtensionMock));
+		assertNull(telemetryManager.getHostProperties().getClockOffset());
+		assertNotNull(telemetryManager.getHostProperties().getClockOffsetMeasuredAt());
+		assertNull(
+			telemetryManager.getEndpointHostMonitor()
+				.getMetric(ProtocolHealthCheckStrategy.CLOCK_OFFSET_METRIC, NumberMetric.class)
+		);
+		strategy.measureClockOffset(List.of(protocolExtensionMock));
+		verify(protocolExtensionMock, times(1)).getHostTime(any(TelemetryManager.class));
+
+		// Disabled: never asked
+		telemetryManager.getHostConfiguration().setClockOffsetPeriod(0);
+		telemetryManager.getHostProperties().setClockOffsetMeasuredAt(null);
+		strategy.measureClockOffset(List.of(additionalProtocolExtensionMock));
+		verify(additionalProtocolExtensionMock, never()).getHostTime(any(TelemetryManager.class));
 	}
 
 	@Test

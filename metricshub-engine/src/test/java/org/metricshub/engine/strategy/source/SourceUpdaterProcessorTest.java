@@ -701,10 +701,12 @@ class SourceUpdaterProcessorTest {
 							}
 						)
 					);
-				coordinator.join(5_000);
-				final boolean stuck = coordinator.isAlive();
+				// A lost wakeup parks the coordinator forever, while a run starved by the busy cores (or by other builds) may
+				// take seconds on Windows: only the former must fail
+				coordinator.join(60_000);
+				final String stuck = coordinator.isAlive() ? Arrays.toString(coordinator.getStackTrace()) : null;
 				coordinator.interrupt();
-				assertFalse(stuck, "Coordinator still waiting at run " + run);
+				assertNull(stuck, "Coordinator still waiting at run " + run);
 				assertEquals(SourceResult.ofText("a\nb\nc\nd"), result[0]);
 			}
 		} finally {
@@ -1220,6 +1222,42 @@ class SourceUpdaterProcessorTest {
 		// An unknown escape type leaves the reference rather than inserting the value unescaped
 		final String unknown = "ping '${esc(bsh)::param::target}'";
 		assertEquals(unknown, SourceUpdaterProcessor.replaceAttributeReferences(unknown, Map.of("target", "$(id)")));
+	}
+
+	@Test
+	void testReplaceProtocolPropertyReferencesLeavesUnresolvedAsIs() {
+		final TelemetryManager telemetryManager = TelemetryManager.builder()
+			.hostConfiguration(
+				HostConfiguration.builder()
+					.hostname(LOCALHOST)
+					.hostId(LOCALHOST)
+					.configurations(Map.of(TestConfiguration.class, TestConfiguration.builder().build()))
+					.build()
+			)
+			.build();
+
+		assertEquals(
+			"u=myPropertyValue",
+			SourceUpdaterProcessor.replaceProtocolPropertyReferences("u=${protocol::test.myProperty}", telemetryManager)
+		);
+		// Unknown property, or value not set: the configuration gives null
+		assertEquals(
+			"x=${protocol::test.unknown}",
+			SourceUpdaterProcessor.replaceProtocolPropertyReferences("x=${protocol::test.unknown}", telemetryManager)
+		);
+		// Protocol not configured for the host
+		assertEquals(
+			"x=${protocol::wmi.username}",
+			SourceUpdaterProcessor.replaceProtocolPropertyReferences("x=${protocol::wmi.username}", telemetryManager)
+		);
+		// An unresolved reference does not stop the next ones
+		assertEquals(
+			"${protocol::test.unknown} myPropertyValue",
+			SourceUpdaterProcessor.replaceProtocolPropertyReferences(
+				"${protocol::test.unknown} ${protocol::test.myProperty}",
+				telemetryManager
+			)
+		);
 	}
 
 	@Test

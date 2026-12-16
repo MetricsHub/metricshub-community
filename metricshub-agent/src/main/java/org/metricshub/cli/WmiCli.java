@@ -47,7 +47,7 @@ import picocli.CommandLine.Parameters;
 import picocli.CommandLine.Spec;
 
 /**
- * CLI for executing WMI queries with validation and support for various operations.
+ * CLI for executing WMI queries, or a remote command, on a Windows host.
  */
 @Data
 @Command(name = "wmicli", description = "\nList of valid options: \n", footer = WmiCli.FOOTER, usageHelpWidth = 180)
@@ -74,7 +74,10 @@ public class WmiCli implements IQuery, Callable<Integer> {
 
 		wmicli dev-01 --username username --password password --namespace="root/cimv2 --query ="SELECT * FROM Win32_OperatingSystem" --timeout 30s
 
+		wmicli dev-01 --username username --password password --command "ipconfig /all"
+
 		Note: If --password is not provided, you will be prompted interactively.
+		Exactly one of --query or --command must be specified; --namespace applies to --query only.
 		""";
 
 	@Parameters(index = "0", paramLabel = "HOSTNAME", description = "Hostname or IP address of the host to monitor")
@@ -114,18 +117,25 @@ public class WmiCli implements IQuery, Callable<Integer> {
 	)
 	private String timeout;
 
-	@Option(names = "--query", required = true, order = 4, paramLabel = "QUERY", description = "WMI query to execute")
+	@Option(names = "--query", order = 4, paramLabel = "QUERY", description = "WMI query to execute")
 	private String query;
+
+	@Option(
+		names = "--command",
+		order = 4,
+		paramLabel = "COMMAND",
+		description = "Command to execute on the remote host, through WMI"
+	)
+	private String command;
 
 	/**
 	 * Forces a specific namespace for connectors that perform namespace auto-detection
 	 */
 	@Option(
 		names = "--namespace",
-		required = true,
 		order = 5,
 		paramLabel = "NAMESPACE",
-		description = "Force a specific namespace for connectors that perform namespace auto-detection (advanced)"
+		description = "Namespace of the WMI query (required with --query)"
 	)
 	private String namespace;
 
@@ -145,8 +155,8 @@ public class WmiCli implements IQuery, Callable<Integer> {
 	@Override
 	public JsonNode getQuery() {
 		final ObjectNode queryNode = JsonNodeFactory.instance.objectNode();
-		queryNode.set("query", new TextNode(query));
-		queryNode.set("queryType", new TextNode("wql"));
+		queryNode.set("query", new TextNode(command != null ? command : query));
+		queryNode.set("queryType", new TextNode(command != null ? "command" : "wql"));
 		return queryNode;
 	}
 
@@ -166,11 +176,22 @@ public class WmiCli implements IQuery, Callable<Integer> {
 			tryInteractivePassword(System.console()::readPassword);
 		}
 
+		if ((query == null) == (command == null)) {
+			throw new ParameterException(spec.commandLine(), "Exactly one of --query or --command must be specified.");
+		}
+
+		if (command != null) {
+			if (command.isBlank()) {
+				throw new ParameterException(spec.commandLine(), "WMI command must not be empty nor blank.");
+			}
+			return;
+		}
+
 		if (query.isBlank()) {
 			throw new ParameterException(spec.commandLine(), "WMI query must not be empty nor blank.");
 		}
 
-		if (namespace.isBlank()) {
+		if (namespace == null || namespace.isBlank()) {
 			throw new ParameterException(spec.commandLine(), "WMI namespace must not be empty nor blank.");
 		}
 	}
@@ -244,7 +265,9 @@ public class WmiCli implements IQuery, Callable<Integer> {
 					configurationNode.set("password", new TextNode(String.valueOf(password)));
 				}
 				configurationNode.set("timeout", new TextNode(timeout));
-				configurationNode.set("namespace", new TextNode(namespace));
+				if (namespace != null) {
+					configurationNode.set("namespace", new TextNode(namespace));
+				}
 
 				// Build an IConfiguration from the configuration ObjectNode
 				final IConfiguration configuration = extension.buildConfiguration(hostname, configurationNode, null);
@@ -259,7 +282,7 @@ public class WmiCli implements IQuery, Callable<Integer> {
 				// display the returned result
 				displayResult(result);
 			} catch (Exception e) {
-				throw new IllegalStateException("Failed to execute WMI query.\n", e);
+				throw new IllegalStateException("Failed to execute WMI request.\n", e);
 			}
 		});
 		return CommandLine.ExitCode.OK;
@@ -270,8 +293,12 @@ public class WmiCli implements IQuery, Callable<Integer> {
 	 */
 	void displayQuery() {
 		printWriter.println(Ansi.ansi().a("Hostname ").bold().a(hostname).a(" - Executing WMI request."));
-		printWriter.println(Ansi.ansi().a("Query: ").fgBrightBlack().a(query).reset().toString());
-		printWriter.println(Ansi.ansi().a("Namespace: ").fgBrightBlack().a(namespace).reset().toString());
+		if (command != null) {
+			printWriter.println(Ansi.ansi().a("Command: ").fgBrightBlack().a(command).reset().toString());
+		} else {
+			printWriter.println(Ansi.ansi().a("Query: ").fgBrightBlack().a(query).reset().toString());
+			printWriter.println(Ansi.ansi().a("Namespace: ").fgBrightBlack().a(namespace).reset().toString());
+		}
 		printWriter.flush();
 	}
 

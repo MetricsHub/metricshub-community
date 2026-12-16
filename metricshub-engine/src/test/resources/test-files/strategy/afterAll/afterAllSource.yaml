@@ -21,7 +21,7 @@ monitors:
         source(1):
           type: snmpTable
           oid: 1.3.6.1.4.1.795.10.1.1.3.1
-          selectColumns: "ID,1,3,7,8"
+          selectColumns: [ ID, 1, 3, 7, 8 ]
       mapping:
         source: "${source::monitors.enclosure.discovery.sources.source(1)}"
         attributes:
@@ -36,7 +36,7 @@ monitors:
         source(1):
           type: snmpTable
           oid: 1.3.6.1.4.1.795.10.1.1.30.1
-          selectColumns: "ID,1,2"
+          selectColumns: [ ID, 1, 2 ]
       mapping:
         source: "${source::monitors.enclosure.collect.sources.source(1)}"
         attributes:
@@ -51,7 +51,7 @@ monitors:
         source(1):
           type: snmpTable
           oid: 1.3.6.1.4.1.795.10.1.1.4.1
-          selectColumns: "ID,1,3,7,8"
+          selectColumns: [ ID, 1, 3, 7, 8 ]
       mapping:
         source: "${source::monitors.disk_controller.discovery.sources.source(1)}"
         attributes:
@@ -68,7 +68,7 @@ monitors:
         source(1):
           type: snmpTable
           oid: 1.3.6.1.4.1.795.10.1.1.31.${attribute::id}
-          selectColumns: "ID,1,2"
+          selectColumns: [ ID, 1, 2 ]
       mapping:
         source: "${source::monitors.disk_controller.collect.sources.source(1)}"
         metrics:
@@ -79,4 +79,4 @@ afterAll:
   snmpSource:
     type: snmpTable
     oid: 1.3.6.1.4.1.795.10.1.1.4.5
-    selectColumns: "ID,1,3,7,8"
+    selectColumns: [ ID, 1, 3, 7, 8 ]

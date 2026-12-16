@@ -28,11 +28,11 @@ import io.opentelemetry.instrumentation.annotations.WithSpan;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeoutException;
 import java.util.function.Predicate;
@@ -65,8 +65,12 @@ import org.metricshub.engine.strategy.IStrategy;
 @EqualsAndHashCode
 public class TelemetryManager {
 
+	/**
+	 * The monitors by type and id. Both levels are concurrent maps: the monitor jobs of a host run in parallel and
+	 * add monitors while other jobs (lookup()) and the services read them without a lock.
+	 */
 	@Default
-	private Map<String, Map<String, Monitor>> monitors = new HashMap<>();
+	private Map<String, Map<String, Monitor>> monitors = new ConcurrentHashMap<>();
 
 	@Default
 	private HostProperties hostProperties = new HostProperties();
@@ -238,7 +242,7 @@ public class TelemetryManager {
 		@NonNull final String id
 	) {
 		synchronized (monitors) {
-			monitors.computeIfAbsent(monitorType, _ -> new HashMap<>()).put(id, monitor);
+			monitors.computeIfAbsent(monitorType, _ -> new ConcurrentHashMap<>()).put(id, monitor);
 			return monitor;
 		}
 	}
@@ -267,11 +271,8 @@ public class TelemetryManager {
 			if (current == null || current.values().stream().noneMatch(stale)) {
 				return 0;
 			}
-			final Map<String, Monitor> kept = new HashMap<>(current);
+			final Map<String, Monitor> kept = new ConcurrentHashMap<>(current);
 			kept.values().removeIf(stale);
-			// Existing key: not a structural change of the outer map.
-			// Publication to lock-free readers is as racy as addNewMonitor's puts today; switch both levels to
-			// ConcurrentHashMap if it ever matters.
 			monitors.put(monitorType, kept);
 			return current.size() - kept.size();
 		}

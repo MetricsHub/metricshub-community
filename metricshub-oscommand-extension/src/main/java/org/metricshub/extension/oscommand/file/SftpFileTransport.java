@@ -98,12 +98,34 @@ public class SftpFileTransport implements FileTransport {
 			sshClient.close();
 			throw new IOException("No SSH configuration for %s.".formatted(hostname));
 		}
-		final SftpFileTransport transport = new SftpFileTransport(
+		return open(
 			sshClient,
 			sshConfiguration,
+			hostname,
 			telemetryManager.getHostConfiguration().getHostType(),
 			telemetryManager.getRequestStats()
 		);
+	}
+
+	/**
+	 * Opens the files of an SSH host: connects and authenticates.
+	 *
+	 * @param sshClient        The SSH client of the host, not connected yet: the transport owns it, closed on failure
+	 * @param sshConfiguration The SSH configuration of the host
+	 * @param hostname         The hostname, for the error message
+	 * @param deviceKind       The type of the host, which gives the syntax of its paths
+	 * @param requestStats     The request statistics of the monitored resource, {@code null} to record nothing
+	 * @return the transport, to close
+	 * @throws IOException When the host cannot be reached or refuses the credentials
+	 */
+	public static SftpFileTransport open(
+		final SshClient sshClient,
+		final SshConfiguration sshConfiguration,
+		final String hostname,
+		final DeviceKind deviceKind,
+		final RequestStats requestStats
+	) throws IOException {
+		final SftpFileTransport transport = new SftpFileTransport(sshClient, sshConfiguration, deviceKind, requestStats);
 		if (!transport.connectSshClient() || !transport.authenticateSshClient()) {
 			transport.close();
 			throw new IOException("No SSH connection to %s.".formatted(hostname));

@@ -32,7 +32,6 @@ import org.metricshub.engine.connector.model.common.DeviceKind;
 import org.metricshub.engine.connector.model.identity.criterion.CommandLineCriterion;
 import org.metricshub.engine.strategy.detection.CriterionTestResult;
 import org.metricshub.engine.strategy.utils.OsCommandResult;
-import org.metricshub.engine.strategy.utils.PslUtils;
 import org.metricshub.engine.telemetry.TelemetryManager;
 import org.metricshub.extension.win.IWinConfiguration;
 import org.metricshub.extension.win.WinCommandService;
@@ -125,7 +124,7 @@ public class WinCommandLineCriterionProcessor {
 				.build();
 
 			final Matcher matcher = Pattern.compile(
-				PslUtils.psl2JavaRegex(commandLineCriterion.getExpectedResult()),
+				commandLineCriterion.getExpectedResult(),
 				Pattern.CASE_INSENSITIVE | Pattern.MULTILINE
 			).matcher(osCommandResult.getResult());
 

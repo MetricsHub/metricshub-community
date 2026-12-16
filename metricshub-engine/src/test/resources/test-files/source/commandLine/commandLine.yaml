@@ -13,5 +13,5 @@ beforeAll:
     beginAtLineNumber: 2
     endAtLineNumber: 10
     separators: ",;"
-    selectColumns: "1-6"
+    selectColumns: [ 1-6 ]
     forceSerialization: true

@@ -27,7 +27,7 @@ class KeepColumnsComputeDeserializerTest extends DeserializerTest {
 		final Connector connector = getConnector("keepColumns");
 
 		final List<Compute> computes = new ArrayList<>();
-		computes.add(KeepColumns.builder().type("keepColumns").columnNumbers("1,2").build());
+		computes.add(KeepColumns.builder().type("keepColumns").columnNumbers(List.of(1, 2)).build());
 
 		final Map<String, Source> expected = new LinkedHashMap<>(
 			Map.of(

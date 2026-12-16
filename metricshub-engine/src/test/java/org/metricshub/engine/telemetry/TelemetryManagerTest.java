@@ -3,6 +3,7 @@ package org.metricshub.engine.telemetry;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.metricshub.engine.common.helpers.KnownMonitorType.CONNECTOR;
@@ -28,6 +29,7 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -51,6 +53,7 @@ import org.metricshub.engine.strategy.IStrategy;
 import org.metricshub.engine.strategy.detection.CriterionTestResult;
 import org.metricshub.engine.strategy.discovery.DiscoveryStrategy;
 import org.metricshub.engine.strategy.source.SourceResult;
+import org.metricshub.engine.strategy.utils.MappingFunctions;
 import org.metricshub.engine.telemetry.metric.NumberMetric;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -164,7 +167,7 @@ class TelemetryManagerTest {
 		// Mock Disk Controller Source
 		final SnmpTableSource diskControllerSource = SnmpTableSource.builder()
 			.oid("1.3.6.1.4.1.795.10.1.1.3.1")
-			.selectColumns("ID,1,3,7,8")
+			.selectColumns(List.of("ID", "1", "3", "7", "8"))
 			.type("snmpTable")
 			.key("${source::monitors.disk_controller.discovery.sources.source(1)}")
 			.build();
@@ -175,12 +178,12 @@ class TelemetryManagerTest {
 		// Mock Physical Disk Source
 		final SnmpTableSource physicalDiskSource = SnmpTableSource.builder()
 			.oid("1.3.6.1.4.1.795.10.1.1.5.1")
-			.selectColumns("ID,2,6,7,8,10,11")
+			.selectColumns(List.of("ID", "2", "6", "7", "8", "10", "11"))
 			.type("snmpTable")
 			.key("${source::monitors.physical_disk.discovery.sources.source(1)}")
 			.computes(
 				List.of(
-					KeepOnlyMatchingLines.builder().column(3).valueList("0").type("keepOnlyMatchingLines").build(),
+					KeepOnlyMatchingLines.builder().column(3).valueList(List.of("0")).type("keepOnlyMatchingLines").build(),
 					Multiply.builder().column(6).value("$7").type("multiply").build()
 				)
 			)
@@ -193,7 +196,7 @@ class TelemetryManagerTest {
 		// Mock Logical Disk Source
 		final SnmpTableSource logicalDiskSource = SnmpTableSource.builder()
 			.oid("1.3.6.1.4.1.795.10.1.1.4.1")
-			.selectColumns("ID,2,4,6")
+			.selectColumns(List.of("ID", "2", "4", "6"))
 			.type("snmpTable")
 			.key("${source::monitors.logical_disk.discovery.sources.source(1)}")
 			.computes(List.of(Multiply.builder().column(3).value("1048576").type("multiply").build()))
@@ -291,6 +294,7 @@ class TelemetryManagerTest {
 		assertSame(refreshed, keptPhysicalDisks.get("refreshed"));
 		assertSame(refreshedMetric, keptPhysicalDisks.get("refreshed").getMetric("hw.status"));
 		assertSame(endpoint, keptPhysicalDisks.get("endpoint"));
+		assertInstanceOf(ConcurrentHashMap.class, keptPhysicalDisks);
 
 		// The other types are untouched
 		assertEquals(Set.of("stale"), telemetryManager.getMonitors().get(DISK_CONTROLLER.getKey()).keySet());
@@ -309,6 +313,58 @@ class TelemetryManagerTest {
 			telemetryManager.removeMonitorsNotDiscoveredAt(DISK_CONTROLLER.getKey(), AAC_CONNECTOR_ID, discoveryTime)
 		);
 		assertEquals(Map.of(), telemetryManager.getMonitors().get(DISK_CONTROLLER.getKey()));
+	}
+
+	@Test
+	void testLookupWhileMonitorsOfTheSameTypeAreAdded() {
+		final TelemetryManager telemetryManager = new TelemetryManager();
+		final AtomicBoolean added = new AtomicBoolean();
+		// The first attribute read of the lookup adds a disk controller, as a parallel monitor job does
+		for (int i = 1; i <= 3; i++) {
+			final Map<String, String> attributes = new HashMap<>() {
+				@Override
+				public String get(final Object key) {
+					if (added.compareAndSet(false, true)) {
+						telemetryManager.addNewMonitor(Monitor.builder().build(), DISK_CONTROLLER.getKey(), "added");
+					}
+					return super.get(key);
+				}
+			};
+			attributes.put("controller_number", String.valueOf(i));
+			attributes.put("id", "controller-" + i);
+			telemetryManager.addNewMonitor(
+				Monitor.builder().attributes(attributes).build(),
+				DISK_CONTROLLER.getKey(),
+				"controller-" + i
+			);
+		}
+
+		final Monitor found = MappingFunctions.findMonitor(
+			telemetryManager.findMonitorsByType(DISK_CONTROLLER.getKey()),
+			"controller_number",
+			"3"
+		);
+
+		assertEquals("controller-3", found.getAttributes().get("id"));
+		assertTrue(added.get());
+		assertEquals(4, telemetryManager.findMonitorsByType(DISK_CONTROLLER.getKey()).size());
+	}
+
+	@Test
+	void testReadMonitorTypesWhileANewTypeIsAdded() {
+		final TelemetryManager telemetryManager = new TelemetryManager();
+		telemetryManager.addNewMonitor(Monitor.builder().build(), DISK_CONTROLLER.getKey(), "controller-1");
+		telemetryManager.addNewMonitor(Monitor.builder().build(), PHYSICAL_DISK.getKey(), "disk-1");
+
+		// A reader iterates the types while a parallel monitor job adds the first monitor of new types
+		final Iterator<Map<String, Monitor>> types = telemetryManager.getMonitors().values().iterator();
+		types.next();
+		for (int i = 0; i < 30; i++) {
+			telemetryManager.addNewMonitor(Monitor.builder().build(), "type" + i, "monitor-" + i);
+		}
+
+		assertDoesNotThrow(() -> types.forEachRemaining(monitors -> {}));
+		assertEquals(Set.of("controller-1"), telemetryManager.findMonitorsByType(DISK_CONTROLLER.getKey()).keySet());
 	}
 
 	/**

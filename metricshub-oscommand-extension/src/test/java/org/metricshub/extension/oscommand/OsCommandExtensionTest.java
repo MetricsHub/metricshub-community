@@ -1,5 +1,7 @@
 package org.metricshub.extension.oscommand;
 
+import java.util.List;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -339,6 +341,46 @@ class OsCommandExtensionTest {
 	}
 
 	@Test
+	void testGetHostTime() throws Exception {
+		final OsCommandService osCommandService = mock(OsCommandService.class);
+		final OsCommandExtension osCommandExtension = new OsCommandExtension(osCommandService);
+		final TelemetryManager telemetryManager = createTelemetryManagerWithSshConfig();
+
+		doReturn("1765497600\n").when(osCommandService)
+			.runSshCommand(
+				eq(OsCommandExtension.UNIX_TIME_COMMAND),
+				anyString(),
+				any(SshConfiguration.class),
+				anyLong(),
+				any(),
+				any(),
+				any()
+			);
+		assertEquals(Optional.of(1765497600L), osCommandExtension.getHostTime(telemetryManager));
+
+		// A Windows host runs PowerShell
+		telemetryManager.getHostConfiguration().setHostType(DeviceKind.WINDOWS);
+		doReturn("1765497601\r\n").when(osCommandService)
+			.runSshCommand(
+				eq(OsCommandExtension.WINDOWS_TIME_COMMAND),
+				anyString(),
+				any(SshConfiguration.class),
+				anyLong(),
+				any(),
+				any(),
+				any()
+			);
+		assertEquals(Optional.of(1765497601L), osCommandExtension.getHostTime(telemetryManager));
+
+		// Not a time, or localhost: none
+		doReturn("'powershell' is not recognized").when(osCommandService)
+			.runSshCommand(anyString(), anyString(), any(SshConfiguration.class), anyLong(), any(), any(), any());
+		assertEquals(Optional.empty(), osCommandExtension.getHostTime(telemetryManager));
+		telemetryManager.getHostProperties().setLocalhost(true);
+		assertEquals(Optional.empty(), osCommandExtension.getHostTime(telemetryManager));
+	}
+
+	@Test
 	void testCheckSshUpHealthRemotely() throws Exception {
 		final OsCommandService osCommandService = mock(OsCommandService.class);
 		final OsCommandExtension osCommandExtension = new OsCommandExtension(osCommandService);
@@ -601,7 +643,7 @@ class OsCommandExtensionTest {
 		final String commandLine = "/usr/sbin/ioscan -kFC ext_bus";
 		final String keepOnlyRegExp = ":ext_bus:";
 		final String separators = ":";
-		final String selectColumns = "2-4,5,6";
+		final List<String> selectColumns = List.of("2-4", "5", "6");
 
 		final CommandLineSource commandSource = new CommandLineSource();
 		commandSource.setCommandLine(commandLine);

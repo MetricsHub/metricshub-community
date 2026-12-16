@@ -71,14 +71,10 @@ public class SnmpTableSourceProcessor {
 			return SourceResult.empty();
 		}
 
-		final String selectedColumns = snmpTableSource.getSelectColumns();
-
-		if (selectedColumns.isBlank()) {
-			return SourceResult.empty();
-		}
-
-		// The selectedColumns String is like "column1, column2, column3" and we want to split it into ["column1", "column2", "column3"]
-		final String[] selectedColumnArray = selectedColumns.split("\\s*,\\s*");
+		final String[] selectedColumnArray = snmpTableSource.getSelectColumns()
+			.stream()
+			.map(String::trim)
+			.toArray(String[]::new);
 
 		// Find the configured protocol (Snmp or SnmpV3)
 		final ISnmpConfiguration snmpConfiguration = configurationRetriever.apply(telemetryManager);

@@ -1,5 +1,7 @@
 package org.metricshub.engine.connector.deserializer.source;
 
+import java.util.List;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.io.IOException;
@@ -30,7 +32,7 @@ class SnmpTableSourceDeserializerTest extends DeserializerTest {
 				.key("${source::beforeAll.snmpTable1}")
 				.type("snmpTable")
 				.oid("1.3.6.1.4.1")
-				.selectColumns("ID,1,2,3,4")
+				.selectColumns(List.of("ID", "1", "2", "3", "4"))
 				.forceSerialization(true)
 				.computes(Collections.emptyList())
 				.build()

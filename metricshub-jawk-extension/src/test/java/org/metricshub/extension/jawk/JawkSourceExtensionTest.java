@@ -321,7 +321,7 @@ class JawkSourceExtensionTest {
 		assertEquals(1, capturedSnmpTableSources.size());
 
 		assertEquals("1.2.3.4.5.6", snmpTableCaptor.getValue().getOid());
-		assertEquals("1", snmpTableCaptor.getValue().getSelectColumns());
+		assertEquals(List.of("1"), snmpTableCaptor.getValue().getSelectColumns());
 
 		// getVariable() is gone: a script that calls it does not compile
 		assertThrows(
@@ -331,6 +331,27 @@ class JawkSourceExtensionTest {
 				AwkExecutor.newAwk(null, MetricsHubExtensionForJawk.builder().build())
 			)
 		);
+	}
+
+	/**
+	 * <code>hostTime()</code> is <code>systime()</code> on the clock of the host whose source runs.
+	 */
+	@Test
+	void testHostTimeIsOnTheClockOfTheHost() {
+		final TelemetryManager telemetryManager = TelemetryManager.builder()
+			.hostConfiguration(HostConfiguration.builder().hostname("test-host").hostId("test-host").build())
+			.hostProperties(HostProperties.builder().clockOffset(7200L).build())
+			.build();
+		final JawkSource source = JawkSource.builder().script("BEGIN { printf \"%d\", hostTime() - systime() }").build();
+
+		// systime() is read last, maybe in the next second
+		final String difference = new JawkSourceExtension().processSource(
+			source,
+			CONNECTOR_ID,
+			telemetryManager,
+			sourceProcessorMock
+		).getText();
+		assertTrue(difference.equals("7200") || difference.equals("7199"), difference);
 	}
 
 	/**

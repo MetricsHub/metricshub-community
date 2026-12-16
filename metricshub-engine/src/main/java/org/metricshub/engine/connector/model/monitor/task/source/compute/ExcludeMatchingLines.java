@@ -23,6 +23,7 @@ package org.metricshub.engine.connector.model.monitor.task.source.compute;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import java.util.List;
 import lombok.Builder;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
@@ -54,7 +55,7 @@ public class ExcludeMatchingLines extends AbstractMatchingLines {
 		@JsonProperty("type") String type,
 		@JsonProperty(value = "column", required = true) @NonNull Integer column,
 		@JsonProperty("regExp") String regExp,
-		@JsonProperty("valueList") String valueList
+		@JsonProperty("valueList") List<String> valueList
 	) {
 		super(type, column, regExp, valueList);
 	}

@@ -32,7 +32,7 @@ class KeepOnlyMatchingLinesComputeDeserializerTest extends DeserializerTest {
 				.type("keepOnlyMatchingLines")
 				.column(1)
 				.regExp("regExpTest")
-				.valueList("1,2")
+				.valueList(List.of("1", "2"))
 				.build()
 		);
 

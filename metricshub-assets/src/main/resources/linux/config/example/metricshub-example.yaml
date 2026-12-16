@@ -7,8 +7,8 @@ loggerLevel: error
 collectPeriod: 1m
 
 # Internal OTLP Exporter configuration. Default: grpc to http://localhost:4317.
-# With MetricsHub Central (central.auth, or the install command), the agent sends its metrics there itself once
-# enrolled, and the default above applies only if a protocol or an endpoint is set here (see central.metrics below).
+# An agent enrolled into MetricsHub Central (the Install New Agent command) sends its metrics there itself, and the
+# default above applies only if a protocol or an endpoint is set here (see central.metrics below).
 # otel:
 #   # MetricsHub OTel Metrics Exporter example
 #   otel.exporter.otlp.metrics.endpoint: https://localhost:4317

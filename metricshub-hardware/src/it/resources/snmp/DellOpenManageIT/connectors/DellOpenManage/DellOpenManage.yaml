@@ -33,13 +33,13 @@ monitors:
           # ID;Model;ServiceTag;ServiceCode;
           type: snmpTable
           oid: 1.3.6.1.4.1.674.10892.1.300.10.1
-          selectColumns: "ID,9,11,49"
+          selectColumns: [ ID, 9, 11, 49 ]
           computes:
             # Keep only the first chassis, which should be (I hope!) the main system chassis entry
             # ID;Model;ServiceTag;ServiceCode;
           - type: keepOnlyMatchingLines
             column: 1
-            valueList: 1
+            valueList: [ 1 ]
             # Add "Serial Number: " to the ServiceTag column
             # ID;Model;ServiceTag;ServiceCode;
           - type: prepend
@@ -56,7 +56,7 @@ monitors:
           # chassisIndex;systemWattage
           type: snmpTable
           oid: 1.3.6.1.4.1.674.10892.1.600.60.1
-          selectColumns: "1,7"
+          selectColumns: [ 1, 7 ]
         source(3):
           # Source(3) = Table joint of Source(1) and Source(2)
           # ID;Model;ServiceTag;ServiceCode;chassisIndex;systemWattage;
@@ -90,7 +90,7 @@ monitors:
           # DeviceID;systemStateChassisStatus
           type: snmpTable
           oid: 1.3.6.1.4.1.674.10892.1.300.10.1
-          selectColumns: "ID,4"
+          selectColumns: [ ID, 4 ]
           computes:
             # Duplicate systemStateChassisStatus
             # DeviceID;systemStateChassisStatus;systemStateChassisStatus
@@ -111,7 +111,7 @@ monitors:
           # chassisIndex;intrusionStatus
           type: snmpTable
           oid: 1.3.6.1.4.1.674.10892.1.300.70.1
-          selectColumns: "1,5"
+          selectColumns: [ 1, 5 ]
           computes:
             # Translate Dell's intrusion status into a PATROLStatus
             # chassisIndex;intrusionStatus
@@ -133,7 +133,7 @@ monitors:
           # chassisIndex;systemWattage
           type: snmpTable
           oid: 1.3.6.1.4.1.674.10892.1.600.60.1
-          selectColumns: "1,7"
+          selectColumns: [ 1, 7 ]
           computes:
             # Convert Watt-hour to Joules
             # chassisIndex;energyUsage;
@@ -171,7 +171,7 @@ monitors:
           # ID;currentReading;tempLocation;alarmThreshold;warningThreshold
           type: snmpTable
           oid: 1.3.6.1.4.1.674.10892.1.700.20.1
-          selectColumns: "ID,6,8,10,11"
+          selectColumns: [ ID, 6, 8, 10, 11 ]
           computes:
             # Convert tenth of celsius to celsius
             # ID;currentReading;tempLocation;alarmThreshold;warningThreshold
@@ -217,7 +217,7 @@ monitors:
           # DeviceID;temperatureProbeStatus;temperatureProbeReading
           type: snmpTable
           oid: 1.3.6.1.4.1.674.10892.1.700.20.1
-          selectColumns: "ID,5,6"
+          selectColumns: [ ID, 5, 6 ]
           computes:
             # Duplicate the temperatureProbeStatus column
             # DeviceID;temperatureProbeStatus;temperatureProbeStatus;temperatureProbeReading
@@ -256,7 +256,7 @@ monitors:
           # ID;currentReading;coolingDeviceLocationName;warningThreshold;alarmThreshold;
           type: snmpTable
           oid: 1.3.6.1.4.1.674.10892.1.700.12.1
-          selectColumns: "ID,6,8,12,13,16"
+          selectColumns: [ ID, 6, 8, 12, 13, 16 ]
           computes:
             # Remove the word " FAN" from the coolingDeviceLocationName
             # ID;currentReading;coolingDeviceLocationName;warningThreshold;alarmThreshold;
@@ -306,7 +306,7 @@ monitors:
           # DeviceID;coolingDeviceStatus;coolingDeviceReading
           type: snmpTable
           oid: 1.3.6.1.4.1.674.10892.1.700.12.1
-          selectColumns: "ID,5,6"
+          selectColumns: [ ID, 5, 6 ]
           computes:
             # Duplicate the coolingDeviceStatus column
             # DeviceID;coolingDeviceStatus;coolingDeviceStatus;coolingDeviceReading
@@ -340,7 +340,7 @@ monitors:
           # ID;VoltageReading;voltageProbeLocationName;UpperThreshold;LowerThreshold;
           type: snmpTable
           oid: 1.3.6.1.4.1.674.10892.1.600.20.1
-          selectColumns: "ID,6,8,11,12"
+          selectColumns: [ ID, 6, 8, 11, 12 ]
       mapping:
         # InstanceTable = Source(1)
         source: "${source::monitors.voltage.discovery.sources.source(1)}"
@@ -365,7 +365,7 @@ monitors:
           # ID;Status;VoltageReading
           type: snmpTable
           oid: 1.3.6.1.4.1.674.10892.1.600.20.1
-          selectColumns: "ID,5,6"
+          selectColumns: [ ID, 5, 6 ]
           computes:
             # Duplicate the status column
             # ID;Status;Status;VoltageReading
@@ -399,7 +399,7 @@ monitors:
           # ID;PowerSupplyPower;powerSupplyTypeCode;
           type: snmpTable
           oid: 1.3.6.1.4.1.674.10892.1.600.12.1
-          selectColumns: "ID,6,7"
+          selectColumns: [ ID, 6, 7 ]
           computes:
             # Translate the power supply type
             # ID;PowerSupplyPower;powerSupplyType;
@@ -432,7 +432,7 @@ monitors:
           # DeviceID;stateSettings;Status;SensorState;
           type: snmpTable
           oid: 1.3.6.1.4.1.674.10892.1.600.12.1
-          selectColumns: "ID,4,5,11"
+          selectColumns: [ ID, 4, 5, 11 ]
           computes:
             # Translate the powerSupplyStatus into a PATROL status
             # DeviceID;stateSettings;PATROLStatus;SensorState;
@@ -451,7 +451,7 @@ monitors:
             # DeviceID;StatusInformation;PATROLStatus;SensorState;
           - type: perBitTranslation
             column: 2
-            bitList: "0,2,3,6,7,8,9,10,11,12,13,14"
+            bitList: [ 0, 2, 3, 6, 7, 8, 9, 10, 11, 12, 13, 14 ]
             translationTable: "${translation::PowerSupplyStatusInformationTranslationTable}"
       mapping:
         # ValueTable = Source(1)
@@ -470,13 +470,13 @@ monitors:
           # ID;typeCode;location;size;manufacturer;PartNumber;SerialNumber;AssetTagName;
           type: snmpTable
           oid: 1.3.6.1.4.1.674.10892.1.1100.50.1
-          selectColumns: "ID,7,8,14,21,22,23,24"
+          selectColumns: [ ID, 7, 8, 14, 21, 22, 23, 24 ]
           computes:
             # Keep memory modules for which the size is known
             # ID;typeCode;location;size;manufacturer;PartNumber;SerialNumber;AssetTagName;
           - type: excludeMatchingLines
             column: 4
-            valueList: "0,2147483647"
+            valueList: [ 0, 2147483647 ]
             # Translate memory from KM in MB
             # ID;typeCode;location;sizeMB;manufacturer;PartNumber;SerialNumber;AssetTagName;
           - type: divide
@@ -524,7 +524,7 @@ monitors:
           # ID;Status;SingleBitErrorCount;MultiBitErrorCount;
           type: snmpTable
           oid: 1.3.6.1.4.1.674.10892.1.1100.50.1
-          selectColumns: "ID,5,18,19,20"
+          selectColumns: [ ID, 5, 18, 19, 20 ]
           computes:
             # Duplicate this status, because we will translate it two times
             # ID;Status;Status;SingleBitErrorCount;MultiBitErrorCount;
@@ -552,7 +552,7 @@ monitors:
             # if different from zero, perBitTranslation
           - type: perBitTranslation
             column: 6
-            bitList: "0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15"
+            bitList: [ 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15 ]
             translationTable: "${translation::MemoryDeviceFailureModes}"
       mapping:
         # ValueTable = Source(1)
@@ -572,7 +572,7 @@ monitors:
           # ID;vendor;modelCode;nominalSpeed;processorDeviceBrandName;
           type: snmpTable
           oid: 1.3.6.1.4.1.674.10892.1.1100.30.1
-          selectColumns: "ID,8,10,11,23"
+          selectColumns: [ ID, 8, 10, 11, 23 ]
           computes:
             # Translate the modelCode into a more readable string
             # ID;vendor;model;nominalSpeed;processorDeviceBrandName;
@@ -620,7 +620,7 @@ monitors:
           # ID;Location;
           type: snmpTable
           oid: 1.3.6.1.4.1.674.10892.1.1100.32.1
-          selectColumns: "ID,7"
+          selectColumns: [ ID, 7 ]
           computes:
             # Add "Location: " to the Location column
             # ID;Location;
@@ -660,7 +660,7 @@ monitors:
           # DeviceID;Status;Speed;
           type: snmpTable
           oid: 1.3.6.1.4.1.674.10892.1.1100.30.1
-          selectColumns: "ID,5,12"
+          selectColumns: [ ID, 5, 12 ]
           computes:
             # Translate the status into a PATROL Status
             # DeviceID;PATROLStatus;Speed;
@@ -672,13 +672,13 @@ monitors:
           # DeviceID;Status;
           type: snmpTable
           oid: 1.3.6.1.4.1.674.10892.1.1100.32.1
-          selectColumns: "ID,6"
+          selectColumns: [ ID, 6 ]
           computes:
             # Translate the second status into a more readable string
             # DeviceID;StatusInformation;
           - type: perBitTranslation
             column: 2
-            bitList: "0,1,5,7,8,9,10"
+            bitList: [ 0, 1, 5, 7, 8, 9, 10 ]
             translationTable: "${translation::ProcessorStatusInformationTranslationTable}"
         source(3):
           # Source(3) = Table joint of Source(1) and Source(2)
@@ -708,7 +708,7 @@ monitors:
           # DeviceID;
           type: snmpTable
           oid: 1.3.6.1.4.1.674.10892.1.200.10.1
-          selectColumns: ID
+          selectColumns: [ ID ]
           computes:
             # Add "ESM" and "EventLog" as �nd and 3rd columns
             # DeviceID;DeviceType;AdditionalLabel
@@ -723,7 +723,7 @@ monitors:
           # DeviceID;DeviceTypeCode;AdditionalLabel
           type: snmpTable
           oid: 1.3.6.1.4.1.674.10892.1.1700.10.1
-          selectColumns: "ID,3,7"
+          selectColumns: [ ID, 3, 7 ]
           computes:
             # Translate DeviceTypeCode into a readable DeviceType
             # DeviceID;DeviceType;AdditionalLabel
@@ -735,7 +735,7 @@ monitors:
           # DeviceID;DeviceType;
           type: snmpTable
           oid: 1.3.6.1.4.1.674.10892.1.1100.110.1
-          selectColumns: "ID,7"
+          selectColumns: [ ID, 7 ]
           computes:
             # Make the ID Unique
             # DeviceID;DeviceType;
@@ -752,7 +752,7 @@ monitors:
           # DeviceID;DeviceType;Size;
           type: snmpTable
           oid: 1.3.6.1.4.1.674.10892.1.1100.112.1
-          selectColumns: "ID,7,10"
+          selectColumns: [ ID, 7, 10 ]
           computes:
             # Make the ID Unique
             # DeviceID;DeviceType;Size;
@@ -802,19 +802,19 @@ monitors:
           # DeviceID;Status;
           type: snmpTable
           oid: 1.3.6.1.4.1.674.10892.1.200.10.1
-          selectColumns: "ID,41"
+          selectColumns: [ ID, 41 ]
         source(2):
           # Source(2) = remoteAccessTable SNMP table
           # DeviceID;Status;
           type: snmpTable
           oid: 1.3.6.1.4.1.674.10892.1.1700.10.1
-          selectColumns: "ID,6"
+          selectColumns: [ ID, 6 ]
         source(3):
           # Source(3) = sdCardUnit SNMP table
           # DeviceID;Status;
           type: snmpTable
           oid: 1.3.6.1.4.1.674.10892.1.1100.110.1
-          selectColumns: "ID,8"
+          selectColumns: [ ID, 8 ]
           computes:
             # Make the ID Unique
             # DeviceID;Status;
@@ -826,7 +826,7 @@ monitors:
           # DeviceID;Status;
           type: snmpTable
           oid: 1.3.6.1.4.1.674.10892.1.1100.112.1
-          selectColumns: "ID,3"
+          selectColumns: [ ID, 3 ]
           computes:
             # Make the ID Unique
             # DeviceID;Status;
@@ -874,7 +874,7 @@ monitors:
           # DeviceID;BatteryLocation;
           type: snmpTable
           oid: 1.3.6.1.4.1.674.10892.1.600.50.1
-          selectColumns: "ID,7"
+          selectColumns: [ ID, 7 ]
       mapping:
         # That's it!
         # InstanceTable = Source(1)
@@ -895,7 +895,7 @@ monitors:
           # DeviceID;Status;Reading;
           type: snmpTable
           oid: 1.3.6.1.4.1.674.10892.1.600.50.1
-          selectColumns: "ID,5,6"
+          selectColumns: [ ID, 5, 6 ]
           computes:
             # Translate the first Status code into a PATROLStatus
             # DeviceID;PATROLStatus;Reading;

@@ -744,7 +744,7 @@ class AbstractStrategyTest {
 		final CopySource copy = CopySource.builder().from("${source::a}").build();
 		final TableUnionSource union = TableUnionSource.builder().tables(List.of("${source::a}")).build();
 		final HttpSource http = HttpSource.builder().url("/x").build();
-		final SnmpTableSource snmp = SnmpTableSource.builder().oid("1.3").selectColumns("1").build();
+		final SnmpTableSource snmp = SnmpTableSource.builder().oid("1.3").selectColumns(List.of("1")).build();
 		final TextUnionSource textUnion = TextUnionSource.builder().texts(List.of("${source::a}")).build();
 
 		// Each source is typed statically: a copy by what it copies, as the load-time check found it
@@ -783,7 +783,11 @@ class AbstractStrategyTest {
 		final List<Source> sources = List.of("a", "b", "c")
 			.stream()
 			.map(
-				key -> (Source) SnmpTableSource.builder().oid("1.3").selectColumns("1").key("${source::" + key + "}").build()
+				key -> (Source) SnmpTableSource.builder()
+					.oid("1.3")
+					.selectColumns(List.of("1"))
+					.key("${source::" + key + "}")
+					.build()
 			)
 			.toList();
 		final SimpleStrategy strategy = SimpleStrategy.builder()
@@ -848,7 +852,7 @@ class AbstractStrategyTest {
 			strategy.processSourcesAndComputes(
 				List.of(
 					IpmiSelSource.builder().key("${source::sel}").build(),
-					SnmpTableSource.builder().oid("1.3").selectColumns("1").key("${source::next}").build()
+					SnmpTableSource.builder().oid("1.3").selectColumns(List.of("1")).key("${source::next}").build()
 				),
 				null,
 				JobInfo.builder()
@@ -1107,7 +1111,7 @@ class AbstractStrategyTest {
 		final SourceFailedException failure = assertThrows(
 			SourceFailedException.class,
 			() -> strategy.processSourcesAndComputes(
-				List.of(failing, SnmpTableSource.builder().oid("1.3").selectColumns("1").key("${source::b}").build()),
+				List.of(failing, SnmpTableSource.builder().oid("1.3").selectColumns(List.of("1")).key("${source::b}").build()),
 				null,
 				SIMPLE_JOB,
 				cursorRollbacks
@@ -1145,7 +1149,7 @@ class AbstractStrategyTest {
 			.build();
 
 		strategy.processSourcesAndComputes(
-			List.of(failing, SnmpTableSource.builder().oid("1.3").selectColumns("1").key("${source::b}").build()),
+			List.of(failing, SnmpTableSource.builder().oid("1.3").selectColumns(List.of("1")).key("${source::b}").build()),
 			SIMPLE_JOB
 		);
 
@@ -1171,7 +1175,7 @@ class AbstractStrategyTest {
 		);
 		final SnmpTableSource source = SnmpTableSource.builder()
 			.oid("1.3")
-			.selectColumns("1")
+			.selectColumns(List.of("1"))
 			.key("${source::b}")
 			.computes(
 				List.of(
@@ -1214,7 +1218,7 @@ class AbstractStrategyTest {
 		doReturn(partial).when(extension).processSource(any(SnmpTableSource.class), anyString(), any());
 
 		strategy.processSourcesAndComputes(
-			List.of(SnmpTableSource.builder().oid("1.3").selectColumns("1").key("${source::b}").build()),
+			List.of(SnmpTableSource.builder().oid("1.3").selectColumns(List.of("1")).key("${source::b}").build()),
 			SIMPLE_JOB
 		);
 

@@ -10,5 +10,5 @@ beforeAll:
     computes:
       - type: perBitTranslation
         column: 1
-        bitList: 1,2,3,4
+        bitList: [ 1, 2, 3, 4 ]
         translationTable: ${translation::translationTableTest}

@@ -20,18 +20,18 @@ monitors:
           # PortID;Description;TypeCode;MacAddress;AdminStatus;
           type: snmpTable
           oid: 1.3.6.1.2.1.2.2.1
-          selectColumns: ID,2,3,6,7
+          selectColumns: [ ID, 2, 3, 6, 7 ]
           computes:
             # Keep only ports whose administrative status is 'up'
             # PortID;Description;TypeCode;MacAddress;AdminStatus;
           - type: keepOnlyMatchingLines
             column: 5
-            valueList: 1
+            valueList: [ 1 ]
             # Keep only real Ethernet and/or FC ports
             # PortID;Description;TypeCode;MacAddress;AdminStatus;
           - type: keepOnlyMatchingLines
             column: 3
-            valueList: 6,7,26,32,37,62,94,95,96,97,117,166
+            valueList: [ 6, 7, 26, 32, 37, 62, 94, 95, 96, 97, 117, 166 ]
             # Translate the TypeCode to a readable string
             # PortID;Description;PortType;MacAddress;AdminStatus;
           - type: translate
@@ -42,7 +42,7 @@ monitors:
           # ID;Name;Alias;
           type: snmpTable
           oid: 1.3.6.1.2.1.31.1.1.1
-          selectColumns: ID,1,18
+          selectColumns: [ ID, 1, 18 ]
         source(3):
           # Join the 32bit MIB2 table with the 64 bit IfXTable
           # PortID;Description;TypeCode;MacAddress;AdminStatus;ID;Name;Alias;
@@ -64,7 +64,7 @@ monitors:
           # PortID;Description;Speed;OperationalStatus;ReceivedBytes;ReceivedUnicastPackets;ReceivedNonUnicastPackets;ReceivedErrors;TransmittedBytes;TransmittedUnicastPackets;TransmittedNonUnicastPackets;TransmittedErrors;
           type: snmpTable
           oid: 1.3.6.1.2.1.2.2.1
-          selectColumns: ID,2,5,8,10,11,12,14,16,17,18,20
+          selectColumns: [ ID, 2, 5, 8, 10, 11, 12, 14, 16, 17, 18, 20 ]
           computes:
             # Duplicate Status twice
             # PortID;Description;Speed;OperationalStatus;OperationalStatus;OperationalStatus;ReceivedBytes;ReceivedUnicastPackets;ReceivedNonUnicastPackets;ReceivedErrors;TransmittedBytes;TransmittedUnicastPackets;TransmittedNonUnicastPackets;TransmittedErrors;
@@ -112,7 +112,7 @@ monitors:
           # PortID;SpeedMBs;ReceivedBytes64;ReceivedUnicastPackets64;ifHCInMulticastPkts64;ifHCInBroadcastPkts64;TransmittedBytes64;TransmittedPackets64;ifHCOutMulticastPkts;ifHCOutBroadcastPkts;
           type: snmpTable
           oid: 1.3.6.1.2.1.31.1.1.1
-          selectColumns: ID,15,6,7,8,9,10,11,12,13
+          selectColumns: [ ID, 15, 6, 7, 8, 9, 10, 11, 12, 13 ]
           computes:
             # Add MulticastPkts and BroadcastPkts to UnicastPackets
             # PortID;SpeedMBs;ReceivedBytes64;ReceivedUnicastPackets64;ifHCInMulticastPkts64;ifHCInBroadcastPkts64;TransmittedBytes64;TransmittedPackets64;ifHCOutMulticastPkts;ifHCOutBroadcastPkts;
@@ -131,7 +131,7 @@ monitors:
             # Keep only useful columns
             # PortID;SpeedMBs;ReceivedBytes64;ReceivedPackets64;TransmittedBytes64;TransmittedPackets64;
           - type: keepColumns
-            columnNumbers: 1,2,3,4,7,8
+            columnNumbers: [ 1, 2, 3, 4, 7, 8 ]
         source(3):
           # Source(3) = Table Joint of (1) and (2)
           # PortID;Description;SpeedMBps;PATROLStatus;StatusInformation;LinkStatus;ReceivedBytes;ReceivedPackets;ReceivedNonUnicastPackets;TotalErrors;TransmittedBytes;TransmittedPackets;TransmittedNonUnicastPackets;TransmittedErrors;PortID;SpeedMBs;ReceivedBytes64;ReceivedPackets64;TransmittedBytes64;TransmittedPackets64;

@@ -97,6 +97,17 @@ public interface IProtocolExtension {
 	Optional<Boolean> checkProtocol(TelemetryManager telemetryManager);
 
 	/**
+	 * Reads the current time of the host defined by the telemetry manager with one cheap request, to measure its
+	 * clock offset. The default implementation reads nothing.
+	 *
+	 * @param telemetryManager The telemetry manager of the host.
+	 * @return the time of the host in seconds since the epoch, empty when the protocol cannot read it or fails.
+	 */
+	default Optional<Long> getHostTime(TelemetryManager telemetryManager) {
+		return Optional.empty();
+	}
+
+	/**
 	 * Executes a source operation based on the given source and configuration within the telemetry manager.
 	 *
 	 * @param source           The source to execute.
@@ -178,9 +189,8 @@ public interface IProtocolExtension {
 	 * Executes a query based on the provided configuration and query parameters.
 	 * <p>
 	 * The Windows extensions (WMI, WinRM) read {@code query} and {@code queryType} from the node:
-	 * {@code wql} for a WQL query and {@code command} for a remote command, plus, over WinRM only,
-	 * {@code file} to read a remote file and {@code ls} to list the files matching a file source
-	 * path pattern. {@code wmi} and {@code winremote} are the deprecated former names of
+	 * {@code wql} for a WQL query and {@code command} for a remote command. {@code wmi} and
+	 * {@code winremote} are the deprecated former names of
 	 * {@code wql} and {@code command}: still accepted, to be removed in a later release.
 	 *
 	 * @param configuration the IConfiguration object containing the configuration details.

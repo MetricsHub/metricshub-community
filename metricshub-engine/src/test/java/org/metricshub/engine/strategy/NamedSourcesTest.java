@@ -156,7 +156,7 @@ class NamedSourcesTest {
 		final Map<String, Object> namedSources = newStrategy(telemetryManager).processSourcesAndComputes(
 			List.of(
 				http("model", "/X1"),
-				SnmpTableSource.builder().oid("1.3").selectColumns("1,2").key(key("disks")).build(),
+				SnmpTableSource.builder().oid("1.3").selectColumns(List.of("1", "2")).key(key("disks")).build(),
 				http("source(1)", "/one"),
 				http("log", "/two"),
 				failed,
@@ -250,7 +250,7 @@ class NamedSourcesTest {
 		reader.setComputes(List.of(awk("BEGIN { print disks[0][0] \"|\" disks[0][1] \"|\" length(disks) }")));
 
 		newStrategy(telemetryManager).processSourcesAndComputes(
-			List.of(SnmpTableSource.builder().oid("1.3").selectColumns("1,2").key(key("disks")).build(), reader),
+			List.of(SnmpTableSource.builder().oid("1.3").selectColumns(List.of("1", "2")).key(key("disks")).build(), reader),
 			null,
 			JOB,
 			new ArrayList<>()

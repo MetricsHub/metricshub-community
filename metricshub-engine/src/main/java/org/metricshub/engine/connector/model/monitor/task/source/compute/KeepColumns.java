@@ -28,6 +28,8 @@ import static org.metricshub.engine.common.helpers.StringHelper.addNonNull;
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonSetter;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.StringJoiner;
 import java.util.function.UnaryOperator;
 import lombok.Builder;
@@ -48,11 +50,11 @@ public class KeepColumns extends Compute {
 	private static final long serialVersionUID = 1L;
 
 	/**
-	 * The column numbers to be kept in the KeepColumns computation.
+	 * The column numbers to be kept in the KeepColumns computation, a YAML list such as <code>[ 1, 3, 5 ]</code>.
 	 */
 	@NonNull
-	@JsonSetter(nulls = FAIL)
-	private String columnNumbers;
+	@JsonSetter(nulls = FAIL, contentNulls = FAIL)
+	private List<Integer> columnNumbers;
 
 	/**
 	 * Construct a new instance of KeepColumns.
@@ -64,10 +66,10 @@ public class KeepColumns extends Compute {
 	@JsonCreator
 	public KeepColumns(
 		@JsonProperty("type") String type,
-		@JsonProperty(value = "columnNumbers", required = true) @NonNull String columnNumbers
+		@JsonProperty(value = "columnNumbers", required = true) @NonNull List<Integer> columnNumbers
 	) {
 		super(type);
-		this.columnNumbers = columnNumbers;
+		this.columnNumbers = new ArrayList<>(columnNumbers);
 	}
 
 	@Override
@@ -88,7 +90,7 @@ public class KeepColumns extends Compute {
 
 	@Override
 	public void update(UnaryOperator<String> updater) {
-		columnNumbers = updater.apply(columnNumbers);
+		// Column numbers hold no text to update
 	}
 
 	@Override

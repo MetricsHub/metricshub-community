@@ -32,7 +32,7 @@ class PerBitTranslationComputeDeserializerTest extends DeserializerTest {
 			PerBitTranslation.builder()
 				.type("perBitTranslation")
 				.column(1)
-				.bitList("1,2,3,4")
+				.bitList(List.of(1, 2, 3, 4))
 				.translationTable(new ReferenceTranslationTable("${translation::translationTableTest}"))
 				.build()
 		);

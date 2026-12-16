@@ -62,13 +62,11 @@ import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
-import java.util.stream.Stream;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
-import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 import org.metricshub.engine.awk.AwkExecutor;
 import org.metricshub.engine.awk.AwkExitException;
@@ -416,6 +414,12 @@ public class ComputeProcessor implements IComputeProcessor {
 
 		log.debug("Hostname {} - Compute Operation [{}]. AWK Script:\n{}\n", hostname, computeKey, awkScript);
 
+		// hostTime() on the clock of the host
+		final io.jawk.Awk engine = AwkExecutor.newAwk(
+			null,
+			telemetryManager == null ? null : telemetryManager.getHostProperties()
+		);
+
 		try {
 			// Resolve the variables declared on the compute, in one pass: every textual reference is substituted and a
 			// variable referencing a source is exposed to the script as an array holding that source's table. The
@@ -426,32 +430,22 @@ public class ComputeProcessor implements IComputeProcessor {
 				connectorId,
 				attributes,
 				computeKey,
-				AwkExecutor.compile(awkScript, AwkExecutor.getUtilityEngine()).getGlobalVariableOffsetMap().keySet(),
+				AwkExecutor.compile(awkScript, engine).getGlobalVariableOffsetMap().keySet(),
 				namedSources
 			);
 
 			if (awk.getOutputContentType() == ContentType.TABLE) {
 				// Each print is a row: no re-parsing
 				final List<List<String>> rows = tableInput
-					? AwkExecutor.executeAwkToTable(
-						awkScript,
-						new TableInputSource(sourceResult.getTable()),
-						AwkExecutor.getUtilityEngine(),
-						variables
-					)
-					: AwkExecutor.executeAwkToTable(awkScript, input, AwkExecutor.getUtilityEngine(), variables);
+					? AwkExecutor.executeAwkToTable(awkScript, new TableInputSource(sourceResult.getTable()), engine, variables)
+					: AwkExecutor.executeAwkToTable(awkScript, input, engine, variables);
 				sourceResult.setTable(rows);
 				return;
 			}
 
 			String awkResult = tableInput
-				? AwkExecutor.executeAwk(
-					awkScript,
-					new TableInputSource(sourceResult.getTable()),
-					AwkExecutor.getUtilityEngine(),
-					variables
-				)
-				: AwkExecutor.executeAwk(awkScript, input, AwkExecutor.getUtilityEngine(), variables);
+				? AwkExecutor.executeAwk(awkScript, new TableInputSource(sourceResult.getTable()), engine, variables)
+				: AwkExecutor.executeAwk(awkScript, input, engine, variables);
 
 			if (awkResult == null || awkResult.isEmpty()) {
 				log.warn(
@@ -756,17 +750,18 @@ public class ComputeProcessor implements IComputeProcessor {
 	private void processAbstractMatchingLines(final AbstractMatchingLines abstractMatchingLines) {
 		if (isConsistentMatchingLinesInfo(abstractMatchingLines)) {
 			final int columnIndex = abstractMatchingLines.getColumn() - 1;
-			final String abstractMatchingLinesValueList = abstractMatchingLines.getValueList();
+			final List<String> abstractMatchingLinesValueList = abstractMatchingLines.getValueList();
 			Set<String> valueSet = null;
 
 			if (abstractMatchingLinesValueList != null) {
-				valueSet = buildCaseInsensitiveValueSet(abstractMatchingLinesValueList);
+				valueSet = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+				valueSet.addAll(abstractMatchingLinesValueList);
 			}
 
-			final String pslRegexp = abstractMatchingLines.getRegExp();
+			final String regex = abstractMatchingLines.getRegExp();
 
-			final Predicate<String> pslPredicate = pslRegexp != null && !pslRegexp.isEmpty()
-				? getPredicate(pslRegexp, abstractMatchingLines)
+			final Predicate<String> regexPredicate = regex != null && !regex.isEmpty()
+				? getPredicate(regex, abstractMatchingLines)
 				: null;
 
 			final Predicate<String> valuePredicate = valueSet != null && !valueSet.isEmpty()
@@ -778,37 +773,13 @@ public class ComputeProcessor implements IComputeProcessor {
 				.stream()
 				.filter(
 					line -> columnIndex < line.size() &&
-						(pslPredicate == null || pslPredicate.test(line.get(columnIndex))) &&
+						(regexPredicate == null || regexPredicate.test(line.get(columnIndex))) &&
 						(valuePredicate == null || valuePredicate.test(line.get(columnIndex)))
 				)
 				.collect(Collectors.toList());
 
 			sourceResult.setTable(filteredTable);
 		}
-	}
-
-	/**
-	 * Builds a case-insensitive set of values from the given string.
-	 *
-	 * This method takes a string as input and checks if it contains a comma (`,`). If a comma is found,
-	 * it splits the string into multiple values, converts them to a case-insensitive set, and returns the set.
-	 * If no comma is found, it creates a case-insensitive set with the single input value and returns it.
-	 *
-	 * @param value The input string from which to build the case-insensitive set of values.
-	 * @return A case-insensitive set of values extracted from the input string.
-	 * @throws IllegalArgumentException If the input string is {@code null}.
-	 */
-	private Set<String> buildCaseInsensitiveValueSet(@NonNull final String value) {
-		if (value.indexOf(COMMA) >= 0) {
-			return Stream.of(value.split(COMMA))
-				.collect(Collectors.toCollection(() -> new TreeSet<>(String.CASE_INSENSITIVE_ORDER)));
-		}
-
-		final Set<String> singletonSet = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
-
-		singletonSet.add(value);
-
-		return singletonSet;
 	}
 
 	/**
@@ -826,7 +797,7 @@ public class ComputeProcessor implements IComputeProcessor {
 	}
 
 	/**
-	 * @param pslRegexp				The PSL regular expression used to filter the lines in the {@link SourceResult}.
+	 * @param regex					The regular expression used to filter the lines in the {@link SourceResult}.
 	 * @param abstractMatchingLines	The {@link AbstractMatchingLines}
 	 *                              describing the rules
 	 *                              regarding which lines should be kept or removed in/from the {@link SourceResult}.
@@ -836,8 +807,8 @@ public class ComputeProcessor implements IComputeProcessor {
 	 * 								and the concrete type of the given {@link AbstractMatchingLines},
 	 * 								that can be used to filter the lines in the {@link SourceResult}.
 	 */
-	private Predicate<String> getPredicate(final String pslRegexp, final AbstractMatchingLines abstractMatchingLines) {
-		Pattern pattern = Pattern.compile(PslUtils.psl2JavaRegex(pslRegexp), Pattern.CASE_INSENSITIVE);
+	private Predicate<String> getPredicate(final String regex, final AbstractMatchingLines abstractMatchingLines) {
+		final Pattern pattern = Pattern.compile(regex, Pattern.CASE_INSENSITIVE);
 
 		return abstractMatchingLines instanceof KeepOnlyMatchingLines
 			? value -> pattern.matcher(value).find()
@@ -1223,22 +1194,7 @@ public class ComputeProcessor implements IComputeProcessor {
 			return;
 		}
 
-		List<Integer> columnNumbers = null;
-
-		try {
-			columnNumbers = Stream.of(keepColumns.getColumnNumbers().split(COMMA))
-				.map(Integer::parseInt)
-				.collect(Collectors.toList());
-		} catch (NumberFormatException numberFormatException) {
-			logComputeError(
-				connectorId,
-				String.format(LOG_COMPUTE_KEY_SUFFIX_TEMPLATE, sourceKey, this.index),
-				"KeepColumns",
-				numberFormatException,
-				hostname
-			);
-			return;
-		}
+		List<Integer> columnNumbers = keepColumns.getColumnNumbers();
 
 		if (columnNumbers == null || columnNumbers.isEmpty()) {
 			log.warn(
@@ -1363,23 +1319,7 @@ public class ComputeProcessor implements IComputeProcessor {
 			);
 			return;
 		}
-		final List<Integer> bitList;
-
-		try {
-			bitList = Arrays.asList(perBitTranslation.getBitList().split(COMMA))
-				.stream()
-				.map(Integer::parseInt)
-				.collect(Collectors.toList());
-		} catch (Exception exception) {
-			logComputeError(
-				connectorId,
-				String.format(LOG_COMPUTE_KEY_SUFFIX_TEMPLATE, sourceKey, this.index),
-				"PerBitTranslation",
-				exception,
-				hostname
-			);
-			return;
-		}
+		final List<Integer> bitList = perBitTranslation.getBitList();
 
 		for (List<String> line : sourceResult.getTable()) {
 			if (columnIndex < line.size()) {
@@ -1918,18 +1858,19 @@ public class ComputeProcessor implements IComputeProcessor {
 	}
 
 	/**
-	 * Parses a column selection such as <code>1,3-5,8-</code> into 1-based ranges.
+	 * Parses a column selection such as <code>[ 1, 3-5, 8- ]</code> into 1-based ranges.
 	 *
-	 * @param selectColumns The selection, blank for every column
+	 * @param selectColumns The selection, null or empty for every column
 	 * @return the ranges as <code>{from, to}</code> pairs, <code>to</code> being {@link #OPEN_RANGE} for an open
 	 *         range, or null for every column; a range ending at 0 or below selects nothing
 	 */
-	static List<int[]> columnRanges(final String selectColumns) {
-		if (selectColumns == null || selectColumns.isBlank()) {
+	static List<int[]> columnRanges(final List<String> selectColumns) {
+		if (selectColumns == null || selectColumns.isEmpty()) {
 			return null;
 		}
 		final List<int[]> ranges = new ArrayList<>();
-		for (final String token : selectColumns.replaceAll("\\s+", EMPTY).split(COMMA)) {
+		for (final String item : selectColumns) {
+			final String token = item.replaceAll("\\s+", EMPTY);
 			if (token.isEmpty()) {
 				continue;
 			}

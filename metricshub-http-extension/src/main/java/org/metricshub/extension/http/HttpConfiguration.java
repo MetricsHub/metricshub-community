@@ -123,7 +123,7 @@ public class HttpConfiguration implements IConfiguration {
 			case "username":
 				return getUsername();
 			case "password":
-				return String.valueOf(getPassword());
+				return getPassword() == null ? null : String.valueOf(getPassword());
 			case "https":
 				return getHttps().toString();
 			case "port":

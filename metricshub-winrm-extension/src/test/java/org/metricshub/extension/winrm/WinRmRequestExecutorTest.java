@@ -20,9 +20,7 @@ import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Callable;
@@ -31,10 +29,8 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.metricshub.engine.common.exception.ClientException;
 import org.metricshub.engine.configuration.TransportProtocols;
-import org.metricshub.engine.tool.ToolTable;
 import org.metricshub.winrm.AuthScheme;
 import org.metricshub.winrm.CommandResult;
-import org.metricshub.winrm.RemoteFileInfo;
 import org.metricshub.winrm.WinRMClient;
 import org.metricshub.winrm.exceptions.WinRMClientException;
 import org.metricshub.winrm.exceptions.WinRMFaultException;
@@ -241,30 +237,6 @@ class WinRmRequestExecutorTest {
 	}
 
 	@Test
-	void testListRemoteFilesIsATableOfPathSizeAndLastModified() throws Exception {
-		final RemoteFileInfo file = mock(RemoteFileInfo.class);
-		when(file.path()).thenReturn("C:\\logs\\app.log");
-		when(file.size()).thenReturn(12L);
-		when(file.lastModified()).thenReturn(Instant.parse("2026-01-02T03:04:05Z"));
-		final WinRMClient client = mock(WinRMClient.class, RETURNS_DEEP_STUBS);
-		when(client.file("C:\\logs").list().filesOnly().glob("*.log").maxDepth(1).execute().entries()).thenReturn(
-			List.of(file)
-		);
-
-		try (MockedStatic<WinRmRequestExecutor> statics = mockStatic(WinRmRequestExecutor.class, CALLS_REAL_METHODS)) {
-			statics.when(() -> WinRmRequestExecutor.newClient(eq("host"), any())).thenReturn(client);
-
-			assertEquals(
-				new ToolTable(
-					List.of("Path", "Size", "LastModified"),
-					List.of(List.of("C:\\logs\\app.log", "12", "2026-01-02T03:04:05Z"))
-				),
-				new WinRmRequestExecutor().listRemoteFiles("host", WinRmConfiguration.builder().build(), "C:\\logs\\*.log")
-			);
-		}
-	}
-
-	@Test
 	void testOpenFileTransport() throws Exception {
 		final WinRmRequestExecutor winRmRequestExecutor = new WinRmRequestExecutor();
 		final WinRmConfiguration configuration = WinRmConfiguration.builder()
@@ -357,26 +329,6 @@ class WinRmRequestExecutorTest {
 	}
 
 	@Test
-	void testInterruptedFileReadDoesNotWaitForTheShellDeletion() throws Exception {
-		final CountDownLatch release = new CountDownLatch(1);
-		final CountDownLatch closed = new CountDownLatch(1);
-		final WinRMClient client = clientWithBlockingClose(release, closed);
-		when(client.file("C:\\hosts").readText(StandardCharsets.UTF_8)).thenAnswer(interruptingAndReturning("content"));
-
-		try (MockedStatic<WinRmRequestExecutor> statics = mockStatic(WinRmRequestExecutor.class, CALLS_REAL_METHODS)) {
-			statics.when(() -> WinRmRequestExecutor.newClient(eq("host"), any())).thenReturn(client);
-			assertEquals(
-				"content",
-				assertReturnsAtOnce(
-					() -> new WinRmRequestExecutor().readRemoteFile("host", configuration("pass"), "C:\\hosts"),
-					release,
-					closed
-				)
-			);
-		}
-	}
-
-	@Test
 	void testCommandFailureIsKeptWhenTheShellDeletionAlsoFails() {
 		final WinRMClient client = mock(WinRMClient.class, RETURNS_DEEP_STUBS);
 		final WinRMClientException failure = new WinRMClientException("access denied");
@@ -393,38 +345,6 @@ class WinRmRequestExecutorTest {
 			// The failure of the command is reported, the one of the close is attached to it
 			assertSame(failure, exception.getCause());
 			assertSame(closeFailure, failure.getSuppressed()[0]);
-		}
-	}
-
-	@Test
-	void testFileReadFailureIsKeptWhenTheShellDeletionAlsoFails() {
-		final WinRMClient client = mock(WinRMClient.class, RETURNS_DEEP_STUBS);
-		final WinRMClientException failure = new WinRMClientException("file not found");
-		final IllegalStateException closeFailure = new IllegalStateException("connection reset");
-		when(client.file("C:\\hosts").readText(StandardCharsets.UTF_8)).thenThrow(failure);
-		doThrow(closeFailure).when(client).close();
-
-		try (MockedStatic<WinRmRequestExecutor> statics = mockStatic(WinRmRequestExecutor.class, CALLS_REAL_METHODS)) {
-			statics.when(() -> WinRmRequestExecutor.newClient(eq("host"), any())).thenReturn(client);
-			final ClientException exception = assertThrows(
-				ClientException.class,
-				() -> new WinRmRequestExecutor().readRemoteFile("host", configuration("pass"), "C:\\hosts")
-			);
-			assertSame(failure, exception.getCause());
-			assertSame(closeFailure, failure.getSuppressed()[0]);
-		}
-	}
-
-	@Test
-	void testFileReadWrapsAClientCreationFailure() {
-		final WinRMClientException failure = new WinRMClientException("unsupported authentication");
-		try (MockedStatic<WinRmRequestExecutor> statics = mockStatic(WinRmRequestExecutor.class, CALLS_REAL_METHODS)) {
-			statics.when(() -> WinRmRequestExecutor.newClient(eq("host"), any())).thenThrow(failure);
-			final ClientException exception = assertThrows(
-				ClientException.class,
-				() -> new WinRmRequestExecutor().readRemoteFile("host", configuration("pass"), "C:\\hosts")
-			);
-			assertSame(failure, exception.getCause());
 		}
 	}
 

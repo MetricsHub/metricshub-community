@@ -33,6 +33,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -59,8 +60,8 @@ import org.metricshub.engine.telemetry.PollTimes;
  * <code>readFile</code> with <code>log: true</code> returns the complete lines appended since the previous poll:
  * <ul>
  * <li>On the first poll of the source, a file starts at its end, after its last line feed. A file first found by a
- * later poll is read from its start when it was created after the previous poll (less one poll interval, for the
- * clock skew of the host), from its last <code>maxSize</code> bytes otherwise.</li>
+ * later poll is read from its start when it was created after the previous poll (on the clock of the host, less one
+ * poll interval for a clock offset not measured yet), from its last <code>maxSize</code> bytes otherwise.</li>
  * <li>A file is replaced when it is smaller than its cursor, or when the {@link #TAIL_LENGTH} bytes before its cursor
  * changed. A replaced or new file first takes over the cursor of a file replaced or not found lately whose bytes
  * before its offset match it (a renamed file, after a rotation), then reads from its start.</li>
@@ -121,32 +122,188 @@ public class FileSourceRunner {
 		final Long since = source.getModifiedSince() == null
 			? null
 			: TimeUnit.MILLISECONDS.toSeconds(strategyTime) - source.getModifiedSince();
-		final Map<String, FileEntry> files = new TreeMap<>(
-			DeviceKind.WINDOWS == hostType ? String.CASE_INSENSITIVE_ORDER : Comparator.<String>naturalOrder()
-		);
+		final Map<String, FileEntry> files;
 		try {
-			for (final String path : source.getPath()) {
-				final PathPattern pattern = FileHelper.parsePathPattern(path, hostType);
-				if (pattern == null) {
-					log.warn("Hostname {} - Source {} skips {}: not an absolute path pattern.", hostname, source.getKey(), path);
-					continue;
-				}
-				try {
-					for (final FileEntry entry : transport.list(
-						new FileQuery(pattern, source.isRecursive(), source.getMaxDepth(), since)
-					)) {
-						files.putIfAbsent(entry.path(), entry);
-					}
-				} catch (InvalidPathException e) {
-					log.warn("Hostname {} - Source {} skips {}: {}", hostname, source.getKey(), path, e.getMessage());
-				}
-			}
+			files = list(source, transport, hostType, since, hostname);
 		} catch (Exception e) {
 			return SourceResult.failed("listFiles " + source.getPath(), e);
 		}
 		final List<List<String>> table = new ArrayList<>();
 		files.values().forEach(file -> table.add(row(file)));
 		return SourceResult.ofTable(table);
+	}
+
+	/**
+	 * The mark of a <code>listFiles</code> source with <code>modifiedSince: lastPoll</code>, on the clock of the host.
+	 *
+	 * @param since The time from which the next poll lists the files, in seconds since the epoch: the highest
+	 *              modification time listed so far, less the duration of the listing that found it; null for all the
+	 *              files (no file was found yet)
+	 * @param seen  The files listed with a modification time at or after <code>since</code>, which are not listed
+	 *              again while their modification time and size stay the same: by path (lower case on a Windows host),
+	 *              <code>lastModified/size</code>
+	 */
+	record ModifiedMark(Long since, Map<String, String> seen) {}
+
+	/**
+	 * Lists the files of a <code>listFiles</code> source with <code>modifiedSince: lastPoll</code>: like
+	 * {@link #listFiles}, but only the files modified since the previous poll. The mark is the highest modification
+	 * time listed, on the clock of the host, so that a clock skew between the collector and the host hides no file:
+	 * <ul>
+	 * <li>The first poll of the source lists nothing: it only sets the mark. A set of path patterns first polled later
+	 * (a new entry of an <code>executeForEachEntryOf</code>) lists the files modified since the previous poll of the
+	 * source, less one poll interval, on the clock of the host, as a new file of <code>readFile</code> with
+	 * <code>log: true</code> is read from its start.</li>
+	 * <li>The next poll lists the files modified at or after the mark, less the duration of the listing (a file written
+	 * during a listing, in a directory already walked, may be older than the highest modification time it found), except
+	 * the files a poll listed with the same modification time and size: modification times have a resolution of one
+	 * second.</li>
+	 * <li>The mark never passes the time of the host when the job started: a file modified in the future does not hide
+	 * the files modified after it, until that future comes. A mark below the modification times only lists their files
+	 * once more, which the remembered files prevent.</li>
+	 * </ul>
+	 * Each set of path patterns (one per entry of an <code>executeForEachEntryOf</code>) has its own mark, kept in the
+	 * namespace as the cursor of the source: a rollback of the poll and a configuration reload handle it as the cursor of
+	 * any incremental source.
+	 *
+	 * @param source       The source
+	 * @param transport    The file access to the host
+	 * @param hostType     The type of the host, which gives the path syntax and the case-sensitivity of paths
+	 * @param namespace    The namespace of the connector, which keeps the marks
+	 * @param strategyTime The strategy time, in milliseconds, which identifies the poll
+	 * @param hostTime     The strategy time on the clock of the host, in milliseconds (the strategy time when the clock
+	 *                     offset of the host is unknown)
+	 * @param hostname     The hostname, for the logs
+	 * @return the table, or a failure when the transport fails
+	 */
+	public static SourceResult listFilesSinceLastPoll(
+		final ListFilesSource source,
+		final FileTransport transport,
+		final DeviceKind hostType,
+		final ConnectorNamespace namespace,
+		final long strategyTime,
+		final long hostTime,
+		final String hostname
+	) {
+		final String patterns = String.join("\n", source.getPath());
+		final PollTimes polls = namespace.beginPollAt(source.getKey(), strategyTime);
+		final ModifiedMark mark = marks(namespace.getSourceCursor(source.getKey())).get(patterns);
+		final Long since;
+		if (mark != null) {
+			since = mark.since();
+		} else if (polls.isFirst()) {
+			since = null;
+		} else {
+			// One more poll interval tolerates an unknown or stale clock offset, as readFile
+			since = TimeUnit.MILLISECONDS.toSeconds(hostTime - 2 * (polls.current() - polls.previous()));
+		}
+		final long start = System.nanoTime();
+		final Map<String, FileEntry> files;
+		try {
+			files = list(source, transport, hostType, since, hostname);
+		} catch (Exception e) {
+			return SourceResult.failed("listFiles " + source.getPath(), e);
+		}
+		final long duration = (System.nanoTime() - start + TimeUnit.SECONDS.toNanos(1) - 1) / TimeUnit.SECONDS.toNanos(1);
+
+		Long next = since;
+		for (final FileEntry file : files.values()) {
+			if (file.lastModified() != null && (next == null || file.lastModified() - duration > next)) {
+				next = file.lastModified() - duration;
+			}
+		}
+		final long hostSeconds = TimeUnit.MILLISECONDS.toSeconds(hostTime);
+		if (next != null && next > hostSeconds) {
+			next = hostSeconds;
+		}
+		final Map<String, String> seen = mark == null ? Map.of() : mark.seen();
+		final Map<String, String> nextSeen = new HashMap<>();
+		final List<List<String>> table = new ArrayList<>();
+		for (final FileEntry file : files.values()) {
+			// A file whose modification time is unknown cannot be placed against the mark: never listed
+			if (file.lastModified() == null) {
+				continue;
+			}
+			final String path = DeviceKind.WINDOWS == hostType ? file.path().toLowerCase(Locale.ROOT) : file.path();
+			final String version = file.lastModified() + "/" + file.size();
+			if (file.lastModified() >= next) {
+				nextSeen.put(path, version);
+			}
+			if (!version.equals(seen.get(path))) {
+				table.add(row(file));
+			}
+		}
+
+		final ModifiedMark updated = new ModifiedMark(next, Map.copyOf(nextSeen));
+		// ponytail: the mark of a set of patterns no longer polled (an entry gone) stays until the agent restarts
+		namespace.updateSourceCursor(source.getKey(), marks -> {
+			final Map<String, ModifiedMark> copy = new HashMap<>(marks(marks));
+			copy.put(patterns, updated);
+			return Map.copyOf(copy);
+		});
+		if (mark == null && polls.isFirst()) {
+			log.debug(
+				"Hostname {} - Source {}: first poll of {}, mark at {}.",
+				hostname,
+				source.getKey(),
+				source.getPath(),
+				next
+			);
+			return SourceResult.ofTable(new ArrayList<>());
+		}
+		return SourceResult.ofTable(table);
+	}
+
+	/**
+	 * The marks of a <code>listFiles</code> source with <code>modifiedSince: lastPoll</code>, by set of path patterns.
+	 *
+	 * @param cursor The cursor of the source in the namespace, null before its first poll
+	 * @return the marks, never null
+	 */
+	@SuppressWarnings("unchecked")
+	private static Map<String, ModifiedMark> marks(final Object cursor) {
+		return cursor instanceof Map<?, ?> marks ? (Map<String, ModifiedMark>) marks : Map.of();
+	}
+
+	/**
+	 * The regular files matching the path patterns of a <code>listFiles</code> source, deduplicated (case-insensitive on
+	 * a Windows host) and sorted by path. A pattern that is not absolute or not a valid path of the host is skipped.
+	 *
+	 * @param source    The source
+	 * @param transport The file access to the host
+	 * @param hostType  The type of the host, which gives the path syntax
+	 * @param since     Only the files modified at or after this time, in seconds since the epoch; null for all files
+	 * @param hostname  The hostname, for the logs
+	 * @return the files, by path
+	 * @throws IOException When the transport fails
+	 */
+	private static Map<String, FileEntry> list(
+		final ListFilesSource source,
+		final FileTransport transport,
+		final DeviceKind hostType,
+		final Long since,
+		final String hostname
+	) throws IOException {
+		final Map<String, FileEntry> files = new TreeMap<>(
+			DeviceKind.WINDOWS == hostType ? String.CASE_INSENSITIVE_ORDER : Comparator.<String>naturalOrder()
+		);
+		for (final String path : source.getPath()) {
+			final PathPattern pattern = FileHelper.parsePathPattern(path, hostType);
+			if (pattern == null) {
+				log.warn("Hostname {} - Source {} skips {}: not an absolute path pattern.", hostname, source.getKey(), path);
+				continue;
+			}
+			try {
+				for (final FileEntry entry : transport.list(
+					new FileQuery(pattern, source.isRecursive(), source.getMaxDepth(), since)
+				)) {
+					files.putIfAbsent(entry.path(), entry);
+				}
+			} catch (InvalidPathException e) {
+				log.warn("Hostname {} - Source {} skips {}: {}", hostname, source.getKey(), path, e.getMessage());
+			}
+		}
+		return files;
 	}
 
 	/**
@@ -183,6 +340,8 @@ public class FileSourceRunner {
 	 * @param hostType     The type of the host, which gives the path syntax and the case-sensitivity of paths
 	 * @param namespace    The namespace of the connector, which keeps the cursors
 	 * @param strategyTime The strategy time, in milliseconds, which identifies the poll
+	 * @param clockOffset  The clock offset of the host, in seconds, which puts the creation times of its files on the
+	 *                     clock of the polls
 	 * @param hostname     The hostname, for the logs
 	 * @return the text, or a failure when the transport fails
 	 */
@@ -192,6 +351,7 @@ public class FileSourceRunner {
 		final DeviceKind hostType,
 		final ConnectorNamespace namespace,
 		final long strategyTime,
+		final long clockOffset,
 		final String hostname
 	) {
 		final String path = source.getPath();
@@ -204,7 +364,8 @@ public class FileSourceRunner {
 				: Charset.forName(source.getEncoding());
 			final int window = (int) (source.getMaxSize() < 0 ? MAX_WINDOW : Math.min(source.getMaxSize(), MAX_WINDOW));
 			final String text = source.isLog()
-				? new LogPoll(source, transport, hostType, namespace, strategyTime, hostname, requested, window).read()
+				? new LogPoll(source, transport, hostType, namespace, strategyTime, clockOffset, hostname, requested, window)
+					.read()
 				: readWhole(transport, path, requested, window);
 			return SourceResult.ofText(text);
 		} catch (Exception e) {
@@ -519,6 +680,7 @@ public class FileSourceRunner {
 		private final Charset requested;
 		private final int window;
 		private final long now;
+		private final long clockOffset;
 		private final PollTimes polls;
 		private final Map<String, FileCursor> cursors;
 		private final Set<String> toStartAtEnd;
@@ -530,6 +692,7 @@ public class FileSourceRunner {
 			final DeviceKind hostType,
 			final ConnectorNamespace namespace,
 			final long now,
+			final long clockOffset,
 			final String hostname,
 			final Charset requested,
 			final int window
@@ -542,6 +705,7 @@ public class FileSourceRunner {
 			this.requested = requested;
 			this.window = window;
 			this.now = now;
+			this.clockOffset = clockOffset;
 			this.polls = namespace.beginPollAt(sourceKey, now);
 			this.cursors = namespace.getFileCursors(sourceKey);
 			this.toStartAtEnd = namespace.getFilesToStartAtEnd(sourceKey);
@@ -795,16 +959,17 @@ public class FileSourceRunner {
 
 		/**
 		 * Whether the file was created after the previous poll, false when the transport cannot tell. The creation time
-		 * is on the clock of the host and the polls on the one of the collector: a skew up to the poll interval is
-		 * tolerated, a file created less than one interval before the previous poll counting as created after it.
+		 * is on the clock of the host, put on the one of the polls with the clock offset of the host. A file created
+		 * less than one interval before the previous poll counts as created after it: the offset is not measured before
+		 * the first collect, nor on every protocol, and the clock of the host drifts between two measurements.
 		 */
 		private boolean isCreatedSincePreviousPoll() throws IOException {
-			// ponytail: a skew larger than the poll interval reads a new file from its tail; ask the host its time then
 			final long since = polls.previous() - (polls.current() - polls.previous());
 			final PathPattern pattern = FileHelper.parsePathPattern(path, hostType);
 			for (final FileEntry entry : transport.list(new FileQuery(pattern, false, 1, null))) {
 				if (cursorKey.equals(DeviceKind.WINDOWS == hostType ? entry.path().toLowerCase(Locale.ROOT) : entry.path())) {
-					return entry.creationTime() != null && entry.creationTime() >= TimeUnit.MILLISECONDS.toSeconds(since);
+					return (entry.creationTime() != null &&
+						entry.creationTime() - clockOffset >= TimeUnit.MILLISECONDS.toSeconds(since));
 				}
 			}
 			return false;

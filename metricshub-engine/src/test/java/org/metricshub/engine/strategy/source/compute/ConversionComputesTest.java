@@ -55,7 +55,7 @@ class ConversionComputesTest {
 	void toTableHonorsSeparatorFiltersAndSelectColumns() {
 		final SourceResult sourceResult = SourceResult.ofText("h1,h2,h3\na,b;x,c\nskip,me,now\nd,e,f");
 		processor(sourceResult).process(
-			ToTable.builder().separator(",").exclude("^skip").keep("^[a-z],").selectColumns("1,3").build()
+			ToTable.builder().separator(",").exclude("^skip").keep("^[a-z],").selectColumns(List.of("1", "3")).build()
 		);
 		// The ";" inside a cell is protected (replaced by ",") since the separator is not ";"
 		assertEquals(table("a|c", "d|f"), sourceResult.getTable());
@@ -83,7 +83,7 @@ class ConversionComputesTest {
 	@Test
 	void toTableWithOptionsOnATableReadsItsText() {
 		final SourceResult sourceResult = SourceResult.ofTable(table("MSHW|a;x|b", "other|c|d", "MSHW|e|f"));
-		processor(sourceResult).process(ToTable.builder().keep("^MSHW;").selectColumns("2,3").build());
+		processor(sourceResult).process(ToTable.builder().keep("^MSHW;").selectColumns(List.of("2", "3")).build());
 		assertEquals(SourceResult.ofTable(table("a,x|b", "e|f")), sourceResult);
 	}
 
@@ -123,7 +123,7 @@ class ConversionComputesTest {
 	@Test
 	void toTableUsesALiteralSeparatorAndKeepsSparseRows() {
 		final SourceResult sourceResult = SourceResult.ofText("a::b::c\nd\n\ne::f");
-		processor(sourceResult).process(ToTable.builder().separator("::").selectColumns("2,3-").build());
+		processor(sourceResult).process(ToTable.builder().separator("::").selectColumns(List.of("2", "3-")).build());
 		// "d" has no column 2: an empty cell keeps the row; the blank line gives no row
 		assertEquals(table("b|c", "", "f"), sourceResult.getTable());
 		assertEquals(ContentType.TABLE, sourceResult.getContentType());
@@ -132,31 +132,31 @@ class ConversionComputesTest {
 	@Test
 	void toTableBoundsAClosedRange() {
 		final SourceResult sourceResult = SourceResult.ofText("a;b");
-		processor(sourceResult).process(ToTable.builder().selectColumns("1-2147483647").build());
+		processor(sourceResult).process(ToTable.builder().selectColumns(List.of("1-2147483647")).build());
 		assertEquals(ComputeProcessor.MAX_RANGE_PADDING, sourceResult.getTable().get(0).size());
 		assertEquals("b", sourceResult.getTable().get(0).get(1));
 
 		// A column past the padding limit is still selected when present
 		final SourceResult wide = SourceResult.ofText(";".repeat(1000) + "w;x");
-		processor(wide).process(ToTable.builder().selectColumns("1001,1002-2147483647").build());
+		processor(wide).process(ToTable.builder().selectColumns(List.of("1001", "1002-2147483647")).build());
 		assertEquals(List.of("w", "x"), firstRow(wide).subList(0, 2));
 		assertEquals(1 + ComputeProcessor.MAX_RANGE_PADDING, firstRow(wide).size());
 
 		// A selection ending at the largest column number terminates
 		final SourceResult last = SourceResult.ofText("a;b");
-		processor(last).process(ToTable.builder().selectColumns("2147483647,2147483640-2147483647").build());
+		processor(last).process(ToTable.builder().selectColumns(List.of("2147483647", "2147483640-2147483647")).build());
 		assertEquals(List.of("", "", "", "", "", "", "", "", ""), firstRow(last));
 
 		// Columns are 1-based: 0 and a range ending at 0 select nothing, unlike an open range
 		final SourceResult zero = SourceResult.ofText("a;b");
-		processor(zero).process(ToTable.builder().selectColumns("0,1-0,2-").build());
+		processor(zero).process(ToTable.builder().selectColumns(List.of("0", "1-0", "2-")).build());
 		assertEquals(List.of("b"), firstRow(zero));
 	}
 
 	@Test
 	void toTableCollapsesABlankSeparator() {
 		final SourceResult sourceResult = SourceResult.ofText("  a   b  \nc\td e");
-		processor(sourceResult).process(ToTable.builder().separator(" ").selectColumns("2,1").build());
+		processor(sourceResult).process(ToTable.builder().separator(" ").selectColumns(List.of("2", "1")).build());
 		// Runs of the separator are one separator and leading ones give no cell, as the commandLine selection
 		assertEquals(table("b|a", "e|c\td"), sourceResult.getTable());
 
@@ -251,9 +251,15 @@ class ConversionComputesTest {
 	@Test
 	void computesDeserializeFromYaml() throws Exception {
 		final Compute toTable = JsonHelper.buildYamlMapper()
-			.readValue("type: toTable\nseparator: ','\nkeep: ^a\nexclude: ^b\nselectColumns: 1,2", Compute.class);
+			.readValue("type: toTable\nseparator: ','\nkeep: ^a\nexclude: ^b\nselectColumns: [ 1, 2 ]", Compute.class);
 		assertEquals(
-			ToTable.builder().type("toTable").separator(",").keep("^a").exclude("^b").selectColumns("1,2").build(),
+			ToTable.builder()
+				.type("toTable")
+				.separator(",")
+				.keep("^a")
+				.exclude("^b")
+				.selectColumns(List.of("1", "2"))
+				.build(),
 			toTable
 		);
 		assertEquals(ContentType.TEXT, toTable.getInputContentType());
@@ -281,8 +287,8 @@ class ConversionComputesTest {
 		assertEquals(ContentType.TEXT, Awk.builder().script("{}").build().getOutputContentType());
 		assertEquals(ContentType.TEXT, Json2Csv.builder().build().getInputContentType());
 		assertEquals(ContentType.TABLE, Json2Csv.builder().build().getOutputContentType());
-		assertEquals(ContentType.TABLE, KeepColumns.builder().columnNumbers("1").build().getInputContentType());
-		assertEquals(ContentType.TABLE, KeepColumns.builder().columnNumbers("1").build().getOutputContentType());
+		assertEquals(ContentType.TABLE, KeepColumns.builder().columnNumbers(List.of(1)).build().getInputContentType());
+		assertEquals(ContentType.TABLE, KeepColumns.builder().columnNumbers(List.of(1)).build().getOutputContentType());
 	}
 
 	@Test

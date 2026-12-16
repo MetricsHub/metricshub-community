@@ -54,7 +54,7 @@ class CommandLineSourceProcessorTest {
 			"b;a\nd;c",
 			process(
 				"a;b\r\nc;d\r\n",
-				CommandLineSource.builder().commandLine("cmd").separators(";").selectColumns("2,1").build()
+				CommandLineSource.builder().commandLine("cmd").separators(";").selectColumns(List.of("2", "1")).build()
 			).getText()
 		);
 	}

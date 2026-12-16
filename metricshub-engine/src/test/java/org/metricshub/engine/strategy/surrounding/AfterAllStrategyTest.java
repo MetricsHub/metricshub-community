@@ -178,7 +178,7 @@ class AfterAllStrategyTest {
 		// Mock source table information for enclosure
 		final SnmpTableSource enclosureSource = SnmpTableSource.builder()
 			.oid("1.3.6.1.4.1.795.10.1.1.30.1")
-			.selectColumns("ID,1,2")
+			.selectColumns(List.of("ID", "1", "2"))
 			.type("snmpTable")
 			.key("${source::monitors.enclosure.collect.sources.source(1)}")
 			.build();
@@ -188,7 +188,7 @@ class AfterAllStrategyTest {
 		// Mock source table information for disk_controller
 		final SnmpTableSource diskControllerSource = SnmpTableSource.builder()
 			.oid("1.3.6.1.4.1.795.10.1.1.31.1")
-			.selectColumns("ID,1,2")
+			.selectColumns(List.of("ID", "1", "2"))
 			.type("snmpTable")
 			.key("${source::monitors.disk_controller.collect.sources.source(1)}")
 			.build();
@@ -197,7 +197,7 @@ class AfterAllStrategyTest {
 
 		final SnmpTableSource afterAllSource = SnmpTableSource.builder()
 			.oid("1.3.6.1.4.1.795.10.1.1.4.5")
-			.selectColumns("ID,1,3,7,8")
+			.selectColumns(List.of("ID", "1", "3", "7", "8"))
 			.type("snmpTable")
 			.key("${source::afterAll.snmpSource}")
 			.build();
@@ -297,7 +297,7 @@ class AfterAllStrategyTest {
 		// Mock source table information for enclosure
 		final SnmpTableSource enclosureSource = SnmpTableSource.builder()
 			.oid("1.3.6.1.4.1.795.10.1.1.3.1")
-			.selectColumns("ID,1,3,7,8")
+			.selectColumns(List.of("ID", "1", "3", "7", "8"))
 			.type("snmpTable")
 			.key("${source::monitors.enclosure.discovery.sources.source(1)}")
 			.build();
@@ -307,7 +307,7 @@ class AfterAllStrategyTest {
 		// Mock source table information for disk_controller
 		final SnmpTableSource diskControllerSource = SnmpTableSource.builder()
 			.oid("1.3.6.1.4.1.795.10.1.1.4.1")
-			.selectColumns("ID,1,3,7,8")
+			.selectColumns(List.of("ID", "1", "3", "7", "8"))
 			.type("snmpTable")
 			.key("${source::monitors.disk_controller.discovery.sources.source(1)}")
 			.build();
@@ -318,7 +318,7 @@ class AfterAllStrategyTest {
 		// Mock source table information for the snmp afterAll source
 		final SnmpTableSource afterAllSource = SnmpTableSource.builder()
 			.oid("1.3.6.1.4.1.795.10.1.1.4.5")
-			.selectColumns("ID,1,3,7,8")
+			.selectColumns(List.of("ID", "1", "3", "7", "8"))
 			.type("snmpTable")
 			.key("${source::afterAll.snmpSource}")
 			.build();

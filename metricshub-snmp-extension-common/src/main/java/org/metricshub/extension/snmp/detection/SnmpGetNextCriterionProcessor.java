@@ -31,7 +31,6 @@ import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 import org.metricshub.engine.connector.model.identity.criterion.SnmpGetNextCriterion;
 import org.metricshub.engine.strategy.detection.CriterionTestResult;
-import org.metricshub.engine.strategy.utils.PslUtils;
 import org.metricshub.engine.telemetry.TelemetryManager;
 import org.metricshub.extension.snmp.AbstractSnmpRequestExecutor;
 import org.metricshub.extension.snmp.ISnmpConfiguration;
@@ -228,10 +227,7 @@ public class SnmpGetNextCriterionProcessor {
 			final Matcher matcher = SNMP_GET_NEXT_VALUE_PATTERN.matcher(result);
 			if (matcher.find()) {
 				final String value = matcher.group(1);
-				final Pattern pattern = Pattern.compile(
-					PslUtils.psl2JavaRegex(expected),
-					Pattern.CASE_INSENSITIVE | Pattern.MULTILINE
-				);
+				final Pattern pattern = Pattern.compile(expected, Pattern.CASE_INSENSITIVE | Pattern.MULTILINE);
 				if (!pattern.matcher(value).find()) {
 					message = String.format(
 						"Hostname %s - SNMP test failed - SNMP GetNext of %s was successful but the value of the returned OID did not match" +

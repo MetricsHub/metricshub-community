@@ -1,6 +1,7 @@
 package org.metricshub.extension.snmp.source;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
@@ -54,7 +55,7 @@ public class SnmpTableSourceProcessorTest {
 	public void testProcess_WhenConfigurationIsNull_ReturnsEmptySourceResult() {
 		SnmpTableSource snmpTableSource = SnmpTableSource.builder()
 			.oid("test_oid")
-			.selectColumns("column1, column2")
+			.selectColumns(List.of("column1", "column2"))
 			.build();
 		TelemetryManager telemetryManager = createTelemetryManagerWithHostConfiguration();
 		when(configurationRetriever.apply(telemetryManager)).thenReturn(null);
@@ -64,15 +65,13 @@ public class SnmpTableSourceProcessorTest {
 		assertTrue((result).isFailed());
 	}
 
-	// Test when the selected columns are empty
+	// An snmpTable source without selected columns cannot be created
 	@Test
-	public void testProcess_WhenSelectedColumnsAreBlank_ReturnsEmptySourceResult() {
-		SnmpTableSource snmpTableSource = SnmpTableSource.builder().oid("test_oid").selectColumns("").build();
-		TelemetryManager telemetryManager = createTelemetryManagerWithHostConfiguration();
-
-		SourceResult result = snmpTableSourceProcessor.process(snmpTableSource, "connectorId", telemetryManager);
-
-		assertEquals(SourceResult.empty(), result);
+	public void testSelectedColumnsCannotBeEmpty() {
+		assertThrows(
+			IllegalArgumentException.class,
+			() -> SnmpTableSource.builder().oid("test_oid").selectColumns(List.of()).build()
+		);
 	}
 
 	// Test when the executor throws an exception
@@ -80,7 +79,7 @@ public class SnmpTableSourceProcessorTest {
 	public void testProcess_WhenExecutorThrowsException_ReturnsEmptySourceResult() throws Exception {
 		SnmpTableSource snmpTableSource = SnmpTableSource.builder()
 			.oid("test_oid")
-			.selectColumns("column1, column2")
+			.selectColumns(List.of("column1", "column2"))
 			.build();
 		TelemetryManager telemetryManager = createTelemetryManagerWithHostConfiguration();
 		ISnmpConfiguration snmpConfiguration = mock(ISnmpConfiguration.class);
@@ -106,7 +105,7 @@ public class SnmpTableSourceProcessorTest {
 	public void testProcess_WhenExecutorReturnsValidResult_ReturnsSourceResultWithResult() throws Exception {
 		SnmpTableSource snmpTableSource = SnmpTableSource.builder()
 			.oid("test_oid")
-			.selectColumns("column1, column2")
+			.selectColumns(List.of("column1", "column2"))
 			.build();
 		TelemetryManager telemetryManager = createTelemetryManagerWithHostConfiguration();
 		ISnmpConfiguration snmpConfiguration = mock(ISnmpConfiguration.class);
