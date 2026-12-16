@@ -78,12 +78,13 @@ public class AutomaticDetection extends AbstractConnectorProcessor {
 	}
 
 	/**
-	 * Automatic detection does not send the credentials to a candidate connector that an earlier criterion rejected.
+	 * Automatic detection drops a candidate connector at its first failed criterion and keeps only the connectors that
+	 * match: the next criteria, and the credentials they may carry, are not sent.
 	 *
 	 * @return {@code true}
 	 */
 	@Override
-	protected boolean skipsAuthenticationCheckAfterFailure() {
+	protected boolean stopsAtFirstFailure() {
 		return true;
 	}
 

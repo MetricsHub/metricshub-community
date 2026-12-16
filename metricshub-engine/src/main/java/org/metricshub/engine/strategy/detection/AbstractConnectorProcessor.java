@@ -46,7 +46,6 @@ import org.metricshub.engine.connector.model.Connector;
 import org.metricshub.engine.connector.model.identity.ConnectorIdentity;
 import org.metricshub.engine.connector.model.identity.Detection;
 import org.metricshub.engine.connector.model.identity.criterion.Criterion;
-import org.metricshub.engine.connector.model.identity.criterion.HttpCriterion;
 import org.metricshub.engine.connector.model.monitor.MonitorJob;
 import org.metricshub.engine.connector.model.monitor.SimpleMonitorJob;
 import org.metricshub.engine.connector.model.monitor.StandardMonitorJob;
@@ -466,9 +465,8 @@ public abstract class AbstractConnectorProcessor {
 				return connectorTestResult;
 			}
 
-			final CriterionTestResult criterionTestResult = skipsAuthenticationCheck(connectorTestResult, criterion)
-				? CriterionTestResult.error(criterion, "Not sent: an earlier criterion failed")
-				: processCriterion(criterion, connector);
+			final CriterionTestResult criterionTestResult = processCriterion(criterion, connector);
+			connectorTestResult.getCriterionTestResults().add(criterionTestResult);
 			if (!criterionTestResult.isSuccess()) {
 				log.debug(
 					"Hostname {} - Detected failed criterion for connector {}. Message: {}.",
@@ -476,8 +474,10 @@ public abstract class AbstractConnectorProcessor {
 					connector.getConnectorIdentity().getCompiledFilename(),
 					criterionTestResult.getMessage()
 				);
+				if (stopsAtFirstFailure()) {
+					return connectorTestResult;
+				}
 			}
-			connectorTestResult.getCriterionTestResults().add(criterionTestResult);
 		}
 
 		// The interrupt may arrive while the last criterion is tested, which may still report a success
@@ -489,28 +489,13 @@ public abstract class AbstractConnectorProcessor {
 	}
 
 	/**
-	 * Whether a criterion flagged {@code authenticationCheck} is not sent once an earlier criterion of the same connector
-	 * failed, so that the credentials are not sent to a device the connector does not match.
+	 * Whether the criteria of a connector stop at the first one that fails: the connector cannot match any more, so the
+	 * next criteria are not sent (fewer requests and credential attempts on a device the connector does not match).
 	 *
-	 * @return {@code false}: by default every criterion is processed
+	 * @return {@code false}: by default every criterion is tested, so that the status of the connector shows them all
 	 */
-	protected boolean skipsAuthenticationCheckAfterFailure() {
+	protected boolean stopsAtFirstFailure() {
 		return false;
-	}
-
-	/**
-	 * Tells whether the given criterion is not sent: it is an authentication check, an earlier criterion failed and
-	 * {@link #skipsAuthenticationCheckAfterFailure()} is set.
-	 *
-	 * @param connectorTestResult The result of the criteria tested so far
-	 * @param criterion           The criterion about to be tested
-	 * @return {@code true} if the criterion must not be sent
-	 */
-	private boolean skipsAuthenticationCheck(final ConnectorTestResult connectorTestResult, final Criterion criterion) {
-		return (criterion instanceof HttpCriterion httpCriterion &&
-			httpCriterion.isAuthenticationCheck() &&
-			skipsAuthenticationCheckAfterFailure() &&
-			connectorTestResult.getCriterionTestResults().stream().anyMatch(result -> !result.isSuccess()));
 	}
 
 	/**

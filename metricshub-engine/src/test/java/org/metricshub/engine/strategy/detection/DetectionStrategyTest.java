@@ -45,6 +45,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -382,56 +383,69 @@ class DetectionStrategyTest {
 	}
 
 	/**
-	 * Automatic detection does not send a criterion that verifies the credentials once an earlier criterion of the same
-	 * connector failed, and records why; a connector whose such criterion comes first still sends it.
+	 * Automatic detection stops the criteria of a connector at the first failed one: the next criteria are not sent,
+	 * whether they verify the credentials or not. A criterion that verifies the credentials and comes first is sent and
+	 * gives its verdict.
 	 */
 	@Test
-	void testAutomaticDetectionSkipsTheAuthenticationCheckAfterAFailure() {
+	void testAutomaticDetectionStopsAtTheFirstFailedCriterion() {
 		final TelemetryManager telemetryManager = newIdentityTelemetryManager(null);
 		final IProtocolExtension extension = newAuthenticationExtension();
 
 		runDetection(telemetryManager, extension);
-		verifyRequests(extension, "/web", 2);
+		verifyRequests(extension, "/web", 3);
 		verifyRequests(extension, "/api", 1);
+		verifyRequests(extension, "/other", 0);
 
-		final ConnectorTestResult result = new AutomaticDetection(
+		final AutomaticDetection automaticDetection = new AutomaticDetection(
 			telemetryManager,
 			new ClientsExecutor(telemetryManager),
 			Set.of(),
 			ExtensionManager.builder().withProtocolExtensions(List.of(extension)).build()
-		).runConnectorDetectionCriteria(telemetryManager.getConnectorStore().getStore().get("identity"), LOCALHOST);
-		final CriterionTestResult skipped = result.getCriterionTestResults().get(1);
-		assertFalse(skipped.isSuccess());
-		assertTrue(skipped.getMessage().endsWith("Not sent: an earlier criterion failed"));
-		assertNull(skipped.getAuthentication());
+		);
+		final Map<String, Connector> store = telemetryManager.getConnectorStore().getStore();
+		final ConnectorTestResult identity = automaticDetection.runConnectorDetectionCriteria(
+			store.get("identity"),
+			LOCALHOST
+		);
+		assertEquals(1, identity.getCriterionTestResults().size());
+		assertFalse(identity.isSuccess());
+		assertEquals(
+			Optional.of(true),
+			automaticDetection.runConnectorDetectionCriteria(store.get("first"), LOCALHOST).getAuthenticationVerdict()
+		);
 	}
 
 	/**
-	 * Forced connectors (connector selection) still send a criterion that verifies the credentials after a failure.
+	 * Forced connectors (connector selection) test every criterion, also after a failure.
 	 */
 	@Test
-	void testForcedConnectorsSendTheAuthenticationCheckAfterAFailure() {
+	void testForcedConnectorsTestEveryCriterionAfterAFailure() {
 		final IProtocolExtension extension = newAuthenticationExtension();
 
-		runDetection(newIdentityTelemetryManager(Set.of("+identity", "+first")), extension);
-		verifyRequests(extension, "/web", 2);
+		runDetection(newIdentityTelemetryManager(Set.of("+identity", "+plain", "+first")), extension);
+		verifyRequests(extension, "/web", 3);
 		verifyRequests(extension, "/api", 2);
+		verifyRequests(extension, "/other", 1);
 	}
 
 	/**
 	 * @param connectors The connector directives of the host
-	 * @return a telemetry manager with two connectors: "identity" tests the refused "/web" then the accepted "/api" that
-	 *         verifies the credentials, "first" tests them the other way round
+	 * @return a telemetry manager with three connectors: "identity" tests the refused "/web" then the accepted "/api"
+	 *         that verifies the credentials, "plain" tests "/web" then "/other", "first" tests "/api" then "/web"
 	 */
 	private static TelemetryManager newIdentityTelemetryManager(final Set<String> connectors) {
 		final TelemetryManager telemetryManager = newAuthenticationTelemetryManager(connectors);
 		final HttpCriterion web = HttpCriterion.builder().type("http").url("/web").build();
+		final HttpCriterion other = HttpCriterion.builder().type("http").url("/other").build();
 		final HttpCriterion api = HttpCriterion.builder().type("http").url("/api").authenticationCheck(true).build();
 		telemetryManager.getConnectorStore()
 			.setStore(
 				Map.of(
 					"identity",
 					newAuthenticationConnector("identity", List.of(web, api)),
+					"plain",
+					newAuthenticationConnector("plain", List.of(web, other)),
 					"first",
 					newAuthenticationConnector("first", List.of(api, web))
 				)
