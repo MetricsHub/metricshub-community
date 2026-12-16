@@ -151,6 +151,26 @@ class InvokeHostToolWithSudoTest {
 	}
 
 	@Test
+	void testAToolTheCallerIsNotGivenIsNotRun() throws Exception {
+		final List<ToolCallback> tools = ConnectorToolCallbacks.from(agentContext(true));
+		final ToolCallback sudo = tool(tools, InvokeHostToolWithSudo.NAME);
+		final String arguments = "{\"name\":\"" + DISK_USAGE + "\",\"hostname\":[\"host-01\"]}";
+
+		// Through the Central tunnel, a tool excluded there cannot be run with sudo
+		final List<ToolCallback> offered = List.of(sudo, tool(tools, KILL));
+		final JsonNode excluded = MAPPER.readTree(
+			ScopedValue.where(HostToolsLookup.CALLER_TOOLS, offered).call(() -> sudo.call(arguments))
+		);
+		assertTrue(excluded.get("errorMessage").asText().contains("does not run with sudo"), excluded.toString());
+
+		// Offered, it runs
+		final JsonNode run = MAPPER.readTree(
+			ScopedValue.where(HostToolsLookup.CALLER_TOOLS, tools).call(() -> sudo.call(arguments))
+		);
+		assertEquals("table", run.get("hosts").get(0).get("response").get("type").asText(), run.toString());
+	}
+
+	@Test
 	void testADestructiveToolTakesUseSudo() throws Exception {
 		final ToolCallback kill = tool(ConnectorToolCallbacks.from(agentContext(true)), KILL);
 		assertTrue(kill.getToolDefinition().inputSchema().contains(ConnectorTool.USE_SUDO));

@@ -115,10 +115,6 @@ public class ToolStrategy extends AbstractStrategy {
 		// Defaults applied, required arguments checked
 		final Map<String, String> resolvedArguments = tool.toDefinition(toolName).resolveArguments(arguments);
 
-		// The call decides whether the tool's commands are elevated, never useSudoCommands: they are the user's choice
-		// for the monitoring, and a tool's commands (du, kill...) are approved call by call
-		telemetryManager.setToolSudo(Boolean.parseBoolean(resolvedArguments.get(ConnectorTool.USE_SUDO)));
-
 		// The names only: a value may be a token or a password
 		log.debug(
 			"Hostname {} - Running tool {} of connector {} with argument(s) {}.",
@@ -156,6 +152,10 @@ public class ToolStrategy extends AbstractStrategy {
 			// The arguments ride on the attribute map: ${param::name} is replaced in sources and computes
 			// exactly where ${attribute::name} is
 			final List<Runnable> cursorRollbacks = new ArrayList<>();
+			// The call decides whether the tool's own commands are elevated, never useSudoCommands: they are the user's
+			// choice for the monitoring, and a tool's commands (du, kill...) are approved call by call. The connector's
+			// beforeAll and afterAll, its monitoring prerequisites, keep the rules of the monitoring
+			telemetryManager.setToolSudo(Boolean.parseBoolean(resolvedArguments.get(ConnectorTool.USE_SUDO)));
 			try {
 				processSourcesAndComputes(orderedSources.getSources(), resolvedArguments, jobInfo, cursorRollbacks);
 				// A cancelled tool skipped its sources: the table found would be the one of an earlier call. Its incremental
@@ -167,6 +167,8 @@ public class ToolStrategy extends AbstractStrategy {
 			} catch (SourceFailedException e) {
 				// A failed source stops the tool: its error is the result
 				result = SourceResult.failed(e.getMessage());
+			} finally {
+				telemetryManager.setToolSudo(null);
 			}
 		} finally {
 			// Whatever beforeAll opened, afterAll closes: a tool must not leave a session behind on a host that

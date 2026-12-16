@@ -1,11 +1,13 @@
 package org.metricshub.engine.strategy.tool;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.spy;
 
 import java.nio.file.Path;
@@ -19,14 +21,15 @@ import org.metricshub.engine.client.ClientsExecutor;
 import org.metricshub.engine.common.helpers.MetricsHubConstants;
 import org.metricshub.engine.configuration.HostConfiguration;
 import org.metricshub.engine.connector.model.Connector;
-import org.metricshub.engine.connector.model.tool.ConnectorTool;
 import org.metricshub.engine.connector.model.ConnectorStore;
 import org.metricshub.engine.connector.model.common.DeviceKind;
+import org.metricshub.engine.connector.model.tool.ConnectorTool;
 import org.metricshub.engine.extension.ExtensionManager;
 import org.metricshub.engine.strategy.source.SourceResult;
 import org.metricshub.engine.telemetry.ConnectorNamespace;
 import org.metricshub.engine.telemetry.MonitorFactory;
 import org.metricshub.engine.telemetry.TelemetryManager;
+import org.mockito.InOrder;
 
 class ToolStrategyTest {
 
@@ -35,14 +38,19 @@ class ToolStrategyTest {
 	private static final String TOOL = "listThings";
 
 	private ToolStrategy newStrategy(final String toolName, final Map<String, String> arguments) {
+		return newStrategy(toolName, arguments, false);
+	}
+
+	private ToolStrategy newStrategy(final String toolName, final Map<String, String> arguments, final boolean spied) {
 		final ConnectorStore connectorStore = new ConnectorStore(YAML_TEST_PATH);
 		final Connector connector = connectorStore.getStore().get(CONNECTOR_ID);
-		final TelemetryManager telemetryManager = TelemetryManager.builder()
+		final TelemetryManager built = TelemetryManager.builder()
 			.connectorStore(connectorStore)
 			.hostConfiguration(
 				HostConfiguration.builder().hostId("host-01").hostname("host-01").hostType(DeviceKind.LINUX).build()
 			)
 			.build();
+		final TelemetryManager telemetryManager = spied ? spy(built) : built;
 		// The agent creates the endpoint host monitor the surrounding jobs record their duration on
 		MonitorFactory.builder()
 			.telemetryManager(telemetryManager)
@@ -114,16 +122,23 @@ class ToolStrategyTest {
 	@Test
 	void testTheCallDecidesWhetherTheToolElevates() {
 		// A tool without sudo commands, and one called without useSudo, elevate nothing: useSudoCommands is ignored
-		final ToolStrategy plain = newStrategy(TOOL, Map.of("owner", "me"));
-		plain.run();
-		assertEquals(Boolean.FALSE, plain.getTelemetryManager().getToolSudo());
-		final ToolStrategy withoutSudo = newStrategy("sudoNotes", Map.of());
-		withoutSudo.run();
-		assertEquals(Boolean.FALSE, withoutSudo.getTelemetryManager().getToolSudo());
+		for (final ToolStrategy plain : List.of(
+			newStrategy(TOOL, Map.of("owner", "me"), true),
+			newStrategy("sudoNotes", Map.of(), true)
+		)) {
+			plain.run();
+			final InOrder inOrder = inOrder(plain.getTelemetryManager());
+			inOrder.verify(plain.getTelemetryManager()).setToolSudo(false);
+			inOrder.verify(plain.getTelemetryManager()).setToolSudo(null);
+		}
 
-		final ToolStrategy withSudo = newStrategy("sudoNotes", Map.of(ConnectorTool.USE_SUDO, "true"));
+		// With useSudo, for the tool's own sources only: beforeAll and afterAll keep the rules of the monitoring
+		final ToolStrategy withSudo = newStrategy("sudoNotes", Map.of(ConnectorTool.USE_SUDO, "true"), true);
 		withSudo.run();
-		assertEquals(Boolean.TRUE, withSudo.getTelemetryManager().getToolSudo());
+		final InOrder inOrder = inOrder(withSudo.getTelemetryManager());
+		inOrder.verify(withSudo.getTelemetryManager()).setToolSudo(true);
+		inOrder.verify(withSudo.getTelemetryManager()).setToolSudo(null);
+		assertNull(withSudo.getTelemetryManager().getToolSudo());
 	}
 
 	@Test

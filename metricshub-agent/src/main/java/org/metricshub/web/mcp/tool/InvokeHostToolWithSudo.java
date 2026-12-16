@@ -25,6 +25,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.util.Collection;
 import java.util.List;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
@@ -103,7 +104,11 @@ public final class InvokeHostToolWithSudo {
 		if (name == null || !name.isTextual() || name.asText().isBlank()) {
 			return MultiHostToolResponse.buildError("The name argument is required.");
 		}
-		final ToolCallback tool = tools.stream()
+		// Only the tools the caller is given: through the Central tunnel, a tool excluded there is not run with sudo either
+		final Collection<ToolCallback> permitted = HostToolsLookup.CALLER_TOOLS.isBound()
+			? tools.stream().filter(HostToolsLookup.CALLER_TOOLS.get()::contains).toList()
+			: tools;
+		final ToolCallback tool = permitted.stream()
 			.filter(callback -> callback.getToolDefinition().name().equalsIgnoreCase(name.asText()))
 			.findFirst()
 			.orElse(null);
@@ -119,7 +124,7 @@ public final class InvokeHostToolWithSudo {
 		}
 		for (final JsonNode hostname : hostnames) {
 			try {
-				if (!HostToolsLookup.forHost(hostname.asText(), context, tools).contains(tool)) {
+				if (!HostToolsLookup.forHost(hostname.asText(), context, permitted).contains(tool)) {
 					return MultiHostToolResponse.buildError(
 						"Tool %s does not apply to host %s.".formatted(tool.getToolDefinition().name(), hostname.asText())
 					);
