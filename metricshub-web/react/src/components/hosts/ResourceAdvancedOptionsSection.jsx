@@ -145,6 +145,7 @@ const ResourceAdvancedOptionsSection = ({
 			collectPeriod: formatDurationSeconds(inh.collectPeriod) || "",
 			discoveryCycle: inh.discoveryCycle != null ? String(inh.discoveryCycle) : "",
 			jobTimeout: formatDurationSeconds(inh.jobTimeout) || "",
+			clockOffsetPeriod: formatDurationSeconds(inh.clockOffsetPeriod) || "",
 			stateSetCompression:
 				String(inh.stateSetCompression ?? "").trim() || DEFAULT_STATE_SET_COMPRESSION,
 			sequential: Boolean(inh.sequential),
@@ -295,6 +296,23 @@ const ResourceAdvancedOptionsSection = ({
 								value={values.jobTimeout ?? ""}
 								onChange={(e) => patch({ jobTimeout: e.target.value })}
 								placeholder={formatDurationSeconds(inheritedDefaults?.jobTimeout) || "e.g. 5m"}
+								sx={filledInputNoLabelSx}
+							/>
+						</Box>
+						<Box>
+							<DurationLabel label="Clock offset period" />
+							<TextField
+								id="resource-clock-offset-period"
+								size="small"
+								fullWidth
+								hiddenLabel
+								disabled={managedDisabled}
+								value={values.clockOffsetPeriod ?? ""}
+								onChange={(e) => patch({ clockOffsetPeriod: e.target.value })}
+								placeholder={
+									formatDurationSeconds(inheritedDefaults?.clockOffsetPeriod) || "e.g. 1h"
+								}
+								helperText="How often the clock of the resource is compared with this one. 0 disables."
 								sx={filledInputNoLabelSx}
 							/>
 						</Box>

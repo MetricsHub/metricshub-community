@@ -62,7 +62,6 @@ import org.metricshub.engine.tool.ToolDefinition;
 import org.metricshub.engine.tool.ToolResult;
 import org.metricshub.engine.tool.ToolTable;
 import org.metricshub.engine.tool.ToolText;
-import org.metricshub.extension.ipmi.IpmiRequestExecutor.SelCursor;
 import org.metricshub.extension.ipmi.IpmiRequestExecutor.SelRead;
 import org.metricshub.ipmi.client.IpmiClientException;
 import org.metricshub.ipmi.client.IpmiTimeoutException;
@@ -123,6 +122,26 @@ public class IpmiExtension implements IProtocolExtension {
 	@Override
 	public Set<Class<? extends Criterion>> getSupportedCriteria() {
 		return Set.of(IpmiCriterion.class);
+	}
+
+	/**
+	 * Reads the time of the BMC: its SEL time, in UTC.
+	 */
+	@Override
+	public Optional<Long> getHostTime(final TelemetryManager telemetryManager) {
+		final IpmiConfiguration ipmiConfiguration = (IpmiConfiguration) telemetryManager.getHostConfiguration()
+			.getConfigurations()
+			.get(IpmiConfiguration.class);
+		if (ipmiConfiguration == null) {
+			return Optional.empty();
+		}
+		final String hostname = telemetryManager.getHostname(List.of(IpmiConfiguration.class));
+		try {
+			return send(telemetryManager, () -> ipmiRequestExecutor.executeIpmiSelTime(hostname, ipmiConfiguration));
+		} catch (Exception e) {
+			log.debug("Hostname {} - Unable to read the time of the BMC: {}", hostname, e.getMessage());
+			return Optional.empty();
+		}
 	}
 
 	@Override
@@ -242,11 +261,13 @@ public class IpmiExtension implements IProtocolExtension {
 	) {
 		final ConnectorNamespace namespace = telemetryManager.getHostProperties().getConnectorNamespace(connectorId);
 		final String sourceKey = source.getKey();
-		final SelCursor cursor = (SelCursor) namespace.getSourceCursor(sourceKey);
+		// The last entry returned, empty when the log was empty, null before the first poll
+		@SuppressWarnings("unchecked")
+		final Optional<SelEntry> cursor = (Optional<SelEntry>) namespace.getSourceCursor(sourceKey);
 
 		if (cursor == null) {
 			// The first poll locates the end of the log without reading it, and reports no backlog
-			final SelCursor end = send(
+			final Optional<SelEntry> end = send(
 				telemetryManager,
 				() -> ipmiRequestExecutor.executeIpmiSelEnd(hostname, ipmiConfiguration)
 			);
@@ -255,7 +276,7 @@ public class IpmiExtension implements IProtocolExtension {
 				"Hostname {} - First IPMI SEL poll of source {}: cursor at record {}",
 				hostname,
 				sourceKey,
-				end.recordId()
+				end.map(SelEntry::id).orElse(0)
 			);
 			record(telemetryManager, IpmiRecorder.GET_SEL_REQUEST, null, "");
 			return SourceResult.empty();
@@ -263,11 +284,18 @@ public class IpmiExtension implements IProtocolExtension {
 
 		final SelRead read = send(
 			telemetryManager,
-			() -> ipmiRequestExecutor.executeIpmiSel(hostname, ipmiConfiguration, cursor, true, source.getMaxEventsPerPoll())
+			() -> ipmiRequestExecutor.executeIpmiSel(
+				hostname,
+				ipmiConfiguration,
+				cursor.orElse(null),
+				true,
+				source.getMaxEventsPerPoll()
+			)
 		);
 		final List<SelEntry> entries = read.entries();
+		final int cursorId = cursor.map(SelEntry::id).orElse(0);
 
-		if (cursor.recordId() > 0 && !entries.isEmpty() && entries.get(0).id() <= cursor.recordId()) {
+		if (cursorId > 0 && !entries.isEmpty() && entries.get(0).id() <= cursorId) {
 			log.info(
 				"Hostname {} - The IPMI System Event Log was cleared since the previous poll of source {}: reading it from its first entry.",
 				hostname,
@@ -277,7 +305,7 @@ public class IpmiExtension implements IProtocolExtension {
 
 		// The cursor stops at the last entry returned: the read stops at maxEventsPerPoll, the next poll goes on
 		if (!entries.isEmpty()) {
-			namespace.setSourceCursor(sourceKey, SelCursor.of(entries.get(entries.size() - 1)));
+			namespace.setSourceCursor(sourceKey, Optional.of(entries.get(entries.size() - 1)));
 		}
 
 		log.info(
@@ -285,7 +313,7 @@ public class IpmiExtension implements IProtocolExtension {
 			hostname,
 			sourceKey,
 			entries.size(),
-			entries.isEmpty() ? cursor.recordId() : entries.get(entries.size() - 1).id()
+			entries.isEmpty() ? cursorId : entries.get(entries.size() - 1).id()
 		);
 
 		final List<List<String>> rows = IpmiResultConverter.convertSel(entries, read.sensors());
@@ -565,11 +593,30 @@ public class IpmiExtension implements IProtocolExtension {
 		final SelRead read = ipmiRequestExecutor.executeIpmiSel(hostname, ipmiConfiguration, null, true, 0);
 		List<SelEntry> entries = read.entries();
 		if (since != null && !since.isBlank()) {
-			// An entry logged before the BMC had the time cannot be dated: it is left out
-			final Instant from = Instant.now().minusSeconds(TimeDeserializer.interpretValueOf(since.trim()));
+			// On the clock of the BMC, which dates the entries. An entry logged before the BMC had the time cannot be
+			// dated: it is left out
+			final Instant from = bmcTime(hostname, ipmiConfiguration).minusSeconds(
+				TimeDeserializer.interpretValueOf(since.trim())
+			);
 			entries = entries.stream().filter(entry -> entry.timestamp().map(from::isBefore).orElse(false)).toList();
 		}
 		return IpmiResultConverter.convertSel(entries, read.sensors());
+	}
+
+	/**
+	 * @param hostname          The host name or IP address of the BMC
+	 * @param ipmiConfiguration The IPMI configuration of the host
+	 * @return the time of the BMC, the time of the collector when the BMC does not tell it
+	 */
+	private Instant bmcTime(final String hostname, final IpmiConfiguration ipmiConfiguration) {
+		try {
+			return ipmiRequestExecutor.executeIpmiSelTime(hostname, ipmiConfiguration)
+				.map(Instant::ofEpochSecond)
+				.orElseGet(Instant::now);
+		} catch (IpmiClientException e) {
+			log.debug("Hostname {} - Unable to read the time of the BMC: {}", hostname, e.getMessage());
+			return Instant.now();
+		}
 	}
 
 	/**
@@ -633,7 +680,8 @@ public class IpmiExtension implements IProtocolExtension {
 			)
 				.parameter(
 					"since",
-					"Only the entries of the last duration, e.g. 30m, 1h, 2d, or seconds. Default: the whole log."
+					"Only the entries of the last duration on the clock of the BMC, e.g. 30m, 1h, 2d, or seconds." +
+						" Default: the whole log."
 				)
 				.build(),
 			ToolDefinition.builder("chassisStatus", "Reads the power state of a server's chassis through IPMI.").build(),

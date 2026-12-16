@@ -66,8 +66,11 @@ The `listFiles` and `readFile` sources access the files of a resource without an
 WMI alone gives no access to files. `*` and `?` match within a single path segment, and only regular files are
 returned. On Linux and UNIX, names are case-sensitive and a wildcard in a directory segment does not match hidden
 (dot-prefixed) directories, as in a shell glob. On Windows, names are case-insensitive. With `log: true`, `readFile`
-returns only the lines added since its previous poll. The `readOnly` column is the DOS attribute on Windows, and on
-Linux and UNIX means that the file has no write permission bit for anyone.
+returns only the lines added since its previous poll. With `modifiedSince: lastPoll`, `listFiles` returns only the
+files modified since its previous poll, measured against the highest modification time it listed, on the clock of the
+resource: its first poll returns no file and only sets that mark, so the listing is a stream of changes, not an
+inventory. The `readOnly` column is the DOS attribute on Windows, and on Linux and UNIX means that the file has no write
+permission bit for anyone.
 
 A source opens one SSH or WinRM connection, shared by all its `executeForEachEntryOf` entries and closed once they are
 done. Over WinRM, the requests of parallel entries (`maxParallel`) run one at a time on that connection.

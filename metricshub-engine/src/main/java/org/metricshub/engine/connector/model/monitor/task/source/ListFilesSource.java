@@ -27,7 +27,10 @@ import static org.metricshub.engine.common.helpers.StringHelper.addNonNull;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonSetter;
+import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.databind.DeserializationContext;
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -63,6 +66,12 @@ public class ListFilesSource extends Source {
 	public static final int DEFAULT_MAX_DEPTH = 5;
 
 	/**
+	 * The value of {@link #modifiedSince} for <code>modifiedSince: lastPoll</code>: only the files modified since the
+	 * previous poll of the source.
+	 */
+	public static final long LAST_POLL = -1L;
+
+	/**
 	 * The absolute path patterns (a YAML list or a comma-separated string). <code>*</code> and <code>?</code> match
 	 * within one segment, in any segment.
 	 */
@@ -82,9 +91,10 @@ public class ListFilesSource extends Source {
 	private int maxDepth = DEFAULT_MAX_DEPTH;
 
 	/**
-	 * Only the files modified since this duration before now (collector clock), in seconds; null for all files.
+	 * Only the files modified since this duration before now (collector clock), in seconds, or since the previous poll
+	 * with {@link #LAST_POLL}; null for all files.
 	 */
-	@JsonDeserialize(using = TimeDeserializer.class)
+	@JsonDeserialize(using = ModifiedSinceDeserializer.class)
 	private Long modifiedSince;
 
 	/**
@@ -98,7 +108,8 @@ public class ListFilesSource extends Source {
 	 * @param path                  the path patterns
 	 * @param recursive             whether the last segment is matched in the directories below too
 	 * @param maxDepth              the depth of the deepest file with recursive; 0 or less for the default
-	 * @param modifiedSince         only the files modified since this duration, in seconds; null or 0 for all files
+	 * @param modifiedSince         only the files modified since this duration, in seconds, or since the previous poll
+	 *                              with {@link #LAST_POLL}; null or 0 for all files
 	 * @param key                   the source key
 	 * @param executeForEachEntryOf the execute-for-each-entry-of information
 	 */
@@ -120,7 +131,9 @@ public class ListFilesSource extends Source {
 		this.path = path != null ? path : new LinkedHashSet<>();
 		this.recursive = Boolean.TRUE.equals(recursive);
 		this.maxDepth = maxDepth != null && maxDepth > 0 ? maxDepth : DEFAULT_MAX_DEPTH;
-		this.modifiedSince = modifiedSince != null && modifiedSince > 0 ? modifiedSince : null;
+		this.modifiedSince = modifiedSince != null && (modifiedSince > 0 || modifiedSince == LAST_POLL)
+			? modifiedSince
+			: null;
 	}
 
 	@Override
@@ -152,7 +165,37 @@ public class ListFilesSource extends Source {
 		addNonNull(stringJoiner, "- path=", path);
 		addNonNull(stringJoiner, "- recursive=", recursive);
 		addNonNull(stringJoiner, "- maxDepth=", maxDepth);
-		addNonNull(stringJoiner, "- modifiedSince=", modifiedSince);
+		addNonNull(stringJoiner, "- modifiedSince=", isModifiedSinceLastPoll() ? "lastPoll" : modifiedSince);
 		return stringJoiner.toString();
+	}
+
+	/**
+	 * @return whether only the files modified since the previous poll are listed (<code>modifiedSince: lastPoll</code>)
+	 */
+	public boolean isModifiedSinceLastPoll() {
+		return modifiedSince != null && modifiedSince == LAST_POLL;
+	}
+
+	/**
+	 * @return {@code true} with <code>modifiedSince: lastPoll</code>: each poll only lists the files modified since the
+	 *         previous one
+	 */
+	@Override
+	public boolean isIncremental() {
+		return isModifiedSinceLastPoll();
+	}
+
+	/**
+	 * Reads <code>modifiedSince</code>: <code>lastPoll</code> (case-insensitive) as {@link #LAST_POLL}, a duration
+	 * otherwise.
+	 */
+	public static class ModifiedSinceDeserializer extends TimeDeserializer {
+
+		@Override
+		public Long deserialize(final JsonParser parser, final DeserializationContext ctxt) throws IOException {
+			return parser != null && "lastPoll".equalsIgnoreCase(parser.getValueAsString())
+				? LAST_POLL
+				: super.deserialize(parser, ctxt);
+		}
 	}
 }

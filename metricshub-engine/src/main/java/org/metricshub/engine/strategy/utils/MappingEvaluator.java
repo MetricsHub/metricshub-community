@@ -62,6 +62,7 @@ import org.metricshub.engine.connector.model.Connector;
 import org.metricshub.engine.connector.model.common.ContentType;
 import org.metricshub.engine.connector.model.monitor.task.Mapping;
 import org.metricshub.engine.strategy.source.SourceResult;
+import org.metricshub.engine.telemetry.HostProperties;
 import org.metricshub.engine.telemetry.Monitor;
 import org.metricshub.engine.telemetry.TelemetryManager;
 
@@ -188,6 +189,10 @@ public class MappingEvaluator {
 	private final boolean awk;
 	private final Map<String, Object> injected = new HashMap<>();
 	private final MappingExtensionForJawk extension;
+	/**
+	 * The host, for hostTime()
+	 */
+	private final HostProperties host;
 	private final Set<String> warned = new HashSet<>();
 	private AVM avm;
 	private boolean failedPrepare;
@@ -216,6 +221,7 @@ public class MappingEvaluator {
 		final Map<String, Object> namedSources
 	) {
 		this.jobInfo = jobInfo;
+		this.host = telemetryManager.getHostProperties();
 		this.extension = new MappingExtensionForJawk(telemetryManager, jobInfo.getHostname(), collectTime);
 
 		final Compiled compiled = mapping.getCompiled();
@@ -461,7 +467,7 @@ public class MappingEvaluator {
 					MappingExtensionForJawk.class.getName(),
 					extension,
 					UtilityExtensionForJawk.class.getName(),
-					UtilityExtensionForJawk.INSTANCE,
+					new UtilityExtensionForJawk(host),
 					GawkExtension.class.getName(),
 					GAWK
 				)
