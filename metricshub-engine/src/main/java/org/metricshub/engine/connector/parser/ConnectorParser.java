@@ -137,7 +137,10 @@ public class ConnectorParser {
 		}
 
 		if (usesDeprecatedSudo(node, embeddedFiles)) {
-			log.warn("Connector {}: %{SUDO:command} is deprecated, write ${sudo::command} instead.", file.getName());
+			log.warn(
+				"Connector {}: %{SUDO:command} is deprecated, replace \"%{SUDO:command} command\" with \"${sudo::command}\".",
+				file.getName()
+			);
 		}
 
 		// Flag the node before it is serialized, so the flag costs no extra YAML round trip

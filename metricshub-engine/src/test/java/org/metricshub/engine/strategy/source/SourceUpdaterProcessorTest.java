@@ -1352,13 +1352,13 @@ class SourceUpdaterProcessorTest {
 			extensionManager
 		).process(
 			CommandLineSource.builder()
-				.commandLine("${sudo::/usr/sbin/ioscan} /usr/sbin/ioscan ${attribute::id} | awk '{print $$1}'")
+				.commandLine("${sudo::/usr/sbin/ioscan} -fn ${attribute::id} | awk '{print $$1}'")
 				.build()
 		);
 
 		// The attribute and $$ are replaced, the sudo macro is left to the OS command service
 		assertEquals(
-			"${sudo::/usr/sbin/ioscan} /usr/sbin/ioscan " + MONITOR_ID_ATTRIBUTE_VALUE + " | awk '{print $1}'",
+			"${sudo::/usr/sbin/ioscan} -fn " + MONITOR_ID_ATTRIBUTE_VALUE + " | awk '{print $1}'",
 			captor.getValue().getCommandLine()
 		);
 	}

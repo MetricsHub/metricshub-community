@@ -31,8 +31,10 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.time.LocalDate;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -90,7 +92,7 @@ class OsCommandHelperTest {
 	public static final String ARCCONF_PATH = "/[opt|usr]/StorMan/arcconf";
 	public static final String PWD_COMMAND = "pwd";
 	public static final String AGENT_REV_RESULT = "Agent Rev:";
-	public static final String NAVISECCLI_COMMAND = "${sudo::naviseccli} naviseccli -User %{USERNAME} -Password %{PASSWORD} -Address %{HOSTNAME} -Scope 1 getagent";
+	public static final String NAVISECCLI_COMMAND = "${sudo::naviseccli} -User %{USERNAME} -Password %{PASSWORD} -Address %{HOSTNAME} -Scope 1 getagent";
 	public static final String ECHO_HELLO_WORLD = "echo Hello World";
 	public static final String WINDOWS_NT_HELLO_WORLD = "Windows_NT\nHello World";
 	public static final String END_OF_LINE = "\n";
@@ -123,7 +125,7 @@ class OsCommandHelperTest {
 		"else\n" +
 		"	echo No Storman Installed; exit;\n" +
 		"fi\n" +
-		"DEVICES=`${sudo::/[opt|usr]/StorMan/arcconf} $STORMAN/arcconf getversion | $AWK '($1 ~ /Controller/ && $2 ~ /#[0-9]/) {controller=$2;gsub(/#/,\"\",controller);print(controller)}'`\n" +
+		"DEVICES=`${sudo::$STORMAN/arcconf} getversion | $AWK '($1 ~ /Controller/ && $2 ~ /#[0-9]/) {controller=$2;gsub(/#/,\"\",controller);print(controller)}'`\n" +
 		"for CTRL in $DEVICES\n" +
 		"                do\n" +
 		"                echo MSHWController $CTRL\n" +
@@ -154,8 +156,8 @@ class OsCommandHelperTest {
 	public static final Integer EMBEDDED_FILE_1_REF = 1;
 	public static final Integer EMBEDDED_FILE_2_REF = 2;
 	public static final String EMBEDDED_FILE_1_COPY_COMMAND_LINE = "copy ${file::1} ${file::1}.bat > NUL & ${file::1}.bat %{USERNAME} %{PASSWORD} %{HOSTNAME} & del /F /Q ${file::1}.bat & del /F /Q ${file::2}.bat ";
-	public static final String NO_PASSWORD_COMMAND = " naviseccli -User testUser -Password ******** -Address host -Scope 1 getagent";
-	public static final String CLEAR_PASSWORD_COMMAND = " naviseccli -User testUser -Password pwd -Address host -Scope 1 getagent";
+	public static final String NO_PASSWORD_COMMAND = "naviseccli -User testUser -Password ******** -Address host -Scope 1 getagent";
+	public static final String CLEAR_PASSWORD_COMMAND = "naviseccli -User testUser -Password pwd -Address host -Scope 1 getagent";
 	public static final String COMMAND_TO_UPDATE = "copy ${file::2} ${file::2}.bat > NUL" +
 		" & ${file::1}" +
 		" & ${file::2}.bat" +
@@ -400,12 +402,31 @@ class OsCommandHelperTest {
 			OsCommandHelper.replaceSudo("%{SUDO:key} key; %{SUDO:other} other; %{sudo:key} key", useSudoKeyInformation)
 		);
 
-		// The dollar form, mixed with the deprecated percent form and other macros, which stay
+		// ${sudo::command} is the command, elevated when useSudoCommands lists it or a command with the same file name,
+		// mixed with the deprecated percent form and other macros, which stay
+		final String dollarForm = "${sudo::key} -u %{USERNAME}; ${SUDO::other} ${file::1}; ${sudo::/usr/bin/key}; ${sudo::/bin/other}; %{SUDO:key} key";
 		assertEquals(
-			"sudo key -u %{USERNAME};  other ${file::1}; sudo key",
+			"sudo key -u %{USERNAME}; other ${file::1}; sudo /usr/bin/key; /bin/other; sudo key",
+			OsCommandHelper.replaceSudo(dollarForm, useSudoKeyInformation)
+		);
+		assertEquals(
+			"pfexec key -u %{USERNAME}; other ${file::1}; pfexec /usr/bin/key; /bin/other;  key",
+			OsCommandHelper.replaceSudo(dollarForm, new SudoInformation(true, Set.of("/usr/sbin/key"), "pfexec"))
+		);
+
+		// Without sudo, or without sudo for it, or on Windows: the command alone
+		final String commandsAlone = "key -u %{USERNAME}; other ${file::1}; /usr/bin/key; /bin/other;  key";
+		assertEquals(commandsAlone, OsCommandHelper.replaceSudo(dollarForm, useSudoInformation));
+		assertEquals(commandsAlone, OsCommandHelper.replaceSudo(dollarForm, defaultSudoInformation));
+		assertEquals(commandsAlone, OsCommandHelper.replaceSudo(dollarForm, null));
+
+		// A null entry in useSudoCommands (an empty YAML list item) is ignored
+		final Set<String> withNull = new HashSet<>(Arrays.asList(null, KEY));
+		assertEquals(
+			"sudo key -u; other",
 			OsCommandHelper.replaceSudo(
-				"${sudo::key} key -u %{USERNAME}; ${SUDO::other} other ${file::1}; %{SUDO:key} key",
-				useSudoKeyInformation
+				"${sudo::key} -u; ${sudo::other}",
+				new SudoInformation(true, withNull, SudoInformation.SUDO)
 			)
 		);
 	}
@@ -1054,12 +1075,12 @@ class OsCommandHelperTest {
 		final OsCommandService spyService = spy(new OsCommandService());
 		doReturn(AGENT_REV_RESULT).when(spyService)
 			.runSshCommand(
-				SUDO_KEYWORD + CLEAR_PASSWORD_COMMAND,
+				SUDO_KEYWORD + SINGLE_SPACE + CLEAR_PASSWORD_COMMAND,
 				HOST,
 				sshConfiguration,
 				120,
 				Collections.emptyList(),
-				SUDO_KEYWORD + NO_PASSWORD_COMMAND,
+				SUDO_KEYWORD + SINGLE_SPACE + NO_PASSWORD_COMMAND,
 				DeviceKind.LINUX
 			);
 
@@ -1080,7 +1101,10 @@ class OsCommandHelperTest {
 				)
 			).thenCallRealMethod();
 
-			final OsCommandResult expect = new OsCommandResult(AGENT_REV_RESULT, SUDO_KEYWORD + NO_PASSWORD_COMMAND);
+			final OsCommandResult expect = new OsCommandResult(
+				AGENT_REV_RESULT,
+				SUDO_KEYWORD + SINGLE_SPACE + NO_PASSWORD_COMMAND
+			);
 
 			assertEquals(expect, spyService.runOsCommand(NAVISECCLI_COMMAND, telemetryManager, 120L, false, false, Map.of()));
 		}
@@ -1107,17 +1131,17 @@ class OsCommandHelperTest {
 		final OsCommandService spyService = spy(new OsCommandService());
 		doReturn(AGENT_REV_RESULT).when(spyService)
 			.runSshCommand(
-				SUDO_KEYWORD + CLEAR_PASSWORD_COMMAND,
+				SUDO_KEYWORD + SINGLE_SPACE + CLEAR_PASSWORD_COMMAND,
 				HOST,
 				sshConfiguration,
 				120,
 				Collections.emptyList(),
-				SUDO_KEYWORD + NO_PASSWORD_COMMAND,
+				SUDO_KEYWORD + SINGLE_SPACE + NO_PASSWORD_COMMAND,
 				DeviceKind.LINUX
 			);
 
 		assertEquals(
-			new OsCommandResult(AGENT_REV_RESULT, SUDO_KEYWORD + NO_PASSWORD_COMMAND),
+			new OsCommandResult(AGENT_REV_RESULT, SUDO_KEYWORD + SINGLE_SPACE + NO_PASSWORD_COMMAND),
 			spyService.runOsCommand(NAVISECCLI_COMMAND, telemetryManager, 120L, false, false, Map.of())
 		);
 	}

@@ -37,6 +37,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.function.BiFunction;
+import java.util.function.UnaryOperator;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import lombok.AccessLevel;
@@ -51,13 +52,20 @@ import org.metricshub.engine.connector.model.common.EmbeddedFile;
 public class OsCommandHelper {
 
 	/**
-	 * <code>${sudo::command}</code>, or the deprecated <code>%{SUDO:command}</code>, case-insensitive: group 1 is the
-	 * command.
+	 * <code>${sudo::command}</code> (group 1 is the command), or the deprecated <code>%{SUDO:command}</code> (group 2),
+	 * case-insensitive.
 	 */
 	private static final Pattern SUDO_COMMAND_PATTERN = Pattern.compile(
-		"(?:\\$\\{sudo::|%\\{sudo:)([^}]*)\\}",
+		"\\$\\{sudo::([^}]*)\\}|%\\{sudo:([^}]*)\\}",
 		Pattern.CASE_INSENSITIVE
 	);
+	/**
+	 * The file name of a command, what follows its last slash: <code>ethtool</code> for <code>/usr/sbin/ethtool</code>.
+	 * A field rather than a method, which a static mock of this class would replace.
+	 */
+	private static final UnaryOperator<String> FILE_NAME = command -> command.substring(command.lastIndexOf('/') + 1)
+		.strip();
+
 	public static final BiFunction<String, String, File> TEMP_FILE_CREATOR = OsCommandHelper::createEmbeddedTempFile;
 
 	/**
@@ -194,28 +202,39 @@ public class OsCommandHelper {
 	}
 
 	/**
-	 * Replace every ${sudo::xxx} tag (or the deprecated %{SUDO:xxx}) in the given text with the sudo command.
-	 * The replacement is based on the configuration in the provided OsCommandConfiguration.
-	 * If the useSudo configuration is enabled and the sudo command is associated with the tag's name,
-	 * it replaces the tag with the sudo command; otherwise, it replaces it with an empty string.
+	 * Replace every <code>${sudo::command}</code> in the given text with the command, preceded by the sudo command and
+	 * a space when the configuration enables sudo for it: <code>useSudo</code> is set, and <code>useSudoCommands</code>
+	 * lists the command, or a command with the same file name (<code>ethtool</code> elevates
+	 * <code>/usr/sbin/ethtool</code>).<br>
+	 * The deprecated <code>%{SUDO:command}</code> is replaced with the sudo command alone when <code>useSudoCommands</code>
+	 * lists exactly this command, and with nothing otherwise: the command follows it in the text.
 	 *
-	 * @param text            The text containing ${sudo::xxx} tags to be replaced.
-	 * @param sudoInformation The Sudo Information of the Os Command configuration.
-	 * @return The text with ${sudo::xxx} tags replaced with the sudo command or empty string.
+	 * @param text            The text containing the sudo macros to be replaced.
+	 * @param sudoInformation The Sudo Information of the Os Command configuration, <code>null</code> when the system
+	 *                        has no sudo (Windows).
+	 * @return The text with the sudo macros replaced.
 	 */
 	public static String replaceSudo(final String text, final SudoInformation sudoInformation) {
 		if (text == null || text.isBlank()) {
 			return text;
 		}
 
-		return SUDO_COMMAND_PATTERN.matcher(text)
-			.replaceAll(
-				match -> sudoInformation != null &&
-					sudoInformation.isUseSudo() &&
-					sudoInformation.useSudoCommands().contains(match.group(1))
-						? Matcher.quoteReplacement(sudoInformation.sudoCommand())
-						: EMPTY
+		final boolean useSudo = sudoInformation != null && sudoInformation.isUseSudo();
+		return SUDO_COMMAND_PATTERN.matcher(text).replaceAll(match -> {
+			final String command = match.group(1);
+			if (command == null) {
+				return useSudo && sudoInformation.useSudoCommands().contains(match.group(2))
+					? Matcher.quoteReplacement(sudoInformation.sudoCommand())
+					: EMPTY;
+			}
+			final String fileName = FILE_NAME.apply(command);
+			return Matcher.quoteReplacement(
+				useSudo &&
+					sudoInformation.useSudoCommands().stream().anyMatch(c -> c != null && FILE_NAME.apply(c).equals(fileName))
+						? sudoInformation.sudoCommand() + " " + command
+						: command
 			);
+		});
 	}
 
 	/**
