@@ -224,7 +224,7 @@ public class ProtocolHealthCheckStrategy extends AbstractStrategy {
 
 	/**
 	 * HTTP has no host-level verdict of its own: automatic detection gives the 0 when it had the credentials refused
-	 * and established no connector that verifies them, at every collect up to the next detection.
+	 * and no connector of the host uses HTTP, at every collect up to the next detection.
 	 *
 	 * @param identifier The protocol, which answers and has no verdict of its own
 	 * @return {@code false} for HTTP while automatic detection has its credentials refused, {@code null} otherwise

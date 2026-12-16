@@ -1102,11 +1102,7 @@ public abstract class AbstractStrategy implements IStrategy {
 		final List<Criterion> criteria
 	) {
 		final Monitor endpointHostMonitor = telemetryManager.getEndpointHostMonitor();
-		if (
-			endpointHostMonitor == null ||
-				criteria == null ||
-				criteria.stream().noneMatch(AbstractStrategy::verifiesCredentials)
-		) {
+		if (endpointHostMonitor == null || criteria == null || criteria.stream().noneMatch(this::verifiesCredentials)) {
 			return;
 		}
 		final String connectorId = connectorTestResult.getConnector().getCompiledFilename();
@@ -1152,7 +1148,7 @@ public abstract class AbstractStrategy implements IStrategy {
 	 * @param criterion A criterion of a connector
 	 * @return whether it verifies the credentials
 	 */
-	protected static boolean verifiesCredentials(final Criterion criterion) {
+	private boolean verifiesCredentials(final Criterion criterion) {
 		return criterion instanceof HttpCriterion httpCriterion && httpCriterion.isAuthenticationCheck();
 	}
 

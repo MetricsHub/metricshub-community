@@ -28,6 +28,7 @@ import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockConstruction;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -67,6 +68,7 @@ import org.metricshub.engine.connector.model.monitor.task.source.HttpSource;
 import org.metricshub.engine.connector.model.metric.MetricDefinition;
 import org.metricshub.engine.connector.model.metric.MetricType;
 import org.metricshub.engine.connector.model.monitor.task.source.CommandLineSource;
+import org.metricshub.engine.connector.model.monitor.task.source.SnmpSource;
 import org.metricshub.engine.extension.ExtensionManager;
 import org.metricshub.engine.extension.IProtocolExtension;
 import org.metricshub.engine.extension.TestConfiguration;
@@ -76,6 +78,7 @@ import org.metricshub.engine.telemetry.TelemetryManager;
 import org.metricshub.engine.telemetry.metric.AbstractMetric;
 import org.metricshub.engine.telemetry.metric.NumberMetric;
 import org.metricshub.engine.telemetry.metric.StateSetMetric;
+import org.mockito.MockedConstruction;
 import org.mockito.MockedStatic;
 
 class DetectionStrategyTest {
@@ -469,7 +472,7 @@ class DetectionStrategyTest {
 
 	/**
 	 * Host-level HTTP authentication: automatic detection had the credentials refused (401 or 403) by a criterion that
-	 * verifies them, none accepted them, and no connector of the host verifies them.
+	 * verifies them, none accepted them, and no connector of the host uses HTTP.
 	 */
 	@Test
 	void testHttpCredentialsRefusedByAutomaticDetection() {
@@ -501,7 +504,8 @@ class DetectionStrategyTest {
 		assertNull(telemetryManager.getEndpointHostMonitor().getMetric(hostLevelKey, NumberMetric.class));
 		assertEquals(1.0, authenticationVerdict(telemetryManager, "api"));
 
-		// A connector established without a criterion that verifies the credentials has no verdict: the 0 stays
+		// A connector detected that uses HTTP without verifying the credentials: the refusals of
+		// the candidates that do not match the device tell nothing, no host-level 0
 		final TelemetryManager plainHost = newAuthenticationTelemetryManager(null);
 		final Connector plain = newAuthenticationConnector("plain", "/plain");
 		plain.getConnectorIdentity()
@@ -518,7 +522,39 @@ class DetectionStrategyTest {
 				String.format(CONNECTOR_ID_FORMAT, KnownMonitorType.CONNECTOR.getKey(), "plain")
 			)
 		);
-		assertTrue(plainHost.getHostProperties().isHttpCredentialsRefused());
+		assertFalse(plainHost.getHostProperties().isHttpCredentialsRefused());
+
+		// A connector detected earlier that does not use HTTP (SNMP): no HTTP connector could be detected, the 0 stays
+		final TelemetryManager snmpHost = newAuthenticationTelemetryManager(null);
+		final Connector snmp = Connector.builder()
+			.connectorIdentity(ConnectorIdentity.builder().compiledFilename("snmp").build())
+			.sourceTypes(new HashSet<>(Set.of(SnmpSource.class)))
+			.build();
+		snmpHost.getConnectorStore()
+			.setStore(
+				Map.of(
+					"web",
+					newAuthenticationConnector("web", "/web"),
+					"api",
+					newAuthenticationConnector("api", "/api"),
+					"snmp",
+					snmp
+				)
+			);
+		final Monitor snmpMonitor = Monitor.builder().type(KnownMonitorType.CONNECTOR.getKey()).build();
+		snmpMonitor.addAttribute(MONITOR_ATTRIBUTE_ID, "snmp");
+		snmpHost.addNewMonitor(
+			snmpMonitor,
+			KnownMonitorType.CONNECTOR.getKey(),
+			String.format(CONNECTOR_ID_FORMAT, KnownMonitorType.CONNECTOR.getKey(), "snmp")
+		);
+		final IProtocolExtension snmpExtension = newVerdictExtension(Map.of("/web", refused(), "/api", notFound()));
+		runDetection(snmpHost, snmpExtension);
+		assertTrue(snmpHost.getHostProperties().isHttpCredentialsRefused());
+		// With an HTTP source, it uses HTTP
+		snmp.getSourceTypes().add(HttpSource.class);
+		runDetection(snmpHost, snmpExtension);
+		assertFalse(snmpHost.getHostProperties().isHttpCredentialsRefused());
 
 		// Answered failures that are not a 401 or a 403 (an unknown device): not a refusal
 		final TelemetryManager notFoundHost = newAuthenticationTelemetryManager(null);
@@ -530,6 +566,22 @@ class DetectionStrategyTest {
 		final CriterionTestResult noAnswer = CriterionTestResult.builder().success(false).build();
 		runDetection(noVerdictHost, newVerdictExtension(Map.of("/web", noAnswer, "/api", noAnswer)));
 		assertFalse(noVerdictHost.getHostProperties().isHttpCredentialsRefused());
+
+		// Custom monitors: automatic detection does not run, the refusal of an earlier detection is cleared
+		final TelemetryManager customHost = newAuthenticationTelemetryManager(Set.of("web"));
+		customHost.getHostConfiguration().setConfiguredConnectorId("custom");
+		final Connector custom = Connector.builder()
+			.connectorIdentity(ConnectorIdentity.builder().compiledFilename("custom").displayName("Custom").build())
+			.build();
+		customHost.getConnectorStore().setStore(Map.of("web", newAuthenticationConnector("web", "/web"), "custom", custom));
+		final IProtocolExtension customExtension = newVerdictExtension(Map.of("/web", refused()));
+		runDetection(customHost, customExtension);
+		customHost.getHostProperties().setHttpCredentialsRefused(true);
+		customHost.getEndpointHostMonitor().getMetrics().put(hostLevelKey, NumberMetric.builder().value(0.0).build());
+		runDetection(customHost, customExtension);
+		verify(customExtension, times(0)).processCriterion(any(), anyString(), any(), anyBoolean());
+		assertFalse(customHost.getHostProperties().isHttpCredentialsRefused());
+		assertNull(customHost.getEndpointHostMonitor().getMetric(hostLevelKey, NumberMetric.class));
 	}
 
 	/**
@@ -599,11 +651,11 @@ class DetectionStrategyTest {
 	}
 
 	/**
-	 * A connector of the host that verifies the credentials, forced or established by an earlier detection, has its own
-	 * verdict: no host-level 0, also after a password rotation.
+	 * A connector of the host that uses HTTP, forced or detected by an earlier detection, has its own verdict or tells
+	 * nothing about the credentials: no host-level 0, also after a password rotation.
 	 */
 	@Test
-	void testHttpCredentialsRefusedClearedByAConnectorThatVerifiesThem() {
+	void testHttpCredentialsRefusedClearedByAConnectorThatUsesHttp() {
 		// Forced "web", refused, and automatic "api", refused
 		final TelemetryManager forcedHost = newAuthenticationTelemetryManager(Set.of("+web", "api"));
 		final IProtocolExtension forcedExtension = newVerdictExtension(Map.of("/web", refused(), "/api", refused()));
@@ -652,18 +704,175 @@ class DetectionStrategyTest {
 		runDetection(upperCaseHost, upperCaseExtension);
 		assertEquals(0.0, authenticationVerdict(upperCaseHost, "api"));
 
-		// Forced "web" verifies the credentials in its health checks only
+		// Forced "web" uses HTTP in its health checks only, which verify the credentials
 		final TelemetryManager healthCheckHost = newAuthenticationTelemetryManager(Set.of("+web", "api"));
 		final Connector web = newAuthenticationConnector("web", "/web");
-		web.getConnectorIdentity()
-			.getDetection()
-			.setCriteria(List.of(HttpCriterion.builder().type("http").url("/web").build()));
+		web.getConnectorIdentity().getDetection().setCriteria(List.of());
+		web.setSourceTypes(new HashSet<>());
 		web.getConnectorIdentity()
 			.setHealthChecks(List.of(HttpCriterion.builder().type("http").url("/health").authenticationCheck(true).build()));
 		healthCheckHost.getConnectorStore().setStore(Map.of("web", web, "api", newAuthenticationConnector("api", "/api")));
 		final CriterionTestResult answered = CriterionTestResult.builder().success(true).build();
 		runDetection(healthCheckHost, newVerdictExtension(Map.of("/web", answered, "/api", refused())));
 		assertFalse(healthCheckHost.getHostProperties().isHttpCredentialsRefused());
+
+		// Forced "plain" uses HTTP, in a criterion only, without verifying the credentials
+		final TelemetryManager forcedPlainHost = newAuthenticationTelemetryManager(Set.of("+plain", "api"));
+		final Connector plain = newAuthenticationConnector("plain", "/plain");
+		plain.getConnectorIdentity()
+			.getDetection()
+			.setCriteria(List.of(HttpCriterion.builder().type("http").url("/plain").build()));
+		plain.setSourceTypes(new HashSet<>());
+		forcedPlainHost.getConnectorStore()
+			.setStore(Map.of("plain", plain, "api", newAuthenticationConnector("api", "/api")));
+		runDetection(forcedPlainHost, newVerdictExtension(Map.of("/plain", answered, "/api", refused())));
+		assertNull(authenticationVerdict(forcedPlainHost, "plain"));
+		assertFalse(forcedPlainHost.getHostProperties().isHttpCredentialsRefused());
+
+		// Forced "plain" cut short by the timeout of the threads pool: no result, no connector monitor yet
+		final TelemetryManager cutShortHost = newAuthenticationTelemetryManager(Set.of("+plain", "api"));
+		cutShortHost.getConnectorStore().setStore(Map.of("plain", plain, "api", newAuthenticationConnector("api", "/api")));
+		try (
+			MockedConstruction<ConnectorSelection> connectorSelection = mockConstruction(
+				ConnectorSelection.class,
+				(mock, context) -> when(mock.run()).thenReturn(List.of())
+			)
+		) {
+			runDetection(cutShortHost, newVerdictExtension(Map.of("/plain", answered, "/api", refused())));
+		}
+		assertNull(
+			cutShortHost.findMonitorByTypeAndId(
+				KnownMonitorType.CONNECTOR.getKey(),
+				String.format(CONNECTOR_ID_FORMAT, KnownMonitorType.CONNECTOR.getKey(), "plain")
+			)
+		);
+		assertFalse(cutShortHost.getHostProperties().isHttpCredentialsRefused());
+	}
+
+	/**
+	 * A detection cut short by the timeout of the threads pool: a candidate without a result keeps its verdict, the
+	 * refusals of the candidates that finished do not set the host-level 0, and only an acceptance or a connector that
+	 * uses HTTP clears it.
+	 */
+	@Test
+	void testHttpCredentialsWithAnIncompleteDetection() {
+		// "api" detected, then it does not finish: its verdict stays
+		final TelemetryManager apiHost = newAuthenticationTelemetryManager(null);
+		final IProtocolExtension apiExtension = newVerdictExtension(Map.of("/web", refused(), "/api", accepted()));
+		runDetection(apiHost, apiExtension);
+		assertEquals(1.0, authenticationVerdict(apiHost, "api"));
+		runIncompleteDetection(apiHost, apiExtension, List.of(candidateResult(apiHost, "web", refused())));
+		assertEquals(1.0, authenticationVerdict(apiHost, "api"));
+		// Refused by an earlier detection: "api" uses HTTP, an incomplete detection clears it
+		apiHost.getHostProperties().setHttpCredentialsRefused(true);
+		runIncompleteDetection(apiHost, apiExtension, List.of());
+		assertFalse(apiHost.getHostProperties().isHttpCredentialsRefused());
+
+		// No refusal yet: the refusal of an incomplete detection does not set the host-level 0
+		final TelemetryManager telemetryManager = newAuthenticationTelemetryManager(null);
+		final IProtocolExtension extension = newVerdictExtension(Map.of("/web", notFound(), "/api", notFound()));
+		runDetection(telemetryManager, extension);
+		assertFalse(telemetryManager.getHostProperties().isHttpCredentialsRefused());
+		runIncompleteDetection(telemetryManager, extension, List.of(candidateResult(telemetryManager, "web", refused())));
+		assertFalse(telemetryManager.getHostProperties().isHttpCredentialsRefused());
+
+		// Refused by the last complete detection: an incomplete one without a refusal keeps it
+		telemetryManager.getHostProperties().setHttpCredentialsRefused(true);
+		runIncompleteDetection(telemetryManager, extension, List.of());
+		assertTrue(telemetryManager.getHostProperties().isHttpCredentialsRefused());
+
+		// An acceptance clears it
+		final CriterionTestResult acceptedButFailed = CriterionTestResult.builder()
+			.success(false)
+			.authentication(true)
+			.build();
+		runIncompleteDetection(
+			telemetryManager,
+			extension,
+			List.of(candidateResult(telemetryManager, "api", acceptedButFailed))
+		);
+		assertFalse(telemetryManager.getHostProperties().isHttpCredentialsRefused());
+	}
+
+	/**
+	 * Automatic detection is complete when every candidate has its result.
+	 */
+	@Test
+	void testAutomaticDetectionComplete() {
+		final TelemetryManager telemetryManager = newAuthenticationTelemetryManager(null);
+		final AutomaticDetection automaticDetection = new AutomaticDetection(
+			telemetryManager,
+			new ClientsExecutor(telemetryManager),
+			Set.of("web", "api"),
+			ExtensionManager.builder()
+				.withProtocolExtensions(List.of(newVerdictExtension(Map.of("/web", refused(), "/api", accepted()))))
+				.build()
+		);
+		automaticDetection.run();
+		assertTrue(automaticDetection.isComplete());
+
+		// A candidate that fails in the threads pool has no result
+		final TelemetryManager failureHost = newAuthenticationTelemetryManager(null);
+		failureHost.getHostConfiguration().setSequential(false);
+		final IProtocolExtension failingExtension = newAuthenticationExtension();
+		doAnswer(invocation -> {
+			if ("/web".equals(invocation.<HttpCriterion>getArgument(0).getUrl())) {
+				throw new IllegalStateException("A failed criterion");
+			}
+			return accepted();
+		}).when(failingExtension).processCriterion(any(), anyString(), any(), anyBoolean());
+		final AutomaticDetection partialDetection = new AutomaticDetection(
+			failureHost,
+			new ClientsExecutor(failureHost),
+			Set.of("web", "api"),
+			ExtensionManager.builder().withProtocolExtensions(List.of(failingExtension)).build()
+		);
+		partialDetection.run();
+		assertEquals(1, partialDetection.getCandidateResults().size());
+		assertFalse(partialDetection.isComplete());
+
+		// Interrupted, the threads pool runs no candidate
+		telemetryManager.getHostConfiguration().setSequential(false);
+		Thread.currentThread().interrupt();
+		try {
+			automaticDetection.run();
+		} finally {
+			Thread.interrupted();
+		}
+		assertFalse(automaticDetection.isComplete());
+	}
+
+	/**
+	 * Runs a detection where automatic detection, cut short, gives the given candidate results only.
+	 */
+	private static void runIncompleteDetection(
+		final TelemetryManager telemetryManager,
+		final IProtocolExtension extension,
+		final List<ConnectorTestResult> candidateResults
+	) {
+		try (
+			MockedConstruction<AutomaticDetection> automaticDetection = mockConstruction(
+				AutomaticDetection.class,
+				(mock, context) -> {
+					when(mock.run()).thenReturn(List.of());
+					when(mock.getCandidateResults()).thenReturn(candidateResults);
+					when(mock.isComplete()).thenReturn(false);
+				}
+			)
+		) {
+			runDetection(telemetryManager, extension);
+		}
+	}
+
+	private static ConnectorTestResult candidateResult(
+		final TelemetryManager telemetryManager,
+		final String connectorId,
+		final CriterionTestResult criterionTestResult
+	) {
+		return ConnectorTestResult.builder()
+			.connector(telemetryManager.getConnectorStore().getStore().get(connectorId))
+			.criterionTestResults(List.of(criterionTestResult))
+			.build();
 	}
 
 	private static CriterionTestResult refused() {

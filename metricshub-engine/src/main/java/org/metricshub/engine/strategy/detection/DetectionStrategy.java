@@ -52,7 +52,9 @@ import org.metricshub.engine.connector.model.identity.ConnectorIdentity;
 import org.metricshub.engine.connector.model.identity.Detection;
 import org.metricshub.engine.connector.model.identity.criterion.CommandLineCriterion;
 import org.metricshub.engine.connector.model.identity.criterion.Criterion;
+import org.metricshub.engine.connector.model.identity.criterion.HttpCriterion;
 import org.metricshub.engine.connector.model.monitor.task.source.CommandLineSource;
+import org.metricshub.engine.connector.model.monitor.task.source.HttpSource;
 import org.metricshub.engine.connector.model.monitor.task.source.Source;
 import org.metricshub.engine.extension.ExtensionManager;
 import org.metricshub.engine.strategy.AbstractStrategy;
@@ -168,6 +170,7 @@ public class DetectionStrategy extends AbstractStrategy {
 		// If a custom connector has been created then the automatic detection is skipped.
 		final Set<String> automaticCandidates = new HashSet<>();
 		final List<ConnectorTestResult> candidateResults = new ArrayList<>();
+		boolean candidatesComplete = true;
 		if (stagedConnectorIdentifiers.isAutoDetectionStaged() && configuredConnectorId == null) {
 			// By the identifiers of the connectors: a directive may name one in another case
 			final Map<String, Connector> store = telemetryManager.getConnectorStore().getStore();
@@ -185,6 +188,15 @@ public class DetectionStrategy extends AbstractStrategy {
 			);
 			connectorTestResults.addAll(automaticDetection.run());
 			candidateResults.addAll(automaticDetection.getCandidateResults());
+			candidatesComplete = automaticDetection.isComplete();
+		}
+		// A candidate without a result (the timeout of the threads pool, a failure) proves nothing
+		final boolean complete = candidatesComplete;
+		if (!complete) {
+			log.warn(
+				"Hostname {} - Automatic detection is incomplete: a candidate without a result keeps its authentication verdict.",
+				hostname
+			);
 		}
 
 		// A detection cut short proves nothing: the connector monitors and their status are left as they are
@@ -207,7 +219,7 @@ public class DetectionStrategy extends AbstractStrategy {
 				if (droppedResult != null && hasConnectorMonitor(connectorId)) {
 					final Detection detection = droppedResult.getConnector().getConnectorIdentity().getDetection();
 					collectAuthenticationVerdict(droppedResult, detection == null ? null : detection.getCriteria());
-				} else {
+				} else if (droppedResult != null || complete) {
 					removeAuthenticationVerdict(connectorId);
 				}
 			});
@@ -218,9 +230,11 @@ public class DetectionStrategy extends AbstractStrategy {
 			// Create configured connector monitor
 			createConfiguredConnectorMonitor(configuredConnectorId);
 
-			// A connector of the host that verifies the credentials has its own verdict, 0 when they are refused: the
-			// host-level 0 is only for a host where automatic detection established none
-			hostProperties.setHttpCredentialsRefused(isHttpCredentialsRefused(candidateResults));
+			// The host-level 0 is only for a host where no connector uses HTTP: one that does tells by its own verdict,
+			// or tells nothing about the credentials
+			hostProperties.setHttpCredentialsRefused(
+				isHttpCredentialsRefused(candidateResults, complete, stagedConnectorIdentifiers.getForcedConnectorIds())
+			);
 			if (!hostProperties.isHttpCredentialsRefused()) {
 				// The host-level 0 of an earlier detection is not the current verdict: removed now, not at the next
 				// protocol check, after the discovery
@@ -242,14 +256,27 @@ public class DetectionStrategy extends AbstractStrategy {
 	/**
 	 * @param candidateResults The criteria results of all the candidates of automatic detection, empty when it did not
 	 *                         run
+	 * @param complete         Whether every candidate has its result: a detection cut short keeps the refusal of the
+	 *                         last complete one, unless a candidate accepted the credentials or a connector uses HTTP
+	 * @param forcedConnectorIds The connectors forced by the directives of the host
 	 * @return whether a candidate had the HTTP credentials refused (401 or 403) by a criterion that verifies them, no
 	 *         candidate accepted them (a superseded, last-resort or failed one included: it proves they are right), and
-	 *         no connector of the host verifies them (it has its own verdict)
+	 *         no connector of the host, detected or forced, uses HTTP
 	 */
-	private boolean isHttpCredentialsRefused(final List<ConnectorTestResult> candidateResults) {
-		final boolean refused = candidateResults.stream().anyMatch(ConnectorTestResult::isCredentialsRefused);
-		final boolean accepted = candidateResults.stream().anyMatch(ConnectorTestResult::isCredentialsAccepted);
-		return refused && !accepted && !hasConnectorVerifyingCredentials();
+	private boolean isHttpCredentialsRefused(
+		final List<ConnectorTestResult> candidateResults,
+		final boolean complete,
+		final Set<String> forcedConnectorIds
+	) {
+		if (
+			candidateResults.stream().anyMatch(ConnectorTestResult::isCredentialsAccepted) ||
+				hasConnectorUsingHttp(forcedConnectorIds)
+		) {
+			return false;
+		}
+		return complete
+			? candidateResults.stream().anyMatch(ConnectorTestResult::isCredentialsRefused)
+			: telemetryManager.getHostProperties().isHttpCredentialsRefused();
 	}
 
 	/**
@@ -262,35 +289,38 @@ public class DetectionStrategy extends AbstractStrategy {
 	}
 
 	/**
-	 * @return whether a connector monitor of the host, whatever its status, belongs to a connector with a criterion
-	 *         that verifies the credentials, in its detection or its health checks
+	 * @param forcedConnectorIds The connectors forced by the directives of the host: one cut short by the timeout of the
+	 *                           threads pool has no connector monitor yet
+	 * @return whether a connector of the host, forced or with a connector monitor whatever its status, uses HTTP
 	 */
-	boolean hasConnectorVerifyingCredentials() {
+	private boolean hasConnectorUsingHttp(final Set<String> forcedConnectorIds) {
+		if (telemetryManager.getConnectorStore() == null) {
+			return false;
+		}
 		final Map<String, Monitor> connectorMonitors = telemetryManager.findMonitorsByType(
 			KnownMonitorType.CONNECTOR.getKey()
 		);
-		if (connectorMonitors == null || telemetryManager.getConnectorStore() == null) {
-			return false;
-		}
 		final Map<String, Connector> store = telemetryManager.getConnectorStore().getStore();
-		return connectorMonitors.values()
-			.stream()
-			.map(monitor -> store.get(monitor.getAttribute(MONITOR_ATTRIBUTE_ID)))
-			.filter(Objects::nonNull)
-			.anyMatch(DetectionStrategy::hasCriterionVerifyingCredentials);
+		return Stream.concat(
+			connectorMonitors == null
+				? Stream.empty()
+				: connectorMonitors.values().stream().map(monitor -> monitor.getAttribute(MONITOR_ATTRIBUTE_ID)),
+			forcedConnectorIds.stream()
+		).filter(Objects::nonNull).map(store::get).filter(Objects::nonNull).anyMatch(DetectionStrategy::usesHttp);
 	}
 
 	/**
 	 * @param connector A connector
-	 * @return whether one of its detection criteria or health checks verifies the credentials
+	 * @return whether one of its sources, detection criteria or health checks is an HTTP one
 	 */
-	private static boolean hasCriterionVerifyingCredentials(final Connector connector) {
+	private static boolean usesHttp(final Connector connector) {
 		final ConnectorIdentity connectorIdentity = connector.getConnectorIdentity();
 		final Detection detection = connectorIdentity.getDetection();
-		return Stream.of(detection == null ? null : detection.getCriteria(), connectorIdentity.getHealthChecks())
-			.filter(Objects::nonNull)
-			.flatMap(List::stream)
-			.anyMatch(AbstractStrategy::verifiesCredentials);
+		return (connector.getSourceTypes() != null && connector.getSourceTypes().contains(HttpSource.class) ||
+			Stream.of(detection == null ? null : detection.getCriteria(), connectorIdentity.getHealthChecks())
+				.filter(Objects::nonNull)
+				.flatMap(List::stream)
+				.anyMatch(HttpCriterion.class::isInstance));
 	}
 
 	/**

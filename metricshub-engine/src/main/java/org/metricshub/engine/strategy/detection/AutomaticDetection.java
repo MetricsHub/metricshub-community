@@ -68,6 +68,13 @@ public class AutomaticDetection extends AbstractConnectorProcessor {
 	private List<ConnectorTestResult> candidateResults = List.of();
 
 	/**
+	 * Whether every candidate of the last {@link #run()} has its result: not when the threads pool lost some (its
+	 * timeout, a failure)
+	 */
+	@Getter
+	private boolean complete = true;
+
+	/**
 	 * Constructs a new {@code AutomaticDetection} instance using the provided telemetry manager and clients executor.
 	 *
 	 * @param telemetryManager The telemetry manager responsible for managing telemetry-related operations.
@@ -137,6 +144,7 @@ public class AutomaticDetection extends AbstractConnectorProcessor {
 
 		final Set<String> supersedes = new HashSet<>();
 		candidateResults = runAllConnectorsDetectionCriteria(connectors.stream(), hostConfiguration).toList();
+		complete = candidateResults.size() == connectors.size();
 
 		// Keep Only Success Connectors
 		List<ConnectorTestResult> connectorTestResults = candidateResults.stream()
