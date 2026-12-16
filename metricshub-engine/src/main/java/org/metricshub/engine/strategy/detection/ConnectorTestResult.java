@@ -74,4 +74,11 @@ public class ConnectorTestResult {
 			.filter(Objects::nonNull)
 			.findFirst();
 	}
+
+	/**
+	 * @return whether the server refused the credentials of one of the criteria (HTTP 401 or 403)
+	 */
+	public boolean isCredentialsRefused() {
+		return criterionTestResults.stream().anyMatch(CriterionTestResult::isCredentialsRefused);
+	}
 }

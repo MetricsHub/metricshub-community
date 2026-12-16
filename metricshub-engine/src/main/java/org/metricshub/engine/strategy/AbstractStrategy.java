@@ -103,7 +103,7 @@ public abstract class AbstractStrategy implements IStrategy {
 	/**
 	 * The protocol of the criteria that verify the credentials
 	 */
-	private static final String HTTP_PROTOCOL = "http";
+	protected static final String HTTP_PROTOCOL = "http";
 
 	public static final String HOST_CONFIGURED_METRIC_NAME = "metricshub.host.configured";
 	public static final String HOST_OBSERVED_METRIC_NAME = "metricshub.host.observed";
@@ -1102,7 +1102,11 @@ public abstract class AbstractStrategy implements IStrategy {
 		final List<Criterion> criteria
 	) {
 		final Monitor endpointHostMonitor = telemetryManager.getEndpointHostMonitor();
-		if (endpointHostMonitor == null || criteria == null || criteria.stream().noneMatch(this::verifiesCredentials)) {
+		if (
+			endpointHostMonitor == null ||
+				criteria == null ||
+				criteria.stream().noneMatch(AbstractStrategy::verifiesCredentials)
+		) {
 			return;
 		}
 		final String connectorId = connectorTestResult.getConnector().getCompiledFilename();
@@ -1148,7 +1152,7 @@ public abstract class AbstractStrategy implements IStrategy {
 	 * @param criterion A criterion of a connector
 	 * @return whether it verifies the credentials
 	 */
-	private boolean verifiesCredentials(final Criterion criterion) {
+	protected static boolean verifiesCredentials(final Criterion criterion) {
 		return criterion instanceof HttpCriterion httpCriterion && httpCriterion.isAuthenticationCheck();
 	}
 

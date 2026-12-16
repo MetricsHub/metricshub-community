@@ -31,8 +31,11 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import lombok.Builder;
 import lombok.EqualsAndHashCode;
 import lombok.NoArgsConstructor;
@@ -53,6 +56,7 @@ import org.metricshub.engine.connector.model.monitor.task.source.CommandLineSour
 import org.metricshub.engine.connector.model.monitor.task.source.Source;
 import org.metricshub.engine.extension.ExtensionManager;
 import org.metricshub.engine.strategy.AbstractStrategy;
+import org.metricshub.engine.strategy.collect.ProtocolHealthCheckStrategy;
 import org.metricshub.engine.strategy.detection.ConnectorStagingManager.StagedConnectorIdentifiers;
 import org.metricshub.engine.telemetry.HostProperties;
 import org.metricshub.engine.telemetry.Monitor;
@@ -163,16 +167,24 @@ public class DetectionStrategy extends AbstractStrategy {
 		// Process automatic detection if connectors are staged for automatic detection.
 		// If a custom connector has been created then the automatic detection is skipped.
 		final Set<String> automaticCandidates = new HashSet<>();
+		final List<ConnectorTestResult> candidateResults = new ArrayList<>();
 		if (stagedConnectorIdentifiers.isAutoDetectionStaged() && configuredConnectorId == null) {
-			automaticCandidates.addAll(stagedConnectorIdentifiers.getAutoDetectionConnectorIds());
-			connectorTestResults.addAll(
-				new AutomaticDetection(
-					telemetryManager,
-					clientsExecutor,
-					stagedConnectorIdentifiers.getAutoDetectionConnectorIds(),
-					extensionManager
-				).run()
+			// By the identifiers of the connectors: a directive may name one in another case
+			final Map<String, Connector> store = telemetryManager.getConnectorStore().getStore();
+			stagedConnectorIdentifiers.getAutoDetectionConnectorIds()
+				.stream()
+				.map(store::get)
+				.filter(Objects::nonNull)
+				.map(Connector::getCompiledFilename)
+				.forEach(automaticCandidates::add);
+			final AutomaticDetection automaticDetection = new AutomaticDetection(
+				telemetryManager,
+				clientsExecutor,
+				stagedConnectorIdentifiers.getAutoDetectionConnectorIds(),
+				extensionManager
 			);
+			connectorTestResults.addAll(automaticDetection.run());
+			candidateResults.addAll(automaticDetection.getCandidateResults());
 		}
 
 		// A detection cut short proves nothing: the connector monitors and their status are left as they are
@@ -183,20 +195,103 @@ public class DetectionStrategy extends AbstractStrategy {
 				final Detection detection = result.getConnector().getConnectorIdentity().getDetection();
 				collectAuthenticationVerdict(result, detection == null ? null : detection.getCriteria());
 			});
-			// Automatic detection returns only the connectors it keeps: a candidate it drops (its credentials refused,
-			// for one) has no verdict, and the one of an earlier detection that kept it is removed
+			// Automatic detection returns only the connectors it keeps. A candidate it drops (its credentials refused, for
+			// one) has no verdict, unless an earlier detection established it: its connector monitor stays, and so does
+			// its verdict, the one of this detection (0 after a password rotation)
 			connectorTestResults.forEach(result -> automaticCandidates.remove(result.getConnector().getCompiledFilename()));
-			automaticCandidates.forEach(this::removeAuthenticationVerdict);
+			final Map<String, ConnectorTestResult> droppedResults = candidateResults.stream()
+				.filter(result -> automaticCandidates.contains(result.getConnector().getCompiledFilename()))
+				.collect(Collectors.toMap(result -> result.getConnector().getCompiledFilename(), Function.identity()));
+			automaticCandidates.forEach(connectorId -> {
+				final ConnectorTestResult droppedResult = droppedResults.get(connectorId);
+				if (droppedResult != null && hasConnectorMonitor(connectorId)) {
+					final Detection detection = droppedResult.getConnector().getConnectorIdentity().getDetection();
+					collectAuthenticationVerdict(droppedResult, detection == null ? null : detection.getCriteria());
+				} else {
+					removeAuthenticationVerdict(connectorId);
+				}
+			});
 
 			// Create monitors
 			createConnectorMonitors(connectorTestResults);
 
 			// Create configured connector monitor
 			createConfiguredConnectorMonitor(configuredConnectorId);
+
+			// A connector of the host that verifies the credentials has its own verdict, 0 when they are refused: the
+			// host-level 0 is only for a host where automatic detection established none
+			hostProperties.setHttpCredentialsRefused(isHttpCredentialsRefused(candidateResults));
+			if (!hostProperties.isHttpCredentialsRefused()) {
+				// The host-level 0 of an earlier detection is not the current verdict: removed now, not at the next
+				// protocol check, after the discovery
+				telemetryManager.getEndpointHostMonitor()
+					.getMetrics()
+					.remove(
+						ProtocolHealthCheckStrategy.UP_METRIC_FORMAT.formatted(
+							HTTP_PROTOCOL,
+							ProtocolHealthCheckStrategy.AUTHENTICATION
+						)
+					);
+			}
 		}
 
 		// Collect per-host request metrics (completed/timeout by operation type)
 		collectRequestMetrics();
+	}
+
+	/**
+	 * @param candidateResults The criteria results of all the candidates of automatic detection, empty when it did not
+	 *                         run
+	 * @return whether a candidate had the HTTP credentials refused (401 or 403) by a criterion that verifies them, no
+	 *         candidate accepted them (a superseded, last-resort or failed one included: it proves they are right), and
+	 *         no connector of the host verifies them (it has its own verdict)
+	 */
+	private boolean isHttpCredentialsRefused(final List<ConnectorTestResult> candidateResults) {
+		final boolean refused = candidateResults.stream().anyMatch(ConnectorTestResult::isCredentialsRefused);
+		final boolean accepted = candidateResults.stream()
+			.anyMatch(result -> result.getAuthenticationVerdict().orElse(false));
+		return refused && !accepted && !hasConnectorVerifyingCredentials();
+	}
+
+	/**
+	 * @param connectorId The compiled file name of a connector
+	 * @return whether the host has its connector monitor
+	 */
+	private boolean hasConnectorMonitor(final String connectorId) {
+		final String monitorId = String.format(CONNECTOR_ID_FORMAT, KnownMonitorType.CONNECTOR.getKey(), connectorId);
+		return telemetryManager.findMonitorByTypeAndId(KnownMonitorType.CONNECTOR.getKey(), monitorId) != null;
+	}
+
+	/**
+	 * @return whether a connector monitor of the host, whatever its status, belongs to a connector with a criterion
+	 *         that verifies the credentials, in its detection or its health checks
+	 */
+	boolean hasConnectorVerifyingCredentials() {
+		final Map<String, Monitor> connectorMonitors = telemetryManager.findMonitorsByType(
+			KnownMonitorType.CONNECTOR.getKey()
+		);
+		if (connectorMonitors == null || telemetryManager.getConnectorStore() == null) {
+			return false;
+		}
+		final Map<String, Connector> store = telemetryManager.getConnectorStore().getStore();
+		return connectorMonitors.values()
+			.stream()
+			.map(monitor -> store.get(monitor.getAttribute(MONITOR_ATTRIBUTE_ID)))
+			.filter(Objects::nonNull)
+			.anyMatch(DetectionStrategy::hasCriterionVerifyingCredentials);
+	}
+
+	/**
+	 * @param connector A connector
+	 * @return whether one of its detection criteria or health checks verifies the credentials
+	 */
+	private static boolean hasCriterionVerifyingCredentials(final Connector connector) {
+		final ConnectorIdentity connectorIdentity = connector.getConnectorIdentity();
+		final Detection detection = connectorIdentity.getDetection();
+		return Stream.of(detection == null ? null : detection.getCriteria(), connectorIdentity.getHealthChecks())
+			.filter(Objects::nonNull)
+			.flatMap(List::stream)
+			.anyMatch(AbstractStrategy::verifiesCredentials);
 	}
 
 	/**

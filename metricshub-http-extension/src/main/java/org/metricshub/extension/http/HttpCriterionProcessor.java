@@ -170,6 +170,7 @@ public class HttpCriterionProcessor {
 				httpCriterion.getExpectedResult()
 			);
 			if (response != null) {
+				criterionTestResult.setCredentialsRefused(isRefused(response));
 				criterionTestResult.setAuthentication(isAuthenticated(response, criterionTestResult));
 			}
 			return criterionTestResult;
@@ -188,8 +189,16 @@ public class HttpCriterionProcessor {
 	 * @return {@code true} when the credentials are accepted
 	 */
 	static boolean isAuthenticated(final HttpResult response, final CriterionTestResult criterionTestResult) {
+		return !isRefused(response) && criterionTestResult.isSuccess();
+	}
+
+	/**
+	 * @param response The answer of the server
+	 * @return whether the server refused the credentials: a 401 or a 403
+	 */
+	static boolean isRefused(final HttpResult response) {
 		final int statusCode = response.statusCode();
-		return statusCode != HTTP_UNAUTHORIZED && statusCode != HTTP_FORBIDDEN && criterionTestResult.isSuccess();
+		return statusCode == HTTP_UNAUTHORIZED || statusCode == HTTP_FORBIDDEN;
 	}
 
 	/**
