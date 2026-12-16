@@ -21,13 +21,17 @@ package org.metricshub.engine.strategy.detection;
  * ╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱
  */
 
+import static org.metricshub.engine.common.helpers.MetricsHubConstants.THREAD_TIMEOUT;
+
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import lombok.NoArgsConstructor;
 import lombok.NonNull;
@@ -128,31 +132,85 @@ public class AutomaticDetection extends AbstractConnectorProcessor {
 			.filter(connector -> hasMatchingSourceTypeInAcceptedSources(connector.getSourceTypes(), acceptedSources))
 			.collect(Collectors.toList()); //NOSONAR
 
-		final Set<String> supersedes = new HashSet<>();
-		List<ConnectorTestResult> connectorTestResults = runAllConnectorsDetectionCriteria(
-			connectors.stream(),
-			hostConfiguration
-		)
-			// Keep Only Success Connectors
-			.filter(ConnectorTestResult::isSuccess)
-			.collect(Collectors.toList()); //NOSONAR
+		// A last resort connector that supersedes nothing changes nothing when another connector reports its monitor type:
+		// it is tested last, and only when it may be kept
+		final List<Connector> regularConnectors = connectors.stream()
+			.filter(connector -> !isDeferredLastResort(connector))
+			.toList();
+		final List<Connector> deferredConnectors = connectors.stream()
+			.filter(AutomaticDetection::isDeferredLastResort)
+			.toList();
+
+		final long start = System.nanoTime();
+		final List<ConnectorTestResult> connectorTestResults = new ArrayList<>(
+			runAllConnectorsDetectionCriteria(regularConnectors.stream(), hostConfiguration)
+				// Keep Only Success Connectors
+				.filter(ConnectorTestResult::isSuccess)
+				.toList()
+		);
 
 		// Find all Superseded connectors
+		final Set<String> supersedes = new HashSet<>();
 		connectorTestResults.forEach(connectorTestResult -> updateSupersedes(supersedes, connectorTestResult));
 
 		// Filter Superseded connectors
-		connectorTestResults = connectorTestResults.stream()
-			.filter(
-				connectorTestResult -> !supersedes.contains(
-					connectorTestResult.getConnector().getConnectorIdentity().getCompiledFilename().toLowerCase()
-				)
+		connectorTestResults.removeIf(
+			connectorTestResult -> supersedes.contains(
+				connectorTestResult.getConnector().getConnectorIdentity().getCompiledFilename().toLowerCase()
 			)
-			.collect(Collectors.toList()); //NOSONAR
+		);
+
+		// The deferred last resort connectors whose monitor type no regular connector reports
+		final List<Connector> neededLastResortConnectors = deferredConnectors.stream()
+			.filter(connector -> !supersedes.contains(connector.getConnectorIdentity().getCompiledFilename().toLowerCase()))
+			.filter(connector -> {
+				final String monitorType = connector.getConnectorIdentity().getDetection().getOnLastResort();
+				return connectorTestResults.stream()
+					.map(ConnectorTestResult::getConnector)
+					.filter(regular -> regular.getConnectorIdentity().getDetection().getOnLastResort() == null)
+					.noneMatch(regular -> discoversMonitorType(regular, monitorType));
+			})
+			.toList();
+		if (neededLastResortConnectors.size() < deferredConnectors.size()) {
+			log.debug(
+				"Hostname {} - {} last resort connector(s) not tested: other connectors report their monitors.",
+				hostname,
+				deferredConnectors.size() - neededLastResortConnectors.size()
+			);
+		}
+		// The connectors run simultaneously share one timeout: the last resort ones get what the others left
+		final long remainingMillis = TimeUnit.SECONDS.toMillis(THREAD_TIMEOUT) -
+			TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
+		if (!neededLastResortConnectors.isEmpty() && (hostConfiguration.isSequential() || remainingMillis > 0)) {
+			runAllConnectorsDetectionCriteria(neededLastResortConnectors.stream(), hostConfiguration, remainingMillis).filter(
+				ConnectorTestResult::isSuccess
+			).forEach(connectorTestResults::add);
+			// The last resort filter keeps the first of several last resort connectors of a type: the order of the store
+			connectorTestResults.sort(Comparator.comparingInt(result -> connectors.indexOf(result.getConnector())));
+		} else if (!neededLastResortConnectors.isEmpty()) {
+			log.warn(
+				"Hostname {} - The detection took the whole timeout: {} last resort connector(s) not tested.",
+				hostname,
+				neededLastResortConnectors.size()
+			);
+		}
 
 		// Filter onLastResort Connectors
 		filterLastResortConnectors(connectorTestResults, hostname);
 
 		return connectorTestResults;
+	}
+
+	/**
+	 * A last resort connector that supersedes no connector: whether it matches or not changes nothing when another
+	 * connector reports its monitor type, so it is tested only when none does.
+	 *
+	 * @param connector The connector.
+	 * @return <code>true</code> when the connector is a last resort that supersedes nothing
+	 */
+	private static boolean isDeferredLastResort(final Connector connector) {
+		final var detection = connector.getConnectorIdentity().getDetection();
+		return detection.getOnLastResort() != null && detection.getSupersedes().isEmpty();
 	}
 
 	/**

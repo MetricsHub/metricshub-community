@@ -100,11 +100,27 @@ public abstract class AbstractConnectorProcessor {
 		@NonNull Stream<Connector> connectors,
 		@NonNull HostConfiguration hostConfiguration
 	) {
+		return runAllConnectorsDetectionCriteria(connectors, hostConfiguration, TimeUnit.SECONDS.toMillis(THREAD_TIMEOUT));
+	}
+
+	/**
+	 * Run the detection of the given connectors, waiting at most the given time for the connectors run simultaneously.
+	 *
+	 * @param connectors        The connectors to test
+	 * @param hostConfiguration The configuration of the host
+	 * @param timeoutMillis     How long to wait for the connectors run simultaneously, in milliseconds
+	 * @return The result of each connector
+	 */
+	protected Stream<ConnectorTestResult> runAllConnectorsDetectionCriteria(
+		@NonNull Stream<Connector> connectors,
+		@NonNull HostConfiguration hostConfiguration,
+		final long timeoutMillis
+	) {
 		final String hostname = hostConfiguration.getHostname();
 
 		return (hostConfiguration.isSequential()
 			? runConnectorsSequentially(connectors, hostname)
-			: runConnectorsSimultaneously(connectors, hostname)).stream();
+			: runConnectorsSimultaneously(connectors, hostname, timeoutMillis)).stream();
 	}
 
 	/**
@@ -126,13 +142,15 @@ public abstract class AbstractConnectorProcessor {
 
 	/**
 	 * Run all connectors simultaneously
-	 * @param connectors The connectors to run
-	 * @param hostname   The name of the host
+	 * @param connectors    The connectors to run
+	 * @param hostname      The name of the host
+	 * @param timeoutMillis How long to wait for the connectors, in milliseconds
 	 * @return The result of each connector
 	 */
 	private List<ConnectorTestResult> runConnectorsSimultaneously(
 		@NonNull Stream<Connector> connectors,
-		@NonNull String hostname
+		@NonNull String hostname,
+		final long timeoutMillis
 	) {
 		final List<ConnectorTestResult> connectorTestResults = Collections.synchronizedList(new ArrayList<>());
 
@@ -161,11 +179,11 @@ public abstract class AbstractConnectorProcessor {
 
 		try {
 			// Blocks until all tasks have completed execution after a shutdown request
-			if (!threadsPool.awaitTermination(THREAD_TIMEOUT, TimeUnit.SECONDS)) {
+			if (!threadsPool.awaitTermination(timeoutMillis, TimeUnit.MILLISECONDS)) {
 				log.warn(
 					"Hostname {} - Detection thread pool did not terminate within {} seconds. Forcing shutdown.",
 					hostname,
-					THREAD_TIMEOUT
+					TimeUnit.MILLISECONDS.toSeconds(timeoutMillis)
 				);
 				threadsPool.shutdownNow();
 			}
@@ -300,31 +318,31 @@ public abstract class AbstractConnectorProcessor {
 			return false;
 		}
 
-		// The monitor's job and mapping must not be empty
-		return monitorJobs.entrySet().stream().anyMatch(monitorJobEntry -> {
-			final boolean hasLastResortMonitorType = lastResortConnectorTestResult.getConnector()
-				.getConnectorIdentity()
-				.getDetection()
-				.getOnLastResort()
-				.equals(monitorJobEntry.getKey());
+		return discoversMonitorType(
+			regularConnectorTestResult.getConnector(),
+			lastResortConnectorTestResult.getConnector().getConnectorIdentity().getDetection().getOnLastResort()
+		);
+	}
 
-			// If there is no monitor job entry having the last resort, we consider
-			// that the regular connector test result hasn't the last resort monitor job
-			if (!hasLastResortMonitorType) {
-				return false;
-			}
-
-			// Make sure we really have monitoring job discovering the last resort monitor type
-			final MonitorJob monitorJob = monitorJobEntry.getValue();
-			if (monitorJob != null) {
-				if (monitorJob instanceof SimpleMonitorJob simpleMonitorJob) {
-					return simpleMonitorJob.getSimple() != null && simpleMonitorJob.getSimple().getMapping() != null;
-				} else if (monitorJob instanceof StandardMonitorJob standardMonitorJob) {
-					return standardMonitorJob.getDiscovery() != null && standardMonitorJob.getDiscovery().getMapping() != null;
-				}
-			}
+	/**
+	 * Whether the connector has a discovery or simple job, with a mapping, for the given monitor type.
+	 *
+	 * @param connector   The connector.
+	 * @param monitorType The monitor type (enclosure, logical_disk...).
+	 * @return <code>true</code> when the connector discovers monitors of this type
+	 */
+	static boolean discoversMonitorType(final Connector connector, final String monitorType) {
+		final Map<String, MonitorJob> monitorJobs = connector.getMonitors();
+		if (monitorJobs == null) {
 			return false;
-		});
+		}
+		final MonitorJob monitorJob = monitorJobs.get(monitorType);
+		if (monitorJob instanceof SimpleMonitorJob simpleMonitorJob) {
+			return simpleMonitorJob.getSimple() != null && simpleMonitorJob.getSimple().getMapping() != null;
+		} else if (monitorJob instanceof StandardMonitorJob standardMonitorJob) {
+			return standardMonitorJob.getDiscovery() != null && standardMonitorJob.getDiscovery().getMapping() != null;
+		}
+		return false;
 	}
 
 	/**
