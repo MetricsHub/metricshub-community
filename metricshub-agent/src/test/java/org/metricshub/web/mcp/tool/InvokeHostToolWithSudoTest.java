@@ -3,8 +3,10 @@ package org.metricshub.web.mcp.tool;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.withSettings;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -16,6 +18,7 @@ import org.metricshub.agent.context.AgentContext;
 import org.metricshub.agent.tunnel.HostToolsLookup;
 import org.metricshub.engine.configuration.HostConfiguration;
 import org.metricshub.engine.configuration.IConfiguration;
+import org.metricshub.engine.configuration.IProtocolScopedPropertyAccessor;
 import org.metricshub.engine.connector.model.ConnectorStore;
 import org.metricshub.engine.connector.model.common.DeviceKind;
 import org.metricshub.engine.connector.model.tool.ConnectorTool;
@@ -35,10 +38,18 @@ class InvokeHostToolWithSudoTest {
 
 	private static AgentContext agentContext(final boolean host01EnablesSudo) {
 		final ConnectorStore connectorStore = new ConnectorStore(Paths.get("src", "test", "resources", "mcp", "sudo"));
-		final IConfiguration ssh = mock(IConfiguration.class);
+		// Shaped like an emulation configuration: it answers by protocol only
+		final IConfiguration ssh = mock(
+			IConfiguration.class,
+			withSettings().extraInterfaces(IProtocolScopedPropertyAccessor.class)
+		);
 		when(ssh.copy()).thenReturn(ssh);
 		when(ssh.getHostname()).thenReturn("host-01");
-		when(ssh.getProperty("useSudo")).thenReturn(String.valueOf(host01EnablesSudo));
+		when(ssh.getProperty(anyString())).thenThrow(new UnsupportedOperationException("by protocol"));
+		when(ssh.isCorrespondingProtocol("ssh")).thenReturn(true);
+		when(((IProtocolScopedPropertyAccessor) ssh).getProperty("ssh", "usesudo")).thenReturn(
+			String.valueOf(host01EnablesSudo)
+		);
 		final AgentContext agentContext = mock(AgentContext.class);
 		when(agentContext.getConnectorStore()).thenReturn(connectorStore);
 		when(agentContext.getExtensionManager()).thenReturn(ExtensionManager.empty());

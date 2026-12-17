@@ -35,6 +35,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.metricshub.agent.context.AgentContext;
 import org.metricshub.engine.client.ClientsExecutor;
 import org.metricshub.engine.common.helpers.MetricsHubConstants;
+import org.metricshub.engine.common.helpers.ProtocolPropertyReferenceHelper;
 import org.metricshub.engine.connector.model.Connector;
 import org.metricshub.engine.connector.model.ConnectorStore;
 import org.metricshub.engine.connector.model.tool.ConnectorTool;
@@ -130,16 +131,16 @@ public final class ConnectorToolCallbacks {
 
 	/**
 	 * @param telemetryManager a host
-	 * @return whether one of its configurations sets <code>useSudo</code>: only then may a tool run with sudo there
+	 * @return whether its osCommand or ssh configuration sets <code>useSudo</code>: only then may a tool run with sudo
+	 *         there. Read by protocol: an emulation configuration answers only that way
 	 */
 	public static boolean enablesSudo(final TelemetryManager telemetryManager) {
 		return (telemetryManager.getHostConfiguration() != null &&
 			telemetryManager.getHostConfiguration().getConfigurations() != null &&
-			telemetryManager.getHostConfiguration()
-				.getConfigurations()
-				.values()
-				.stream()
-				.anyMatch(configuration -> configuration != null && "true".equals(configuration.getProperty("useSudo"))));
+			Stream.of("oscommand.useSudo", "ssh.useSudo")
+				.anyMatch(
+					property -> "true".equals(ProtocolPropertyReferenceHelper.getProtocolProperty(property, telemetryManager))
+				));
 	}
 
 	/**
