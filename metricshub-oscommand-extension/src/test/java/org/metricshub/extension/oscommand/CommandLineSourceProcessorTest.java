@@ -77,7 +77,7 @@ class CommandLineSourceProcessorTest {
 	void interruptedCommandKeepsTheInterrupt() throws Exception {
 		final OsCommandService osCommandService = mock(OsCommandService.class);
 		doThrow(new InterruptedException()).when(osCommandService)
-			.runOsCommand(any(), any(), any(), anyBoolean(), anyBoolean(), any(), any());
+			.runOsCommand(any(), any(), any(), anyBoolean(), anyBoolean(), any());
 
 		try {
 			final SourceResult result = new CommandLineSourceProcessor(osCommandService).process(
@@ -103,7 +103,7 @@ class CommandLineSourceProcessorTest {
 	private static SourceResult process(final String output, final CommandLineSource source) throws Exception {
 		final OsCommandService osCommandService = mock(OsCommandService.class);
 		doReturn(new OsCommandResult(output, "cmd")).when(osCommandService)
-			.runOsCommand(any(), any(), any(), anyBoolean(), anyBoolean(), any(), any());
+			.runOsCommand(any(), any(), any(), anyBoolean(), anyBoolean(), any());
 
 		return new CommandLineSourceProcessor(osCommandService).process(source, CONNECTOR_ID, newTelemetryManager());
 	}

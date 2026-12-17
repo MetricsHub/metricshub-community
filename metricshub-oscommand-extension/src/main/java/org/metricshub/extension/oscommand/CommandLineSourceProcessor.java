@@ -75,8 +75,7 @@ public class CommandLineSourceProcessor {
 				commandLineSource.getTimeout(),
 				commandLineSource.getExecuteLocally(),
 				telemetryManager.getHostProperties().isLocalhost(),
-				telemetryManager.getEmbeddedFiles(connectorId),
-				telemetryManager.getSudoCommands(connectorId)
+				telemetryManager.getEmbeddedFiles(connectorId)
 			);
 			if (osCommandResult.getResult() == null) {
 				return SourceResult.failed(request + ": the command did not run.");

@@ -51,7 +51,7 @@ class SshConfigCliTest {
 			assertEquals("ssh-host", sshConfiguration.getHostname());
 			assertTrue(sshConfiguration.isUseSudo());
 
-			// Without commands, no sudo: useSudo alone would elevate the sudoCommands of the connectors
+			// Without commands, no sudo: useSudo alone would elevate every ${sudo::command} of the connectors
 			sshConfigCli.setUseSudoCommands(null);
 			assertFalse(((SshConfiguration) sshConfigCli.toConfiguration(username, password)).isUseSudo());
 		}

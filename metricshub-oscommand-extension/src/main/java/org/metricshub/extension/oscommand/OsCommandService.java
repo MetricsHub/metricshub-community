@@ -549,28 +549,21 @@ public class OsCommandService {
 	/**
 	 * Tells which <code>${sudo::command}</code> are elevated.
 	 *
-	 * @param configuration         The configuration that gives the sudo settings
-	 * @param toolSudo              Whether the call of the connector tool being run elevates its commands, every one
-	 *                              of them; <code>null</code> outside a tool
-	 * @param connectorSudoCommands The sudoCommands of the connector: what <code>useSudo</code> elevates when
-	 *                              <code>useSudoCommands</code> is empty
+	 * @param configuration The configuration that gives the sudo settings
+	 * @param toolSudo      Whether the call of the connector tool being run elevates its commands, every one of them;
+	 *                      <code>null</code> outside a tool
 	 * @return the sudo information
 	 */
-	static SudoInformation sudoInformation(
-		@NonNull final OsCommandConfiguration configuration,
-		final Boolean toolSudo,
-		final Set<String> connectorSudoCommands
-	) {
+	static SudoInformation sudoInformation(@NonNull final OsCommandConfiguration configuration, final Boolean toolSudo) {
 		if (toolSudo != null) {
 			// A tool: the call decides, and a host that does not enable sudo never elevates
 			return new SudoInformation(toolSudo && configuration.isUseSudo(), null, configuration.getSudoCommand());
 		}
+		// useSudo alone elevates every ${sudo::command}: the macro is the connector's declaration
 		final Set<String> useSudoCommands = configuration.getUseSudoCommands();
 		return new SudoInformation(
 			configuration.isUseSudo(),
-			useSudoCommands == null || useSudoCommands.isEmpty()
-				? connectorSudoCommands == null ? Set.of() : connectorSudoCommands
-				: useSudoCommands,
+			useSudoCommands == null || useSudoCommands.isEmpty() ? null : useSudoCommands,
 			configuration.getSudoCommand()
 		);
 	}
@@ -591,8 +584,6 @@ public class OsCommandService {
 	 * @param isExecuteLocally       The OS command parameter to indicate if the command should be executed locally.
 	 * @param isLocalhost            The parameter in Host Monitoring to indicate if the command is executed locally.
 	 * @param connectorEmbeddedFiles All the embedded files map defined in the Connector instance.
-	 * @param connectorSudoCommands  The sudoCommands of the connector, which useSudo elevates when useSudoCommands is
-	 *                               empty.
 	 * @return The command execution return and the command with password masked (if present).
 	 * @throws IOException                   When an I/O error occurred on local command execution or embedded file creation.
 	 * @throws ClientException               When an error occurred on remote execution.
@@ -607,8 +598,7 @@ public class OsCommandService {
 		final Long commandTimeout,
 		final boolean isExecuteLocally,
 		final boolean isLocalhost,
-		@NonNull final Map<Integer, EmbeddedFile> connectorEmbeddedFiles,
-		final Set<String> connectorSudoCommands
+		@NonNull final Map<Integer, EmbeddedFile> connectorEmbeddedFiles
 	) throws IOException, ClientException, InterruptedException, TimeoutException, NoCredentialProvidedException,
 		ControlledSshException {
 		final IConfiguration sshConfiguration = telemetryManager.getHostConfiguration()
@@ -638,7 +628,7 @@ public class OsCommandService {
 
 		final SudoInformation sudoInformation = sudoConfiguration == null
 			? null
-			: sudoInformation(sudoConfiguration, telemetryManager.getToolSudo(), connectorSudoCommands);
+			: sudoInformation(sudoConfiguration, telemetryManager.getToolSudo());
 
 		// Embedded files are written with the line endings of the system that executes them
 		final boolean isWindows = isLocalhost || isExecuteLocally

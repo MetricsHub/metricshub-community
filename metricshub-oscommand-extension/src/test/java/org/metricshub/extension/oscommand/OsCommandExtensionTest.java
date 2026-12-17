@@ -659,8 +659,7 @@ class OsCommandExtensionTest {
 				eq(commandSource.getTimeout()),
 				eq(commandSource.getExecuteLocally()),
 				eq(hostProperties.isLocalhost()),
-				eq(Map.of()),
-				any()
+				eq(Map.of())
 			);
 
 		assertTrue((osCommandExtension.processSource(commandSource, MY_CONNECTOR_1_NAME, telemetryManager)).isFailed());
@@ -672,8 +671,7 @@ class OsCommandExtensionTest {
 				eq(commandSource.getTimeout()),
 				eq(commandSource.getExecuteLocally()),
 				eq(hostProperties.isLocalhost()),
-				eq(Map.of()),
-				any()
+				eq(Map.of())
 			);
 
 		assertTrue((osCommandExtension.processSource(commandSource, MY_CONNECTOR_1_NAME, telemetryManager)).isFailed());
@@ -688,8 +686,7 @@ class OsCommandExtensionTest {
 				eq(commandSource.getTimeout()),
 				eq(commandSource.getExecuteLocally()),
 				eq(hostProperties.isLocalhost()),
-				eq(Map.of()),
-				any()
+				eq(Map.of())
 			);
 
 		final SourceResult expected = SourceResult.ofText("1;ext_bus;3;4;5");

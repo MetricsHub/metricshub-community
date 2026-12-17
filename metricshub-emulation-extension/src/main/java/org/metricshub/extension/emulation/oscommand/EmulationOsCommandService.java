@@ -25,7 +25,6 @@ import java.io.File;
 import java.io.IOException;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import org.metricshub.engine.common.exception.ClientException;
 import org.metricshub.engine.common.exception.ControlledSshException;
 import org.metricshub.engine.common.exception.NoCredentialProvidedException;
@@ -66,8 +65,7 @@ public class EmulationOsCommandService extends OsCommandService {
 		final Long commandTimeout,
 		final boolean isExecuteLocally,
 		final boolean isLocalhost,
-		final Map<Integer, EmbeddedFile> connectorEmbeddedFiles,
-		final Set<String> connectorSudoCommands
+		final Map<Integer, EmbeddedFile> connectorEmbeddedFiles
 	) throws IOException, ClientException, InterruptedException, java.util.concurrent.TimeoutException,
 		NoCredentialProvidedException, ControlledSshException {
 		if (commandLine == null || telemetryManager == null) {

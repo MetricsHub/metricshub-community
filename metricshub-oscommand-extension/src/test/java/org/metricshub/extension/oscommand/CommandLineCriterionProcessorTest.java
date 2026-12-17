@@ -23,7 +23,7 @@ class CommandLineCriterionProcessorTest {
 	void interruptedCommandKeepsTheInterrupt() throws Exception {
 		final OsCommandService osCommandService = mock(OsCommandService.class);
 		doThrow(new InterruptedException()).when(osCommandService)
-			.runOsCommand(any(), any(), any(), anyBoolean(), anyBoolean(), any(), any());
+			.runOsCommand(any(), any(), any(), anyBoolean(), anyBoolean(), any());
 
 		try {
 			final CriterionTestResult result = new CommandLineCriterionProcessor(CONNECTOR_ID, osCommandService).process(
