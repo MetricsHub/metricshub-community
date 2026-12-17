@@ -37,9 +37,16 @@ export const formatSI = (n, unit) => {
  */
 export const cleanUnit = (unit) => (unit ? unit.replace(/[{}]/g, "") : "");
 
-export const formatMetricValue = (value, unit) => {
+// File times (system.file.mtime...) are epoch seconds with unit "s": a date, not a duration.
+const TIMESTAMP_METRIC = /\.[acm]time($|\{)/;
+
+export const formatMetricValue = (value, unit, name) => {
 	if (value == null) return "";
 	if (typeof value !== "number") return String(value);
+
+	if (name && TIMESTAMP_METRIC.test(name)) {
+		return dayjs.unix(value).format("YYYY-MM-DD HH:mm:ss");
+	}
 
 	const cleanUnitValue = cleanUnit(unit);
 	const u = cleanUnitValue.toLowerCase();
