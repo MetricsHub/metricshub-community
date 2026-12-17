@@ -310,6 +310,15 @@ class ConfigHelperTest {
 		);
 
 		assertEquals(Set.of(), connectors, "No directive: the whole store is detected automatically");
+
+		// Another connector using it: the configured variant is still not excluded
+		connectors.clear();
+		final Map<String, AdditionalConnector> additionalConnectors = new HashMap<>();
+		additionalConnectors.put("MySQL", AdditionalConnector.builder().uses("MySQL").force(false).build());
+		additionalConnectors.put("mysql2", AdditionalConnector.builder().uses("MySQL").build());
+		ConfigHelper.addAdditionalConnectorDirectives(connectors, additionalConnectors, Set.of("MySQL", "+mysql2"));
+
+		assertEquals(Set.of("+mysql2", "!mysql2"), connectors);
 	}
 
 	@Test

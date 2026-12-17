@@ -1059,17 +1059,18 @@ public class ConfigHelper {
 			connectors.addAll(directives);
 			return;
 		}
-		// "!" stages every other connector of the store for automatic detection, except the connector each one uses:
-		// configured here, it must not also be detected with its default variables
+		// "!" stages every other connector of the store for automatic detection: a forced connector excludes itself, which
+		// it is anyway, and the connector each one uses is excluded, unless configured itself, so that it is not detected
+		// again with its default variables
 		for (final String directive : directives) {
 			final boolean forced = directive.startsWith("+");
 			final String id = forced ? directive.substring(1) : directive;
-			final String uses = additionalConnectors.get(id).getUses();
 			if (forced) {
 				connectors.add(directive);
+				connectors.add("!" + id);
 			}
-			// Under the identifier it uses, a connector that is not forced replaced that one: it stays detected
-			if (forced || !uses.equalsIgnoreCase(id)) {
+			final String uses = additionalConnectors.get(id).getUses();
+			if (additionalConnectors.keySet().stream().noneMatch(uses::equalsIgnoreCase)) {
 				connectors.add("!" + uses);
 			}
 		}
