@@ -174,7 +174,7 @@ const MonitorTypeView = ({ resourceName, resourceGroupName, connectorId, monitor
 					const val = params.row.metrics?.[metric];
 					const value = getMetricValue(val);
 
-					return <MetricValueCell value={value} unit={meta?.unit} />;
+					return <MetricValueCell value={value} unit={meta?.unit} name={metric} />;
 				},
 				valueGetter: (value, row) => {
 					const val = row.metrics?.[metric];

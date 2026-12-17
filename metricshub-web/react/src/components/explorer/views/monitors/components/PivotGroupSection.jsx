@@ -180,7 +180,7 @@ const PivotGroupSection = ({
 					renderCell: (params) => {
 						if (params.row.isAverage) return null;
 						const val = getMetricValue(params.row.metrics?.[key]);
-						return <MetricValueCell value={val} unit={meta?.unit} align="left" />;
+						return <MetricValueCell value={val} unit={meta?.unit} name={key} align="left" />;
 					},
 					valueGetter: (value, row) => {
 						if (row.isAverage) return null;
