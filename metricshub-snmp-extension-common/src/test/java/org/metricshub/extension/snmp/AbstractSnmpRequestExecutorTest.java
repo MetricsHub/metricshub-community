@@ -174,6 +174,8 @@ class AbstractSnmpRequestExecutorTest {
 			Arguments.of(new AgentException("Authorization error"), RequestOutcome.FAILED),
 			Arguments.of(new DecodingException("Outside time window"), RequestOutcome.FAILED),
 			Arguments.of(new PduException("Timeline discovery: Authentication failure"), RequestOutcome.FAILED),
+			// snmp-java 2.1.04: a usmStats Report answering a request is a failure, not a value
+			Arguments.of(new PduException("Report received: usmStatsUnknownUserNames 2"), RequestOutcome.FAILED),
 			Arguments.of(new EncodingException("Context can no longer be used"), RequestOutcome.FAILED),
 			Arguments.of(new NullPointerException(), RequestOutcome.FAILED),
 			// Same message as a no-such value, but not the plain Exception of SnmpClient
