@@ -23,6 +23,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -296,6 +297,19 @@ class ConfigHelperTest {
 		assertFalse(staged.getAutoDetectionConnectorIds().contains("lfTest"), "The forced connector is not detected");
 		// Configured through lfTest, the connector it uses is not detected again with its default variables
 		assertFalse(staged.getAutoDetectionConnectorIds().contains("TestTemplateWithTool"));
+	}
+
+	@Test
+	void testAdditionalConnectorNotForcedUnderTheIdItUsesStaysDetected() {
+		// The configured variant replaced the connector under its own identifier: excluding it would turn it off
+		final Set<String> connectors = new HashSet<>();
+		ConfigHelper.addAdditionalConnectorDirectives(
+			connectors,
+			Map.of("MySQL", AdditionalConnector.builder().uses("MySQL").force(false).build()),
+			Set.of("MySQL")
+		);
+
+		assertEquals(Set.of(), connectors, "No directive: the whole store is detected automatically");
 	}
 
 	@Test

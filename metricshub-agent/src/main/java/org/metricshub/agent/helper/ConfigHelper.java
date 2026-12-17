@@ -1063,10 +1063,15 @@ public class ConfigHelper {
 		// configured here, it must not also be detected with its default variables
 		for (final String directive : directives) {
 			final boolean forced = directive.startsWith("+");
+			final String id = forced ? directive.substring(1) : directive;
+			final String uses = additionalConnectors.get(id).getUses();
 			if (forced) {
 				connectors.add(directive);
 			}
-			connectors.add("!" + additionalConnectors.get(forced ? directive.substring(1) : directive).getUses());
+			// Under the identifier it uses, a connector that is not forced replaced that one: it stays detected
+			if (forced || !uses.equalsIgnoreCase(id)) {
+				connectors.add("!" + uses);
+			}
 		}
 	}
 
