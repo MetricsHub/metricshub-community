@@ -90,10 +90,10 @@ For SSH-configured local resources, MetricsHub preserves the local command execu
 | Configuration and execution path | Health check | Protocol label |
 | --- | --- | --- |
 | OS Command only, local resource | Local shell command | `oscommand` |
-| SSH configured, local command execution | Local shell command | `ssh` |
+| SSH configured, commands executed locally only | Local shell command | `oscommand` |
 | SSH configured, remote command execution | Command over SSH | `ssh` |
 
-The protocol label identifies the configured protocol being checked, not necessarily the transport used by the local execution optimization. When both SSH and OS Command are configured for collection, the shared extension follows the SSH health-check path.
+The protocol label identifies the transport the check really exercises. When the detected connectors only run their commands on the collector (criteria with `executeLocally: true`, such as EMCuemcli, which runs `uemcli` locally and reaches the device over HTTPS), the health check does not contact the host over SSH, nor does the clock offset read the host time over SSH: the local shell check is reported as `oscommand`, so that an `ssh` series no longer reports a check that ran on the collector. A local resource whose connectors run commands remotely (Linux) is still checked over SSH (loopback) and reported as `ssh`. When commands run both locally and remotely, the check follows the SSH path and is reported as `ssh`. When both SSH and OS Command are configured for collection, the shared extension follows the SSH health-check path.
 
 A performed check reports `metricshub.host.up{protocol="oscommand", check="connectivity"}` or `metricshub.host.up{protocol="ssh", check="connectivity"}` as `1` on success and `0` on failure. A successful OS Command check therefore contributes to `metricshub.host.observed=1`, just like any other successful protocol check. The observed metric is `0` if no protocol check succeeds.
 

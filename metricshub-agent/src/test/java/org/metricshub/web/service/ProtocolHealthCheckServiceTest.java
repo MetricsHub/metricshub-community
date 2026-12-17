@@ -419,6 +419,58 @@ class ProtocolHealthCheckServiceTest {
 		}
 	}
 
+	@Test
+	void testSshHostWithLocalCommandsOnlyReportsOsCommandLabel() throws Exception {
+		// EMCuemcli: an SSH configuration, but the detected connector runs its commands on the collector
+		try (
+			MockedConstruction<OsCommandService> construction = mockConstruction(
+				OsCommandService.class,
+				(commandService, context) -> when(commandService.runLocalCommand(anyString(), anyLong(), any())).thenReturn(
+					"test"
+				)
+			)
+		) {
+			final Monitor monitor = Monitor.builder().type("host").isEndpoint(true).build();
+			final TelemetryManager telemetryManager = TelemetryManager.builder()
+				.hostConfiguration(
+					HostConfiguration.builder()
+						.hostname("vnxe")
+						.configurations(
+							Map.of(
+								SshConfiguration.class,
+								SshConfiguration.sshConfigurationBuilder()
+									.username("admin")
+									.password("secret".toCharArray())
+									.timeout(5L)
+									.build()
+							)
+						)
+						.build()
+				)
+				.hostProperties(HostProperties.builder().mustCheckSshStatus(true).osCommandExecutesLocally(true).build())
+				.monitors(new HashMap<>(Map.of("host", new HashMap<>(Map.of("vnxe", monitor)))))
+				.strategyTime(1L)
+				.build();
+			final ExtensionManager extensionManager = ExtensionManager.builder()
+				.withProtocolExtensions(List.of(new OsCommandExtension()))
+				.build();
+
+			new ProtocolHealthCheckStrategy(telemetryManager, 1L, mock(ClientsExecutor.class), extensionManager).run();
+
+			// The local shell test, not the SSH server of the host
+			assertEquals(
+				1.0,
+				monitor.getMetric("metricshub.host.up{protocol=\"oscommand\", check=\"connectivity\"}", NumberMetric.class)
+					.getValue()
+			);
+			assertNull(monitor.getMetric("metricshub.host.up{protocol=\"ssh\", check=\"connectivity\"}", NumberMetric.class));
+			assertNull(
+				monitor.getMetric("metricshub.host.up{protocol=\"ssh\", check=\"authentication\"}", NumberMetric.class)
+			);
+			verify(construction.constructed().getFirst()).runLocalCommand("echo test", 5L, null);
+		}
+	}
+
 	private OsCommandExtension configureLocalCommandChecks(
 		final Map<Class<? extends IConfiguration>, IConfiguration> configurations
 	) {

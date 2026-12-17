@@ -373,6 +373,12 @@ class OsCommandExtensionTest {
 			);
 		assertEquals(Optional.of(1765497601L), osCommandExtension.getHostTime(telemetryManager));
 
+		// Commands executed locally only: the host is not contacted over SSH
+		telemetryManager.getHostProperties().setOsCommandExecutesLocally(true);
+		assertEquals(Optional.empty(), osCommandExtension.getHostTime(telemetryManager));
+		telemetryManager.getHostProperties().setOsCommandExecutesRemotely(true);
+		assertEquals(Optional.of(1765497601L), osCommandExtension.getHostTime(telemetryManager));
+
 		// Not a time, or localhost: none
 		doReturn("'powershell' is not recognized").when(osCommandService)
 			.runSshCommand(anyString(), anyString(), any(SshConfiguration.class), anyLong(), any(), any(), any());
@@ -592,10 +598,21 @@ class OsCommandExtensionTest {
 	@Test
 	void testGetIdentifierFollowsTheCheckedProtocol() {
 		// An SSH configuration means checkProtocol runs the SSH check
-		assertEquals(
-			OsCommandExtension.SSH_IDENTIFIER,
-			osCommandExtension.getIdentifier(createTelemetryManagerWithSshConfig())
-		);
+		final TelemetryManager sshTelemetryManager = createTelemetryManagerWithSshConfig();
+		assertEquals(OsCommandExtension.SSH_IDENTIFIER, osCommandExtension.getIdentifier(sshTelemetryManager));
+
+		// A connector running its commands over SSH
+		sshTelemetryManager.getHostProperties().setOsCommandExecutesRemotely(true);
+		assertEquals(OsCommandExtension.SSH_IDENTIFIER, osCommandExtension.getIdentifier(sshTelemetryManager));
+
+		// Commands both local and remote: checkProtocol reports the SSH test
+		sshTelemetryManager.getHostProperties().setOsCommandExecutesLocally(true);
+		assertEquals(OsCommandExtension.SSH_IDENTIFIER, osCommandExtension.getIdentifier(sshTelemetryManager));
+
+		// Commands only local (EMCuemcli, or a local resource): checkProtocol runs the local shell test, the host is not
+		// contacted over SSH
+		sshTelemetryManager.getHostProperties().setOsCommandExecutesRemotely(false);
+		assertEquals(OsCommandExtension.OS_COMMAND_IDENTIFIER, osCommandExtension.getIdentifier(sshTelemetryManager));
 
 		// Without it, checkProtocol runs the local OS command check
 		setup();
