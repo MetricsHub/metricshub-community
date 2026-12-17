@@ -53,6 +53,7 @@ import org.metricshub.engine.strategy.detection.CriterionTestResult;
 import org.metricshub.engine.strategy.source.SourceResult;
 import org.metricshub.engine.strategy.source.file.FileTools;
 import org.metricshub.engine.strategy.source.file.FileTransport;
+import org.metricshub.engine.telemetry.HostProperties;
 import org.metricshub.engine.telemetry.RequestStats;
 import org.metricshub.engine.telemetry.TelemetryManager;
 import org.metricshub.engine.tool.ToolDefinition;
@@ -254,16 +255,18 @@ public class OsCommandExtension implements IProtocolExtension, IFileTransportExt
 	}
 
 	/**
-	 * Reads the time of the host with an SSH command. None on localhost, whose commands the collector runs itself.
+	 * Reads the time of the host with an SSH command. None on localhost, whose commands the collector runs itself, nor
+	 * when the detected connectors only run commands locally ({@link #getIdentifier(TelemetryManager)} reports
+	 * {@value #OS_COMMAND_IDENTIFIER}).
 	 */
 	@Override
 	public Optional<Long> getHostTime(final TelemetryManager telemetryManager) {
+		if (!SSH_IDENTIFIER.equals(getIdentifier(telemetryManager)) || telemetryManager.getHostProperties().isLocalhost()) {
+			return Optional.empty();
+		}
 		final SshConfiguration sshConfiguration = (SshConfiguration) telemetryManager.getHostConfiguration()
 			.getConfigurations()
 			.get(SshConfiguration.class);
-		if (sshConfiguration == null || telemetryManager.getHostProperties().isLocalhost()) {
-			return Optional.empty();
-		}
 		return readHostTime(
 			telemetryManager.getHostname(List.of(SshConfiguration.class)),
 			sshConfiguration,
@@ -568,12 +571,18 @@ public class OsCommandExtension implements IProtocolExtension, IFileTransportExt
 		return SSH_IDENTIFIER;
 	}
 
+	/**
+	 * Mirrors {@link #checkProtocol(TelemetryManager)}: the transport its check really exercises. {@value #OS_COMMAND_IDENTIFIER}
+	 * for the local shell test, run without an SSH configuration or when the detected connectors only run commands locally
+	 * (the host itself is not contacted over SSH); {@value #SSH_IDENTIFIER} otherwise.
+	 */
 	@Override
 	public String getIdentifier(final TelemetryManager telemetryManager) {
-		// Mirror checkProtocol: without an SSH configuration, the check is a local OS command test
-		return telemetryManager.getHostConfiguration().getConfigurations().containsKey(SshConfiguration.class)
-			? SSH_IDENTIFIER
-			: OS_COMMAND_IDENTIFIER;
+		final HostProperties hostProperties = telemetryManager.getHostProperties();
+		final boolean localTestOnly = hostProperties.isOsCommandExecutesLocally() &&
+			!hostProperties.isOsCommandExecutesRemotely();
+		return telemetryManager.getHostConfiguration().getConfigurations().containsKey(SshConfiguration.class) &&
+			!localTestOnly ? SSH_IDENTIFIER : OS_COMMAND_IDENTIFIER;
 	}
 
 	/**
