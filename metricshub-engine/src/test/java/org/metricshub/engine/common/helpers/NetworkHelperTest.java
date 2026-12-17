@@ -52,13 +52,25 @@ class NetworkHelperTest {
 	@Test
 	void testGetLocalCanonicalHostnameResolvesOnce() throws Exception {
 		final String hostname = NetworkHelper.getLocalCanonicalHostname();
-		assertEquals(InetAddress.getLocalHost().getCanonicalHostName(), hostname);
+		final InetAddress local = InetAddress.getLocalHost();
+		assertEquals(
+			NetworkHelper.localName(local.getHostName(), local.getCanonicalHostName(), local.getHostAddress()),
+			hostname
+		);
 
 		// No new lookup: the name was resolved by the first call
 		try (MockedStatic<InetAddress> inetAddressMock = mockStatic(InetAddress.class)) {
 			assertEquals(hostname, NetworkHelper.getLocalCanonicalHostname());
 			inetAddressMock.verifyNoInteractions();
 		}
+	}
+
+	@Test
+	void testLocalNameIsTheHostNameWhenTheReverseLookupFindsNone() {
+		assertEquals("srv.example.com", NetworkHelper.localName("srv", "srv.example.com", "192.0.2.1"));
+		// A container on Docker's host network: no name for its address
+		assertEquals("docker-desktop", NetworkHelper.localName("docker-desktop", "192.168.65.3", "192.168.65.3"));
+		assertEquals("nb-docker", NetworkHelper.localName("nb-docker", "localhost", "127.0.1.1"));
 	}
 
 	@Test

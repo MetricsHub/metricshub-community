@@ -77,10 +77,23 @@ public class NetworkHelper {
 	 */
 	private static final class LocalCanonicalHostname {
 
-		private static final String VALUE = StringHelper.getValue(
-			() -> InetAddress.getLocalHost().getCanonicalHostName(),
-			"unknown"
-		);
+		private static final String VALUE = StringHelper.getValue(() -> {
+			final InetAddress local = InetAddress.getLocalHost();
+			return localName(local.getHostName(), local.getCanonicalHostName(), local.getHostAddress());
+		}, "unknown");
+	}
+
+	/**
+	 * @param hostName  the name of the local host
+	 * @param canonical its canonical name, from a reverse lookup of its address
+	 * @param address   its address
+	 * @return the canonical name, or the host name when the reverse lookup found no name (the address comes back, as
+	 *         in a container on Docker's host network) or a loopback one
+	 */
+	static String localName(final String hostName, final String canonical, final String address) {
+		return canonical.equals(address) || TYPICAL_LOCALHOST_HOSTNAMES.contains(canonical.toLowerCase())
+			? hostName
+			: canonical;
 	}
 
 	/**
