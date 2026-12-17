@@ -103,7 +103,7 @@ public abstract class AbstractStrategy implements IStrategy {
 	/**
 	 * The protocol of the criteria that verify the credentials
 	 */
-	private static final String HTTP_PROTOCOL = "http";
+	protected static final String HTTP_PROTOCOL = "http";
 
 	public static final String HOST_CONFIGURED_METRIC_NAME = "metricshub.host.configured";
 	public static final String HOST_OBSERVED_METRIC_NAME = "metricshub.host.observed";

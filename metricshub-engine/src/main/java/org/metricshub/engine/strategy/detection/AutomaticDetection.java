@@ -29,6 +29,7 @@ import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Set;
 import java.util.stream.Collectors;
+import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
@@ -59,6 +60,19 @@ import org.metricshub.engine.telemetry.TelemetryManager;
 @Slf4j
 @NoArgsConstructor
 public class AutomaticDetection extends AbstractConnectorProcessor {
+
+	/**
+	 * The criteria results of all the candidates of the last {@link #run()}, the ones it does not keep included.
+	 */
+	@Getter
+	private List<ConnectorTestResult> candidateResults = List.of();
+
+	/**
+	 * Whether every candidate of the last {@link #run()} has its result: not when the threads pool lost some (its
+	 * timeout, a failure)
+	 */
+	@Getter
+	private boolean complete = true;
 
 	/**
 	 * Constructs a new {@code AutomaticDetection} instance using the provided telemetry manager and clients executor.
@@ -140,11 +154,11 @@ public class AutomaticDetection extends AbstractConnectorProcessor {
 			.collect(Collectors.toList()); //NOSONAR
 
 		final Set<String> supersedes = new HashSet<>();
-		List<ConnectorTestResult> connectorTestResults = runAllConnectorsDetectionCriteria(
-			connectors.stream(),
-			hostConfiguration
-		)
-			// Keep Only Success Connectors
+		candidateResults = runAllConnectorsDetectionCriteria(connectors.stream(), hostConfiguration).toList();
+		complete = candidateResults.size() == connectors.size();
+
+		// Keep Only Success Connectors
+		List<ConnectorTestResult> connectorTestResults = candidateResults.stream()
 			.filter(ConnectorTestResult::isSuccess)
 			.collect(Collectors.toList()); //NOSONAR
 

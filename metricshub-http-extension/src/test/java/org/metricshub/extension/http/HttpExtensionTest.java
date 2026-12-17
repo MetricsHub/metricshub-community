@@ -552,9 +552,17 @@ class HttpExtensionTest {
 		verdicts.forEach((response, accepted) -> {
 			doReturn(response).when(httpRequestExecutorMock)
 				.executeHttpResponse(any(HttpRequest.class), anyBoolean(), any(TelemetryManager.class));
+			final CriterionTestResult result = httpExtension.processCriterion(
+				httpCriterion,
+				CONNECTOR_ID,
+				telemetryManager,
+				true
+			);
+			assertEquals(accepted, result.getAuthentication(), response.toString());
+			// Only a 401 or a 403 is a refusal of the credentials, the other failures are not
 			assertEquals(
-				accepted,
-				httpExtension.processCriterion(httpCriterion, CONNECTOR_ID, telemetryManager, true).getAuthentication(),
+				response.statusCode() == 401 || response.statusCode() == 403,
+				result.isCredentialsRefused(),
 				response.toString()
 			);
 		});
@@ -579,6 +587,7 @@ class HttpExtensionTest {
 			);
 			assertTrue(refused.isSuccess());
 			assertFalse(refused.getAuthentication(), "Status " + status);
+			assertTrue(refused.isCredentialsRefused(), "Status " + status);
 		}
 
 		// No answer: no verdict
@@ -592,6 +601,7 @@ class HttpExtensionTest {
 		);
 		assertFalse(unanswered.isSuccess());
 		assertNull(unanswered.getAuthentication());
+		assertFalse(unanswered.isCredentialsRefused());
 
 		// A criterion that does not verify the credentials gives no verdict
 		doReturn(RESULT).when(httpRequestExecutorMock)

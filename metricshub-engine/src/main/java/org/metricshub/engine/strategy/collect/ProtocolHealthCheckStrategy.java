@@ -35,6 +35,7 @@ import org.metricshub.engine.telemetry.HostProperties;
 import org.metricshub.engine.telemetry.MetricFactory;
 import org.metricshub.engine.telemetry.Monitor;
 import org.metricshub.engine.telemetry.TelemetryManager;
+import org.metricshub.engine.telemetry.metric.NumberMetric;
 
 /**
  * A strategy that aims to perform health check over a hostname on each protocol
@@ -192,26 +193,67 @@ public class ProtocolHealthCheckStrategy extends AbstractStrategy {
 		);
 
 		final String authenticationKey = UP_METRIC_FORMAT.formatted(identifier, AUTHENTICATION);
-		if (result.authentication() != null) {
+		final String authenticationTimeKey = RESPONSE_TIME_METRIC_FORMAT.formatted(identifier, AUTHENTICATION);
+		final Boolean authentication = result.authentication() == null && answers
+			? hostLevelAuthentication(identifier)
+			: result.authentication();
+		if (authentication != null) {
 			metricFactory.collectNumberMetric(
 				endpointHostMonitor,
 				authenticationKey,
-				result.authentication() ? UP : DOWN,
+				authentication ? UP : DOWN,
 				strategyTime
 			);
+		} else {
+			// No verdict this cycle: the verdict of a previous cycle must not be read as the current one
+			endpointHostMonitor.getMetrics().remove(authenticationKey);
+		}
+		if (result.authenticationTimeMillis() != null) {
 			metricFactory.collectNumberMetric(
 				endpointHostMonitor,
-				RESPONSE_TIME_METRIC_FORMAT.formatted(identifier, AUTHENTICATION),
+				authenticationTimeKey,
 				result.authenticationTimeMillis() / 1000.0,
 				strategyTime
 			);
 		} else {
-			// No verdict this cycle: the verdict and the time of a previous cycle must not be read as the current ones
-			endpointHostMonitor.getMetrics().remove(authenticationKey);
-			endpointHostMonitor.getMetrics().remove(RESPONSE_TIME_METRIC_FORMAT.formatted(identifier, AUTHENTICATION));
+			endpointHostMonitor.getMetrics().remove(authenticationTimeKey);
 		}
 		// A protocol whose credentials are refused collects nothing: it does not make the host observed
-		return answers && !Boolean.FALSE.equals(result.authentication());
+		return answers && !Boolean.FALSE.equals(authentication) && !connectorsRefuseCredentials(identifier);
+	}
+
+	/**
+	 * HTTP has no host-level verdict of its own: automatic detection gives the 0 when it had the credentials refused
+	 * and no connector of the host uses HTTP, at every collect up to the next detection.
+	 *
+	 * @param identifier The protocol, which answers and has no verdict of its own
+	 * @return {@code false} for HTTP while automatic detection has its credentials refused, {@code null} otherwise
+	 */
+	private Boolean hostLevelAuthentication(final String identifier) {
+		return HTTP_PROTOCOL.equals(identifier) && telemetryManager.getHostProperties().isHttpCredentialsRefused()
+			? Boolean.FALSE
+			: null;
+	}
+
+	/**
+	 * The verdicts of the connectors are the ones of their last validation: the detection of this cycle, or the previous
+	 * collect, the collect strategies validating the connectors after the protocol checks.
+	 *
+	 * @param identifier The protocol
+	 * @return whether the connectors of the host that verify the credentials of this protocol have verdicts, and all
+	 *         of them are refusals
+	 */
+	private boolean connectorsRefuseCredentials(final String identifier) {
+		// The name of a verdict, up to the identifier of its connector
+		final String prefix = CONNECTOR_UP_METRIC_FORMAT.formatted(identifier, AUTHENTICATION, "").replace("\"}", "");
+		final List<Double> verdicts = telemetryManager.getEndpointHostMonitor()
+			.getMetrics()
+			.entrySet()
+			.stream()
+			.filter(entry -> entry.getKey().startsWith(prefix))
+			.map(entry -> ((NumberMetric) entry.getValue()).getValue())
+			.toList();
+		return !verdicts.isEmpty() && verdicts.stream().noneMatch(UP::equals);
 	}
 
 	/**
