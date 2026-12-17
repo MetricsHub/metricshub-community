@@ -59,6 +59,31 @@ class WbemRequestExecutorTest {
 	WbemRequestExecutor wbemRequestExecutor = new WbemRequestExecutor();
 
 	@Test
+	void testLoginRefusedAndAccessDeniedAnswer() {
+		// An HTTP 401, as wbem-java reports it: a refused login, not a CIM answer
+		final WBEMException httpRefusal = new WBEMException(WBEMException.CIM_ERR_ACCESS_DENIED, "HTTP 401 - Unauthorized");
+		assertTrue(wbemRequestExecutor.isLoginRefused(httpRefusal));
+		assertFalse(wbemRequestExecutor.isAccessDeniedAnswer(httpRefusal));
+
+		// A CIM error 2 in an HTTP 200 answer, wrapped as the request executor throws it
+		final ClientException cimDenied = new ClientException(
+			"WBEM query failed on vsp.",
+			new WBEMException(WBEMException.CIM_ERR_ACCESS_DENIED, "Access denied.")
+		);
+		assertFalse(wbemRequestExecutor.isLoginRefused(cimDenied));
+		assertTrue(wbemRequestExecutor.isAccessDeniedAnswer(cimDenied));
+
+		// Other CIM errors and no exception
+		final WBEMException failed = new WBEMException(WBEMException.CIM_ERR_FAILED, "Access denied.");
+		assertFalse(wbemRequestExecutor.isAccessDeniedAnswer(failed));
+		assertFalse(wbemRequestExecutor.isLoginRefused(failed));
+		assertFalse(wbemRequestExecutor.isAccessDeniedAnswer(null));
+
+		// wbem-java always gives the HTTP status of an HTTP refusal: an access denied without it comes from the CIM answer
+		assertTrue(wbemRequestExecutor.isAccessDeniedAnswer(new WBEMException(WBEMException.CIM_ERR_ACCESS_DENIED)));
+	}
+
+	@Test
 	void testIsAcceptableException() {
 		assertFalse(wbemRequestExecutor.isAcceptableException(null));
 		assertFalse(wbemRequestExecutor.isAcceptableException(new Exception()));
