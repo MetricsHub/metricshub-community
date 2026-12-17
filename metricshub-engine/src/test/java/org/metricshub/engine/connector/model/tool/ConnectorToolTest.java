@@ -7,10 +7,12 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.metricshub.engine.connector.model.common.EmbeddedFile;
 import org.metricshub.engine.connector.model.monitor.task.source.CommandLineSource;
 import org.metricshub.engine.connector.model.monitor.task.source.HttpSource;
 import org.metricshub.engine.connector.model.monitor.task.source.Source;
@@ -40,7 +42,7 @@ class ConnectorToolTest {
 	}
 
 	private static ToolDefinition definition(final String commandLine) {
-		return tool(CommandLineSource.builder().commandLine(commandLine).build()).toDefinition("logs");
+		return tool(CommandLineSource.builder().commandLine(commandLine).build()).toDefinition("logs", Map.of());
 	}
 
 	@Test
@@ -67,11 +69,14 @@ class ConnectorToolTest {
 		// Escaped or not, in a command, a request or a compute: what the connector does with a value is reviewed
 		assertDoesNotThrow(() -> definition("kill -${param::signal} $(pgrep ${param::service})"));
 		assertDoesNotThrow(
-			() -> tool(HttpSource.builder().body("{\"unit\": \"${esc(json)::param::service}\"}").build()).toDefinition("logs")
+			() -> tool(HttpSource.builder().body("{\"unit\": \"${esc(json)::param::service}\"}").build()).toDefinition(
+				"logs",
+				Map.of()
+			)
 		);
 		final CommandLineSource source = CommandLineSource.builder().commandLine("tail ${param::path}").build();
 		source.setComputes(List.of(Append.builder().column(1).value(";${attribute::service}").build()));
-		assertDoesNotThrow(() -> tool(source).toDefinition("logs"));
+		assertDoesNotThrow(() -> tool(source).toDefinition("logs", Map.of()));
 	}
 
 	@Test
@@ -84,13 +89,13 @@ class ConnectorToolTest {
 		assertTrue(undeclared.getMessage().contains("servce"), undeclared.getMessage());
 		final CommandLineSource source = CommandLineSource.builder().commandLine("ls").build();
 		source.setComputes(List.of(Append.builder().column(1).value("${attribute::nope}").build()));
-		assertThrows(IllegalArgumentException.class, () -> tool(source).toDefinition("logs"));
+		assertThrows(IllegalArgumentException.class, () -> tool(source).toDefinition("logs", Map.of()));
 		// So would an optional one without default, absent from an invocation
 		final ConnectorTool optional = ConnectorTool.builder()
 			.sources(Map.of("logs", CommandLineSource.builder().commandLine("echo ${param::note}").build()))
 			.parameters(Map.of("note", new ToolParameter(null, "A note", false, null)))
 			.build();
-		assertThrows(IllegalArgumentException.class, () -> optional.toDefinition("logs"));
+		assertThrows(IllegalArgumentException.class, () -> optional.toDefinition("logs", Map.of()));
 		// And one escaped with an unknown type
 		assertThrows(IllegalArgumentException.class, () -> definition("echo ${esc(power-shell)::param::service}"));
 	}
@@ -109,11 +114,20 @@ class ConnectorToolTest {
 		final Map<String, String> arguments = Map.of("service", "sshd", "signal", "TERM", "path", "/var/log/a.log");
 		assertEquals("false", definition.resolveArguments(arguments).get(ConnectorTool.USE_SUDO));
 
+		// So does a tool whose sudo commands are in an embedded file it runs
+		final ConnectorTool script = tool(CommandLineSource.builder().commandLine("/bin/sh ${file::1}").build());
+		final Map<Integer, EmbeddedFile> files = Map.of(
+			1,
+			EmbeddedFile.builder().id(1).content("${sudo::du} -s /var".getBytes(StandardCharsets.UTF_8)).build()
+		);
+		assertTrue(script.toDefinition("logs", files).parameters().containsKey(ConnectorTool.USE_SUDO));
+		assertFalse(script.toDefinition("logs", Map.of()).parameters().containsKey(ConnectorTool.USE_SUDO));
+
 		// A connector may not declare it: MetricsHub decides what it means
 		final ConnectorTool declaring = ConnectorTool.builder()
 			.sources(Map.of("logs", CommandLineSource.builder().commandLine("${sudo::du}").build()))
 			.parameters(Map.of(ConnectorTool.USE_SUDO, new ToolParameter("boolean", "mine", false, "true")))
 			.build();
-		assertThrows(IllegalArgumentException.class, () -> declaring.toDefinition("logs"));
+		assertThrows(IllegalArgumentException.class, () -> declaring.toDefinition("logs", Map.of()));
 	}
 }

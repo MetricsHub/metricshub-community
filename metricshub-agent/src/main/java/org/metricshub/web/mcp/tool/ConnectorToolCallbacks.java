@@ -38,6 +38,7 @@ import org.metricshub.engine.common.helpers.MetricsHubConstants;
 import org.metricshub.engine.common.helpers.ProtocolPropertyReferenceHelper;
 import org.metricshub.engine.connector.model.Connector;
 import org.metricshub.engine.connector.model.ConnectorStore;
+import org.metricshub.engine.connector.model.common.EmbeddedFile;
 import org.metricshub.engine.connector.model.tool.ConnectorTool;
 import org.metricshub.engine.strategy.tool.ToolStrategy;
 import org.metricshub.engine.telemetry.MonitorFactory;
@@ -77,6 +78,7 @@ public final class ConnectorToolCallbacks {
 		// another resource: one tool per connector identifier and tool name, declared by the first store that has
 		// it, each host running its own (see run)
 		final Map<String, Map<String, ConnectorTool>> tools = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+		final Map<String, Map<Integer, EmbeddedFile>> embeddedFiles = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
 		Stream.concat(
 			Stream.of(connectorStore),
 			agentContext.getTelemetryManagers()
@@ -87,20 +89,17 @@ public final class ConnectorToolCallbacks {
 		)
 			.filter(store -> store != null && store.getStore() != null)
 			.forEach(
-				store -> store.getStore()
-					.forEach(
-						(connectorId, connector) -> connector.getTools()
-							.forEach(
-								(toolName, tool) -> tools.computeIfAbsent(connectorId, id -> new LinkedHashMap<>())
-									.putIfAbsent(toolName, tool)
-							)
-					)
+				store -> store.getStore().forEach((connectorId, connector) -> connector.getTools().forEach((toolName, tool) -> {
+					if (tools.computeIfAbsent(connectorId, id -> new LinkedHashMap<>()).putIfAbsent(toolName, tool) == null) {
+						embeddedFiles.putIfAbsent(connectorId + "/" + toolName, connector.getEmbeddedFiles());
+					}
+				}))
 			);
 
 		tools.forEach((connectorId, connectorTools) -> connectorTools.forEach((toolName, tool) -> {
 			// Destructive tools included: the interfaces decide what they expose
 			try {
-				final ToolDefinition definition = tool.toDefinition(toolName);
+				final ToolDefinition definition = tool.toDefinition(toolName, embeddedFiles.get(connectorId + "/" + toolName));
 				callbacks.add(
 					HostTools.perHost(
 						connectorId,
@@ -273,7 +272,7 @@ public final class ConnectorToolCallbacks {
 		try {
 			// The very predicate run() applies: the declarations equal, whatever order the parameters come in
 			return callback instanceof final DynamicToolCallback dynamic &&
-				tool.toDefinition(toolName).equals(dynamic.getDeclaration());
+				tool.toDefinition(toolName, embeddedFilesOf(telemetryManager, connectorId)).equals(dynamic.getDeclaration());
 		} catch (IllegalArgumentException e) {
 			// Variables that make the declaration invalid
 			return false;
@@ -289,6 +288,14 @@ public final class ConnectorToolCallbacks {
 		return connector == null ? null : connector.getTools().get(toolName);
 	}
 
+	private static Map<Integer, EmbeddedFile> embeddedFilesOf(
+		final TelemetryManager telemetryManager,
+		final String connectorId
+	) {
+		final Connector connector = telemetryManager.getConnectorStore().getStore().get(connectorId);
+		return connector == null ? null : connector.getEmbeddedFiles();
+	}
+
 	private static boolean declaresAsAdvertised(
 		final TelemetryManager telemetryManager,
 		final String connectorId,
@@ -297,7 +304,8 @@ public final class ConnectorToolCallbacks {
 	) {
 		final ConnectorTool tool = toolOf(telemetryManager, connectorId, toolName);
 		try {
-			return tool != null && definition.equals(tool.toDefinition(toolName));
+			return (tool != null &&
+				definition.equals(tool.toDefinition(toolName, embeddedFilesOf(telemetryManager, connectorId))));
 		} catch (IllegalArgumentException e) {
 			// Variables that make the declaration invalid
 			return false;
