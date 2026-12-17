@@ -3,6 +3,7 @@ package org.metricshub.engine.strategy.utils;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -22,6 +23,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.function.BiFunction;
 import org.junit.jupiter.api.Test;
 import org.metricshub.engine.awk.AwkExecutor;
 import org.metricshub.engine.awk.AwkNames;
@@ -158,7 +160,7 @@ class MappingEvaluatorTest {
 			.type(Mapping.Type.TABLE)
 			.forEachRowOf("s")
 			.source("${source::s}")
-			.prepare(new Mapping.Prepare("${source::t}", "{ n++ }"))
+			.prepare(new Mapping.Prepare("${source::t}", "{ n++ }", false))
 			.attributes(section("id", "$1", "name", "= $2"))
 			.build();
 		final Mapping rowsLegacy = evaluator(rows).getLegacyMapping();
@@ -602,7 +604,7 @@ class MappingEvaluatorTest {
 	 */
 	private static Mapping prepareMapping(final String script, final boolean withInput, final String... attributes) {
 		return Mapping.builder()
-			.prepare(new Mapping.Prepare(withInput ? PREPARE_INPUT : null, script))
+			.prepare(new Mapping.Prepare(withInput ? PREPARE_INPUT : null, script, false))
 			.attributes(section(attributes))
 			.build();
 	}
@@ -676,6 +678,56 @@ class MappingEvaluatorTest {
 			"= name"
 		);
 		assertEquals(Map.of("name", "AAA-bbb"), attributesOf(functions));
+	}
+
+	/**
+	 * A persistent prepare script keeps the globals it leaves from one evaluator (one run of the job) to the next, on
+	 * its host and for its monitor: not what the values assign, not the connector values, not after a failure.
+	 */
+	@Test
+	void persistentPrepareKeepsItsGlobals() {
+		final TelemetryManager telemetryManager = TelemetryManager.builder().build();
+		final Connector connector = new Connector();
+		connector.setConstants(Map.of("LIMIT", "100"));
+		final Mapping mapping = Mapping.builder()
+			.prepare(new Mapping.Prepare(PREPARE_INPUT, "/fail/ { exit 3 } { lines++ } END { LIMIT = LIMIT + 1 }", true))
+			.attributes(section("lines", "= lines", "limit", "= LIMIT", "seen", "= ++seen"))
+			.build();
+		final BiFunction<String, JobInfo, Map<String, String>> poll = (text, jobInfo) -> {
+			telemetryManager.getHostProperties()
+				.getConnectorNamespace(JOB_INFO.getConnectorId())
+				.addSourceResult(PREPARE_INPUT, SourceResult.ofText(text));
+			final MappingEvaluator evaluator = new MappingEvaluator(telemetryManager, connector, mapping, jobInfo, 0L, null);
+			return evaluator.hasFailedPrepare() ? null : attributesOf(evaluator);
+		};
+
+		assertEquals(Map.of("lines", "2", "limit", "101", "seen", "1"), poll.apply("a\nb\n", JOB_INFO));
+		// What the values assign is not kept, nor is the connector value that the script changed
+		assertEquals(Map.of("lines", "3", "limit", "101", "seen", "1"), poll.apply("c\n", JOB_INFO));
+		// A failed run keeps nothing
+		assertNull(poll.apply("d\nfail\n", JOB_INFO));
+		assertEquals(Map.of("lines", "4", "limit", "101", "seen", "1"), poll.apply("e\n", JOB_INFO));
+
+		// Another monitor of a job that runs once per monitor, another job, another host: their own globals
+		assertEquals(
+			Map.of("lines", "1", "limit", "101", "seen", "1"),
+			poll.apply("a\n", JOB_INFO.toBuilder().monitorId("m1").build())
+		);
+		assertEquals(
+			Map.of("lines", "1", "limit", "101", "seen", "1"),
+			poll.apply("a\n", JOB_INFO.toBuilder().jobName("collect").build())
+		);
+		assertEquals(
+			Map.of("lines", "1", "limit", "101", "seen", "1"),
+			attributesOf(prepared(mapping, "a\n", connector, null))
+		);
+
+		// Not persistent: every run starts with no variable
+		final Mapping stateless = prepareMapping("{ lines++ }", true, "lines", "= lines");
+		final MappingEvaluator first = new MappingEvaluator(telemetryManager, connector, stateless, JOB_INFO, 0L, null);
+		assertEquals("1", attributesOf(first).get("lines"));
+		final MappingEvaluator second = new MappingEvaluator(telemetryManager, connector, stateless, JOB_INFO, 0L, null);
+		assertEquals("1", attributesOf(second).get("lines"));
 	}
 
 	@Test

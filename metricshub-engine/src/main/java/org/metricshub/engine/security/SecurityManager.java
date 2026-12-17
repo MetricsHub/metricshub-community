@@ -150,9 +150,9 @@ public class SecurityManager {
 	/**
 	 * How many times {@link #moveDurably(Path, Path)} tries a move that is denied, and how long it waits in between.
 	 */
-	private static final int MOVE_ATTEMPTS = 40;
+	private static final int MOVE_ATTEMPTS = 400;
 
-	private static final long MOVE_RETRY_DELAY_MS = 50;
+	private static final long MOVE_RETRY_DELAY_MS = 5;
 
 	/**
 	 * A change made to a loaded KeyStore by {@link #updateKeyStore(File, KeyStoreUpdate)}.
@@ -421,7 +421,8 @@ public class SecurityManager {
 	 * Moves a file over another atomically, or, where the file system cannot, by a plain replacement as an in-place
 	 * write did; then forces the directory, so a power loss cannot undo the move. On Windows, a file that another
 	 * process (an antivirus scanning the file just written, a reader of the KeyStore) holds open for a moment cannot
-	 * be replaced: the move is denied, so it is tried again for up to two seconds.
+	 * be replaced: the move is denied, so it is tried again for up to two seconds, unless the target is a directory,
+	 * which no retry replaces.
 	 *
 	 * @param source the file to move
 	 * @param target the file it replaces
@@ -433,7 +434,7 @@ public class SecurityManager {
 				move(source, target);
 				break;
 			} catch (AccessDeniedException e) {
-				if (attempt == MOVE_ATTEMPTS) {
+				if (attempt == MOVE_ATTEMPTS || Files.isDirectory(target)) {
 					throw e;
 				}
 				try {

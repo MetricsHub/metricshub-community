@@ -31,6 +31,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.metricshub.engine.awk.AwkException;
 import org.metricshub.engine.awk.AwkExecutor;
 import org.metricshub.engine.awk.AwkExitException;
+import org.metricshub.engine.awk.AwkMemory;
 import org.metricshub.engine.awk.AwkVariableHelper;
 import org.metricshub.engine.awk.MetricsHubExtensionForJawk;
 import org.metricshub.engine.awk.TableInputSource;
@@ -148,18 +149,25 @@ public class JawkSourceExtension implements ICompositeSourceScriptExtension {
 				sourceProcessor.getNamedSources()
 			);
 
+			// The entries of an executeForEachEntryOf share the globals of the source, one entry at a time
+			final AwkMemory memory = jawkSource.isPersistent()
+				? telemetryManager.getHostProperties()
+					.getConnectorNamespace(connectorId)
+					.getAwkMemory(source.getKey(), awkScript, sourceProcessor.getMonitorId())
+				: null;
+
 			if (jawkSource.getOutput() == ContentType.TABLE) {
 				// Each print is a row
 				return SourceResult.ofTable(
 					tableInput
-						? AwkExecutor.executeAwkToTable(awkScript, new TableInputSource(inputTable), awkEngine, variables)
-						: AwkExecutor.executeAwkToTable(awkScript, inputContent, awkEngine, variables)
+						? AwkExecutor.executeAwkToTable(awkScript, new TableInputSource(inputTable), awkEngine, variables, memory)
+						: AwkExecutor.executeAwkToTable(awkScript, inputContent, awkEngine, variables, memory)
 				);
 			}
 			return SourceResult.ofText(
 				tableInput
-					? AwkExecutor.executeAwk(awkScript, new TableInputSource(inputTable), awkEngine, variables)
-					: AwkExecutor.executeAwk(awkScript, inputContent, awkEngine, variables)
+					? AwkExecutor.executeAwk(awkScript, new TableInputSource(inputTable), awkEngine, variables, memory)
+					: AwkExecutor.executeAwk(awkScript, inputContent, awkEngine, variables, memory)
 			);
 		} catch (Exception e) {
 			LoggingHelper.logSourceError(connectorId, source.getKey(), "AwkSource script", hostname, e);

@@ -21,7 +21,6 @@ package org.metricshub.engine.strategy.utils;
  * ╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱
  */
 
-import static org.metricshub.engine.common.helpers.MetricsHubConstants.EMPTY;
 import static org.metricshub.engine.common.helpers.MetricsHubConstants.FILE_PATTERN;
 import static org.metricshub.engine.common.helpers.MetricsHubConstants.NEW_LINE;
 import static org.springframework.util.Assert.state;
@@ -37,6 +36,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.function.BiFunction;
+import java.util.function.UnaryOperator;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import lombok.AccessLevel;
@@ -50,10 +50,20 @@ import org.metricshub.engine.connector.model.common.EmbeddedFile;
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public class OsCommandHelper {
 
+	/**
+	 * <code>${sudo::command}</code>, case-insensitive: group 1 is the command.
+	 */
 	private static final Pattern SUDO_COMMAND_PATTERN = Pattern.compile(
-		"%\\{SUDO:([^\\}]*)\\}",
+		"\\$\\{sudo::([^}]*)\\}",
 		Pattern.CASE_INSENSITIVE
 	);
+	/**
+	 * The file name of a command, what follows its last slash: <code>ethtool</code> for <code>/usr/sbin/ethtool</code>.
+	 * A field rather than a method, which a static mock of this class would replace.
+	 */
+	private static final UnaryOperator<String> FILE_NAME = command -> command.substring(command.lastIndexOf('/') + 1)
+		.strip();
+
 	public static final BiFunction<String, String, File> TEMP_FILE_CREATOR = OsCommandHelper::createEmbeddedTempFile;
 
 	/**
@@ -137,7 +147,7 @@ public class OsCommandHelper {
 		final String contentAsString = embeddedFile.getContentAsString();
 
 		// Should we replace SUDO commands?
-		final byte[] content = contentAsString.contains("%{SUDO:")
+		final byte[] content = SUDO_COMMAND_PATTERN.matcher(contentAsString).find()
 			? replaceSudo(contentAsString, sudoInformation).getBytes(StandardCharsets.UTF_8)
 			: embeddedFile.getContent();
 
@@ -190,28 +200,32 @@ public class OsCommandHelper {
 	}
 
 	/**
-	 * Replace every %{SUDO:xxx} tag in the given text with the sudo command.
-	 * The replacement is based on the configuration in the provided OsCommandConfiguration.
-	 * If the useSudo configuration is enabled and the sudo command is associated with the tag's name,
-	 * it replaces the tag with the sudo command; otherwise, it replaces it with an empty string.
+	 * Replace every <code>${sudo::command}</code> in the given text with the command, preceded by the sudo command and
+	 * a space when the configuration enables sudo for it: <code>useSudo</code> is set, and <code>useSudoCommands</code>
+	 * lists the command, or a command with the same file name (<code>ethtool</code> elevates
+	 * <code>/usr/sbin/ethtool</code>).
 	 *
-	 * @param text            The text containing %{SUDO:xxx} tags to be replaced.
-	 * @param sudoInformation The Sudo Information of the Os Command configuration.
-	 * @return The text with %{SUDO:xxx} tags replaced with the sudo command or empty string.
+	 * @param text            The text containing the sudo macros to be replaced.
+	 * @param sudoInformation The Sudo Information of the Os Command configuration, <code>null</code> when the system
+	 *                        has no sudo (Windows).
+	 * @return The text with the sudo macros replaced.
 	 */
 	public static String replaceSudo(final String text, final SudoInformation sudoInformation) {
 		if (text == null || text.isBlank()) {
 			return text;
 		}
 
-		return SUDO_COMMAND_PATTERN.matcher(text)
-			.replaceAll(
-				match -> sudoInformation != null &&
-					sudoInformation.isUseSudo() &&
-					sudoInformation.useSudoCommands().contains(match.group(1))
-						? Matcher.quoteReplacement(sudoInformation.sudoCommand())
-						: EMPTY
+		final boolean useSudo = sudoInformation != null && sudoInformation.isUseSudo();
+		return SUDO_COMMAND_PATTERN.matcher(text).replaceAll(match -> {
+			final String command = match.group(1);
+			final String fileName = FILE_NAME.apply(command);
+			return Matcher.quoteReplacement(
+				useSudo &&
+					sudoInformation.useSudoCommands().stream().anyMatch(c -> c != null && FILE_NAME.apply(c).equals(fileName))
+						? sudoInformation.sudoCommand() + " " + command
+						: command
 			);
+		});
 	}
 
 	/**
