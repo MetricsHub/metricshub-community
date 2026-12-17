@@ -61,6 +61,12 @@ public class MonitorJobsDeserializer extends JsonDeserializer<Map<String, Monito
 	 */
 	public static final ObjectMapper OBJECT_MAPPER = newObjectMapper();
 
+	/**
+	 * Deserialization attribute that makes the monitors that break the strict content types fail the deserialization,
+	 * instead of being skipped: set by the validation of a configuration, never at startup.
+	 */
+	public static final String STRICT_CONTENT_TYPES = "metricshub.strictContentTypes";
+
 	@Override
 	public Map<String, MonitorJob> deserialize(JsonParser parser, DeserializationContext context) throws IOException {
 		if (parser == null) {
@@ -96,7 +102,12 @@ public class MonitorJobsDeserializer extends JsonDeserializer<Map<String, Monito
 		final Object parent = parsingContext.getCurrentValue();
 		final String connectorId = "(monitors of resource " + resourceName(parsingContext) + ")";
 
-		skipWhatBreaksTheContentTypes(connector, connectorId);
+		// The validation of a configuration rejects it, the agent starts without these monitors
+		if (context != null && Boolean.TRUE.equals(context.getAttribute(STRICT_CONTENT_TYPES))) {
+			ContentTypeCheck.validate(connector, connectorId);
+		} else {
+			skipWhatBreaksTheContentTypes(connector, connectorId);
+		}
 		ConnectorStoreComposer.emptyDefaultRightLines(connector, connectorId).forEach(log::warn);
 
 		((ResourceConfig) parent).setConnector(connector);
@@ -106,34 +117,41 @@ public class MonitorJobsDeserializer extends JsonDeserializer<Map<String, Monito
 
 	/**
 	 * Removes the monitors that break the strict content types (#1560), as a connector that breaks them does not load:
-	 * each finding is logged at ERROR, and the other monitors of the resource load. When what remains still breaks
-	 * them (a finding of no monitor, a monitor that reads a source of a removed one), no monitor of the resource loads.
+	 * each finding is logged at ERROR, and the other monitors of the resource load. The check runs again after each
+	 * removal, so that a monitor that reads a source of a removed one is removed too. A finding of no monitor removes
+	 * every monitor of the resource.
 	 *
 	 * @param connector   The monitors of the resource, as a connector, after the update chain
 	 * @param connectorId The identifier of the monitors in the findings and the logs
 	 */
 	private static void skipWhatBreaksTheContentTypes(final Connector connector, final String connectorId) {
-		final List<ContentTypeFinding> findings = ContentTypeCheck.check(connector, connectorId);
-		if (findings.isEmpty()) {
-			return;
-		}
-		ContentTypeCheck.log(findings);
-
 		final Map<String, MonitorJob> monitors = connector.getMonitors();
-		final Set<String> skipped = monitors.keySet()
-			.stream()
-			.filter(name -> findings.stream().anyMatch(finding -> isOfMonitor(finding, name)))
-			.collect(Collectors.toCollection(TreeSet::new));
-		monitors.keySet().removeAll(skipped);
-
-		final List<ContentTypeFinding> remaining = ContentTypeCheck.check(connector, connectorId);
-		if (!remaining.isEmpty()) {
-			ContentTypeCheck.log(remaining);
-			skipped.addAll(monitors.keySet());
-			monitors.clear();
+		final Set<String> skipped = new TreeSet<>();
+		List<ContentTypeFinding> findings = ContentTypeCheck.check(connector, connectorId);
+		while (!findings.isEmpty()) {
+			ContentTypeCheck.log(findings);
+			final List<ContentTypeFinding> found = findings;
+			final Set<String> named = monitors.keySet()
+				.stream()
+				.filter(name -> found.stream().anyMatch(finding -> isOfMonitor(finding, name)))
+				.collect(Collectors.toSet());
+			if (named.isEmpty()) {
+				skipped.addAll(monitors.keySet());
+				monitors.clear();
+				break;
+			}
+			skipped.addAll(named);
+			monitors.keySet().removeAll(named);
+			findings = ContentTypeCheck.check(connector, connectorId);
 		}
 
-		log.error("Connector {} - Skipped the monitors {}, which break the strict content types.", connectorId, skipped);
+		if (!skipped.isEmpty()) {
+			log.error(
+				"Connector {} - Skipped the monitors {}: they break the strict content types, or read a source of a monitor that does.",
+				connectorId,
+				skipped
+			);
+		}
 	}
 
 	/**

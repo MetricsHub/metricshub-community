@@ -215,8 +215,9 @@ class MonitorJobsDeserializerTest {
 	}
 
 	@Test
-	void testDeserializeSkipsAllTheMonitorsWhenWhatRemainsBreaksTheContentTypes() throws IOException {
-		// readsBroken reads a source of broken: once broken is skipped, its reference resolves to nothing
+	void testDeserializeSkipsTheMonitorsThatReadASkippedMonitor() throws IOException {
+		// readsBroken reads a source of broken: once broken is skipped, its reference resolves to nothing and it is
+		// skipped too, while independent, which reads neither, loads
 		doReturn(ConfigHelper.newObjectMapper().readTree("""
 			broken:
 			  simple:
@@ -237,13 +238,22 @@ class MonitorJobsDeserializerTest {
 			    mapping:
 			      attributes:
 			        id: grafana
+			independent:
+			  simple:
+			    sources:
+			      health:
+			        type: http
+			        url: https://localhost/api/health
+			    mapping:
+			      attributes:
+			        id: grafana
 			""")).when(yamlParserMock).readValueAs(JsonNode.class);
 		doReturn(jsonReadContext).when(yamlParserMock).getParsingContext();
 		final ResourceConfig resourceConfig = ResourceConfig.builder().build();
 		doReturn(resourceConfig).when(jsonReadContext).getCurrentValue();
 
-		assertEquals(Map.of(), new MonitorJobsDeserializer().deserialize(yamlParserMock, null));
-		assertEquals(Map.of(), resourceConfig.getConnector().getMonitors());
+		assertEquals(Set.of("independent"), new MonitorJobsDeserializer().deserialize(yamlParserMock, null).keySet());
+		assertEquals(Set.of("independent"), resourceConfig.getConnector().getMonitors().keySet());
 	}
 
 	@Test

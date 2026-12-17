@@ -183,6 +183,49 @@ class ConfigurationFilesServiceValidateTest {
 	}
 
 	/**
+	 * The validation stays strict (#1852): monitors of a resource that break the strict content types make the file
+	 * invalid, the error naming the resource and the finding, while the agent would start without them.
+	 */
+	@Test
+	void validateShouldRejectResourceMonitorsThatBreakTheContentTypes(@TempDir Path tempDir) throws Exception {
+		final String yaml = """
+			resources:
+			  power-cooling:
+			    attributes:
+			      host.name: e01
+			      host.type: other
+			    monitors:
+			      power_cooling:
+			        simple:
+			          sources:
+			            PowerCooling:
+			              type: snmpGet
+			              oid: 1.3.6.1.4.1.534.6.6.7.6.5.1.4.0.9
+			          mapping:
+			            source: ${source::PowerCooling}
+			            attributes:
+			              id: power-cooling-prod
+			            metrics:
+			              cooling.power: $1
+			""";
+
+		final ConfigurationFilesService.Validation validation = newService(new LightweightAgentContext(tempDir)).validate(
+			yaml,
+			"probe.yaml"
+		);
+
+		assertFalse(validation.isValid());
+		assertTrue(
+			validation.getErrors()
+				.stream()
+				.anyMatch(
+					error -> error.getMessage().contains("power-cooling") && error.getMessage().contains("TEXT_FEEDS_TABLE")
+				),
+			validation.getErrors().toString()
+		);
+	}
+
+	/**
 	 * Ensures that generic exceptions are captured and converted into validation errors instead
 	 * of bubbling up to the caller.
 	 */
