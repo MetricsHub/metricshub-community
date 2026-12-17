@@ -29,9 +29,12 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import java.io.IOException;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
@@ -66,6 +69,13 @@ public class MonitorJobsDeserializer extends JsonDeserializer<Map<String, Monito
 	 * instead of being skipped: set by the validation of a configuration, never at startup.
 	 */
 	public static final String STRICT_CONTENT_TYPES = "metricshub.strictContentTypes";
+
+	private static final String MONITORS_PREFIX = "monitors.";
+
+	/**
+	 * What follows the name of a monitor in the location of a finding: its jobs, and its keys.
+	 */
+	private static final Set<String> JOBS = Set.of("simple", "discovery", "collect", "keys");
 
 	@Override
 	public Map<String, MonitorJob> deserialize(JsonParser parser, DeserializationContext context) throws IOException {
@@ -130,10 +140,9 @@ public class MonitorJobsDeserializer extends JsonDeserializer<Map<String, Monito
 		List<ContentTypeFinding> findings = ContentTypeCheck.check(connector, connectorId);
 		while (!findings.isEmpty()) {
 			ContentTypeCheck.log(findings);
-			final List<ContentTypeFinding> found = findings;
-			final Set<String> named = monitors.keySet()
-				.stream()
-				.filter(name -> found.stream().anyMatch(finding -> isOfMonitor(finding, name)))
+			final Set<String> named = findings.stream()
+				.map(finding -> monitorOf(finding, monitors.keySet()))
+				.filter(Objects::nonNull)
 				.collect(Collectors.toSet());
 			if (named.isEmpty()) {
 				skipped.addAll(monitors.keySet());
@@ -155,19 +164,23 @@ public class MonitorJobsDeserializer extends JsonDeserializer<Map<String, Monito
 	}
 
 	/**
-	 * Whether the finding is in the given monitor. A finding of a mapping or of the keys of a job is located in its
-	 * monitor, and its source is the one the mapping reads, which may be of another monitor. A finding of a source is
-	 * located in a field of that source.
+	 * The monitor the finding is in. A finding of a mapping or of the keys of a job is located in its monitor, and its
+	 * source is the one the mapping reads, which may be of another monitor. A finding of a source is located in a field
+	 * of that source, whose key names its monitor. A monitor name may hold dots (<code>foo</code> and
+	 * <code>foo.bar</code>): the name is followed by a job, and the longest name wins.
 	 *
 	 * @param finding The finding
-	 * @param name    The name of the monitor
-	 * @return <code>true</code> when the finding is in the monitor
+	 * @param names   The names of the monitors
+	 * @return the name of the monitor, or <code>null</code> when the finding is in none
 	 */
-	private static boolean isOfMonitor(final ContentTypeFinding finding, final String name) {
-		final String prefix = "monitors." + name + ".";
-		return finding.location().startsWith("monitors.")
-			? finding.location().startsWith(prefix)
-			: finding.sourceKey().startsWith("${source::" + prefix);
+	private static String monitorOf(final ContentTypeFinding finding, final Set<String> names) {
+		final String path = finding.location().startsWith(MONITORS_PREFIX)
+			? finding.location()
+			: finding.sourceKey().replaceFirst("^\\$\\{source::", "");
+		return names.stream().filter(name -> path.startsWith(MONITORS_PREFIX + name + ".")).filter(name -> {
+			final String job = path.substring(MONITORS_PREFIX.length() + name.length() + 1).split("\\.", 2)[0];
+			return JOBS.contains(job.toLowerCase(Locale.ROOT));
+		}).max(Comparator.comparingInt(String::length)).orElse(null);
 	}
 
 	/**

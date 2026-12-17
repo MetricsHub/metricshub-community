@@ -215,6 +215,35 @@ class MonitorJobsDeserializerTest {
 	}
 
 	@Test
+	void testDeserializeSkipsOnlyTheMonitorWithTheDottedName() throws IOException {
+		// foo.bar reads a column in a simple mapping: foo, whose name begins its name, loads
+		doReturn(ConfigHelper.newObjectMapper().readTree("""
+			foo:
+			  simple:
+			    sources:
+			      health:
+			        type: http
+			        url: https://localhost/api/health
+			    mapping:
+			      attributes:
+			        id: grafana
+			foo.bar:
+			  simple:
+			    sources:
+			      health:
+			        type: http
+			        url: https://localhost/api/health
+			    mapping:
+			      attributes:
+			        id: $1
+			""")).when(yamlParserMock).readValueAs(JsonNode.class);
+		doReturn(jsonReadContext).when(yamlParserMock).getParsingContext();
+		doReturn(ResourceConfig.builder().build()).when(jsonReadContext).getCurrentValue();
+
+		assertEquals(Set.of("foo"), new MonitorJobsDeserializer().deserialize(yamlParserMock, null).keySet());
+	}
+
+	@Test
 	void testDeserializeSkipsTheMonitorsThatReadASkippedMonitor() throws IOException {
 		// readsBroken reads a source of broken: once broken is skipped, its reference resolves to nothing and it is
 		// skipped too, while independent, which reads neither, loads
