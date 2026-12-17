@@ -1019,7 +1019,11 @@ public class ConfigHelper {
 			resourceConnectorStore.addMany(additionalConnectorsParsingResult.getCustomConnectorsMap());
 
 			// Add custom connectors to the host configuration.
-			hostConfiguration.getConnectors().addAll(additionalConnectorsParsingResult.getResourceConnectors());
+			addAdditionalConnectorDirectives(
+				hostConfiguration.getConnectors(),
+				additionalConnectors,
+				additionalConnectorsParsingResult.getResourceConnectors()
+			);
 
 			resourceGroupTelemetryManagers.putIfAbsent(
 				resourceKey,
@@ -1034,6 +1038,35 @@ public class ConfigHelper {
 				resourceKey,
 				e.getMessage()
 			);
+		}
+	}
+
+	/**
+	 * Adds a resource's additional connectors to its connector directives. They add to what is monitored: when the
+	 * resource configures no directive, its other connectors are still detected automatically, which a forced
+	 * connector alone would turn off.
+	 *
+	 * @param connectors           the resource's connector directives, completed in place
+	 * @param additionalConnectors the resource's additional connectors by identifier, each with the connector it uses
+	 * @param directives           the directives of those the store resolved: {@code +id} when forced, else {@code id}
+	 */
+	public static void addAdditionalConnectorDirectives(
+		final Set<String> connectors,
+		final Map<String, AdditionalConnector> additionalConnectors,
+		final Set<String> directives
+	) {
+		if (!connectors.isEmpty()) {
+			connectors.addAll(directives);
+			return;
+		}
+		// "!" stages every other connector of the store for automatic detection, except the connector each one uses:
+		// configured here, it must not also be detected with its default variables
+		for (final String directive : directives) {
+			final boolean forced = directive.startsWith("+");
+			if (forced) {
+				connectors.add(directive);
+			}
+			connectors.add("!" + additionalConnectors.get(forced ? directive.substring(1) : directive).getUses());
 		}
 	}
 
