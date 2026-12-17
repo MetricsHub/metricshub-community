@@ -50,6 +50,7 @@ import java.util.TreeMap;
 import lombok.extern.slf4j.Slf4j;
 import org.metricshub.engine.awk.AwkException;
 import org.metricshub.engine.awk.AwkExecutor;
+import org.metricshub.engine.awk.AwkMemory;
 import org.metricshub.engine.awk.AwkNames;
 import org.metricshub.engine.awk.MappingExpression;
 import org.metricshub.engine.awk.MappingExpression.Kind;
@@ -58,6 +59,7 @@ import org.metricshub.engine.awk.MappingExtensionForJawk.NoValue;
 import org.metricshub.engine.awk.TableInputSource;
 import org.metricshub.engine.awk.UtilityExtensionForJawk;
 import org.metricshub.engine.common.JobInfo;
+import org.metricshub.engine.common.helpers.ThreadHelper;
 import org.metricshub.engine.connector.model.Connector;
 import org.metricshub.engine.connector.model.common.ContentType;
 import org.metricshub.engine.connector.model.monitor.task.Mapping;
@@ -239,8 +241,9 @@ public class MappingEvaluator {
 		// an awk compute is: the utility and gawk functions, no mapping function. The compiler keeps its programs: only
 		// the first evaluator of a script compiles it
 		final AwkProgram program;
+		final String script;
 		try {
-			final String script = FILE_PATTERN.matcher(written).find()
+			script = FILE_PATTERN.matcher(written).find()
 				? EmbeddedFileHelper.findEmbeddedFile(
 					written,
 					connector.getEmbeddedFiles(),
@@ -259,7 +262,7 @@ public class MappingEvaluator {
 		}
 		// A connector value that the script names is the initial value of its variable, as for the values
 		inject(program.getGlobalVariableOffsetMap().keySet(), connector, namedSources);
-		prepare(program, mapping.getPrepare().input(), telemetryManager);
+		prepare(program, mapping.getPrepare().input(), mapping.getPrepare().persistent() ? script : null, telemetryManager);
 	}
 
 	/**
@@ -284,13 +287,21 @@ public class MappingEvaluator {
 
 	/**
 	 * Runs the prepare script on its input, on the AVM of the values: the AVM keeps the global variables that the
-	 * script leaves, and the values read them.
+	 * script leaves, and the values read them. A persistent script starts with the globals that its last successful
+	 * run left, on this host and for this monitor when the job runs once per monitor: what the values assign is not
+	 * kept.
 	 *
 	 * @param program          The script, compiled
 	 * @param inputKey         The key of the source the script reads, <code>null</code> for none
+	 * @param persistent       The text of the script when it keeps its globals from one run to the next, null otherwise
 	 * @param telemetryManager The host, where the result of the input is stored
 	 */
-	private void prepare(final AwkProgram program, final String inputKey, final TelemetryManager telemetryManager) {
+	private void prepare(
+		final AwkProgram program,
+		final String inputKey,
+		final String persistent,
+		final TelemetryManager telemetryManager
+	) {
 		final Optional<SourceResult> stored = inputKey == null
 			? Optional.empty()
 			: SourceResult.lookupSourceResult(inputKey, jobInfo.getConnectorId(), telemetryManager);
@@ -301,6 +312,18 @@ public class MappingEvaluator {
 			return;
 		}
 		final AVM runtime = avm();
+		// ponytail: no lock, one job at a time maps a monitor type; lock the memory as AwkExecutor does if that changes
+		final AwkMemory memory = persistent != null
+			? host.getConnectorNamespace(jobInfo.getConnectorId())
+				.getAwkMemory(
+					"monitors.%s.%s.mapping".formatted(jobInfo.getMonitorType(), jobInfo.getJobName()),
+					persistent,
+					jobInfo.getMonitorId()
+				)
+			: null;
+		if (memory != null) {
+			memory.restore(runtime, injected.keySet());
+		}
 		// The source as it is stored, as an awk source reads its input: the rows of a table are the records, a text is
 		// read line by line. No input, or a source that stored nothing: no record
 		final InputSource input = stored.filter(result -> result.getContentType() == ContentType.TABLE).isPresent()
@@ -325,6 +348,10 @@ public class MappingEvaluator {
 			failPrepare("failed with " + describe(e));
 		} finally {
 			runtime.setStrictNumbers(true);
+		}
+		// A cancelled thread may be an abandoned one, still running while the next poll of the host runs
+		if (memory != null && !failedPrepare && !ThreadHelper.isCancelled()) {
+			memory.store(runtime, injected.keySet());
 		}
 	}
 

@@ -89,6 +89,12 @@ public class SourceProcessor implements AutoCloseable {
 	private Map<String, String> attributes;
 
 	/**
+	 * The id of the monitor when the job runs once per monitor, <code>null</code> otherwise: each monitor has the
+	 * globals of its own persistent awk sources and computes.
+	 */
+	private String monitorId;
+
+	/**
 	 * The time of the strategy that runs the sources, when the telemetry manager has none (a strategy run outside
 	 * {@link TelemetryManager#run}, such as a connector tool).
 	 */
@@ -528,14 +534,24 @@ public class SourceProcessor implements AutoCloseable {
 	private SourceResult processListFiles(final ListFilesSource listFilesSource) {
 		return processSourceThroughFileTransport(
 			listFilesSource,
-			transport -> FileSourceRunner.listFiles(
-				listFilesSource,
-				transport,
-				transport.hostType(),
-				// modifiedSince is compared with the modification times of the files, on the clock of the host
-				telemetryManager.getHostProperties().toHostTime(strategyTime()),
-				telemetryManager.getHostname()
-			)
+			transport -> listFilesSource.isModifiedSinceLastPoll()
+				? FileSourceRunner.listFilesSinceLastPoll(
+					listFilesSource,
+					transport,
+					transport.hostType(),
+					telemetryManager.getHostProperties().getConnectorNamespace(connectorId),
+					strategyTime(),
+					telemetryManager.getHostProperties().toHostTime(strategyTime()),
+					telemetryManager.getHostname()
+				)
+				: FileSourceRunner.listFiles(
+					listFilesSource,
+					transport,
+					transport.hostType(),
+					// modifiedSince is compared with the modification times of the files, on the clock of the host
+					telemetryManager.getHostProperties().toHostTime(strategyTime()),
+					telemetryManager.getHostname()
+				)
 		);
 	}
 

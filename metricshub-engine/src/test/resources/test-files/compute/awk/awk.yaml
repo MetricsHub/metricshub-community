@@ -16,3 +16,4 @@ beforeAll:
           aTable: ${source::beforeAll.otherSource}
         exitCodes:
           2: Permission denied
+        persistent: true

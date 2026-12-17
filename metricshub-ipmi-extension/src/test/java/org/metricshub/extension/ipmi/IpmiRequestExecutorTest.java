@@ -1,6 +1,5 @@
 package org.metricshub.extension.ipmi;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -12,7 +11,6 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
-import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -24,7 +22,6 @@ import java.util.Optional;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.metricshub.engine.connector.model.monitor.task.source.IpmiRawSource;
-import org.metricshub.extension.ipmi.IpmiRequestExecutor.SelCursor;
 import org.metricshub.extension.ipmi.IpmiRequestExecutor.SelRead;
 import org.metricshub.ipmi.client.FrusRequest;
 import org.metricshub.ipmi.client.IpmiClient;
@@ -178,7 +175,7 @@ class IpmiRequestExecutorTest {
 		when(sensorsRequest.execute()).thenReturn(sensors);
 		when(bmc.sensors()).thenReturn(sensorsRequest);
 
-		final SelRead read = executor().executeIpmiSel(HOSTNAME, ipmiConfiguration, SelCursor.of(since), true, 0);
+		final SelRead read = executor().executeIpmiSel(HOSTNAME, ipmiConfiguration, since, true, 0);
 
 		assertSame(entries, read.entries());
 		assertSame(sensors, read.sensors());
@@ -250,54 +247,6 @@ class IpmiRequestExecutorTest {
 	}
 
 	@Test
-	void testExecuteIpmiSelFromRecordId() {
-		final SelEntryList entries = IpmiClientResults.selEntryList(List.of(IpmiResultConverterTest.psuFailure(6)), null);
-		final SelRequest selRequest = mock(SelRequest.class, RETURNS_SELF);
-		when(selRequest.execute()).thenReturn(entries);
-		when(bmc.sel()).thenReturn(selRequest);
-
-		final RawRequest rawRequest = mock(RawRequest.class, RETURNS_SELF);
-		when(bmc.raw(0x0A, 0x43)).thenReturn(rawRequest);
-		final SelCursor cursor = new SelCursor(null, 5, new byte[] { 0x05, 0x00, 0x02, 0x01 });
-
-		// A cursor at a record ID only, which the log still holds: the entries after that ID
-		when(rawRequest.execute()).thenReturn(
-			IpmiClientResults.rawResponse(0, new byte[] { (byte) 0xFF, (byte) 0xFF, 0x05, 0x00, 0x02, 0x01 })
-		);
-		assertSame(entries, executor().executeIpmiSel(HOSTNAME, ipmiConfiguration, cursor, false, 0).entries());
-		verify(rawRequest).data(0x00, 0x00, 0x05, 0x00, 0x00, 0xFF);
-		verify(selRequest).since(5);
-
-		// The log was cleared and filled again up to record 5, another entry: the whole log
-		when(rawRequest.execute()).thenReturn(
-			IpmiClientResults.rawResponse(0, new byte[] { (byte) 0xFF, (byte) 0xFF, 0x05, 0x00, 0x02, 0x02 })
-		);
-		assertSame(entries, executor().executeIpmiSel(HOSTNAME, ipmiConfiguration, cursor, false, 0).entries());
-		verify(selRequest, times(1)).since(5);
-
-		// The record is gone: the whole log
-		when(rawRequest.execute()).thenReturn(IpmiClientResults.rawResponse(0xCB, new byte[0]));
-		assertSame(entries, executor().executeIpmiSel(HOSTNAME, ipmiConfiguration, cursor, false, 0).entries());
-		verify(selRequest, times(1)).since(5);
-
-		// A busy BMC is not a cleared log: the poll fails and the next one tries again
-		when(rawRequest.execute()).thenReturn(IpmiClientResults.rawResponse(0xC0, new byte[0]));
-		final IpmiRequestExecutor executor = executor();
-		assertThrows(
-			IpmiClientException.class,
-			() -> executor.executeIpmiSel(HOSTNAME, ipmiConfiguration, cursor, false, 0)
-		);
-
-		// A cursor at an empty log: the whole log
-		assertSame(
-			entries,
-			executor().executeIpmiSel(HOSTNAME, ipmiConfiguration, new SelCursor(null, 0, null), false, 0).entries()
-		);
-		verify(selRequest, never()).since(0);
-		verify(selRequest, never()).since(any(SelEntry.class));
-	}
-
-	@Test
 	void testExecuteIpmiSelLimit() {
 		final SelRequest selRequest = mock(SelRequest.class, RETURNS_SELF);
 		when(selRequest.stream()).thenReturn(
@@ -318,25 +267,22 @@ class IpmiRequestExecutorTest {
 
 	@Test
 	void testExecuteIpmiSelEnd() {
-		final RawRequest rawRequest = mock(RawRequest.class, RETURNS_SELF);
-		when(bmc.raw(0x0A, 0x43)).thenReturn(rawRequest);
+		final SelEntry last = IpmiResultConverterTest.psuFailure(0x283);
+		final SelRequest selRequest = mock(SelRequest.class);
+		when(bmc.sel()).thenReturn(selRequest);
 
-		// Next record ID FFFFh, then the record 0283h
-		when(rawRequest.execute()).thenReturn(
-			IpmiClientResults.rawResponse(0, new byte[] { (byte) 0xFF, (byte) 0xFF, (byte) 0x83, 0x02, 0x02 })
-		);
-		final SelCursor end = executor().executeIpmiSelEnd(HOSTNAME, ipmiConfiguration);
-		assertEquals(0x283, end.recordId());
-		assertArrayEquals(new byte[] { (byte) 0x83, 0x02, 0x02 }, end.record());
-		verify(rawRequest).data(0x00, 0x00, 0xFF, 0xFF, 0x00, 0xFF);
+		when(selRequest.last()).thenReturn(Optional.of(last));
+		assertEquals(Optional.of(last), executor().executeIpmiSelEnd(HOSTNAME, ipmiConfiguration));
+		verify(selRequest).last();
+		verify(selRequest, never()).execute();
 		verify(bmc).close();
 
-		// An empty log: requested record not present
-		when(rawRequest.execute()).thenReturn(IpmiClientResults.rawResponse(0xCB, new byte[0]));
-		assertEquals(0, executor().executeIpmiSelEnd(HOSTNAME, ipmiConfiguration).recordId());
+		// An empty log
+		when(selRequest.last()).thenReturn(Optional.empty());
+		assertEquals(Optional.empty(), executor().executeIpmiSelEnd(HOSTNAME, ipmiConfiguration));
 
 		// A busy BMC is not an empty log
-		when(rawRequest.execute()).thenReturn(IpmiClientResults.rawResponse(0xC0, new byte[0]));
+		when(selRequest.last()).thenThrow(new IpmiClientException("Get SEL Entry failed: C0h"));
 		final IpmiRequestExecutor executor = executor();
 		assertThrows(IpmiClientException.class, () -> executor.executeIpmiSelEnd(HOSTNAME, ipmiConfiguration));
 	}

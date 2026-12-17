@@ -31,8 +31,10 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.time.LocalDate;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -90,15 +92,12 @@ class OsCommandHelperTest {
 	public static final String ARCCONF_PATH = "/[opt|usr]/StorMan/arcconf";
 	public static final String PWD_COMMAND = "pwd";
 	public static final String AGENT_REV_RESULT = "Agent Rev:";
-	public static final String NAVISECCLI_COMMAND = "%{SUDO:naviseccli} naviseccli -User %{USERNAME} -Password %{PASSWORD} -Address %{HOSTNAME} -Scope 1 getagent";
+	public static final String NAVISECCLI_COMMAND = "${sudo::naviseccli} -User %{USERNAME} -Password %{PASSWORD} -Address %{HOSTNAME} -Scope 1 getagent";
 	public static final String ECHO_HELLO_WORLD = "echo Hello World";
 	public static final String WINDOWS_NT_HELLO_WORLD = "Windows_NT\nHello World";
 	public static final String END_OF_LINE = "\n";
 	public static final String TEXT = "text";
 	public static final String KEY = "key";
-	public static final String SPACE_KEY = SINGLE_SPACE + KEY;
-	public static final String SUDO_KEY = "%{SUDO:key} key";
-	public static final String SUDO_KEY_RESULT = "sudo key\nsudo key";
 	public static final String PAUSE = "PAUSE";
 	public static final String NAVISECCLI_CAMEL_CASE = "NaviSecCli";
 	public static final String SLEEP_5 = "sleep 5";
@@ -108,7 +107,7 @@ class OsCommandHelperTest {
 	public static final String HARD_DRIVE = "Hard drive";
 
 	// Embedded files
-	public static final String AWK_EMBEDDED_CONTENT_PERCENT_SUDO = "# Awk (or nawk)\n" +
+	public static final String AWK_EMBEDDED_CONTENT_SUDO_MACROS = "# Awk (or nawk)\n" +
 		"if [ -f /usr/xpg4/bin/awk ]; then\n" +
 		"	AWK=\"/usr/xpg4/bin/awk\";\n" +
 		"elif [ -f /usr/bin/nawk ]; then\n" +
@@ -123,11 +122,11 @@ class OsCommandHelperTest {
 		"else\n" +
 		"	echo No Storman Installed; exit;\n" +
 		"fi\n" +
-		"DEVICES=`%{SUDO:/[opt|usr]/StorMan/arcconf} $STORMAN/arcconf getversion | $AWK '($1 ~ /Controller/ && $2 ~ /#[0-9]/) {controller=$2;gsub(/#/,\"\",controller);print(controller)}'`\n" +
+		"DEVICES=`${sudo::$STORMAN/arcconf} getversion | $AWK '($1 ~ /Controller/ && $2 ~ /#[0-9]/) {controller=$2;gsub(/#/,\"\",controller);print(controller)}'`\n" +
 		"for CTRL in $DEVICES\n" +
 		"                do\n" +
 		"                echo MSHWController $CTRL\n" +
-		"                %{SUDO:/[opt|usr]/StorMan/arcconf} $STORMAN/arcconf getconfig $CTRL PD\n" +
+		"                ${sudo::$STORMAN/arcconf} getconfig $CTRL PD\n" +
 		"                done";
 	public static final String AWK_EMBEDDED_CONTENT_SUDO = "# Awk (or nawk)\n" +
 		"if [ -f /usr/xpg4/bin/awk ]; then\n" +
@@ -154,8 +153,8 @@ class OsCommandHelperTest {
 	public static final Integer EMBEDDED_FILE_1_REF = 1;
 	public static final Integer EMBEDDED_FILE_2_REF = 2;
 	public static final String EMBEDDED_FILE_1_COPY_COMMAND_LINE = "copy ${file::1} ${file::1}.bat > NUL & ${file::1}.bat %{USERNAME} %{PASSWORD} %{HOSTNAME} & del /F /Q ${file::1}.bat & del /F /Q ${file::2}.bat ";
-	public static final String NO_PASSWORD_COMMAND = " naviseccli -User testUser -Password ******** -Address host -Scope 1 getagent";
-	public static final String CLEAR_PASSWORD_COMMAND = " naviseccli -User testUser -Password pwd -Address host -Scope 1 getagent";
+	public static final String NO_PASSWORD_COMMAND = "naviseccli -User testUser -Password ******** -Address host -Scope 1 getagent";
+	public static final String CLEAR_PASSWORD_COMMAND = "naviseccli -User testUser -Password pwd -Address host -Scope 1 getagent";
 	public static final String COMMAND_TO_UPDATE = "copy ${file::2} ${file::2}.bat > NUL" +
 		" & ${file::1}" +
 		" & ${file::2}.bat" +
@@ -324,7 +323,7 @@ class OsCommandHelperTest {
 
 			commandLineEmbeddedFiles.put(
 				EMBEDDED_FILE_2_REF,
-				new EmbeddedFile(AWK_EMBEDDED_CONTENT_PERCENT_SUDO.getBytes(), AWK_FILE_NAME, EMBEDDED_FILE_2_REF)
+				new EmbeddedFile(AWK_EMBEDDED_CONTENT_SUDO_MACROS.getBytes(), AWK_FILE_NAME, EMBEDDED_FILE_2_REF)
 			);
 
 			final Map<String, File> embeddedTempFiles = OsCommandHelper.createOsCommandEmbeddedFiles(
@@ -376,28 +375,35 @@ class OsCommandHelperTest {
 		assertEquals(TEXT, OsCommandHelper.replaceSudo(TEXT, null));
 		assertEquals(TEXT, OsCommandHelper.replaceSudo(TEXT, defaultSudoInformation));
 
-		// Check replace sudo tag with empty string.
-		assertEquals(SPACE_KEY, OsCommandHelper.replaceSudo(SUDO_KEY, null));
-		assertEquals(SPACE_KEY, OsCommandHelper.replaceSudo(SUDO_KEY, defaultSudoInformation));
 		final SudoInformation useSudoInformation = new SudoInformation(true, Set.of(), SudoInformation.SUDO);
-		assertEquals(SPACE_KEY, OsCommandHelper.replaceSudo(SUDO_KEY, useSudoInformation));
-		assertEquals(
-			SPACE_KEY + END_OF_LINE + SPACE_KEY,
-			OsCommandHelper.replaceSudo(SUDO_KEY + END_OF_LINE + SUDO_KEY, useSudoInformation)
-		);
-
 		final SudoInformation useSudoKeyInformation = new SudoInformation(true, Set.of(KEY), SudoInformation.SUDO);
-		assertEquals(SUDO_KEYWORD + SPACE_KEY, OsCommandHelper.replaceSudo(SUDO_KEY, useSudoKeyInformation));
 
+		// ${sudo::command} is the command, elevated when useSudoCommands lists it or a command with the same file name,
+		// whatever the case of the macro. Other macros stay, and so does the former %{SUDO:command}, no longer replaced
+		final String dollarForm = "${sudo::key} -u %{USERNAME}; ${SUDO::other} ${file::1}; ${sudo::/usr/bin/key}; ${sudo::/bin/other}; %{SUDO:key} key";
 		assertEquals(
-			SUDO_KEY_RESULT,
-			OsCommandHelper.replaceSudo(SUDO_KEY + END_OF_LINE + SUDO_KEY, useSudoKeyInformation)
+			"sudo key -u %{USERNAME}; other ${file::1}; sudo /usr/bin/key; /bin/other; %{SUDO:key} key",
+			OsCommandHelper.replaceSudo(dollarForm, useSudoKeyInformation)
+		);
+		assertEquals(
+			"pfexec key -u %{USERNAME}; other ${file::1}; pfexec /usr/bin/key; /bin/other; %{SUDO:key} key",
+			OsCommandHelper.replaceSudo(dollarForm, new SudoInformation(true, Set.of("/usr/sbin/key"), "pfexec"))
 		);
 
-		// Every name is replaced, with sudo only when it is in useSudoCommands, whatever the case of the tag
+		// Without sudo, or without sudo for it, or on Windows: the command alone
+		final String commandsAlone = "key -u %{USERNAME}; other ${file::1}; /usr/bin/key; /bin/other; %{SUDO:key} key";
+		assertEquals(commandsAlone, OsCommandHelper.replaceSudo(dollarForm, useSudoInformation));
+		assertEquals(commandsAlone, OsCommandHelper.replaceSudo(dollarForm, defaultSudoInformation));
+		assertEquals(commandsAlone, OsCommandHelper.replaceSudo(dollarForm, null));
+
+		// A null entry in useSudoCommands (an empty YAML list item) is ignored
+		final Set<String> withNull = new HashSet<>(Arrays.asList(null, KEY));
 		assertEquals(
-			"sudo key;  other; sudo key",
-			OsCommandHelper.replaceSudo("%{SUDO:key} key; %{SUDO:other} other; %{sudo:key} key", useSudoKeyInformation)
+			"sudo key -u; other",
+			OsCommandHelper.replaceSudo(
+				"${sudo::key} -u; ${sudo::other}",
+				new SudoInformation(true, withNull, SudoInformation.SUDO)
+			)
 		);
 	}
 
@@ -1045,12 +1051,12 @@ class OsCommandHelperTest {
 		final OsCommandService spyService = spy(new OsCommandService());
 		doReturn(AGENT_REV_RESULT).when(spyService)
 			.runSshCommand(
-				SUDO_KEYWORD + CLEAR_PASSWORD_COMMAND,
+				SUDO_KEYWORD + SINGLE_SPACE + CLEAR_PASSWORD_COMMAND,
 				HOST,
 				sshConfiguration,
 				120,
 				Collections.emptyList(),
-				SUDO_KEYWORD + NO_PASSWORD_COMMAND,
+				SUDO_KEYWORD + SINGLE_SPACE + NO_PASSWORD_COMMAND,
 				DeviceKind.LINUX
 			);
 
@@ -1071,7 +1077,10 @@ class OsCommandHelperTest {
 				)
 			).thenCallRealMethod();
 
-			final OsCommandResult expect = new OsCommandResult(AGENT_REV_RESULT, SUDO_KEYWORD + NO_PASSWORD_COMMAND);
+			final OsCommandResult expect = new OsCommandResult(
+				AGENT_REV_RESULT,
+				SUDO_KEYWORD + SINGLE_SPACE + NO_PASSWORD_COMMAND
+			);
 
 			assertEquals(expect, spyService.runOsCommand(NAVISECCLI_COMMAND, telemetryManager, 120L, false, false, Map.of()));
 		}
@@ -1098,17 +1107,17 @@ class OsCommandHelperTest {
 		final OsCommandService spyService = spy(new OsCommandService());
 		doReturn(AGENT_REV_RESULT).when(spyService)
 			.runSshCommand(
-				SUDO_KEYWORD + CLEAR_PASSWORD_COMMAND,
+				SUDO_KEYWORD + SINGLE_SPACE + CLEAR_PASSWORD_COMMAND,
 				HOST,
 				sshConfiguration,
 				120,
 				Collections.emptyList(),
-				SUDO_KEYWORD + NO_PASSWORD_COMMAND,
+				SUDO_KEYWORD + SINGLE_SPACE + NO_PASSWORD_COMMAND,
 				DeviceKind.LINUX
 			);
 
 		assertEquals(
-			new OsCommandResult(AGENT_REV_RESULT, SUDO_KEYWORD + NO_PASSWORD_COMMAND),
+			new OsCommandResult(AGENT_REV_RESULT, SUDO_KEYWORD + SINGLE_SPACE + NO_PASSWORD_COMMAND),
 			spyService.runOsCommand(NAVISECCLI_COMMAND, telemetryManager, 120L, false, false, Map.of())
 		);
 	}
@@ -1117,7 +1126,7 @@ class OsCommandHelperTest {
 	void testRunOsCommandRemoteLinuxWithEmbeddedFilesReplaced() throws Exception {
 		commandLineEmbeddedFiles.put(
 			EMBEDDED_FILE_1_REF,
-			new EmbeddedFile(AWK_EMBEDDED_CONTENT_PERCENT_SUDO.getBytes(), null, EMBEDDED_FILE_1_REF)
+			new EmbeddedFile(AWK_EMBEDDED_CONTENT_SUDO_MACROS.getBytes(), null, EMBEDDED_FILE_1_REF)
 		);
 
 		final File localFile = mock(File.class);

@@ -283,38 +283,7 @@ class CollectStrategyTest {
 	void testInterruptedMonitorOfAMonoInstanceCollectIsRolledBack() {
 		final String connectorId = "TestConnectorWithEventLog";
 		final String sourceKey = "${source::monitors.event_log.collect.sources.source(1)}";
-		final Monitor connectorMonitor = Monitor.builder().type(KnownMonitorType.CONNECTOR.getKey()).build();
-		connectorMonitor.addAttribute(ID, connectorId);
-		final Monitor hostMonitor = Monitor.builder().type(KnownMonitorType.HOST.getKey()).isEndpoint(true).build();
-		final TelemetryManager telemetryManager = TelemetryManager.builder()
-			.monitors(
-				new HashMap<>(
-					Map.of(
-						HOST,
-						Map.of(MONITOR_ID_ATTRIBUTE_VALUE, hostMonitor),
-						CONNECTOR,
-						new HashMap<>(
-							Map.of(
-								String.format(CONNECTOR_ID_FORMAT, KnownMonitorType.CONNECTOR.getKey(), connectorId),
-								connectorMonitor
-							)
-						)
-					)
-				)
-			)
-			.hostConfiguration(
-				HostConfiguration.builder()
-					.hostId(HOST_ID)
-					.hostname(HOST_NAME)
-					.hostType(DeviceKind.LINUX)
-					.sequential(true)
-					.configurations(Map.of(TestConfiguration.class, TestConfiguration.builder().build()))
-					.build()
-			)
-			.connectorStore(
-				new ConnectorStore(Paths.get("src", "test", "resources", "test-files", "strategy", "collectEventLog"))
-			)
-			.build();
+		final TelemetryManager telemetryManager = eventLogTelemetryManager(connectorId);
 		final List<Monitor> monitors = Stream.of("m1", "m2")
 			.map(
 				id -> MonitorFactory.builder()
@@ -371,5 +340,69 @@ class CollectStrategyTest {
 		} finally {
 			Thread.interrupted();
 		}
+	}
+
+	@Test
+	void testRunStateOfGoneMonitorsIsForgottenWhenNoneIsLeft() {
+		final String connectorId = "TestConnectorWithEventLog";
+		final String sourceKey = "${source::monitors.event_log.collect.sources.source(1)}";
+		final TelemetryManager telemetryManager = eventLogTelemetryManager(connectorId);
+		final ConnectorNamespace namespace = ConnectorNamespace.builder().build();
+		telemetryManager.getHostProperties().getConnectorNamespaces().put(connectorId, namespace);
+		// The state of monitor m1, which discovery removed with every other event_log monitor, and the state of no monitor
+		namespace.getRunState().put(sourceKey + "@0#m1", new byte[0]);
+		namespace.getRunState().put("monitors.event_log.collect.mapping@0#m1", new byte[0]);
+		namespace.getRunState().put(sourceKey + "@0", new byte[0]);
+		lenient().doReturn(true).when(protocolExtensionMock).isValidConfiguration(any());
+		lenient().doReturn(Set.of(EventLogSource.class)).when(protocolExtensionMock).getSupportedSources();
+
+		CollectStrategy.builder()
+			.clientsExecutor(clientsExecutorMock)
+			.strategyTime(strategyTime)
+			.telemetryManager(telemetryManager)
+			.extensionManager(ExtensionManager.builder().withProtocolExtensions(List.of(protocolExtensionMock)).build())
+			.build()
+			.run();
+
+		// A monitor discovered again with the id m1 starts afresh
+		assertEquals(Set.of(sourceKey + "@0"), namespace.getRunState().keySet());
+	}
+
+	/**
+	 * A host with the TestConnectorWithEventLog connector, and no event_log monitor.
+	 */
+	private static TelemetryManager eventLogTelemetryManager(final String connectorId) {
+		final Monitor connectorMonitor = Monitor.builder().type(KnownMonitorType.CONNECTOR.getKey()).build();
+		connectorMonitor.addAttribute(ID, connectorId);
+		final Monitor hostMonitor = Monitor.builder().type(KnownMonitorType.HOST.getKey()).isEndpoint(true).build();
+		return TelemetryManager.builder()
+			.monitors(
+				new HashMap<>(
+					Map.of(
+						HOST,
+						Map.of(MONITOR_ID_ATTRIBUTE_VALUE, hostMonitor),
+						CONNECTOR,
+						new HashMap<>(
+							Map.of(
+								String.format(CONNECTOR_ID_FORMAT, KnownMonitorType.CONNECTOR.getKey(), connectorId),
+								connectorMonitor
+							)
+						)
+					)
+				)
+			)
+			.hostConfiguration(
+				HostConfiguration.builder()
+					.hostId(HOST_ID)
+					.hostname(HOST_NAME)
+					.hostType(DeviceKind.LINUX)
+					.sequential(true)
+					.configurations(Map.of(TestConfiguration.class, TestConfiguration.builder().build()))
+					.build()
+			)
+			.connectorStore(
+				new ConnectorStore(Paths.get("src", "test", "resources", "test-files", "strategy", "collectEventLog"))
+			)
+			.build();
 	}
 }

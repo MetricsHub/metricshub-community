@@ -29,6 +29,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -162,6 +163,8 @@ public class ExtensionManager {
 		final Criterion criterion,
 		final TelemetryManager telemetryManager
 	) {
+		final Predicate<IProtocolExtension> supportsCriterion = extension -> extension.getSupportedCriteria()
+			.contains(criterion.getClass());
 		final List<IProtocolExtension> criterionExtensions = protocolExtensions.stream()
 			.filter(
 				extension -> telemetryManager.getHostConfiguration()
@@ -170,10 +173,10 @@ public class ExtensionManager {
 					.stream()
 					.anyMatch(extension::isValidConfiguration)
 			)
-			.filter(extension -> extension.getSupportedCriteria().contains(criterion.getClass()))
+			.filter(supportsCriterion)
 			.toList();
 
-		return filterWithBusinessLogic(telemetryManager, criterionExtensions);
+		return filterWithBusinessLogic(telemetryManager, criterionExtensions, supportsCriterion);
 	}
 
 	/**
@@ -184,15 +187,18 @@ public class ExtensionManager {
 	 * The method first checks for extensions supporting "wmi", "winrm", and "oscommand" configuration types.
 	 * If the host is of type WINDOWS and it is not localhost, it prioritizes "wmi" and "winrm" extensions.
 	 * Otherwise, it returns the "oscommand" extension if present. If none of these conditions are met,
-	 * the method simply returns the first available extension from the list.
+	 * the method returns the first available extension from the list, unless that is "wmi" or "winrm" without a username
+	 * on localhost: the "oscommand" extension then runs the commands locally, without any configuration of its own.
 	 *
 	 * @param telemetryManager    The {@link TelemetryManager} instance used to access host configuration and properties.
 	 * @param candidateExtensions A list of {@link IProtocolExtension} to be filtered based on the supported configuration.
+	 * @param supports            Whether an extension supports the criterion or source, whatever the configuration.
 	 * @return An {@link Optional} containing the selected {@link IProtocolExtension}, or empty if no suitable extension is found.
 	 */
 	private Optional<IProtocolExtension> filterWithBusinessLogic(
 		final TelemetryManager telemetryManager,
-		final List<IProtocolExtension> candidateExtensions
+		final List<IProtocolExtension> candidateExtensions,
+		final Predicate<IProtocolExtension> supports
 	) {
 		final Optional<IProtocolExtension> maybeWmiExtension = findExtensionByType(candidateExtensions, "wmi");
 		final Optional<IProtocolExtension> maybeWinrmExtension = findExtensionByType(candidateExtensions, "winrm");
@@ -209,7 +215,38 @@ public class ExtensionManager {
 			}
 		}
 
-		return candidateExtensions.stream().findFirst();
+		// The agent's own host reached by WMI or WinRM without a username, which cannot run its commands: they run
+		// locally, as the "oscommand" extension runs them on localhost
+		final Optional<IProtocolExtension> maybeFirstExtension = candidateExtensions.stream().findFirst();
+		if (
+			telemetryManager.getHostProperties().isLocalhost() &&
+				maybeFirstExtension.filter(extension -> isWindowsWithoutUsername(extension, telemetryManager)).isPresent()
+		) {
+			return findExtensionByType(protocolExtensions, "oscommand").filter(supports).or(() -> maybeFirstExtension);
+		}
+
+		return maybeFirstExtension;
+	}
+
+	/**
+	 * Whether the extension is "wmi" or "winrm" and none of the host's configurations it handles has a username.
+	 *
+	 * @param extension        The extension
+	 * @param telemetryManager The telemetry manager holding the host configurations
+	 * @return {@code true} for a Windows extension without a username
+	 */
+	private static boolean isWindowsWithoutUsername(
+		final IProtocolExtension extension,
+		final TelemetryManager telemetryManager
+	) {
+		return (extension.isSupportedConfigurationType("wmi") || extension.isSupportedConfigurationType("winrm")) &&
+			telemetryManager.getHostConfiguration()
+				.getConfigurations()
+				.values()
+				.stream()
+				.filter(extension::isValidConfiguration)
+				.map(configuration -> configuration.getProperty("username"))
+				.allMatch(username -> username == null || username.isBlank());
 	}
 
 	/**
@@ -289,6 +326,8 @@ public class ExtensionManager {
 		final Source source,
 		final TelemetryManager telemetryManager
 	) {
+		final Predicate<IProtocolExtension> supportsSource = extension -> extension.getSupportedSources()
+			.contains(source.getClass());
 		final List<IProtocolExtension> sourceExtensions = protocolExtensions.stream()
 			.filter(
 				extension -> telemetryManager.getHostConfiguration()
@@ -297,10 +336,10 @@ public class ExtensionManager {
 					.stream()
 					.anyMatch(extension::isValidConfiguration)
 			)
-			.filter(extension -> extension.getSupportedSources().contains(source.getClass()))
+			.filter(supportsSource)
 			.toList();
 
-		return filterWithBusinessLogic(telemetryManager, sourceExtensions);
+		return filterWithBusinessLogic(telemetryManager, sourceExtensions, supportsSource);
 	}
 
 	/**
