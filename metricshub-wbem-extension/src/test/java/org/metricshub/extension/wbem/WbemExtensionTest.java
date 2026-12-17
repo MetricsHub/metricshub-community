@@ -233,6 +233,41 @@ class WbemExtensionTest {
 	}
 
 	@Test
+	void testCheckProtocolRefusedWhenEveryNamespaceDeniesAccess() {
+		initWbem();
+		try (MockedStatic<WbemExecutor> wbemExecutorMock = mockStatic(WbemExecutor.class)) {
+			// A CIM server checking the credentials after the HTTP layer (Hitachi VSP SMI-S): HTTP 200, CIM error 2
+			whenExecuteWql(wbemExecutorMock).thenThrow(
+				new WBEMException(WBEMException.CIM_ERR_ACCESS_DENIED, "Access denied.")
+			);
+
+			assertFalse(wbemExtension.checkProtocol(telemetryManager).get());
+		}
+		// Denied on one namespace is only an authorization error: every namespace is queried
+		assertEquals(
+			Map.of(RequestOutcome.COMPLETED, 0L, RequestOutcome.TIMEOUT, 0L, RequestOutcome.FAILED, 4L),
+			wbemRequestCounts()
+		);
+	}
+
+	@Test
+	void testCheckProtocolDeniedOnSomeNamespaces() {
+		initWbem();
+		try (MockedStatic<WbemExecutor> wbemExecutorMock = mockStatic(WbemExecutor.class)) {
+			final WBEMException denied = new WBEMException(WBEMException.CIM_ERR_ACCESS_DENIED, "Access denied.");
+
+			// Another namespace answers: the credentials are accepted
+			whenExecuteWql(wbemExecutorMock).thenThrow(denied, denied)
+				.thenReturn(new WbemQueryResult(List.of("Name"), List.of(List.of("value"))));
+			assertTrue(wbemExtension.checkProtocol(telemetryManager).get());
+
+			// Another namespace times out: no verdict
+			whenExecuteWql(wbemExecutorMock).thenThrow(denied, denied, denied).thenThrow(new TimeoutException());
+			assertEquals(Optional.empty(), wbemExtension.checkProtocol(telemetryManager));
+		}
+	}
+
+	@Test
 	void testCheckProtocolTriesTheNextNamespaceAfterAnotherError() {
 		initWbem();
 		try (MockedStatic<WbemExecutor> wbemExecutorMock = mockStatic(WbemExecutor.class)) {

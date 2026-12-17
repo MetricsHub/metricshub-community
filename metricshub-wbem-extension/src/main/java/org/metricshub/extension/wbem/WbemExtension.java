@@ -201,7 +201,11 @@ public class WbemExtension implements IProtocolExtension {
 	/**
 	 * Checks the credentials with a WQL query on the interop namespaces: {@code true} when the CIM server answers
 	 * (an acceptable error included), {@code false} when it refuses the login
-	 * ({@link WbemRequestExecutor#isLoginRefused(Throwable)}), empty for any other error (timeout, connection error).
+	 * ({@link WbemRequestExecutor#isLoginRefused(Throwable)}) or denies access on every namespace
+	 * ({@link WbemRequestExecutor#isAccessDeniedAnswer(Throwable)}: one namespace denied is only an authorization
+	 * error), empty for any other error (timeout, connection error). A CIM server that authorizes namespaces before
+	 * checking that they exist (OpenPegasus with {@code enableNamespaceAuthorization}) also gives {@code false} to a user
+	 * granted no interop namespace: without one, the namespaces of the host cannot be discovered either.
 	 */
 	@Override
 	public Optional<Boolean> checkProtocol(TelemetryManager telemetryManager) {
@@ -223,6 +227,7 @@ public class WbemExtension implements IProtocolExtension {
 			hostname
 		);
 
+		int deniedNamespaces = 0;
 		for (final String wbemNamespace : WBEM_UP_TEST_NAMESPACES) {
 			try {
 				log.info(
@@ -247,7 +252,15 @@ public class WbemExtension implements IProtocolExtension {
 				if (wbemRequestExecutor.isLoginRefused(e)) {
 					return Optional.of(false);
 				}
+				if (wbemRequestExecutor.isAccessDeniedAnswer(e)) {
+					deniedNamespaces++;
+				}
 			}
+		}
+		// Access denied on every namespace: the CIM server refuses the credentials themselves
+		if (deniedNamespaces == WBEM_UP_TEST_NAMESPACES.size()) {
+			log.debug("Hostname {} - Checking WBEM credentials. Access denied on every namespace.", hostname);
+			return Optional.of(false);
 		}
 		// No namespace answered, and the credentials were not refused: no verdict
 		return Optional.empty();

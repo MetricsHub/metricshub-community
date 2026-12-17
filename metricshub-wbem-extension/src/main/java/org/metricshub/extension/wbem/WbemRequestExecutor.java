@@ -305,7 +305,7 @@ public class WbemRequestExecutor {
 	 * Assess whether the exception (or any of its causes) says that the CIM server refused the credentials:
 	 * wbem-java reports an HTTP 401 or 407 as a {@code CIM_ERR_ACCESS_DENIED} whose message starts with
 	 * {@code "HTTP "} and the status (for example {@code HTTP 401 - Unauthorized}). A {@code CIM_ERR_ACCESS_DENIED} in a CIM-XML
-	 * answer is an authorization failure on the queried namespace or class: the credentials were accepted.
+	 * answer is not one by itself ({@link #isAccessDeniedAnswer(Throwable)}).
 	 *
 	 * @param t Exception to verify
 	 * @return whether the specified exception is a refused login
@@ -316,13 +316,42 @@ public class WbemRequestExecutor {
 		}
 
 		if (t instanceof WBEMException wbemException) {
-			final String message = wbemException.getMessage();
-			final boolean httpError = message != null && message.startsWith("HTTP ");
-			return httpError && wbemException.getID() == WBEMException.CIM_ERR_ACCESS_DENIED;
+			return isHttpError(wbemException) && wbemException.getID() == WBEMException.CIM_ERR_ACCESS_DENIED;
 		}
 
 		// Now check recursively the cause
 		return isLoginRefused(t.getCause());
+	}
+
+	/**
+	 * Assess whether the exception (or any of its causes) is a {@code CIM_ERR_ACCESS_DENIED} in a CIM-XML answer, not an
+	 * HTTP refusal: either an authorization failure on the queried namespace or class, or credentials that the CIM server
+	 * checks itself after the HTTP layer (a Hitachi VSP SMI-S provider answers {@code Access denied.} to a wrong password).
+	 * Only the same answer on every namespace tells refused credentials.
+	 *
+	 * @param t Exception to verify
+	 * @return whether the specified exception is a CIM-level access denied
+	 */
+	public boolean isAccessDeniedAnswer(Throwable t) {
+		if (t == null) {
+			return false;
+		}
+
+		if (t instanceof WBEMException wbemException) {
+			return !isHttpError(wbemException) && wbemException.getID() == WBEMException.CIM_ERR_ACCESS_DENIED;
+		}
+
+		// Now check recursively the cause
+		return isAccessDeniedAnswer(t.getCause());
+	}
+
+	/**
+	 * @param wbemException The exception thrown by wbem-java
+	 * @return whether wbem-java reports an HTTP error status, its message starting with {@code "HTTP "}
+	 */
+	private static boolean isHttpError(final WBEMException wbemException) {
+		final String message = wbemException.getMessage();
+		return message != null && message.startsWith("HTTP ");
 	}
 
 	/**
