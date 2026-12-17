@@ -25,7 +25,6 @@ import org.metricshub.engine.connector.model.monitor.task.source.ListFilesSource
 import org.metricshub.engine.connector.model.monitor.task.source.ReadFileSource;
 import org.metricshub.engine.strategy.source.SourceResult;
 import org.metricshub.engine.telemetry.ConnectorNamespace;
-import org.metricshub.engine.telemetry.ConnectorNamespace.SourceCursors;
 import org.metricshub.engine.telemetry.PollTimes;
 
 /**
@@ -395,7 +394,7 @@ class FileSourceRunnerTest {
 		transport.creationTimes.put(ROTATED, 5L);
 		assertEquals("", poll(APP, 1000));
 		assertEquals("", poll(ROTATED, 1000));
-		assertEquals(new PollTimes(1000, null, 1000), namespace.getPollTimes().get(KEY));
+		assertEquals(new PollTimes(1000, null, 1000), namespace.getPollTimes(KEY));
 	}
 
 	@Test
@@ -679,11 +678,11 @@ class FileSourceRunnerTest {
 		// The first poll is rolled back: the next poll is the first one again, and goes on from the end where the first
 		// poll started the file, which it returned no line of
 		long poll = namespace.beginPoll(KEY);
-		SourceCursors before = namespace.getSourceCursors(KEY);
+		Map<String, Object> before = namespace.getRunState(KEY);
 		poll(APP, 1000);
-		namespace.rollBackSourceCursors(KEY, poll, before, namespace.getSourceCursors(KEY));
+		namespace.rollBackRunState(KEY, poll, before, namespace.getRunState(KEY));
 		assertNotNull(cursor(APP));
-		assertNull(namespace.getPollTimes().get(KEY));
+		assertNull(namespace.getPollTimes(KEY));
 		transport.append(APP, "b\n");
 		assertEquals("b\n", poll(APP, 2000));
 
@@ -694,13 +693,13 @@ class FileSourceRunnerTest {
 		transport.append(APP, "c\n");
 		transport.files.remove(ROTATED);
 		poll = namespace.beginPoll(KEY);
-		before = namespace.getSourceCursors(KEY);
+		before = namespace.getRunState(KEY);
 		final long later = 2000 + 25 * HOUR;
 		assertEquals("c\n", poll(APP, later));
 		assertNull(cursor(ROTATED));
-		namespace.rollBackSourceCursors(KEY, poll, before, namespace.getSourceCursors(KEY));
-		assertEquals(before.fileCursors(), namespace.getFileCursors(KEY));
-		assertEquals(before.pollTimes(), namespace.getPollTimes().get(KEY));
+		namespace.rollBackRunState(KEY, poll, before, namespace.getRunState(KEY));
+		// The cursors and the poll times
+		assertEquals(before, namespace.getRunState(KEY));
 		assertEquals("c\n", poll(APP, later + 1));
 	}
 
@@ -1063,10 +1062,10 @@ class FileSourceRunnerTest {
 
 		listing.modified.put("C:\\drop\\b.csv", 101L);
 		final long poll = namespace.beginPoll(KEY);
-		final SourceCursors before = namespace.getSourceCursors(KEY);
+		final Map<String, Object> before = namespace.getRunState(KEY);
 		assertEquals(List.of("C:\\drop\\b.csv"), listSinceLastPoll(namespace));
-		namespace.rollBackSourceCursors(KEY, poll, before, namespace.getSourceCursors(KEY));
-		assertEquals(before.source(), namespace.getSourceCursor(KEY));
+		namespace.rollBackRunState(KEY, poll, before, namespace.getRunState(KEY));
+		assertEquals(before, namespace.getRunState(KEY));
 		assertEquals(List.of("C:\\drop\\b.csv"), listSinceLastPoll(namespace));
 	}
 
@@ -1074,9 +1073,9 @@ class FileSourceRunnerTest {
 	void lastPollRolledBackFirstPollKeepsItsMark() {
 		listing.modified.put("C:\\drop\\a.csv", 100L);
 		final long poll = namespace.beginPoll(KEY);
-		final SourceCursors before = namespace.getSourceCursors(KEY);
+		final Map<String, Object> before = namespace.getRunState(KEY);
 		listSinceLastPoll(namespace);
-		namespace.rollBackSourceCursors(KEY, poll, before, namespace.getSourceCursors(KEY));
+		namespace.rollBackRunState(KEY, poll, before, namespace.getRunState(KEY));
 
 		// The first poll listed nothing: its mark stays, and the files modified since are not lost
 		listing.modified.put("C:\\drop\\b.csv", 101L);
