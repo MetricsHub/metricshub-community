@@ -126,7 +126,7 @@ public class IpmiRequestExecutor {
 	}
 
 	/**
-	 * Creates the IPMI client of one request. The {@link IpmiConfiguration#isSkipAuth() skipAuth} option uses cipher
+	 * Creates the IPMI client of one request. The {@code skipAuth} option uses cipher
 	 * suite 3 without asking the BMC which suites it offers, as ipmi-java 1.x did.
 	 *
 	 * @param hostname          The host name or IP address of the BMC
