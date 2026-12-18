@@ -53,6 +53,18 @@ public class CriterionTestResult {
 	private Criterion criterion;
 
 	/**
+	 * The authentication verdict of a criterion that verifies the credentials: {@code true} when they are accepted,
+	 * {@code false} when they are refused, {@code null} without a verdict (no such criterion, or no answer).
+	 */
+	private Boolean authentication;
+
+	/**
+	 * Whether the server refused the credentials of a criterion that verifies them (HTTP 401 or 403), as opposed to
+	 * any other failure: only such a refusal gives the host-level authentication 0 of automatic detection.
+	 */
+	private boolean credentialsRefused;
+
+	/**
 	 * Creates an empty criterion test result.
 	 *
 	 * @return A new {@link CriterionTestResult} instance.

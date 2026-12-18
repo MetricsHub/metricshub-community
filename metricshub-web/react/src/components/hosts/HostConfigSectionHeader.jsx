@@ -1,34 +1,7 @@
 import * as React from "react";
 import { Box, Stack, Tooltip, Typography } from "@mui/material";
 import CheckIcon from "@mui/icons-material/Check";
-
-/**
- * @param {0 | 1 | null | undefined} up
- * @returns {string}
- */
-const protocolHealthColor = (up) => {
-	if (up === 1) {
-		return "success.main";
-	}
-	if (up === 0) {
-		return "error.main";
-	}
-	return "text.disabled";
-};
-
-/**
- * @param {0 | 1 | null | undefined} up
- * @returns {string}
- */
-const protocolHealthLabel = (up) => {
-	if (up === 1) {
-		return "host.up = 1";
-	}
-	if (up === 0) {
-		return "host.up = 0";
-	}
-	return "host.up = unknown";
-};
+import { protocolStatusDisplay } from "../../utils/host-protocol-health";
 
 /**
  * Prominent section heading for the host config form scroll sections.
@@ -40,7 +13,7 @@ const protocolHealthLabel = (up) => {
  * @param {boolean} [props.isInvalid]
  * @param {boolean} [props.isEdited]
  * @param {string} [props.description]
- * @param {0 | 1 | null} [props.protocolUp] live host.up for protocol sections (single-host edit)
+ * @param {import("../../utils/host-protocol-health").ProtocolStatus} [props.protocolStatus] live status of the protocol, from host.up (single-host edit)
  * @param {React.ReactNode} [props.endAction] optional control aligned with the title row (e.g. delete)
  */
 const HostConfigSectionHeader = ({
@@ -50,7 +23,7 @@ const HostConfigSectionHeader = ({
 	isInvalid = false,
 	isEdited = false,
 	description,
-	protocolUp,
+	protocolStatus,
 	endAction,
 }) => (
 	<Box sx={{ mb: 2.5 }}>
@@ -111,8 +84,8 @@ const HostConfigSectionHeader = ({
 					>
 						{step.label}
 					</Typography>
-					{protocolUp !== undefined ? (
-						<Tooltip title={protocolHealthLabel(protocolUp)}>
+					{protocolStatus !== undefined ? (
+						<Tooltip title={protocolStatusDisplay(protocolStatus).label}>
 							<Box
 								component="span"
 								sx={{
@@ -132,7 +105,7 @@ const HostConfigSectionHeader = ({
 										width: 8,
 										height: 8,
 										borderRadius: "50%",
-										bgcolor: protocolHealthColor(protocolUp),
+										bgcolor: protocolStatusDisplay(protocolStatus).color,
 										flexShrink: 0,
 									}}
 								/>

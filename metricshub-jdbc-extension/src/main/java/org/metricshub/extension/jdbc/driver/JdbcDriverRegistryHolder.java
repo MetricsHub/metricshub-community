@@ -98,8 +98,8 @@ public final class JdbcDriverRegistryHolder {
 	 * Translates a {@link DriverInfo} block into an actionable {@link JdbcDriverSelection}.
 	 *
 	 * <p>This is a pure translation: it does <em>not</em> attempt to load the driver. Actual
-	 * resolution happens at the connection site (e.g. inside {@code isDatabaseAlive} or the SQL
-	 * processors), so a declared-but-unresolvable driver surfaces a precise
+	 * resolution happens at the connection site ({@code JdbcClient.openConnection}, used by the
+	 * health check and the SQL processors), so a declared-but-unresolvable driver surfaces a precise
 	 * {@link DriverResolutionException} message — instead of being silently demoted to
 	 * {@code null}, which would let callers fall back to built-in inference and hide the real
 	 * problem.

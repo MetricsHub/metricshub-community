@@ -23,6 +23,7 @@ import org.metricshub.extension.http.HttpConfiguration;
 import org.metricshub.extension.http.HttpExtension;
 import org.metricshub.web.AgentContextHolder;
 import org.metricshub.web.service.ProtocolHealthCheckService;
+import tools.jackson.databind.json.JsonMapper;
 
 class ProtocolCheckServiceTest {
 
@@ -81,6 +82,34 @@ class ProtocolCheckServiceTest {
 		assertNotNull(result, "Result should not be null");
 		assertTrue(result.isReachable(), "Protocol should be reachable");
 		assertEquals(HOSTNAME, result.getHostname(), "Hostname should match");
+	}
+
+	@Test
+	void testHttpProtocolReportsRefusedCredentials() {
+		doReturn(Optional.of(Boolean.TRUE)).when(httpExtension).checkConnectivity(any());
+		doReturn(Optional.of(Boolean.FALSE)).when(httpExtension).checkProtocol(any());
+
+		final ProtocolCheckResponse result = checkProtocol(protocolCheckService, httpExtension.getIdentifier()).getHosts()
+			.get(0)
+			.getResponse();
+
+		assertTrue(result.isReachable(), "The service answers");
+		assertEquals(Boolean.FALSE, result.getAuthentication(), "The credentials are refused");
+	}
+
+	@Test
+	void testAuthenticationSerializedOnlyWhenChecked() {
+		final JsonMapper mapper = JsonMapper.builder().build();
+		final ProtocolCheckResponse.ProtocolCheckResponseBuilder builder = ProtocolCheckResponse.builder()
+			.hostname(HOSTNAME)
+			.isReachable(true)
+			.responseTime(1);
+
+		final String json = mapper.writeValueAsString(builder.build());
+		// The key named in the CheckProtocol tool description
+		assertTrue(json.contains("\"reachable\":true"), json);
+		assertFalse(json.contains("authentication"), json);
+		assertTrue(mapper.writeValueAsString(builder.authentication(false).build()).contains("\"authentication\":false"));
 	}
 
 	@Test

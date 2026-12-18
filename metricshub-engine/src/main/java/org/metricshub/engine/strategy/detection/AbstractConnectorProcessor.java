@@ -475,6 +475,7 @@ public abstract class AbstractConnectorProcessor {
 			}
 
 			final CriterionTestResult criterionTestResult = processCriterion(criterion, connector);
+			connectorTestResult.getCriterionTestResults().add(criterionTestResult);
 			if (!criterionTestResult.isSuccess()) {
 				log.debug(
 					"Hostname {} - Detected failed criterion for connector {}. Message: {}.",
@@ -482,11 +483,9 @@ public abstract class AbstractConnectorProcessor {
 					connector.getConnectorIdentity().getCompiledFilename(),
 					criterionTestResult.getMessage()
 				);
-			}
-			connectorTestResult.getCriterionTestResults().add(criterionTestResult);
-
-			if (stopAtFirstFailedCriterion && !criterionTestResult.isSuccess()) {
-				break;
+				if (stopAtFirstFailedCriterion) {
+					break;
+				}
 			}
 		}
 

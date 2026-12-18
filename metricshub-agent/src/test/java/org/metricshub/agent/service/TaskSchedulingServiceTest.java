@@ -23,7 +23,6 @@ import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
-import java.io.IOException;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -131,7 +130,7 @@ class TaskSchedulingServiceTest {
 	}
 
 	@Test
-	void testScheduleResourcesInResourceGroups() throws IOException {
+	void testScheduleResourcesInResourceGroups() {
 		final Map<String, ResourceConfig> resourceConfigMap = new HashMap<>();
 		final String resourceKey1 = UUID.randomUUID().toString();
 		resourceConfigMap.put(

@@ -11,6 +11,7 @@ import static org.metricshub.engine.strategy.AbstractStrategy.HOST_OBSERVED_METR
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -111,13 +112,24 @@ class ProtocolHealthCheckStrategyTest {
 		assertEquals(
 			ProtocolHealthCheckStrategy.UP,
 			telemetryManager.getEndpointHostMonitor()
-				.getMetric(ProtocolHealthCheckStrategy.UP_METRIC_FORMAT.formatted(protocol), NumberMetric.class)
+				.getMetric(
+					ProtocolHealthCheckStrategy.UP_METRIC_FORMAT.formatted(protocol, ProtocolHealthCheckStrategy.CONNECTIVITY),
+					NumberMetric.class
+				)
 				.getValue()
 		);
 		assertNotNull(
 			telemetryManager.getEndpointHostMonitor()
-				.getMetric(ProtocolHealthCheckStrategy.RESPONSE_TIME_METRIC_FORMAT.formatted(protocol), NumberMetric.class)
+				.getMetric(
+					ProtocolHealthCheckStrategy.RESPONSE_TIME_METRIC_FORMAT.formatted(
+						protocol,
+						ProtocolHealthCheckStrategy.CONNECTIVITY
+					),
+					NumberMetric.class
+				)
 		);
+		// No connectivity probe: checkProtocol reports the connectivity, there is no authentication verdict
+		assertNull(upMetric(telemetryManager, protocol, ProtocolHealthCheckStrategy.AUTHENTICATION));
 		assertEquals(
 			ProtocolHealthCheckStrategy.UP,
 			telemetryManager.getEndpointHostMonitor().getMetric(HOST_OBSERVED_METRIC_NAME, NumberMetric.class).getValue()
@@ -217,7 +229,7 @@ class ProtocolHealthCheckStrategyTest {
 	}
 
 	@Test
-	void testCheckHealthCollectsObservedDownWhenAllProtocolsAreDown() {
+	void testCheckHealthCollectsObservedDownWhenNoProtocolAnswers() {
 		final TelemetryManager telemetryManager = createTelemetryManagerWithTestConfig();
 		final ExtensionManager extensionManager = ExtensionManager.builder()
 			.withProtocolExtensions(List.of(protocolExtensionMock))
@@ -241,7 +253,10 @@ class ProtocolHealthCheckStrategyTest {
 		assertEquals(
 			ProtocolHealthCheckStrategy.DOWN,
 			telemetryManager.getEndpointHostMonitor()
-				.getMetric(ProtocolHealthCheckStrategy.UP_METRIC_FORMAT.formatted(protocol), NumberMetric.class)
+				.getMetric(
+					ProtocolHealthCheckStrategy.UP_METRIC_FORMAT.formatted(protocol, ProtocolHealthCheckStrategy.CONNECTIVITY),
+					NumberMetric.class
+				)
 				.getValue()
 		);
 		assertEquals(
@@ -251,7 +266,7 @@ class ProtocolHealthCheckStrategyTest {
 	}
 
 	@Test
-	void testCheckHealthCollectsObservedUpWhenAtLeastOneProtocolIsUp() {
+	void testCheckHealthCollectsObservedUpWhenAtLeastOneProtocolAnswersWithoutVerdict() {
 		final TelemetryManager telemetryManager = createTelemetryManagerWithTestConfig();
 		final ExtensionManager extensionManager = ExtensionManager.builder()
 			.withProtocolExtensions(List.of(protocolExtensionMock, additionalProtocolExtensionMock))
@@ -278,19 +293,405 @@ class ProtocolHealthCheckStrategyTest {
 		assertEquals(
 			ProtocolHealthCheckStrategy.DOWN,
 			telemetryManager.getEndpointHostMonitor()
-				.getMetric(ProtocolHealthCheckStrategy.UP_METRIC_FORMAT.formatted("snmp"), NumberMetric.class)
+				.getMetric(
+					ProtocolHealthCheckStrategy.UP_METRIC_FORMAT.formatted("snmp", ProtocolHealthCheckStrategy.CONNECTIVITY),
+					NumberMetric.class
+				)
 				.getValue()
 		);
 		assertEquals(
 			ProtocolHealthCheckStrategy.UP,
 			telemetryManager.getEndpointHostMonitor()
-				.getMetric(ProtocolHealthCheckStrategy.UP_METRIC_FORMAT.formatted("ssh"), NumberMetric.class)
+				.getMetric(
+					ProtocolHealthCheckStrategy.UP_METRIC_FORMAT.formatted("ssh", ProtocolHealthCheckStrategy.CONNECTIVITY),
+					NumberMetric.class
+				)
 				.getValue()
 		);
 		assertEquals(
 			ProtocolHealthCheckStrategy.UP,
 			telemetryManager.getEndpointHostMonitor().getMetric(HOST_OBSERVED_METRIC_NAME, NumberMetric.class).getValue()
 		);
+	}
+
+	/**
+	 * Runs one health check cycle of a WBEM extension that has a connectivity probe.
+	 *
+	 * @param connectivity   What {@code checkConnectivity} returns
+	 * @param authentication What {@code checkProtocol} returns, {@code null} when it must not be stubbed
+	 * @return The telemetry manager of the host
+	 */
+	private TelemetryManager runCheck(final Optional<Boolean> connectivity, final Optional<Boolean> authentication) {
+		final TelemetryManager telemetryManager = createTelemetryManagerWithTestConfig();
+		runCheck(telemetryManager, connectivity, authentication);
+		return telemetryManager;
+	}
+
+	/**
+	 * Runs the checks of a WBEM service on the given host.
+	 *
+	 * @param telemetryManager The telemetry manager of the host
+	 * @param connectivity     What {@code checkConnectivity} returns
+	 * @param authentication   What {@code checkProtocol} returns, {@code null} when it must not be stubbed
+	 */
+	private void runCheck(
+		final TelemetryManager telemetryManager,
+		final Optional<Boolean> connectivity,
+		final Optional<Boolean> authentication
+	) {
+		final ExtensionManager extensionManager = ExtensionManager.builder()
+			.withProtocolExtensions(List.of(protocolExtensionMock))
+			.build();
+		doReturn(true).when(protocolExtensionMock)
+			.isValidConfiguration(telemetryManager.getHostConfiguration().getConfigurations().get(TestConfiguration.class));
+		lenient().doReturn("wbem").when(protocolExtensionMock).getIdentifier(any(TelemetryManager.class));
+		doReturn(connectivity).when(protocolExtensionMock).checkConnectivity(any(TelemetryManager.class));
+		if (authentication != null) {
+			doReturn(authentication).when(protocolExtensionMock).checkProtocol(any(TelemetryManager.class));
+		}
+		new ProtocolHealthCheckStrategy(telemetryManager, CURRENT_TIME_MILLIS, clientsExecutorMock, extensionManager).run();
+	}
+
+	/**
+	 * Runs the checks of an HTTP service, whose extension has no authentication verdict of its own.
+	 *
+	 * @param telemetryManager The telemetry manager of the host
+	 * @param connectivity     What {@code checkConnectivity} returns
+	 */
+	private void runHttpCheck(final TelemetryManager telemetryManager, final boolean connectivity) {
+		final ExtensionManager extensionManager = ExtensionManager.builder()
+			.withProtocolExtensions(List.of(protocolExtensionMock))
+			.build();
+		doReturn(true).when(protocolExtensionMock)
+			.isValidConfiguration(telemetryManager.getHostConfiguration().getConfigurations().get(TestConfiguration.class));
+		lenient().doReturn("http").when(protocolExtensionMock).getIdentifier(any(TelemetryManager.class));
+		doReturn(Optional.of(connectivity)).when(protocolExtensionMock).checkConnectivity(any(TelemetryManager.class));
+		lenient().doReturn(Optional.empty()).when(protocolExtensionMock).checkProtocol(any(TelemetryManager.class));
+		new ProtocolHealthCheckStrategy(telemetryManager, CURRENT_TIME_MILLIS, clientsExecutorMock, extensionManager).run();
+	}
+
+	private static Double observed(final TelemetryManager telemetryManager) {
+		return telemetryManager.getEndpointHostMonitor()
+			.getMetric(HOST_OBSERVED_METRIC_NAME, NumberMetric.class)
+			.getValue();
+	}
+
+	@Test
+	void testHttpHostLevelAuthenticationWhileTheCredentialsAreRefused() {
+		final TelemetryManager telemetryManager = createTelemetryManagerWithTestConfig();
+		telemetryManager.getHostProperties().setHttpCredentialsRefused(true);
+
+		// At every collect up to the next detection
+		for (int collect = 0; collect < 2; collect++) {
+			runHttpCheck(telemetryManager, true);
+			assertEquals(ProtocolHealthCheckStrategy.DOWN, upMetric(telemetryManager, "http", "authentication").getValue());
+			assertEquals(
+				Map.of("protocol", "http", "check", "authentication"),
+				upMetric(telemetryManager, "http", "authentication").getAttributes()
+			);
+			// No request was timed for it
+			assertNull(
+				telemetryManager.getEndpointHostMonitor()
+					.getMetric(
+						ProtocolHealthCheckStrategy.RESPONSE_TIME_METRIC_FORMAT.formatted("http", "authentication"),
+						NumberMetric.class
+					)
+			);
+			assertEquals(ProtocolHealthCheckStrategy.DOWN, observed(telemetryManager));
+		}
+
+		// HTTP does not answer: nothing
+		runHttpCheck(telemetryManager, false);
+		assertNull(upMetric(telemetryManager, "http", "authentication"));
+
+		// The next detection clears the flag: the 0 is removed
+		runHttpCheck(telemetryManager, true);
+		assertEquals(ProtocolHealthCheckStrategy.DOWN, upMetric(telemetryManager, "http", "authentication").getValue());
+		telemetryManager.getHostProperties().setHttpCredentialsRefused(false);
+		runHttpCheck(telemetryManager, true);
+		assertNull(upMetric(telemetryManager, "http", "authentication"));
+		assertEquals(ProtocolHealthCheckStrategy.UP, observed(telemetryManager));
+	}
+
+	@Test
+	void testHttpCredentialsRefusedConcernsHttpOnly() {
+		final TelemetryManager telemetryManager = createTelemetryManagerWithTestConfig();
+		telemetryManager.getHostProperties().setHttpCredentialsRefused(true);
+		runCheck(telemetryManager, Optional.of(true), Optional.empty());
+		assertNull(upMetric(telemetryManager, "wbem", "authentication"));
+		assertEquals(ProtocolHealthCheckStrategy.UP, observed(telemetryManager));
+	}
+
+	/**
+	 * HTTP counts toward host.observed on its connectivity, unless the connectors that verify the credentials all have
+	 * them refused.
+	 */
+	@Test
+	void testHttpObservedFollowsTheVerdictsOfTheConnectors() {
+		// No connector verifies the credentials
+		final TelemetryManager telemetryManager = createTelemetryManagerWithTestConfig();
+		runHttpCheck(telemetryManager, true);
+		assertEquals(ProtocolHealthCheckStrategy.UP, observed(telemetryManager));
+
+		// One refuses them, none accepts them
+		collectConnectorVerdict(telemetryManager, "web", ProtocolHealthCheckStrategy.DOWN);
+		runHttpCheck(telemetryManager, true);
+		assertEquals(ProtocolHealthCheckStrategy.DOWN, observed(telemetryManager));
+
+		// Another accepts them
+		collectConnectorVerdict(telemetryManager, "api", ProtocolHealthCheckStrategy.UP);
+		runHttpCheck(telemetryManager, true);
+		assertEquals(ProtocolHealthCheckStrategy.UP, observed(telemetryManager));
+
+		// The verdicts of the HTTP connectors do not concern another protocol (a host of its own)
+		setup();
+		final TelemetryManager wbemHost = createTelemetryManagerWithTestConfig();
+		collectConnectorVerdict(wbemHost, "web", ProtocolHealthCheckStrategy.DOWN);
+		runCheck(wbemHost, Optional.of(true), Optional.empty());
+		assertEquals(ProtocolHealthCheckStrategy.UP, observed(wbemHost));
+	}
+
+	private static void collectConnectorVerdict(
+		final TelemetryManager telemetryManager,
+		final String connectorId,
+		final Double verdict
+	) {
+		telemetryManager.getEndpointHostMonitor()
+			.getMetrics()
+			.put(
+				ProtocolHealthCheckStrategy.CONNECTOR_UP_METRIC_FORMAT.formatted(
+					"http",
+					ProtocolHealthCheckStrategy.AUTHENTICATION,
+					connectorId
+				),
+				NumberMetric.builder().value(verdict).build()
+			);
+	}
+
+	private static NumberMetric upMetric(
+		final TelemetryManager telemetryManager,
+		final String protocol,
+		final String check
+	) {
+		return telemetryManager.getEndpointHostMonitor()
+			.getMetric(ProtocolHealthCheckStrategy.UP_METRIC_FORMAT.formatted(protocol, check), NumberMetric.class);
+	}
+
+	private static NumberMetric responseTimeMetric(final TelemetryManager telemetryManager, final String check) {
+		return telemetryManager.getEndpointHostMonitor()
+			.getMetric(ProtocolHealthCheckStrategy.RESPONSE_TIME_METRIC_FORMAT.formatted("wbem", check), NumberMetric.class);
+	}
+
+	@Test
+	void testEachCheckIsTimedSeparately() {
+		final TelemetryManager telemetryManager = createTelemetryManagerWithTestConfig();
+		final ExtensionManager extensionManager = ExtensionManager.builder()
+			.withProtocolExtensions(List.of(protocolExtensionMock))
+			.build();
+		doReturn(true).when(protocolExtensionMock)
+			.isValidConfiguration(telemetryManager.getHostConfiguration().getConfigurations().get(TestConfiguration.class));
+		lenient().doReturn("wbem").when(protocolExtensionMock).getIdentifier(any(TelemetryManager.class));
+		doAnswer(invocation -> {
+			Thread.sleep(300);
+			return Optional.of(true);
+		}).when(protocolExtensionMock).checkConnectivity(any(TelemetryManager.class));
+		doAnswer(invocation -> {
+			Thread.sleep(300);
+			return Optional.of(true);
+		}).when(protocolExtensionMock).checkProtocol(any(TelemetryManager.class));
+		new ProtocolHealthCheckStrategy(telemetryManager, CURRENT_TIME_MILLIS, clientsExecutorMock, extensionManager).run();
+
+		// Each call takes 300 ms: a series that also timed the other call would read 600 ms
+		final double connectivity = responseTimeMetric(telemetryManager, "connectivity").getValue();
+		final double authentication = responseTimeMetric(telemetryManager, "authentication").getValue();
+		assertTrue(connectivity >= 0.3 && connectivity < 0.6, "connectivity " + connectivity);
+		assertTrue(authentication >= 0.3 && authentication < 0.6, "authentication " + authentication);
+		assertEquals(
+			Map.of("protocol", "wbem", "check", "authentication"),
+			responseTimeMetric(telemetryManager, "authentication").getAttributes()
+		);
+	}
+
+	@Test
+	void testConnectivityUpAuthenticationRefused() {
+		final TelemetryManager telemetryManager = runCheck(Optional.of(true), Optional.of(false));
+
+		assertEquals(ProtocolHealthCheckStrategy.UP, upMetric(telemetryManager, "wbem", "connectivity").getValue());
+		assertEquals(ProtocolHealthCheckStrategy.DOWN, upMetric(telemetryManager, "wbem", "authentication").getValue());
+		assertEquals(
+			Map.of("protocol", "wbem", "check", "authentication"),
+			upMetric(telemetryManager, "wbem", "authentication").getAttributes()
+		);
+		assertNotNull(responseTimeMetric(telemetryManager, "connectivity"));
+		assertNotNull(responseTimeMetric(telemetryManager, "authentication"));
+		// The only protocol answers but refuses the credentials: it collects nothing, the host is not observed
+		assertEquals(
+			ProtocolHealthCheckStrategy.DOWN,
+			telemetryManager.getEndpointHostMonitor().getMetric(HOST_OBSERVED_METRIC_NAME, NumberMetric.class).getValue()
+		);
+	}
+
+	@Test
+	void testConnectivityDownSendsNoCredentials() {
+		final TelemetryManager telemetryManager = runCheck(Optional.of(false), null);
+
+		verify(protocolExtensionMock, never()).checkProtocol(any(TelemetryManager.class));
+		assertEquals(ProtocolHealthCheckStrategy.DOWN, upMetric(telemetryManager, "wbem", "connectivity").getValue());
+		assertNull(upMetric(telemetryManager, "wbem", "authentication"));
+		assertNull(responseTimeMetric(telemetryManager, "connectivity"));
+		assertEquals(
+			ProtocolHealthCheckStrategy.DOWN,
+			telemetryManager.getEndpointHostMonitor().getMetric(HOST_OBSERVED_METRIC_NAME, NumberMetric.class).getValue()
+		);
+	}
+
+	@Test
+	void testConnectivityUpWithoutAuthenticationVerdict() {
+		final TelemetryManager telemetryManager = runCheck(Optional.of(true), Optional.empty());
+
+		assertEquals(ProtocolHealthCheckStrategy.UP, upMetric(telemetryManager, "wbem", "connectivity").getValue());
+		assertNull(upMetric(telemetryManager, "wbem", "authentication"));
+		assertNotNull(responseTimeMetric(telemetryManager, "connectivity"));
+		assertNull(responseTimeMetric(telemetryManager, "authentication"));
+		// No authentication verdict: the connectivity alone makes the host observed
+		assertEquals(
+			ProtocolHealthCheckStrategy.UP,
+			telemetryManager.getEndpointHostMonitor().getMetric(HOST_OBSERVED_METRIC_NAME, NumberMetric.class).getValue()
+		);
+	}
+
+	@Test
+	void testAuthenticationVerdictOfAPreviousCycleIsRemovedWithoutAVerdict() {
+		final TelemetryManager telemetryManager = runCheck(Optional.of(true), Optional.of(false));
+		assertEquals(ProtocolHealthCheckStrategy.DOWN, upMetric(telemetryManager, "wbem", "authentication").getValue());
+		assertNotNull(responseTimeMetric(telemetryManager, "authentication"));
+
+		// Next cycle: the service answers, the authentication check has no verdict (a timeout)
+		doReturn(Optional.empty()).when(protocolExtensionMock).checkProtocol(any(TelemetryManager.class));
+		final ExtensionManager extensionManager = ExtensionManager.builder()
+			.withProtocolExtensions(List.of(protocolExtensionMock))
+			.build();
+		new ProtocolHealthCheckStrategy(
+			telemetryManager,
+			CURRENT_TIME_MILLIS + 120_000,
+			clientsExecutorMock,
+			extensionManager
+		).run();
+
+		assertEquals(ProtocolHealthCheckStrategy.UP, upMetric(telemetryManager, "wbem", "connectivity").getValue());
+		assertNull(upMetric(telemetryManager, "wbem", "authentication"));
+		assertNull(responseTimeMetric(telemetryManager, "authentication"));
+		assertEquals(
+			ProtocolHealthCheckStrategy.UP,
+			telemetryManager.getEndpointHostMonitor().getMetric(HOST_OBSERVED_METRIC_NAME, NumberMetric.class).getValue()
+		);
+	}
+
+	@Test
+	void testObservedWhenOneProtocolRefusesTheCredentialsAndAnotherAcceptsThem() {
+		final TelemetryManager telemetryManager = createTelemetryManagerWithTestConfig();
+		// The accepted protocol is checked first: the refused one checked last must not undo the observation
+		final ExtensionManager extensionManager = ExtensionManager.builder()
+			.withProtocolExtensions(List.of(additionalProtocolExtensionMock, protocolExtensionMock))
+			.build();
+		final TestConfiguration configuration = (TestConfiguration) telemetryManager.getHostConfiguration()
+			.getConfigurations()
+			.get(TestConfiguration.class);
+		doReturn(true).when(protocolExtensionMock).isValidConfiguration(configuration);
+		doReturn(true).when(additionalProtocolExtensionMock).isValidConfiguration(configuration);
+		doReturn("wbem").when(protocolExtensionMock).getIdentifier(any(TelemetryManager.class));
+		doReturn("ssh").when(additionalProtocolExtensionMock).getIdentifier(any(TelemetryManager.class));
+		doReturn(Optional.of(true)).when(protocolExtensionMock).checkConnectivity(any(TelemetryManager.class));
+		doReturn(Optional.of(false)).when(protocolExtensionMock).checkProtocol(any(TelemetryManager.class));
+		doReturn(Optional.of(true)).when(additionalProtocolExtensionMock).checkConnectivity(any(TelemetryManager.class));
+		doReturn(Optional.of(true)).when(additionalProtocolExtensionMock).checkProtocol(any(TelemetryManager.class));
+
+		new ProtocolHealthCheckStrategy(telemetryManager, CURRENT_TIME_MILLIS, clientsExecutorMock, extensionManager).run();
+
+		assertEquals(ProtocolHealthCheckStrategy.DOWN, upMetric(telemetryManager, "wbem", "authentication").getValue());
+		assertEquals(ProtocolHealthCheckStrategy.UP, upMetric(telemetryManager, "ssh", "authentication").getValue());
+		assertEquals(
+			ProtocolHealthCheckStrategy.UP,
+			telemetryManager.getEndpointHostMonitor().getMetric(HOST_OBSERVED_METRIC_NAME, NumberMetric.class).getValue()
+		);
+	}
+
+	@Test
+	void testNoConnectivityProbeServiceDown() {
+		final TelemetryManager telemetryManager = runCheck(Optional.empty(), Optional.of(false));
+
+		// The legacy checkProtocol reports the connectivity: a service that is down still reads 0
+		assertEquals(ProtocolHealthCheckStrategy.DOWN, upMetric(telemetryManager, "wbem", "connectivity").getValue());
+		assertNull(upMetric(telemetryManager, "wbem", "authentication"));
+		assertNull(responseTimeMetric(telemetryManager, "connectivity"));
+	}
+
+	@Test
+	void testNoVerdictAtAllReportsNothing() {
+		// Legacy extension whose check has no verdict (a timeout): nothing is written, as before
+		final TelemetryManager telemetryManager = runCheck(Optional.empty(), Optional.empty());
+
+		assertNull(upMetric(telemetryManager, "wbem", "connectivity"));
+		assertNull(upMetric(telemetryManager, "wbem", "authentication"));
+		assertNull(responseTimeMetric(telemetryManager, "connectivity"));
+	}
+
+	@Test
+	void testCancellationDuringTheConnectivityCheckReportsNothing() {
+		final TelemetryManager telemetryManager = createTelemetryManagerWithTestConfig();
+		final ExtensionManager extensionManager = ExtensionManager.builder()
+			.withProtocolExtensions(List.of(protocolExtensionMock, additionalProtocolExtensionMock))
+			.build();
+		final TestConfiguration configuration = (TestConfiguration) telemetryManager.getHostConfiguration()
+			.getConfigurations()
+			.get(TestConfiguration.class);
+		doReturn(true).when(protocolExtensionMock).isValidConfiguration(configuration);
+		doReturn(true).when(additionalProtocolExtensionMock).isValidConfiguration(configuration);
+		// The job deadline expires during the connectivity probe, which then reports the service down
+		doAnswer(invocation -> {
+			Thread.currentThread().interrupt();
+			return Optional.of(false);
+		}).when(protocolExtensionMock).checkConnectivity(any(TelemetryManager.class));
+
+		try {
+			new ProtocolHealthCheckStrategy(telemetryManager, CURRENT_TIME_MILLIS, clientsExecutorMock, extensionManager)
+				.run();
+
+			verify(protocolExtensionMock, never()).checkProtocol(any(TelemetryManager.class));
+			assertTrue(telemetryManager.getEndpointHostMonitor().getMetrics().isEmpty());
+		} finally {
+			Thread.interrupted();
+		}
+	}
+
+	@Test
+	void testCancellationBetweenTheChecksReportsNothing() {
+		final TelemetryManager telemetryManager = createTelemetryManagerWithTestConfig();
+		final ExtensionManager extensionManager = ExtensionManager.builder()
+			.withProtocolExtensions(List.of(protocolExtensionMock, additionalProtocolExtensionMock))
+			.build();
+		final TestConfiguration configuration = (TestConfiguration) telemetryManager.getHostConfiguration()
+			.getConfigurations()
+			.get(TestConfiguration.class);
+		doReturn(true).when(protocolExtensionMock).isValidConfiguration(configuration);
+		doReturn(true).when(additionalProtocolExtensionMock).isValidConfiguration(configuration);
+		doReturn(Optional.of(true)).when(protocolExtensionMock).checkConnectivity(any(TelemetryManager.class));
+		// The job deadline expires during the authentication check
+		doAnswer(invocation -> {
+			Thread.currentThread().interrupt();
+			return Optional.of(false);
+		}).when(protocolExtensionMock).checkProtocol(any(TelemetryManager.class));
+
+		try {
+			new ProtocolHealthCheckStrategy(telemetryManager, CURRENT_TIME_MILLIS, clientsExecutorMock, extensionManager)
+				.run();
+
+			// The connectivity verdict is dropped with the cut-short authentication check
+			verify(additionalProtocolExtensionMock, never()).checkConnectivity(any(TelemetryManager.class));
+			assertTrue(telemetryManager.getEndpointHostMonitor().getMetrics().isEmpty());
+		} finally {
+			Thread.interrupted();
+		}
 	}
 
 	/**

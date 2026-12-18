@@ -857,11 +857,16 @@ class AutomaticDetectionTest {
 		AutomaticDetection detection = localDetection(lastResort, withLogicalDisks);
 		assertEquals(Set.of("withLogicalDisks"), matchedIds(detection.run()));
 		verify(detection, never()).runConnectorDetectionCriteria(eq(lastResort), any());
+		// A last resort connector left out this way is not a lost result
+		assertEquals(Set.of("withLogicalDisks"), matchedIds(detection.getCandidateResults()));
+		assertTrue(detection.isComplete());
 
 		// No other connector reports them: the last resort connector is tested, and kept
 		detection = localDetection(lastResort, withoutLogicalDisks);
 		assertEquals(Set.of("lastResort", "withoutLogicalDisks"), matchedIds(detection.run()));
 		verify(detection).runConnectorDetectionCriteria(eq(lastResort), any());
+		assertEquals(Set.of("lastResort", "withoutLogicalDisks"), matchedIds(detection.getCandidateResults()));
+		assertTrue(detection.isComplete());
 	}
 
 	@Test

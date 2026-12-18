@@ -23,6 +23,8 @@ package org.metricshub.engine.strategy.detection;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Builder.Default;
@@ -58,5 +60,32 @@ public class ConnectorTestResult {
 	 */
 	public boolean isSuccess() {
 		return !criterionTestResults.isEmpty() && criterionTestResults.stream().allMatch(CriterionTestResult::isSuccess);
+	}
+
+	/**
+	 * The authentication verdict of the connector: the one of its first criterion that gave one.
+	 *
+	 * @return {@code true} when the credentials are accepted, {@code false} when they are refused, empty without a
+	 *         criterion that verifies them or without an answer
+	 */
+	public Optional<Boolean> getAuthenticationVerdict() {
+		return criterionTestResults.stream()
+			.map(CriterionTestResult::getAuthentication)
+			.filter(Objects::nonNull)
+			.findFirst();
+	}
+
+	/**
+	 * @return whether the server refused the credentials of one of the criteria (HTTP 401 or 403)
+	 */
+	public boolean isCredentialsRefused() {
+		return criterionTestResults.stream().anyMatch(CriterionTestResult::isCredentialsRefused);
+	}
+
+	/**
+	 * @return whether one of the criteria accepted the credentials, even after another one gave a verdict
+	 */
+	public boolean isCredentialsAccepted() {
+		return criterionTestResults.stream().map(CriterionTestResult::getAuthentication).anyMatch(Boolean.TRUE::equals);
 	}
 }

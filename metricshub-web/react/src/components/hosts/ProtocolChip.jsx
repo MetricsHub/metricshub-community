@@ -1,44 +1,17 @@
 import * as React from "react";
 import { Box, Chip, Stack, Tooltip, Typography } from "@mui/material";
 import { protocolChipSx } from "./protocol-chip-sx";
+import { protocolStatusDisplay } from "../../utils/host-protocol-health";
 
 /**
- * @param {0 | 1 | null | undefined} up
- * @returns {string}
- */
-const healthColor = (up) => {
-	if (up === 1) {
-		return "success.main";
-	}
-	if (up === 0) {
-		return "error.main";
-	}
-	return "text.disabled";
-};
-
-/**
- * @param {0 | 1 | null | undefined} up
- * @returns {string}
- */
-const healthTitle = (up) => {
-	if (up === 1) {
-		return "Protocol up";
-	}
-	if (up === 0) {
-		return "Protocol down";
-	}
-	return "Health unknown";
-};
-
-/**
- * Protocol badge with optional metricshub.host.up status (1 = up, 0 = down).
+ * Protocol badge with the optional status of the protocol (from metricshub.host.up).
  *
  * @param {object} props
  * @param {string} props.protocol
- * @param {0 | 1 | null} [props.up]
+ * @param {import("../../utils/host-protocol-health").ProtocolStatus} [props.status]
  */
-const ProtocolChip = ({ protocol, up }) => (
-	<Tooltip title={`${protocol}: ${healthTitle(up)}`}>
+const ProtocolChip = ({ protocol, status }) => (
+	<Tooltip title={`${protocol}: ${protocolStatusDisplay(status).label}`}>
 		<Chip
 			size="small"
 			label={
@@ -49,10 +22,10 @@ const ProtocolChip = ({ protocol, up }) => (
 							width: 10,
 							height: 10,
 							borderRadius: "50%",
-							bgcolor: healthColor(up),
+							bgcolor: protocolStatusDisplay(status).color,
 							flexShrink: 0,
 							boxShadow: (theme) =>
-								up === 1 || up === 0 ? `0 0 0 1px ${theme.palette.background.paper}` : "none",
+								status ? `0 0 0 1px ${theme.palette.background.paper}` : "none",
 						}}
 					/>
 					<span>{protocol}</span>
@@ -73,7 +46,7 @@ const ProtocolChip = ({ protocol, up }) => (
 /**
  * @param {object} props
  * @param {string[]} [props.protocols]
- * @param {Record<string, 0 | 1 | null>} [props.healthByProtocol]
+ * @param {Record<string, import("../../utils/host-protocol-health").ProtocolStatus>} [props.healthByProtocol]
  */
 export const ProtocolChips = ({ protocols, healthByProtocol }) => {
 	if (!protocols?.length) {
@@ -82,18 +55,18 @@ export const ProtocolChips = ({ protocols, healthByProtocol }) => {
 	return (
 		<>
 			{protocols.map((p) => (
-				<ProtocolChip key={p} protocol={p} up={healthByProtocol?.[p]} />
+				<ProtocolChip key={p} protocol={p} status={healthByProtocol?.[p]} />
 			))}
 		</>
 	);
 };
 
 /**
- * Right-aligned protocol chips with metricshub.host.up health (resource-level only).
+ * Right-aligned protocol chips with the protocol statuses (resource-level only).
  *
  * @param {object} props
  * @param {string[]} [props.protocols]
- * @param {Record<string, 0 | 1 | null>} [props.healthByProtocol]
+ * @param {Record<string, import("../../utils/host-protocol-health").ProtocolStatus>} [props.healthByProtocol]
  */
 export const ProtocolChipsRow = ({ protocols, healthByProtocol }) => {
 	if (!protocols?.length) {
@@ -123,7 +96,7 @@ export const ProtocolChipsRow = ({ protocols, healthByProtocol }) => {
  *
  * @param {object} props
  * @param {string[]} [props.protocols]
- * @param {Record<string, 0 | 1 | null>} [props.healthByProtocol]
+ * @param {Record<string, import("../../utils/host-protocol-health").ProtocolStatus>} [props.healthByProtocol]
  */
 export const ProtocolHealthDots = ({ protocols, healthByProtocol }) => {
 	if (!protocols?.length) {
@@ -137,17 +110,17 @@ export const ProtocolHealthDots = ({ protocols, healthByProtocol }) => {
 			sx={{ alignItems: "center", flexWrap: "wrap" }}
 		>
 			{protocols.map((protocol) => {
-				const up = healthByProtocol?.[protocol];
+				const { color, label } = protocolStatusDisplay(healthByProtocol?.[protocol]);
 				return (
-					<Tooltip key={protocol} title={`${protocol}: ${healthTitle(up)}`}>
+					<Tooltip key={protocol} title={`${protocol}: ${label}`}>
 						<Box
 							component="span"
-							aria-label={`${protocol} ${healthTitle(up).toLowerCase()}`}
+							aria-label={`${protocol} ${label.toLowerCase()}`}
 							sx={{
 								width: 10,
 								height: 10,
 								borderRadius: "50%",
-								bgcolor: healthColor(up),
+								bgcolor: color,
 								flexShrink: 0,
 								display: "inline-block",
 								boxShadow: (theme) => `0 0 0 1px ${theme.palette.divider}`,

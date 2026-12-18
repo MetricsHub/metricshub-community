@@ -20,30 +20,28 @@ import { HOST_TYPE_AUTOMATIC_LABEL } from "./protocol-definitions";
 export { buildMultiHostDerivedIds };
 
 /**
- * Aggregates host.up status counts per protocol across all declared hosts of
- * a single multi-host configuration.
+ * Counts the protocol statuses across all declared hosts of a single multi-host
+ * configuration.
  *
  * @param {string} hostId
  * @param {string[]} hostNames
  * @param {string[]} protocols
- * @param {Record<string, Record<string, 0 | 1 | null>>} healthByHostId
- * @returns {Record<string, { up: number; down: number; unknown: number }>}
+ * @param {Record<string, Record<string, import("../../utils/host-protocol-health").ProtocolStatus>>} healthByHostId
+ * @returns {Record<string, { up: number; refused: number; down: number; unknown: number }>}
  */
 export const aggregateMultiHostHealth = (hostId, hostNames, protocols, healthByHostId = {}) => {
-	/** @type {Record<string, { up: number; down: number; unknown: number }>} */
+	/** @type {Record<string, { up: number; refused: number; down: number; unknown: number }>} */
 	const result = {};
 	for (const protocol of protocols) {
-		result[protocol] = { up: 0, down: 0, unknown: 0 };
+		result[protocol] = { up: 0, refused: 0, down: 0, unknown: 0 };
 	}
 	hostNames.forEach((name, index) => {
 		const derivedId = `${hostId}-${index + 1}-${name}`;
 		const health = healthByHostId[derivedId] ?? {};
 		for (const protocol of protocols) {
-			const value = protocol in health ? health[protocol] : null;
-			if (value === 1) {
-				result[protocol].up++;
-			} else if (value === 0) {
-				result[protocol].down++;
+			const status = health[protocol];
+			if (status === "up" || status === "refused" || status === "down") {
+				result[protocol][status]++;
 			} else {
 				result[protocol].unknown++;
 			}
@@ -89,21 +87,21 @@ const COUNT_DOT_SX = {
 };
 
 /**
- * Renders one chip per protocol summarising host.up counts across all hosts
- * in a multi-host configuration. Format: `<protocol>  🟢N 🔴M ⚪K`. Zero counts
+ * Renders one chip per protocol summarising the protocol statuses across all hosts
+ * in a multi-host configuration. Format: `<protocol>  🟢N 🟠R 🔴M ⚪K`. Zero counts
  * are omitted. Tooltip explains each value.
  *
  * @param {object} props
  * @param {string[]} props.protocols
- * @param {Record<string, { up: number; down: number; unknown: number }>} props.aggregate
+ * @param {Record<string, { up: number; refused: number; down: number; unknown: number }>} props.aggregate
  */
 const AggregateProtocolChips = ({ protocols, aggregate }) => {
 	if (!protocols?.length) return null;
 	return (
 		<>
 			{protocols.map((protocol) => {
-				const a = aggregate?.[protocol] ?? { up: 0, down: 0, unknown: 0 };
-				const tooltip = `${protocol}: ${a.up} up, ${a.down} down, ${a.unknown} unknown`;
+				const a = aggregate?.[protocol] ?? { up: 0, refused: 0, down: 0, unknown: 0 };
+				const tooltip = `${protocol}: ${a.up} answer, ${a.refused} configured access refused, ${a.down} do not answer, ${a.unknown} unknown`;
 				return (
 					<Tooltip key={protocol} title={tooltip}>
 						<Chip
@@ -125,6 +123,14 @@ const AggregateProtocolChips = ({ protocols, aggregate }) => {
 											<Box component="span" sx={{ ...COUNT_DOT_SX, bgcolor: "success.main" }} />
 											<Typography variant="caption" component="span" sx={{ fontWeight: 600 }}>
 												{a.up}
+											</Typography>
+										</Stack>
+									)}
+									{a.refused > 0 && (
+										<Stack direction="row" spacing={0.25} sx={{ alignItems: "center" }}>
+											<Box component="span" sx={{ ...COUNT_DOT_SX, bgcolor: "warning.main" }} />
+											<Typography variant="caption" component="span" sx={{ fontWeight: 600 }}>
+												{a.refused}
 											</Typography>
 										</Stack>
 									)}
@@ -198,7 +204,7 @@ const baseColumns = [
 
 /**
  * @param {object} args
- * @param {Record<string, Record<string, 0 | 1 | null>>} args.healthByHostId
+ * @param {Record<string, Record<string, import("../../utils/host-protocol-health").ProtocolStatus>>} args.healthByHostId
  * @param {string} [args.dragSource]
  * @param {boolean} args.checkboxSelection
  * @param {string[]} args.selectedHostIds
@@ -351,7 +357,7 @@ const buildColumns = ({
  * @param {(hostId: string) => void} [props.onHostClick]
  * @param {string} [props.inheritedHostType] host.type of the resource group, shown for resources without one
  * @param {string} [props.dragSource] group name or standalone sentinel; enables drag-and-drop
- * @param {Record<string, Record<string, 0 | 1 | null>>} [props.healthByHostId] protocol up/down per host
+ * @param {Record<string, Record<string, import("../../utils/host-protocol-health").ProtocolStatus>>} [props.healthByHostId] protocol statuses per host
  * @param {boolean} [props.checkboxSelection]
  * @param {string[]} [props.selectedHostIds]
  * @param {(hostIds: string[]) => void} [props.onSelectedHostIdsChange]
@@ -408,7 +414,7 @@ const HostsResourceTable = ({
 			paginatedEntries.map(([hostId, hostConfig]) => {
 				const row = hostConfigToTableRow(hostId, hostConfig, inheritedHostType);
 				// Compute aggregate health for multi-host rows so the protocols cell
-				// can render the per-protocol "🟢N 🔴M ⚪K" summary in the same table.
+				// can render the per-protocol "🟢N 🟠R 🔴M ⚪K" summary in the same table.
 				if (row.isMultiHost) {
 					row.aggregateHealth = aggregateMultiHostHealth(
 						hostId,

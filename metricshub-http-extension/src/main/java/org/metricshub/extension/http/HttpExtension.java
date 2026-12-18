@@ -218,14 +218,16 @@ public class HttpExtension implements IProtocolExtension, IHttpRequestExtension 
 		return SWORDFISH_PATTERN.matcher(body).find() ? Set.of(DeviceKind.STORAGE) : Set.of(DeviceKind.OOB);
 	}
 
+	/**
+	 * Sends {@code GET /} without the configured credentials: any HTTP answer, 401 and 404 included, means the
+	 * service answers.
+	 */
 	@Override
-	public Optional<Boolean> checkProtocol(TelemetryManager telemetryManager) {
-		// Retrieve HTTP configuration from the telemetry manager
+	public Optional<Boolean> checkConnectivity(final TelemetryManager telemetryManager) {
 		final HttpConfiguration httpConfiguration = (HttpConfiguration) telemetryManager.getHostConfiguration()
 			.getConfigurations()
 			.get(HttpConfiguration.class);
 
-		// Stop the HTTP health check if there is not an HTTP configuration
 		if (httpConfiguration == null) {
 			return Optional.empty();
 		}
@@ -233,33 +235,41 @@ public class HttpExtension implements IProtocolExtension, IHttpRequestExtension 
 		// Retrieve the hostname from the HttpConfiguration, otherwise from the telemetryManager
 		final String hostname = telemetryManager.getHostname(List.of(HttpConfiguration.class));
 
-		// Create and set the HTTP result to null
+		// No credentials: a refused password must not cost a refused login at every collect
+		final HttpConfiguration anonymous = (HttpConfiguration) httpConfiguration.copy();
+		anonymous.setUsername(null);
+		anonymous.setPassword(null);
+
+		log.info("Hostname {} - Checking HTTP connectivity. Sending GET request to '/' without credentials.", hostname);
+
 		String httpResult = null;
-
-		log.info("Hostname {} - Performing {} protocol health check.", hostname, getIdentifier());
-		log.info("Hostname {} - Checking HTTP protocol status. Sending GET request to '/'.", hostname);
-
-		// Execute HTTP test request
 		try {
-			// Create an Http request
 			final HttpRequest request = HttpRequest.builder()
 				.hostname(hostname)
 				.path("/")
-				.httpConfiguration(httpConfiguration)
+				.httpConfiguration(anonymous)
 				.resultContent(ResultContent.ALL)
+				.connectivityCheck(true)
 				.build();
 
-			// Execute Http test request
 			httpResult = httpRequestExecutor.executeHttp(request, true, telemetryManager);
 		} catch (Exception e) {
 			log.debug(
-				"Hostname {} - Checking HTTP protocol status. HTTP exception when performing a GET request to '/': ",
+				"Hostname {} - Checking HTTP connectivity. HTTP exception when performing a GET request to '/': ",
 				hostname,
 				e
 			);
 		}
 
 		return Optional.of(httpResult != null);
+	}
+
+	/**
+	 * A generic request cannot verify HTTP credentials: the connector's authentication criterion judges them.
+	 */
+	@Override
+	public Optional<Boolean> checkProtocol(final TelemetryManager telemetryManager) {
+		return Optional.empty();
 	}
 
 	@Override

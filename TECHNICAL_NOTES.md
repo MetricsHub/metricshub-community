@@ -90,12 +90,19 @@ For SSH-configured local resources, MetricsHub preserves the local command execu
 | Configuration and execution path | Health check | Protocol label |
 | --- | --- | --- |
 | OS Command only, local resource | Local shell command | `oscommand` |
-| SSH configured, local command execution | Local shell command | `ssh` |
+| SSH configured, commands executed locally only | Local shell command | `oscommand` |
 | SSH configured, remote command execution | Command over SSH | `ssh` |
 
-The protocol label identifies the configured protocol being checked, not necessarily the transport used by the local execution optimization. When both SSH and OS Command are configured for collection, the shared extension follows the SSH health-check path.
+The protocol label identifies the transport the check really exercises. When the detected connectors only run their commands on the collector (criteria with `executeLocally: true`, such as EMCuemcli, which runs `uemcli` locally and reaches the device over HTTPS), the health check does not contact the host over SSH, nor does the clock offset read the host time over SSH: the local shell check is reported as `oscommand`, so that an `ssh` series no longer reports a check that ran on the collector. A local resource whose connectors run commands remotely (Linux) is still checked over SSH (loopback) and reported as `ssh`. When commands run both locally and remotely, the check follows the SSH path and is reported as `ssh`. When both SSH and OS Command are configured for collection, the shared extension follows the SSH health-check path.
 
-A performed check reports `metricshub.host.up{protocol="oscommand"}` or `metricshub.host.up{protocol="ssh"}` as `1` on success and `0` on failure. A successful OS Command check therefore contributes to `metricshub.host.observed=1`, just like any other successful protocol check. The observed metric is `0` if no protocol check succeeds.
+A performed check reports `metricshub.host.up{protocol="oscommand", check="connectivity"}` or `metricshub.host.up{protocol="ssh", check="connectivity"}` as `1` on success and `0` on failure. A successful OS Command check therefore contributes to `metricshub.host.observed=1`, just like any other successful protocol check. The observed metric is `0` if no protocol check succeeds.
+
+Every protocol check reports these two series of `metricshub.host.up`:
+
+* `check="connectivity"`: the service answers. An extension with a connectivity probe sends it without credentials; an extension without one runs its usual check, credentials included, and reports it under this series.
+* `check="authentication"`: the configured credentials are accepted. It is emitted only when the extension gives an authentication verdict after a successful connectivity probe; it is absent when the credentials were not checked, and never emitted when the service does not answer.
+
+`metricshub.host.observed` is `1` when at least one protocol answers and its credentials are not refused: a protocol whose `check="authentication"` series is `0` does not count, and a protocol without an authentication series counts on its connectivity alone.
 
 For a remote resource configured only with OS Command, the health check is skipped: no OS Command host-up metric is emitted, and the skipped check does not count as a successful observation. Running a command on the MetricsHub machine cannot establish the health of a remote host.
 
@@ -126,13 +133,13 @@ When a detection, discovery or collect exceeds `jobTimeout`:
 | --- | --- |
 | `completed` | was answered, including with an empty result (no matching process, empty table, no SNMP value at this OID) or with a command that exits with a non-zero code |
 | `timeout` | got no answer before the configured `timeout`, or was interrupted when its job ran out of time |
-| `failed` | could not be sent (unknown host, connection refused), was rejected (authentication), or was answered with an error: HTTP status 400 or above, WBEM, WMI or WinRM error, SQL error, IPMI completion code other than `00`, SFTP error |
+| `failed` | could not be sent (unknown host, connection refused), was rejected (authentication), or was answered with an error: HTTP status 400 or above (except a `401` to the HTTP connectivity probe, which sends no credentials and counts `completed`), WBEM, WMI or WinRM error, SQL error, IPMI completion code other than `00`, SFTP error |
 
 ### Counting rules
 
 - **One count per request sent**: every retry is counted (HTTP retries, a new vCenter ticket after the previous one expired). Nothing is counted when no request is sent: a cached result (such as a valid vCenter ticket), a query or URL rejected before sending, a wait for an SSH connection slot, or a request not started because its job had already run out of time.
 - **Composite requests count once**: an SNMP `walk` or `table`, a JMX fetch (connection, query and attributes), a JDBC query (connection, query and results), a WMI query (connection and query) or an IPMI session (sensors, SEL). When the protocol library returns a partial result (for example, a sensor that could not be read), the request counts as `completed`.
-- **Health checks count**: a health-check request can be `failed` while the protocol is still reported up (for example, an HTTP `401` answer).
+- **Health checks count**: a health-check request can be `failed` while the protocol is still reported up (for example, an HTTP `404` answer to the connectivity probe).
 - **One outcome per request**: a request that answers after its timeout is counted once, as `timeout`.
 - **Resource attribution**: requests are counted for the configured resource, even when the protocol configuration overrides the `hostname` or goes through a vCenter server.
 - **Counter lifecycle**: the counters start at `0` when MetricsHub starts, when the resource is added or its configuration changes, or when a global setting changes (the agent restarts internally). A protocol appears after its first request, then with its three states.

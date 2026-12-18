@@ -66,6 +66,7 @@ import org.metricshub.engine.connector.model.identity.ConnectorIdentity;
 import org.metricshub.engine.connector.model.identity.Detection;
 import org.metricshub.engine.connector.model.identity.criterion.Criterion;
 import org.metricshub.engine.connector.model.identity.criterion.DeviceTypeCriterion;
+import org.metricshub.engine.connector.model.identity.criterion.HttpCriterion;
 import org.metricshub.engine.connector.model.identity.criterion.SnmpGetCriterion;
 import org.metricshub.engine.connector.model.monitor.MonitorJob;
 import org.metricshub.engine.connector.model.monitor.SimpleMonitorJob;
@@ -102,6 +103,7 @@ import org.metricshub.engine.telemetry.Monitor;
 import org.metricshub.engine.telemetry.MonitorFactory;
 import org.metricshub.engine.telemetry.PollTimes;
 import org.metricshub.engine.telemetry.TelemetryManager;
+import org.metricshub.engine.telemetry.metric.NumberMetric;
 import org.metricshub.engine.telemetry.metric.StateSetMetric;
 
 class AbstractStrategyTest {
@@ -694,6 +696,81 @@ class AbstractStrategyTest {
 		assertTrue(strategy.validateConnectorDetectionCriteria(connector, HOST_NAME, "collect"));
 		assertTrue(strategy.validateConnectorDetectionCriteria(connector, HOST_NAME, "collect"));
 		assertConnectorStatus(strategy.getTelemetryManager(), STATE_SET_METRIC_OK, true, 0);
+	}
+
+	/**
+	 * Each validation of a connector whose health check verifies the credentials writes its verdict: 1 when they are
+	 * accepted, 0 when they are refused, no series without a verdict or when the validation is interrupted.
+	 */
+	@Test
+	void testValidationCollectsTheAuthenticationVerdict() {
+		final Connector connector = Connector.builder()
+			.connectorIdentity(
+				ConnectorIdentity.builder()
+					.compiledFilename(TEST_CONNECTOR_ID)
+					.detection(
+						Detection.builder()
+							.appliesTo(Set.of(DeviceKind.LINUX))
+							.criteria(
+								List.of(DeviceTypeCriterion.builder().type("deviceType").keep(Set.of(DeviceKind.LINUX)).build())
+							)
+							.build()
+					)
+					.healthChecks(List.of(HttpCriterion.builder().type("http").url("/session").authenticationCheck(true).build()))
+					.build()
+			)
+			.build();
+		final TelemetryManager telemetryManager = newTelemetryManager(connector);
+		telemetryManager.getHostConfiguration()
+			.setConfigurations(Map.of(TestConfiguration.class, TestConfiguration.builder().build()));
+		final Monitor hostMonitor = Monitor.builder().type(KnownMonitorType.HOST.getKey()).isEndpoint(true).build();
+		telemetryManager.getMonitors().put(HOST, new HashMap<>(Map.of(MONITOR_ID_ATTRIBUTE_VALUE, hostMonitor)));
+
+		final IProtocolExtension extension = mock(IProtocolExtension.class);
+		doReturn(true).when(extension).isValidConfiguration(any());
+		doReturn(Set.of(HttpCriterion.class)).when(extension).getSupportedCriteria();
+		final AtomicReference<CriterionTestResult> answer = new AtomicReference<>();
+		doAnswer(invocation -> answer.get()).when(extension).processCriterion(any(), anyString(), any(), anyBoolean());
+		final CollectStrategy strategy = CollectStrategy.builder()
+			.telemetryManager(telemetryManager)
+			.strategyTime(STRATEGY_TIME)
+			.clientsExecutor(new ClientsExecutor(telemetryManager))
+			.extensionManager(ExtensionManager.builder().withProtocolExtensions(List.of(extension)).build())
+			.build();
+		final String key = "metricshub.host.up{protocol=\"http\", check=\"authentication\", connector_id=\"" +
+			TEST_CONNECTOR_ID +
+			"\"}";
+
+		answer.set(CriterionTestResult.builder().success(true).authentication(true).build());
+		strategy.validateConnectorDetectionCriteria(connector, HOST_NAME, "collect");
+		assertEquals(1.0, hostMonitor.getMetric(key, NumberMetric.class).getValue());
+
+		// Interrupted: the verdict is left as it is
+		answer.set(CriterionTestResult.builder().success(false).build());
+		Thread.currentThread().interrupt();
+		try {
+			strategy.validateConnectorDetectionCriteria(connector, HOST_NAME, "collect");
+		} finally {
+			Thread.interrupted();
+		}
+		assertEquals(1.0, hostMonitor.getMetric(key, NumberMetric.class).getValue());
+
+		answer.set(CriterionTestResult.builder().success(false).authentication(false).build());
+		strategy.validateConnectorDetectionCriteria(connector, HOST_NAME, "collect");
+		assertEquals(0.0, hostMonitor.getMetric(key, NumberMetric.class).getValue());
+
+		// Health checks without the flag leave the verdict of the detection as it is
+		connector.getConnectorIdentity().setHealthChecks(List.of(HttpCriterion.builder().type("http").url("/x").build()));
+		answer.set(CriterionTestResult.builder().success(true).build());
+		strategy.validateConnectorDetectionCriteria(connector, HOST_NAME, "collect");
+		assertEquals(0.0, hostMonitor.getMetric(key, NumberMetric.class).getValue());
+		connector.getConnectorIdentity()
+			.setHealthChecks(List.of(HttpCriterion.builder().type("http").url("/session").authenticationCheck(true).build()));
+
+		// No answer (timeout, refused connection): the verdict of the previous validation is not the current one
+		answer.set(CriterionTestResult.builder().success(false).build());
+		strategy.validateConnectorDetectionCriteria(connector, HOST_NAME, "collect");
+		assertNull(hostMonitor.getMetric(key));
 	}
 
 	private CollectStrategy newValidationStrategy(final Connector connector) {

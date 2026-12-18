@@ -284,7 +284,7 @@ class JmxRequestExecutorTest {
 			IOException.class,
 			() -> jmxRequestExecutor.fetchMBean(config, "java.lang:type=Runtime", List.of("Uptime"), List.of(), null, null)
 		);
-		assertFalse(jmxRequestExecutor.checkConnection(config, null));
+		assertFalse(jmxRequestExecutor.checkConnectivity(config, null));
 		assertTrue(requestStats.snapshot().isEmpty());
 	}
 
@@ -445,7 +445,8 @@ class JmxRequestExecutorTest {
 			MalformedURLException.class,
 			() -> jmxRequestExecutor.fetchMBean(config, "java.lang:type=Memory", List.of("A"), List.of(), requestStats, null)
 		);
-		assertFalse(jmxRequestExecutor.checkConnection(config, requestStats));
+		assertFalse(jmxRequestExecutor.checkConnectivity(config, requestStats));
+		assertThrows(MalformedURLException.class, () -> jmxRequestExecutor.checkConnection(config, requestStats));
 		assertTrue(requestStats.snapshot().isEmpty());
 	}
 
@@ -633,13 +634,22 @@ class JmxRequestExecutorTest {
 	}
 
 	@Test
-	void testCheckConnectionReturnsFalseOnFailure() throws Exception {
+	void testCheckConnectivityReturnsFalseOnFailure() throws Exception {
 		final JmxConfiguration config = JmxConfiguration.builder().hostname("badhost").port(1099).timeout(30L).build();
 
 		doThrow(new IOException("Connection refused")).when(jmxRequestExecutor).connect(any(), any(), any(), any());
 
-		final boolean result = jmxRequestExecutor.checkConnection(config, requestStats);
-		assertFalse(result);
+		assertFalse(jmxRequestExecutor.checkConnectivity(config, requestStats));
+		assertCounts(0, 0, 1);
+	}
+
+	@Test
+	void testCheckConnectionThrowsOnFailure() throws Exception {
+		final JmxConfiguration config = JmxConfiguration.builder().hostname("badhost").port(1099).timeout(30L).build();
+
+		doThrow(new IOException("Connection refused")).when(jmxRequestExecutor).connect(any(), any(), any(), any());
+
+		assertThrows(IOException.class, () -> jmxRequestExecutor.checkConnection(config, requestStats));
 		assertCounts(0, 0, 1);
 	}
 
@@ -655,14 +665,26 @@ class JmxRequestExecutorTest {
 	}
 
 	@Test
-	void testCheckConnectionWrappedSocketTimeout() throws Exception {
+	void testCheckConnectivityRefusedForMissingCredentials() throws Exception {
+		final JmxConfiguration config = JmxConfiguration.builder().hostname("testhost").port(1099).timeout(30L).build();
+
+		doThrow(new SecurityException("Authentication failed")).when(jmxRequestExecutor)
+			.connect(any(), any(), any(), any());
+
+		// The server answered, and refused no configured credentials
+		assertTrue(jmxRequestExecutor.checkConnectivity(config, requestStats));
+		assertCounts(1, 0, 0);
+	}
+
+	@Test
+	void testCheckConnectivityWrappedSocketTimeout() throws Exception {
 		final JmxConfiguration config = JmxConfiguration.builder().hostname("testhost").port(1099).timeout(30L).build();
 
 		doThrow(new IOException("Failed to retrieve RMIServer stub", new SocketTimeoutException("connect timed out"))).when(
 			jmxRequestExecutor
 		).connect(any(), any(), any(), any());
 
-		assertFalse(jmxRequestExecutor.checkConnection(config, requestStats));
+		assertFalse(jmxRequestExecutor.checkConnectivity(config, requestStats));
 		assertCounts(0, 1, 0);
 	}
 
@@ -672,8 +694,9 @@ class JmxRequestExecutorTest {
 
 		doThrow(new IOException("Close failed")).when(jmxConnectorMock).close();
 
-		assertFalse(jmxRequestExecutor.checkConnection(config, requestStats));
-		assertCounts(0, 0, 1);
+		assertFalse(jmxRequestExecutor.checkConnectivity(config, requestStats));
+		assertThrows(IOException.class, () -> jmxRequestExecutor.checkConnection(config, requestStats));
+		assertCounts(0, 0, 2);
 	}
 
 	@Test
@@ -703,17 +726,22 @@ class JmxRequestExecutorTest {
 	}
 
 	@Test
-	void testCheckConnectionWithCredentials() throws Exception {
+	void testOnlyCheckConnectionSendsTheCredentials() throws Exception {
+		final char[] password = "secret".toCharArray();
 		final JmxConfiguration config = JmxConfiguration.builder()
 			.hostname("testhost")
 			.port(9999)
 			.username("admin")
-			.password("secret".toCharArray())
+			.password(password)
 			.timeout(30L)
 			.build();
+		final String url = jmxRequestExecutor.buildJmxRmiUrl("testhost", 9999);
 
-		final boolean result = jmxRequestExecutor.checkConnection(config, null);
-		assertTrue(result);
+		assertTrue(jmxRequestExecutor.checkConnectivity(config, null));
+		verify(jmxRequestExecutor).connect("testhost", url, null, null);
+
+		assertTrue(jmxRequestExecutor.checkConnection(config, null));
+		verify(jmxRequestExecutor).connect("testhost", url, "admin", password);
 	}
 
 	@Test

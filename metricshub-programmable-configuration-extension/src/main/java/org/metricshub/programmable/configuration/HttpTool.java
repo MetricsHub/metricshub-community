@@ -26,8 +26,8 @@ import static org.metricshub.engine.common.helpers.MetricsHubConstants.NEW_LINE;
 import java.io.IOException;
 import java.util.HashMap;
 import java.util.Map;
-import org.metricshub.http.HttpClient;
-import org.metricshub.http.HttpResponse;
+import org.metricshub.extension.http.client.HttpClient;
+import org.metricshub.extension.http.client.HttpResponse;
 
 /**
  * This class provides a tool for executing HTTP requests with given arguments.
@@ -67,18 +67,11 @@ public class HttpTool {
 		return HttpClient.sendRequest(
 			url,
 			method == null ? "GET" : method,
-			null,
 			username,
 			password == null ? null : password.toCharArray(),
-			null,
-			0,
-			null,
-			null,
-			null,
 			headers,
 			body,
-			timeout,
-			null
+			timeout
 		);
 	}
 

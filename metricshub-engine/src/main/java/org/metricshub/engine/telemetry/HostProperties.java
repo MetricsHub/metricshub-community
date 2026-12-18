@@ -57,6 +57,13 @@ public class HostProperties {
 	private boolean mustCheckSshStatus;
 
 	/**
+	 * Whether the last automatic detection had the HTTP credentials refused (401 or 403) by a criterion that verifies
+	 * them, none accepted them, and no connector of the host verifies them: the host-level
+	 * <code>metricshub.host.up{protocol="http", check="authentication"}</code> is then 0.
+	 */
+	private boolean httpCredentialsRefused;
+
+	/**
 	 * The clock offset of the host, in seconds: its clock minus the one of the collector, null until measured.
 	 */
 	private Long clockOffset;

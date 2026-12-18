@@ -422,6 +422,41 @@ class EmulationExtensionTest {
 		assertEquals(CriterionTestResult.empty(), result);
 	}
 
+	/**
+	 * A replayed criterion that verifies the credentials accepts them when it passes.
+	 */
+	@Test
+	void testProcessCriterionHttpAuthenticationCheck(@TempDir Path tempDir) throws IOException {
+		Files.writeString(tempDir.resolve("image.yaml"), """
+			image:
+			  - request:
+			      method: GET
+			      path: /api/session
+			    response:
+			      file: session.txt
+			      resultContent: body
+			""", StandardCharsets.UTF_8);
+		Files.writeString(tempDir.resolve("session.txt"), "{\"user\":\"admin\"}", StandardCharsets.UTF_8);
+		final TelemetryManager tm = buildTelemetryManager(
+			Map.of(EmulationConfiguration.class, buildEmulationConfiguration(tempDir.toString()))
+		);
+
+		final CriterionTestResult result = emulationExtension.processCriterion(
+			HttpCriterion.builder()
+				.type("http")
+				.method(HttpMethod.GET)
+				.path("/api/session")
+				.expectedResult("admin")
+				.authenticationCheck(true)
+				.build(),
+			"connector",
+			tm,
+			false
+		);
+		assertTrue(result.isSuccess());
+		assertTrue(result.getAuthentication());
+	}
+
 	@Test
 	void testProcessCriterionWbemAutomaticNamespaceSkipsUnrecordedRequests(@TempDir Path tempDir) throws IOException {
 		// Only the requests that answered are recorded: the other interop queries and the query on root/aaa failed

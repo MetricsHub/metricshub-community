@@ -30,8 +30,12 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 
 import java.util.Map;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.metricshub.extension.oscommand.SshConfiguration;
 import org.metricshub.web.dto.uiconfig.HostUpCheckResponseDto;
 import org.metricshub.web.dto.uiconfig.ProtocolCheckRequestDto;
@@ -67,6 +71,27 @@ class UiProtocolCheckServiceTest {
 		assertEquals(1, result.getHostUp());
 		assertFalse(result.isTimedOut());
 		assertEquals(42.0, result.getResponseTimeMs());
+	}
+
+	@ParameterizedTest
+	@MethodSource("authenticationVerdicts")
+	void testAuthenticationMappedToFlag(final Boolean authentication, final Integer expected) {
+		when(protocolHealthCheckService.checkWithInlineConfiguration(eq("server1"), eq("ssh"), any())).thenReturn(
+			ProtocolCheckResponse.builder().hostname("server1").isReachable(true).authentication(authentication).build()
+		);
+
+		final ProtocolCheckRequestDto request = new ProtocolCheckRequestDto();
+		request.setHostname("server1");
+		request.setProtocol("ssh");
+
+		final HostUpCheckResponseDto result = uiProtocolCheckService.checkHostUp(request);
+
+		assertEquals(1, result.getHostUp());
+		assertEquals(expected, result.getAuthentication());
+	}
+
+	private static Stream<Arguments> authenticationVerdicts() {
+		return Stream.of(Arguments.of(true, 1), Arguments.of(false, 0), Arguments.of(null, null));
 	}
 
 	@Test

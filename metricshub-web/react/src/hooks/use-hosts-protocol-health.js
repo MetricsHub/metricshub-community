@@ -2,11 +2,11 @@ import * as React from "react";
 import { fetchHostsProtocolHealth } from "../utils/host-protocol-health";
 
 /**
- * Loads metricshub.host.up{protocol="…"} values for a set of hosts.
+ * Loads the protocol statuses of a set of hosts (connectivity and authentication series of metricshub.host.up).
  *
  * @param {Array<{ hostId: string; resourceGroup?: string | null }>} hosts
  * @param {boolean} [enabled]
- * @returns {{ healthByHostId: Record<string, Record<string, 0 | 1 | null>>; loading: boolean }}
+ * @returns {{ healthByHostId: Record<string, Record<string, import("../utils/host-protocol-health").ProtocolStatus>>; loading: boolean }}
  */
 export function useHostsProtocolHealth(hosts, enabled = true) {
 	const [healthByHostId, setHealthByHostId] = React.useState({});

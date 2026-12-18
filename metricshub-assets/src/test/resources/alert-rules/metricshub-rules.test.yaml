@@ -1,0 +1,107 @@
+# Run from this folder with: promtool test rules metricshub-rules.test.yaml
+rule_files:
+  - ../../../main/resources/common/alert-rules/metricshub-rules.yaml
+
+evaluation_interval: 15s
+
+tests:
+
+  # A service that does not answer the connectivity probe raises Protocol-Down, not Authentication-Failed.
+  - name: Connectivity down
+    interval: 1m
+    input_series:
+      - series: 'metricshub_host_up{host_name="h1", protocol="wbem", check="connectivity"}'
+        values: '0x15'
+      - series: 'metricshub_host_up{host_name="h1", protocol="wbem", check="authentication"}'
+        values: '_x15'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: MetricsHub-Protocol-Down-Critical
+        exp_alerts:
+          - exp_labels: {severity: critical, host_name: h1, protocol: wbem, check: connectivity}
+            exp_annotations:
+              summary: "h1 — Protocol wbem does not answer\n"
+              description: "The wbem connectivity check on host h1 has failed for at least 5 minutes: the service does not answer or, for a protocol that can only be checked with credentials, the credentials are refused.\nConsequence: No metrics are collected through this protocol.\nRecommended Action: Verify that the service is running and that the port and timeout in the configuration are correct. Check firewall or network routes. If the protocol can only be checked with credentials, also verify the credentials.\n"
+      - eval_time: 10m
+        alertname: MetricsHub-Authentication-Failed-Critical
+        exp_alerts: []
+
+  # A service that answers but refuses the credentials raises Authentication-Failed, not Protocol-Down.
+  - name: Credentials refused
+    interval: 1m
+    input_series:
+      - series: 'metricshub_host_up{host_name="h1", protocol="wbem", check="connectivity"}'
+        values: '1x15'
+      - series: 'metricshub_host_up{host_name="h1", protocol="wbem", check="authentication"}'
+        values: '0x15'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: MetricsHub-Protocol-Down-Critical
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: MetricsHub-Authentication-Failed-Critical
+        exp_alerts:
+          - exp_labels: {severity: critical, host_name: h1, protocol: wbem, check: authentication}
+            exp_annotations:
+              summary: "h1 — Credentials refused for wbem\n"
+              description: "The wbem service on host h1 answers, but has refused the configured credentials for at least 5 minutes.\nConsequence: No metrics are collected through this protocol, and repeated refusals may lock the account.\nRecommended Action: Fix the credentials of this protocol in the configuration.\n"
+
+  # An HTTP authentication series carries the connector; the host-level HTTP series does not, and renders no empty parentheses.
+  - name: HTTP credentials refused by a connector criterion
+    interval: 1m
+    input_series:
+      - series: 'metricshub_host_up{host_name="h2", protocol="http", check="connectivity"}'
+        values: '1x15'
+      - series: 'metricshub_host_up{host_name="h2", protocol="http", check="authentication", connector_id="HPEiLO6REST"}'
+        values: '0x15'
+      - series: 'metricshub_host_up{host_name="h3", protocol="http", check="authentication"}'
+        values: '0x15'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: MetricsHub-Protocol-Down-Critical
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: MetricsHub-Authentication-Failed-Critical
+        exp_alerts:
+          - exp_labels: {severity: critical, host_name: h2, protocol: http, check: authentication, connector_id: HPEiLO6REST}
+            exp_annotations:
+              summary: "h2 — Credentials refused for http (HPEiLO6REST)\n"
+              description: "The http service on host h2 answers, but has refused the configured credentials for at least 5 minutes.\nConsequence: No metrics are collected through this protocol, and repeated refusals may lock the account.\nRecommended Action: Fix the credentials of this protocol in the configuration.\n"
+          - exp_labels: {severity: critical, host_name: h3, protocol: http, check: authentication}
+            exp_annotations:
+              summary: "h3 — Credentials refused for http\n"
+              description: "The http service on host h3 answers, but has refused the configured credentials for at least 5 minutes.\nConsequence: No metrics are collected through this protocol, and repeated refusals may lock the account.\nRecommended Action: Fix the credentials of this protocol in the configuration.\n"
+
+  # An agent older than the check attribute exports host.up without check: a 0 still raises Protocol-Down.
+  - name: Series without the check attribute
+    interval: 1m
+    input_series:
+      - series: 'metricshub_host_up{host_name="h4", protocol="snmp"}'
+        values: '0x15'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: MetricsHub-Protocol-Down-Critical
+        exp_alerts:
+          - exp_labels: {severity: critical, host_name: h4, protocol: snmp}
+            exp_annotations:
+              summary: "h4 — Protocol snmp does not answer\n"
+              description: "The snmp connectivity check on host h4 has failed for at least 5 minutes: the service does not answer or, for a protocol that can only be checked with credentials, the credentials are refused.\nConsequence: No metrics are collected through this protocol.\nRecommended Action: Verify that the service is running and that the port and timeout in the configuration are correct. Check firewall or network routes. If the protocol can only be checked with credentials, also verify the credentials.\n"
+      - eval_time: 10m
+        alertname: MetricsHub-Authentication-Failed-Critical
+        exp_alerts: []
+
+  # A protocol that answers with accepted credentials raises nothing.
+  - name: All up
+    interval: 1m
+    input_series:
+      - series: 'metricshub_host_up{host_name="h1", protocol="wbem", check="connectivity"}'
+        values: '1x15'
+      - series: 'metricshub_host_up{host_name="h1", protocol="wbem", check="authentication"}'
+        values: '1x15'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: MetricsHub-Protocol-Down-Critical
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: MetricsHub-Authentication-Failed-Critical
+        exp_alerts: []
