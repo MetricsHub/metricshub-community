@@ -5,9 +5,6 @@ connector:
   version: 1.0
   information: Test connector whose mono instance collect polls an incremental eventLog source for each monitor
   detection:
-    connectionTypes:
-      - remote
-      - local
     appliesTo:
       - Linux
     criteria:

@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.metricshub.agent.helper.AgentConstants.CONFIG_EXAMPLE_FILENAME;
 import static org.metricshub.agent.helper.AgentConstants.DEFAULT_CONFIG_FILENAME;
@@ -53,6 +54,7 @@ import org.metricshub.engine.connector.deserializer.ConnectorDeserializer;
 import org.metricshub.engine.connector.model.Connector;
 import org.metricshub.engine.connector.model.ConnectorStore;
 import org.metricshub.engine.connector.model.RawConnectorStore;
+import org.metricshub.engine.connector.model.common.DeviceKind;
 import org.metricshub.engine.connector.model.metric.MetricDefinition;
 import org.metricshub.engine.connector.model.metric.StateSet;
 import org.metricshub.engine.connector.model.monitor.MonitorJob;
@@ -899,5 +901,30 @@ class ConfigHelperTest {
 			),
 			ConfigHelper.legacyMappingTables(agentConfig)
 		);
+	}
+
+	@Test
+	void testDetectHostTypeFromAttribute() {
+		assertNull(ConfigHelper.detectHostTypeFromAttribute(null, "resource"));
+		assertNull(ConfigHelper.detectHostTypeFromAttribute("  ", "resource"));
+		assertEquals(DeviceKind.LINUX, ConfigHelper.detectHostTypeFromAttribute("linux", "resource"));
+		assertEquals(DeviceKind.WINDOWS, ConfigHelper.detectHostTypeFromAttribute("WIN", "resource"));
+		// Unknown: detected by the engine, as if absent
+		assertNull(ConfigHelper.detectHostTypeFromAttribute("bogus", "resource"));
+	}
+
+	@Test
+	void testBuildHostConfigurationWithoutHostTypeLeavesItToDetection() {
+		final ResourceConfig resourceConfig = ResourceConfig.builder()
+			.attributes(new HashMap<>(Map.of(MetricsHubConstants.HOST_NAME, "server-1")))
+			.jobTimeout(120L)
+			.clockOffsetPeriod(3600L)
+			.resolveHostnameToFqdn(false)
+			.build();
+
+		final HostConfiguration hostConfiguration = ConfigHelper.buildHostConfiguration(resourceConfig, Set.of(), "res");
+
+		assertNull(hostConfiguration.getHostType());
+		assertNull(hostConfiguration.getEffectiveHostType());
 	}
 }

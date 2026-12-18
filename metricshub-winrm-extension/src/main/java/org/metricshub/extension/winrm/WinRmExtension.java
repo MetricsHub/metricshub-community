@@ -41,6 +41,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.metricshub.engine.common.exception.InvalidConfigurationException;
 import org.metricshub.engine.common.helpers.TextTableHelper;
 import org.metricshub.engine.configuration.IConfiguration;
+import org.metricshub.engine.connector.model.common.DeviceKind;
 import org.metricshub.engine.connector.model.identity.criterion.CommandLineCriterion;
 import org.metricshub.engine.connector.model.identity.criterion.Criterion;
 import org.metricshub.engine.connector.model.identity.criterion.ServiceCriterion;
@@ -135,6 +136,28 @@ public class WinRmExtension implements IProtocolExtension, IFileTransportExtensi
 	@Override
 	public Set<Class<? extends Criterion>> getSupportedCriteria() {
 		return Set.of(WmiCriterion.class, ServiceCriterion.class, CommandLineCriterion.class);
+	}
+
+	/**
+	 * WinRM is the remote management of Windows systems.
+	 */
+	@Override
+	public Set<DeviceKind> detectHostTypes(final TelemetryManager telemetryManager) {
+		return Set.of(DeviceKind.WINDOWS);
+	}
+
+	@Override
+	public Optional<Long> getHostTime(final TelemetryManager telemetryManager) {
+		final WinRmConfiguration winRmConfiguration = (WinRmConfiguration) telemetryManager.getHostConfiguration()
+			.getConfigurations()
+			.get(WinRmConfiguration.class);
+		return winRmConfiguration == null
+			? Optional.empty()
+			: winRmRequestExecutor.readHostTime(
+				telemetryManager.getHostname(List.of(WinRmConfiguration.class)),
+				winRmConfiguration,
+				telemetryManager.getRequestStats()
+			);
 	}
 
 	@Override
@@ -451,7 +474,14 @@ public class WinRmExtension implements IProtocolExtension, IFileTransportExtensi
 	) throws IOException {
 		final String hostname = winRmConfiguration.getHostname();
 		try (WinRmFileTransport transport = winRmRequestExecutor.openFileTransport(hostname, winRmConfiguration, null)) {
-			return FileTools.execute(toolName, transport, arguments, hostname);
+			return FileTools.execute(
+				toolName,
+				transport,
+				arguments,
+				() -> winRmRequestExecutor.readHostTime(hostname, winRmConfiguration, null)
+					.orElseGet(() -> System.currentTimeMillis() / 1000),
+				hostname
+			);
 		}
 	}
 }

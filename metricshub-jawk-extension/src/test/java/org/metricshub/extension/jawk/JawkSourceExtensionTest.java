@@ -334,6 +334,27 @@ class JawkSourceExtensionTest {
 	}
 
 	/**
+	 * <code>hostTime()</code> is <code>systime()</code> on the clock of the host whose source runs.
+	 */
+	@Test
+	void testHostTimeIsOnTheClockOfTheHost() {
+		final TelemetryManager telemetryManager = TelemetryManager.builder()
+			.hostConfiguration(HostConfiguration.builder().hostname("test-host").hostId("test-host").build())
+			.hostProperties(HostProperties.builder().clockOffset(7200L).build())
+			.build();
+		final JawkSource source = JawkSource.builder().script("BEGIN { printf \"%d\", hostTime() - systime() }").build();
+
+		// systime() is read last, maybe in the next second
+		final String difference = new JawkSourceExtension().processSource(
+			source,
+			CONNECTOR_ID,
+			telemetryManager,
+			sourceProcessorMock
+		).getText();
+		assertTrue(difference.equals("7200") || difference.equals("7199"), difference);
+	}
+
+	/**
 	 * An input that is a single source reference is read as that source is (#1559): a table structured (a ";"
 	 * inside a cell stays in its field), a text the traditional way; with <code>output: table</code> each print is a
 	 * row (#1511). The deprecated <code>inputFormat</code> is ignored.
@@ -499,6 +520,40 @@ class JawkSourceExtensionTest {
 		);
 
 		assertEquals("b;a\nd;c\n", result.getText());
+	}
+
+	/**
+	 * A persistent awk source keeps its globals from one run to the next, on its host, for each monitor; the copy that
+	 * runs keeps the flag.
+	 */
+	@Test
+	void testProcessPersistentSource() {
+		final TelemetryManager telemetryManager = buildTelemetryManager(SourceResult.ofText("a\nb\n"));
+		final Source source = JawkSource.builder()
+			.type("awk")
+			.key("${source::monitors.system.collect.sources.counter}")
+			.input("${source::monitors.system.discovery.sources.source_one}")
+			.script("{ n++ } END { print n }")
+			.persistent(true)
+			.build()
+			.copy();
+		final JawkSourceExtension extension = new JawkSourceExtension();
+
+		assertEquals("2\n", extension.processSource(source, CONNECTOR_ID, telemetryManager, sourceProcessorMock).getText());
+		assertEquals("4\n", extension.processSource(source, CONNECTOR_ID, telemetryManager, sourceProcessorMock).getText());
+
+		// Another monitor of a job that runs once per monitor
+		when(sourceProcessorMock.getMonitorId()).thenReturn("m1");
+		assertEquals("2\n", extension.processSource(source, CONNECTOR_ID, telemetryManager, sourceProcessorMock).getText());
+
+		// Another host
+		final TelemetryManager other = buildTelemetryManager(SourceResult.ofText("a\nb\n"));
+		assertEquals("2\n", extension.processSource(source, CONNECTOR_ID, other, sourceProcessorMock).getText());
+
+		// Not persistent: every run starts with no variable
+		((JawkSource) source).setPersistent(false);
+		assertEquals("2\n", extension.processSource(source, CONNECTOR_ID, telemetryManager, sourceProcessorMock).getText());
+		assertEquals("2\n", extension.processSource(source, CONNECTOR_ID, telemetryManager, sourceProcessorMock).getText());
 	}
 
 	@Test

@@ -193,7 +193,9 @@ const InstanceMetricsTable = ({
 							const parts = buildUtilizationParts([{ key: group.key, value: group.value }]);
 							return <UtilizationStack parts={parts} />;
 						}
-						return <MetricValueCell value={group.value} unit={unit} align="left" />;
+						return (
+							<MetricValueCell value={group.value} unit={unit} name={group.key} align="left" />
+						);
 					}
 					const parts = buildUtilizationParts(group.entries);
 					const sortedParts = [...parts].sort(compareUtilizationParts);

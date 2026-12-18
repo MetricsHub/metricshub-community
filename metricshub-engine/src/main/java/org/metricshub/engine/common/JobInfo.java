@@ -26,9 +26,9 @@ import lombok.Builder;
 import lombok.Data;
 
 /**
- * Represents information about a job, including the hostname, connector ID, monitor type, and job name.
+ * Represents information about a job, including the hostname, connector ID, monitor type, job name and monitor id.
  */
-@Builder
+@Builder(toBuilder = true)
 @Data
 @AllArgsConstructor
 public class JobInfo {
@@ -37,4 +37,10 @@ public class JobInfo {
 	private String connectorId;
 	private String monitorType;
 	private String jobName;
+
+	/**
+	 * The id of the monitor the job runs for, when it runs once per monitor (the collect of a monitor type that is
+	 * not collected all at once), <code>null</code> otherwise.
+	 */
+	private String monitorId;
 }

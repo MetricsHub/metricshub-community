@@ -32,6 +32,8 @@ const HostConfigSectionContent = ({
 			return (
 				<HostConfigBasicsSection
 					values={form.state}
+					inheritedHostType={form.inheritedHostType}
+					inheritedDefaults={form.resourceDefaults}
 					onResolveHostname={form.fetchAgentHostname}
 					resolvingHostname={form.agentHostnameLoading}
 					resolveHostnameError={form.agentHostnameError}
@@ -68,7 +70,7 @@ const HostConfigSectionContent = ({
 					}
 					onScrollToConnectorsStep={onScrollToConnectorsStep}
 					connectorError={form.errors._connectors || form.errors._connectorVariables}
-					hostType={form.state.hostType}
+					hostType={form.effectiveHostType}
 					protocols={form.orderedProtocols}
 					catalog={form.connectorCatalog}
 					annotatedCatalog={form.annotatedConnectorCatalog}

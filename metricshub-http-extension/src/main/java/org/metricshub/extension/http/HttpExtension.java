@@ -31,15 +31,21 @@ import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.UnaryOperator;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import lombok.extern.slf4j.Slf4j;
 import org.metricshub.engine.common.exception.InvalidConfigurationException;
 import org.metricshub.engine.configuration.HostConfiguration;
 import org.metricshub.engine.configuration.IConfiguration;
+import org.metricshub.engine.connector.model.common.DeviceKind;
 import org.metricshub.engine.connector.model.common.ResultContent;
 import org.metricshub.engine.connector.model.identity.criterion.Criterion;
 import org.metricshub.engine.connector.model.identity.criterion.HttpCriterion;
@@ -68,6 +74,26 @@ public class HttpExtension implements IProtocolExtension, IHttpRequestExtension 
 	 * The identifier for the Http protocol.
 	 */
 	public static final String IDENTIFIER = "http";
+
+	/**
+	 * The <code>Date</code> line of the header of a response
+	 */
+	private static final Pattern DATE_HEADER = Pattern.compile("(?im)^date:(.*)$");
+
+	/**
+	 * The service root of Redfish, the management API of servers, which a client may read without credentials
+	 */
+	static final String REDFISH_SERVICE_ROOT = "/redfish/v1/";
+
+	/**
+	 * A Redfish service root names its version
+	 */
+	private static final Pattern REDFISH_SERVICE_ROOT_PATTERN = Pattern.compile("\"RedfishVersion\"\\s*:");
+
+	/**
+	 * A Swordfish service root, the Redfish of storage systems, links to its storage services or systems
+	 */
+	private static final Pattern SWORDFISH_PATTERN = Pattern.compile("\"Storage(Services|Systems)\"\\s*:");
 
 	private HttpRequestExecutor httpRequestExecutor;
 
@@ -105,6 +131,91 @@ public class HttpExtension implements IProtocolExtension, IHttpRequestExtension 
 	@Override
 	public Set<Class<? extends Criterion>> getSupportedCriteria() {
 		return Set.of(HttpCriterion.class);
+	}
+
+	/**
+	 * Reads the time of the host from the <code>Date</code> header of an anonymous <code>GET /</code>: any response
+	 * has one (RFC 9110), a 401 included, and no credentials are sent.
+	 */
+	@Override
+	public Optional<Long> getHostTime(final TelemetryManager telemetryManager) {
+		final HttpConfiguration httpConfiguration = (HttpConfiguration) telemetryManager.getHostConfiguration()
+			.getConfigurations()
+			.get(HttpConfiguration.class);
+		if (httpConfiguration == null) {
+			return Optional.empty();
+		}
+		final HttpConfiguration anonymous = (HttpConfiguration) httpConfiguration.copy();
+		anonymous.setUsername(null);
+		anonymous.setPassword(null);
+		final HttpResult result = httpRequestExecutor.executeHttpRequest(
+			HttpRequest.builder()
+				.hostname(telemetryManager.getHostname(List.of(HttpConfiguration.class)))
+				.path("/")
+				.httpConfiguration(anonymous)
+				.resultContent(ResultContent.ALL)
+				.build(),
+			false,
+			telemetryManager
+		);
+		return result == null ? Optional.empty() : parseDateHeader(result.header());
+	}
+
+	/**
+	 * @param header the header lines of a response
+	 * @return the time of its <code>Date</code> header in seconds since the epoch, empty without one
+	 */
+	static Optional<Long> parseDateHeader(final String header) {
+		final Matcher matcher = DATE_HEADER.matcher(header == null ? "" : header);
+		try {
+			return matcher.find()
+				? Optional.of(
+					ZonedDateTime.parse(matcher.group(1).trim(), DateTimeFormatter.RFC_1123_DATE_TIME).toEpochSecond()
+				)
+				: Optional.empty();
+		} catch (DateTimeParseException e) {
+			return Optional.empty();
+		}
+	}
+
+	/**
+	 * The service root of Redfish answers without credentials, and names a management card, or a storage system for
+	 * a Swordfish service root. Any other answer tells nothing: a web server runs on any system. The probe sends no
+	 * credentials: the HTTP client would answer an authentication challenge with the configured ones.
+	 */
+	@Override
+	public Set<DeviceKind> detectHostTypes(final TelemetryManager telemetryManager) {
+		final HttpConfiguration httpConfiguration = (HttpConfiguration) telemetryManager.getHostConfiguration()
+			.getConfigurations()
+			.get(HttpConfiguration.class);
+		if (httpConfiguration == null) {
+			return Set.of();
+		}
+
+		final String hostname = telemetryManager.getHostname(List.of(HttpConfiguration.class));
+		final HttpConfiguration anonymousConfiguration = HttpConfiguration.builder()
+			.https(httpConfiguration.getHttps())
+			.port(httpConfiguration.getPort())
+			.timeout(httpConfiguration.getTimeout())
+			.hostname(httpConfiguration.getHostname())
+			.build();
+
+		final HttpResult httpResult = httpRequestExecutor.executeHttpRequest(
+			HttpRequest.builder()
+				.hostname(hostname)
+				.httpConfiguration(anonymousConfiguration)
+				.method("GET")
+				.path(REDFISH_SERVICE_ROOT)
+				.build(),
+			false,
+			telemetryManager
+		);
+
+		final String body = httpResult == null ? null : httpResult.body();
+		if (body == null || !REDFISH_SERVICE_ROOT_PATTERN.matcher(body).find()) {
+			return Set.of();
+		}
+		return SWORDFISH_PATTERN.matcher(body).find() ? Set.of(DeviceKind.STORAGE) : Set.of(DeviceKind.OOB);
 	}
 
 	@Override

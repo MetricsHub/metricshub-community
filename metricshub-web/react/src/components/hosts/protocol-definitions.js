@@ -78,9 +78,9 @@ export const JDBC_DRIVER_TOOLTIP = `MetricsHub ships with a set of built-in JDBC
 /** Help tooltip for JDBC connection mode. */
 export const JDBC_CONNECTION_MODE_TOOLTIP = `Choose how to reach the database:
 
-• Connection URL — paste a full JDBC URL. Optionally pick a driver type below the URL.
+• Connection URL — paste a full JDBC URL. Set the database type too if a connector names its own database: MetricsHub then builds the URL.
 
-• Database and port — provide the database name and port; MetricsHub builds the connection.`;
+• Database endpoint — provide the database name, type and port; MetricsHub builds the connection.`;
 
 /** Canonical host.type keys aligned with {@link DeviceKind} detection. */
 export const HOST_TYPE_LABELS = {
@@ -93,6 +93,8 @@ export const HOST_TYPE_LABELS = {
 	other: "Other",
 	solaris: "Solaris",
 	storage: "Storage",
+	tru64: "Tru64",
+	vms: "OpenVMS",
 	windows: "Windows",
 };
 
@@ -109,14 +111,19 @@ export const HOST_TYPES = [
 	HOST_TYPE_OTHER,
 ];
 
+/** Label of a resource without host.type: MetricsHub detects the type from the protocols. */
+export const HOST_TYPE_AUTOMATIC_LABEL = "Automatic";
+
 /**
  * @param {string} [hostType]
  * @returns {string}
  */
 export const formatHostTypeLabel = (hostType = "") =>
-	HOST_TYPE_LABELS[String(hostType ?? "").trim()] || String(hostType ?? "").trim() || "—";
+	HOST_TYPE_LABELS[String(hostType ?? "").trim()] ||
+	String(hostType ?? "").trim() ||
+	HOST_TYPE_AUTOMATIC_LABEL;
 
-/** Empty value for host.type until the user picks an option in the form. */
+/** Empty host.type: automatic detection, the key is left out of the saved attributes. */
 export const HOST_TYPE_UNSELECTED = "";
 
 /** User-facing copy for the host.name field (create and edit forms). */
@@ -133,11 +140,18 @@ export const HOST_TYPE_UI = {
 	sectionTitle: "Resource Configuration",
 	sectionDescription:
 		"Pick how MetricsHub reaches this host. Protocols drive connector compatibility and add configuration steps next.",
-	fieldHelper: "Required to match connectors and protocols.",
+	fieldHelper: "MetricsHub detects the type from the protocols. Choose a type to force it.",
+	automaticOptionLabel: "Automatic detection",
+	inheritedOptionLabel: "Inherited",
+	inheritedFieldHelper:
+		"The resource group or the agent attributes set the type, so MetricsHub does not detect it. Choose a type to override it.",
 };
 
 /** Protocol ids offered only when host.type is windows. */
 export const WINDOWS_ONLY_PROTOCOL_IDS = ["wmi", "winrm"];
+
+/** Protocol ids whose probe may name another system than Windows, when host.type is not declared. */
+export const SYSTEM_PROBE_PROTOCOL_IDS = ["ssh", "snmp", "snmpv3", "http"];
 
 /** Protocol ids requiring the MetricsHub agent itself to run on Windows. */
 export const WINDOWS_AGENT_ONLY_PROTOCOL_IDS = ["wmi"];
@@ -801,7 +815,7 @@ export const PROTOCOL_FIELDS = {
 			type: "modeChoice",
 			helpTooltip: JDBC_CONNECTION_MODE_TOOLTIP,
 			options: [
-				{ value: "manual", label: "Database and port", clears: ["url", "type"] },
+				{ value: "manual", label: "Database endpoint", clears: ["url"] },
 				{ value: "url", label: "Connection URL", clears: ["database", "port"] },
 			],
 		},
@@ -813,30 +827,33 @@ export const PROTOCOL_FIELDS = {
 			helperText: "Full JDBC connection URL",
 			showIf: (v) => (v._jdbcMode || "manual") === "url",
 		},
-		{
-			name: "type",
-			label: "Database type",
-			type: "select",
-			helperText: "Optional",
-			showIf: (v) => (v._jdbcMode || "manual") === "url",
-			options: [
-				{ value: "", label: "— None —" },
-				{ value: "MySQL", label: "MySQL" },
-				{ value: "PostgreSQL", label: "PostgreSQL" },
-				{ value: "SQLServer", label: "SQL Server" },
-				{ value: "Oracle", label: "Oracle" },
-				{ value: "DB2", label: "DB2" },
-				{ value: "H2", label: "H2" },
-				{ value: "SQLite", label: "SQLite" },
-				{ value: "ClickHouse", label: "ClickHouse" },
-			],
-		},
 		// Manual mode fields
 		{
 			name: "database",
 			label: "Database name",
 			type: "text",
 			showIf: (v) => (v._jdbcMode || "manual") === "manual",
+		},
+		{
+			name: "type",
+			label: "Database type",
+			type: "select",
+			helperText:
+				"Required for a Database endpoint. With a Connection URL, only for connectors that name a database.",
+			// The types JdbcConfiguration.generateUrl() can build a URL for; other databases use a Connection URL.
+			options: [
+				{ value: "", label: "— None —" },
+				{ value: "MySQL", label: "MySQL" },
+				{ value: "MariaDB", label: "MariaDB" },
+				{ value: "PostgreSQL", label: "PostgreSQL" },
+				{ value: "mssql", label: "SQL Server" },
+				{ value: "ClickHouse", label: "ClickHouse" },
+			],
+			// Keep showing a type saved by an older version (e.g. Oracle) instead of a blank select.
+			extraOption: (v) =>
+				v && !["MySQL", "MariaDB", "PostgreSQL", "mssql", "ClickHouse"].includes(v)
+					? { value: v, label: v }
+					: null,
 		},
 		{
 			name: "port",
@@ -1156,7 +1173,8 @@ export const protocolConfigToForm = (protocol, config = {}) => {
 	if (protocol === "jdbc") {
 		// Infer UI mode from which fields are configured in YAML.
 		const cfg = config || {};
-		form._jdbcMode = cfg.database || cfg.port ? "manual" : "url";
+		// A URL without database name or port means URL mode; the database type is shown in both modes.
+		form._jdbcMode = cfg.url && !cfg.database && !cfg.port ? "url" : "manual";
 		// Flatten the driver block into the form fields.
 		form.driverClassName = String(cfg.driver?.className ?? "");
 		form.driverJarPath = String(cfg.driver?.jarPath ?? "");

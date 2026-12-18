@@ -6,9 +6,6 @@ connector:
   reliesOn: Linux ps command
   information: Monitors performance metrics (CPU, memory, etc.) of the processes that match the specified criteria in `matchName`, `matchCommand`, and `matchUser`.
   detection:
-    connectionTypes:
-    - remote
-    - local
     appliesTo:
     - linux
     disableAutoDetection: true

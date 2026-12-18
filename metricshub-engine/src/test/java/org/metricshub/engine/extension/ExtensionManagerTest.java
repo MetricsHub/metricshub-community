@@ -29,11 +29,14 @@ import org.metricshub.engine.configuration.IConfiguration;
 import org.metricshub.engine.connector.model.RawConnector;
 import org.metricshub.engine.connector.model.RawConnectorStore;
 import org.metricshub.engine.connector.model.common.DeviceKind;
+import org.metricshub.engine.connector.model.identity.criterion.CommandLineCriterion;
+import org.metricshub.engine.connector.model.monitor.task.source.CommandLineSource;
 import org.metricshub.engine.connector.model.monitor.task.source.ReadFileSource;
 import org.metricshub.engine.strategy.source.file.FileEntry;
 import org.metricshub.engine.strategy.source.file.FileQuery;
 import org.metricshub.engine.strategy.source.file.FileTransport;
 import org.metricshub.engine.strategy.source.file.ReadResult;
+import org.metricshub.engine.telemetry.HostProperties;
 import org.metricshub.engine.telemetry.TelemetryManager;
 import org.mockito.InOrder;
 
@@ -212,6 +215,53 @@ class ExtensionManagerTest {
 		order.verify(dependency).onShutdown();
 	}
 
+	@Test
+	void testCommandsOfTheLocalHostReachedByWmiWithoutUsernameRunLocally() {
+		final IConfiguration wmiConfiguration = mock(IConfiguration.class);
+		final IProtocolExtension wmi = commandExtension("wmi");
+		when(wmi.isValidConfiguration(wmiConfiguration)).thenReturn(true);
+		final IProtocolExtension osCommand = commandExtension("oscommand");
+		final ExtensionManager extensionManager = ExtensionManager.builder()
+			.withProtocolExtensions(List.of(wmi, osCommand))
+			.build();
+		final TelemetryManager telemetryManager = TelemetryManager.builder()
+			.hostConfiguration(
+				HostConfiguration.builder()
+					.hostname("host")
+					.hostType(DeviceKind.WINDOWS)
+					.configurations(Map.of(IConfiguration.class, wmiConfiguration))
+					.build()
+			)
+			.hostProperties(HostProperties.builder().isLocalhost(true).build())
+			.build();
+		final CommandLineCriterion criterion = new CommandLineCriterion();
+		final CommandLineSource source = new CommandLineSource();
+
+		// No osCommand configured: the local commands run all the same
+		assertSame(osCommand, extensionManager.findCriterionExtension(criterion, telemetryManager).orElseThrow());
+		assertSame(osCommand, extensionManager.findSourceExtension(source, telemetryManager).orElseThrow());
+
+		// With a username, WMI runs them as that user
+		when(wmiConfiguration.getProperty("username")).thenReturn("user");
+		assertSame(wmi, extensionManager.findSourceExtension(source, telemetryManager).orElseThrow());
+
+		// A remote host
+		when(wmiConfiguration.getProperty("username")).thenReturn(null);
+		telemetryManager.getHostProperties().setLocalhost(false);
+		assertSame(wmi, extensionManager.findCriterionExtension(criterion, telemetryManager).orElseThrow());
+	}
+
+	/**
+	 * A mock extension of the given configuration type, for the <code>commandLine</code> criterion and source.
+	 */
+	private static IProtocolExtension commandExtension(final String type) {
+		final IProtocolExtension extension = mock(IProtocolExtension.class);
+		when(extension.isSupportedConfigurationType(type)).thenReturn(true);
+		when(extension.getSupportedCriteria()).thenReturn(Set.of(CommandLineCriterion.class));
+		when(extension.getSupportedSources()).thenReturn(Set.of(CommandLineSource.class));
+		return extension;
+	}
+
 	/**
 	 * A mock extension for the <code>readFile</code> source, valid for any configuration.
 	 */
@@ -223,6 +273,39 @@ class ExtensionManagerTest {
 		when(extension.isValidConfiguration(any())).thenReturn(true);
 		when(extension.getSupportedSources()).thenReturn(Set.of(ReadFileSource.class));
 		return extension;
+	}
+
+	/**
+	 * A mock extension of the given configuration type that processes command lines, valid for any configuration.
+	 */
+	private static IProtocolExtension commandLineExtension(final String type) {
+		final IProtocolExtension extension = mock(IProtocolExtension.class);
+		when(extension.isSupportedConfigurationType(type)).thenReturn(true);
+		when(extension.isValidConfiguration(any())).thenReturn(true);
+		when(extension.getSupportedCriteria()).thenReturn(Set.of(CommandLineCriterion.class));
+		return extension;
+	}
+
+	@Test
+	void testFindCriterionExtensionPrefersWmiOnADetectedWindowsHost() {
+		final IProtocolExtension osCommand = commandLineExtension("oscommand");
+		final IProtocolExtension wmi = commandLineExtension("wmi");
+		final ExtensionManager extensionManager = ExtensionManager.builder()
+			.withProtocolExtensions(List.of(osCommand, wmi))
+			.build();
+		final HostConfiguration hostConfiguration = HostConfiguration.builder()
+			.hostname("host")
+			.detectedHostTypes(Set.of(DeviceKind.WINDOWS))
+			.configurations(Map.of(IConfiguration.class, mock(IConfiguration.class)))
+			.build();
+		final TelemetryManager telemetryManager = TelemetryManager.builder().hostConfiguration(hostConfiguration).build();
+		final CommandLineCriterion criterion = new CommandLineCriterion();
+
+		assertSame(wmi, extensionManager.findCriterionExtension(criterion, telemetryManager).orElseThrow());
+
+		// Windows is only one of the types the host may be: the commands run over SSH
+		hostConfiguration.setDetectedHostTypes(Set.of(DeviceKind.WINDOWS, DeviceKind.LINUX));
+		assertSame(osCommand, extensionManager.findCriterionExtension(criterion, telemetryManager).orElseThrow());
 	}
 
 	@Test

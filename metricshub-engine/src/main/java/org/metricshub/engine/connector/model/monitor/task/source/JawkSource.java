@@ -111,6 +111,12 @@ public class JawkSource extends Source {
 	private Map<Integer, String> exitCodes = new LinkedHashMap<>();
 
 	/**
+	 * Whether the global variables the script leaves are kept from one successful run to the next, on the same host
+	 * (see {@link org.metricshub.engine.awk.AwkMemory}). Default false: every run starts with no variable.
+	 */
+	private boolean persistent;
+
+	/**
 	 * Whether the connector writes the deprecated, ignored <code>inputFormat</code> property, which the content-type
 	 * check reports. Never serialized, not part of the equality, not copied.
 	 */
@@ -161,6 +167,7 @@ public class JawkSource extends Source {
 	 * @param variables             The variables to expose to the JAWK script.
 	 * @param output                What the script produces, null for text.
 	 * @param exitCodes             What each exit code of the script means.
+	 * @param persistent            Whether the global variables are kept from one run to the next.
 	 */
 	@Builder
 	@JsonCreator
@@ -178,7 +185,8 @@ public class JawkSource extends Source {
 			using = AwkVariablesDeserializer.class
 		) final Map<String, ?> variables,
 		@JsonProperty(value = "output") final ContentType output,
-		@JsonProperty(value = "exitCodes") final Map<Integer, String> exitCodes
+		@JsonProperty(value = "exitCodes") final Map<Integer, String> exitCodes,
+		@JsonProperty(value = "persistent") final Boolean persistent
 	) {
 		super(type, computes, forceSerialization, continueOnFailure, keyColumns, key, executeForEachEntryOf);
 		this.script = script;
@@ -186,6 +194,7 @@ public class JawkSource extends Source {
 		this.variables = variables == null ? new LinkedHashMap<>() : AwkVariablesDeserializer.copy(variables);
 		this.output = output == null ? ContentType.TEXT : output;
 		this.exitCodes = exitCodes == null ? new LinkedHashMap<>() : new LinkedHashMap<>(exitCodes);
+		this.persistent = Boolean.TRUE.equals(persistent);
 	}
 
 	@Override
@@ -203,6 +212,7 @@ public class JawkSource extends Source {
 			.variables(variables)
 			.output(output)
 			.exitCodes(exitCodes)
+			.persistent(persistent)
 			.build();
 	}
 
@@ -245,6 +255,7 @@ public class JawkSource extends Source {
 		addNonNull(stringJoiner, "- input=", input);
 		addNonNull(stringJoiner, "- variables=", variables != null && variables.isEmpty() ? null : variables);
 		addNonNull(stringJoiner, "- exitCodes=", exitCodes != null && exitCodes.isEmpty() ? null : exitCodes);
+		addNonNull(stringJoiner, "- persistent=", persistent ? true : null);
 
 		return stringJoiner.toString();
 	}

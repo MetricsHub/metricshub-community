@@ -20,6 +20,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.FileTime;
+import java.time.Instant;
 import java.util.Arrays;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -89,6 +91,25 @@ class FileSourcesRoutingTest {
 				.getFileCursors("${source::lines}")
 				.isEmpty()
 		);
+	}
+
+	@Test
+	void listFilesModifiedSinceTheLastPoll() throws IOException {
+		final Path a = Files.writeString(directory.resolve("a.csv"), "a");
+		Files.setLastModifiedTime(a, FileTime.from(Instant.ofEpochSecond(1_000_000)));
+		final SourceProcessor processor = processor(true);
+		final ListFilesSource source = ListFilesSource.builder()
+			.key("${source::changes}")
+			.path(new LinkedHashSet<>(List.of(directory + File.separator + "*.csv")))
+			.modifiedSince(ListFilesSource.LAST_POLL)
+			.build();
+
+		// The first poll sets the mark; the next one lists the file modified since
+		assertEquals(List.of(), processor.process(source).getTable());
+		final Path b = Files.writeString(directory.resolve("b.csv"), "b");
+		Files.setLastModifiedTime(b, FileTime.from(Instant.ofEpochSecond(1_000_001)));
+		assertEquals(List.of(b.toString()), processor.process(source).getTable().stream().map(row -> row.get(0)).toList());
+		assertEquals(List.of(), processor.process(source).getTable());
 	}
 
 	@Test

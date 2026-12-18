@@ -21,6 +21,7 @@ package org.metricshub.engine.configuration;
  * ╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱
  */
 
+import static org.metricshub.engine.common.helpers.MetricsHubConstants.DEFAULT_CLOCK_OFFSET_PERIOD;
 import static org.metricshub.engine.common.helpers.MetricsHubConstants.DEFAULT_JOB_TIMEOUT;
 
 import java.util.HashMap;
@@ -55,12 +56,28 @@ public class HostConfiguration {
 
 	private String hostname;
 	private String hostId;
+
+	/**
+	 * The type of the host declared by the user, <code>null</code> when it is to be detected.
+	 */
 	private DeviceKind hostType;
+
+	/**
+	 * The types the host may be, as detected when no type is declared: <code>null</code> until a detection gives an
+	 * answer. An immutable set, replaced whole, as the jobs of the host read it from other threads.
+	 */
+	@EqualsAndHashCode.Exclude
+	private volatile Set<DeviceKind> detectedHostTypes;
+
 	private boolean resolveHostnameToFqdn;
 	private Map<String, String> attributes;
 
 	@Default
 	private long strategyTimeout = DEFAULT_JOB_TIMEOUT;
+
+	// Period of the measurement of the clock offset of the host, in seconds; 0 disables it
+	@Default
+	private long clockOffsetPeriod = DEFAULT_CLOCK_OFFSET_PERIOD;
 
 	private Set<String> connectors;
 	private boolean sequential;
@@ -84,6 +101,56 @@ public class HostConfiguration {
 	private Map<Class<? extends IConfiguration>, IConfiguration> configurations = new HashMap<>();
 
 	private String configuredConnectorId;
+
+	/**
+	 * Gives the types the host may be: the declared type, otherwise the detected types, otherwise every type.
+	 *
+	 * @return An immutable set of at least one type
+	 */
+	public Set<DeviceKind> getHostTypes() {
+		if (hostType != null) {
+			return Set.of(hostType);
+		}
+		final Set<DeviceKind> detected = detectedHostTypes;
+		return detected != null && !detected.isEmpty() ? detected : DeviceKind.DEVICE_KINDS;
+	}
+
+	/**
+	 * Gives the type of the host when it is known: the declared type, otherwise the detected type when the detection
+	 * found only one. A management card found beside a system (OOB next to one other type) does not change the type of
+	 * the system.
+	 *
+	 * @return The type of the host, <code>null</code> when it is not known
+	 */
+	public DeviceKind getEffectiveHostType() {
+		final Set<DeviceKind> hostTypes = getHostTypes();
+		if (hostTypes.size() == 1) {
+			return hostTypes.iterator().next();
+		}
+		if (hostTypes.size() == 2 && hostTypes.contains(DeviceKind.OOB)) {
+			return hostTypes.stream().filter(hostType -> hostType != DeviceKind.OOB).findFirst().orElse(null);
+		}
+		return null;
+	}
+
+	/**
+	 * Tells whether the host is known to be a Windows system.
+	 *
+	 * @return <code>true</code> when the host is a Windows system for sure
+	 */
+	public boolean isWindows() {
+		return DeviceKind.WINDOWS == getEffectiveHostType();
+	}
+
+	/**
+	 * Tells whether the host may be a Windows system: declared or detected as Windows, or not known yet. The Windows
+	 * protocols and criteria are tried on such a host; they fail on another system.
+	 *
+	 * @return <code>true</code> when Windows is one of the types the host may be
+	 */
+	public boolean mayBeWindows() {
+		return getHostTypes().contains(DeviceKind.WINDOWS);
+	}
 
 	/**
 	 * Determine the accepted sources that can be executed using the current engine configuration
@@ -115,13 +182,13 @@ public class HostConfiguration {
 			.flatMap(v -> v.getValue().stream())
 			.collect(Collectors.toSet());
 
-		// Remove WMI for non-windows host
-		if (!DeviceKind.WINDOWS.equals(hostType)) {
+		// Remove WMI for a host that cannot be Windows
+		if (!mayBeWindows()) {
 			sources.remove(WmiSource.class);
 		}
 
 		// Add OSCommand through Remote WMI Commands
-		if (DeviceKind.WINDOWS.equals(hostType) && sources.contains(WmiSource.class) && !isLocalhost) {
+		if (isWindows() && sources.contains(WmiSource.class) && !isLocalhost) {
 			sources.add(CommandLineSource.class);
 		}
 
@@ -146,12 +213,14 @@ public class HostConfiguration {
 			.hostname(hostname)
 			.hostId(hostId)
 			.hostType(hostType)
+			.detectedHostTypes(detectedHostTypes)
 			.resolveHostnameToFqdn(resolveHostnameToFqdn)
 			.strategyTimeout(strategyTimeout)
 			.connectors(connectors)
 			.sequential(sequential)
 			.enableSelfMonitoring(enableSelfMonitoring)
 			.logFileSourceDetails(logFileSourceDetails)
+			.clockOffsetPeriod(clockOffsetPeriod)
 			.alertTrigger(alertTrigger)
 			.retryDelay(retryDelay)
 			.includedMonitors(includedMonitors)

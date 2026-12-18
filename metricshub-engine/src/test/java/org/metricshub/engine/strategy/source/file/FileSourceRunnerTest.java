@@ -25,7 +25,6 @@ import org.metricshub.engine.connector.model.monitor.task.source.ListFilesSource
 import org.metricshub.engine.connector.model.monitor.task.source.ReadFileSource;
 import org.metricshub.engine.strategy.source.SourceResult;
 import org.metricshub.engine.telemetry.ConnectorNamespace;
-import org.metricshub.engine.telemetry.ConnectorNamespace.SourceCursors;
 import org.metricshub.engine.telemetry.PollTimes;
 
 /**
@@ -133,7 +132,15 @@ class FileSourceRunnerTest {
 	}
 
 	private String poll(final ReadFileSource source, final long time) {
-		final SourceResult result = FileSourceRunner.readFile(source, transport, DeviceKind.LINUX, namespace, time, "host");
+		final SourceResult result = FileSourceRunner.readFile(
+			source,
+			transport,
+			DeviceKind.LINUX,
+			namespace,
+			time,
+			0,
+			"host"
+		);
 		assertFalse(result.isFailed(), result::getError);
 		return result.getText();
 	}
@@ -304,6 +311,28 @@ class FileSourceRunnerTest {
 	}
 
 	@Test
+	void newFileOnAHostWhoseClockIsAnHourBehindIsReadFromItsStartWithItsClockOffset() {
+		transport.write(APP, "a\n");
+		poll(APP, 10_000_000);
+		poll(APP, 10_060_000);
+
+		// Created at 10070 s on the clock of the collector, 6470 s on the one of the host
+		transport.write(ROTATED, "first\nsecond\n");
+		transport.creationTimes.put(ROTATED, 6470L);
+		final ReadFileSource source = log(ROTATED, null, 8);
+		final SourceResult result = FileSourceRunner.readFile(
+			source,
+			transport,
+			DeviceKind.LINUX,
+			namespace,
+			10_120_000,
+			-3600,
+			"host"
+		);
+		assertEquals("first\n", result.getText());
+	}
+
+	@Test
 	void newFileOfUnknownOrOldCreationIsReadFromItsLastMaxSizeBytesAfterALineFeed() {
 		transport.write(APP, "a\n");
 		final ReadFileSource first = log(APP, null, 10);
@@ -350,11 +379,11 @@ class FileSourceRunnerTest {
 		transport.write(ROTATED, "old\n");
 		transport.growing.put(ROTATED, "older\n".getBytes(StandardCharsets.UTF_8));
 		final ConnectorNamespace other = new ConnectorNamespace();
-		FileSourceRunner.readFile(log(ROTATED, null, 0), transport, DeviceKind.LINUX, other, 1000, "host");
+		FileSourceRunner.readFile(log(ROTATED, null, 0), transport, DeviceKind.LINUX, other, 1000, 0, "host");
 		transport.append(ROTATED, "new\n");
 		assertEquals(
 			"new\n",
-			FileSourceRunner.readFile(log(ROTATED, null, 0), transport, DeviceKind.LINUX, other, 2000, "host").getText()
+			FileSourceRunner.readFile(log(ROTATED, null, 0), transport, DeviceKind.LINUX, other, 2000, 0, "host").getText()
 		);
 	}
 
@@ -365,7 +394,7 @@ class FileSourceRunnerTest {
 		transport.creationTimes.put(ROTATED, 5L);
 		assertEquals("", poll(APP, 1000));
 		assertEquals("", poll(ROTATED, 1000));
-		assertEquals(new PollTimes(1000, null, 1000), namespace.getPollTimes().get(KEY));
+		assertEquals(new PollTimes(1000, null, 1000), namespace.getPollTimes(KEY));
 	}
 
 	@Test
@@ -378,7 +407,7 @@ class FileSourceRunnerTest {
 				throw new IllegalStateException("Access denied");
 			}
 		};
-		assertTrue(FileSourceRunner.readFile(source, denied, DeviceKind.LINUX, namespace, 1000, "host").isFailed());
+		assertTrue(FileSourceRunner.readFile(source, denied, DeviceKind.LINUX, namespace, 1000, 0, "host").isFailed());
 		FileSourceRunner.readFailed(source, namespace, 1000);
 		// The host could not be reached: the file may not exist
 		FileSourceRunner.readFailed(log(ROTATED, null, 0), namespace, 1000);
@@ -421,7 +450,7 @@ class FileSourceRunnerTest {
 			final MemoryTransport files = new MemoryTransport();
 			final ConnectorNamespace before = new ConnectorNamespace();
 			files.write(APP, "1\n2\n");
-			FileSourceRunner.readFile(log(APP, null, 0), files, DeviceKind.LINUX, before, 1000, "host");
+			FileSourceRunner.readFile(log(APP, null, 0), files, DeviceKind.LINUX, before, 1000, 0, "host");
 			files.append(APP, "3\n");
 			files.rename(APP, ROTATED);
 			files.write(APP, "4\n");
@@ -433,7 +462,7 @@ class FileSourceRunnerTest {
 			for (final String path : rotatedFirst ? List.of(ROTATED, APP) : List.of(APP, ROTATED)) {
 				lines.put(
 					path,
-					FileSourceRunner.readFile(log(path, null, 0), files, DeviceKind.LINUX, reloaded, 2000, "host").getText()
+					FileSourceRunner.readFile(log(path, null, 0), files, DeviceKind.LINUX, reloaded, 2000, 0, "host").getText()
 				);
 			}
 			assertEquals("3\n", lines.get(ROTATED), "rotated first: " + rotatedFirst);
@@ -649,11 +678,11 @@ class FileSourceRunnerTest {
 		// The first poll is rolled back: the next poll is the first one again, and goes on from the end where the first
 		// poll started the file, which it returned no line of
 		long poll = namespace.beginPoll(KEY);
-		SourceCursors before = namespace.getSourceCursors(KEY);
+		Map<String, Object> before = namespace.getRunState(KEY);
 		poll(APP, 1000);
-		namespace.rollBackSourceCursors(KEY, poll, before, namespace.getSourceCursors(KEY));
+		namespace.rollBackRunState(KEY, poll, before, namespace.getRunState(KEY));
 		assertNotNull(cursor(APP));
-		assertNull(namespace.getPollTimes().get(KEY));
+		assertNull(namespace.getPollTimes(KEY));
 		transport.append(APP, "b\n");
 		assertEquals("b\n", poll(APP, 2000));
 
@@ -664,13 +693,13 @@ class FileSourceRunnerTest {
 		transport.append(APP, "c\n");
 		transport.files.remove(ROTATED);
 		poll = namespace.beginPoll(KEY);
-		before = namespace.getSourceCursors(KEY);
+		before = namespace.getRunState(KEY);
 		final long later = 2000 + 25 * HOUR;
 		assertEquals("c\n", poll(APP, later));
 		assertNull(cursor(ROTATED));
-		namespace.rollBackSourceCursors(KEY, poll, before, namespace.getSourceCursors(KEY));
-		assertEquals(before.fileCursors(), namespace.getFileCursors(KEY));
-		assertEquals(before.pollTimes(), namespace.getPollTimes().get(KEY));
+		namespace.rollBackRunState(KEY, poll, before, namespace.getRunState(KEY));
+		// The cursors and the poll times
+		assertEquals(before, namespace.getRunState(KEY));
 		assertEquals("c\n", poll(APP, later + 1));
 	}
 
@@ -678,7 +707,7 @@ class FileSourceRunnerTest {
 	void windowsPathsAreCaseInsensitive() {
 		transport.write("C:\\Logs\\App.log", "a\n");
 		final ReadFileSource source = log("C:\\Logs\\App.log", null, 0);
-		FileSourceRunner.readFile(source, transport, DeviceKind.WINDOWS, namespace, 1000, "host");
+		FileSourceRunner.readFile(source, transport, DeviceKind.WINDOWS, namespace, 1000, 0, "host");
 		assertNotNull(namespace.getFileCursors(KEY).get("c:\\logs\\app.log"));
 	}
 
@@ -729,7 +758,7 @@ class FileSourceRunnerTest {
 	}
 
 	private String read(final ReadFileSource source) {
-		final SourceResult result = FileSourceRunner.readFile(source, transport, DeviceKind.LINUX, namespace, 0, "host");
+		final SourceResult result = FileSourceRunner.readFile(source, transport, DeviceKind.LINUX, namespace, 0, 0, "host");
 		assertFalse(result.isFailed(), result::getError);
 		return result.getText();
 	}
@@ -752,13 +781,14 @@ class FileSourceRunnerTest {
 			DeviceKind.LINUX,
 			namespace,
 			0,
+			0,
 			"host"
 		);
 		assertTrue(result.getError().contains("connection lost"));
 	}
 
 	private SourceResult read(final ReadFileSource source, final DeviceKind hostType) {
-		return FileSourceRunner.readFile(source, transport, hostType, namespace, 0, "host");
+		return FileSourceRunner.readFile(source, transport, hostType, namespace, 0, 0, "host");
 	}
 
 	@Test
@@ -803,5 +833,266 @@ class FileSourceRunnerTest {
 		final SourceResult result = FileSourceRunner.listFiles(source, listing, DeviceKind.WINDOWS, 0, "host");
 		assertFalse(result.isFailed(), result::getError);
 		assertEquals(1, result.getTable().size());
+	}
+
+	/**
+	 * Files with their modification time in seconds and their size, listed like a transport: the ones modified at or
+	 * after the time of the query.
+	 */
+	private static class TimedListing implements FileTransport {
+
+		private final Map<String, Long> modified = new HashMap<>();
+		private final Map<String, Long> sizes = new HashMap<>();
+		private final List<Long> queries = new ArrayList<>();
+		private boolean failing;
+		// Run during the next listing, after its files were collected (a slow listing)
+		private Runnable duringListing;
+
+		@Override
+		public DeviceKind hostType() {
+			return DeviceKind.WINDOWS;
+		}
+
+		@Override
+		public List<FileEntry> list(final FileQuery query) throws IOException {
+			if (failing) {
+				throw new IOException("Connection reset");
+			}
+			queries.add(query.modifiedSince());
+			final String directory = query.pattern().fullPattern().replace("*", "");
+			final List<FileEntry> entries = new ArrayList<>();
+			modified.forEach((path, time) -> {
+				if (path.startsWith(directory) && (query.modifiedSince() == null || time >= query.modifiedSince())) {
+					final String name = path.substring(directory.length());
+					entries.add(new FileEntry(path, name, sizes.getOrDefault(path, 1L), time, null, null, false));
+				}
+			});
+			if (duringListing != null) {
+				duringListing.run();
+				duringListing = null;
+			}
+			return entries;
+		}
+
+		@Override
+		public Optional<ReadResult> read(final String path, final long offset, final int length) {
+			return Optional.empty();
+		}
+	}
+
+	private final TimedListing listing = new TimedListing();
+
+	// The strategy time of the next poll, a minute apart
+	private long pollTime = 1_000_000;
+
+	// The clock offset of the host, in milliseconds: host minus collector
+	private long hostOffset;
+
+	private static ListFilesSource sinceLastPoll(final String path) {
+		final ListFilesSource source = ListFilesSource.builder()
+			.path(new java.util.LinkedHashSet<>(List.of(path)))
+			.modifiedSince(ListFilesSource.LAST_POLL)
+			.build();
+		source.setKey(KEY);
+		return source;
+	}
+
+	/**
+	 * Polls C:\drop\* since the last poll of the namespace, a minute after the previous poll, and returns the paths
+	 * listed.
+	 */
+	private List<String> listSinceLastPoll(final ConnectorNamespace namespace) {
+		pollTime += 60_000;
+		return listSinceLastPoll(namespace, "C:\\drop\\*", pollTime);
+	}
+
+	private List<String> listSinceLastPoll(final ConnectorNamespace namespace, final String path, final long time) {
+		final SourceResult result = FileSourceRunner.listFilesSinceLastPoll(
+			sinceLastPoll(path),
+			listing,
+			DeviceKind.WINDOWS,
+			namespace,
+			time,
+			time + hostOffset,
+			"host"
+		);
+		assertFalse(result.isFailed(), result::getError);
+		return result.getTable().stream().map(row -> row.get(0)).toList();
+	}
+
+	@Test
+	void lastPollFirstPollListsNothingThenTheFilesModifiedAtOrAfterTheMark() {
+		listing.modified.put("C:\\drop\\a.csv", 100L);
+		listing.modified.put("C:\\drop\\b.csv", 105L);
+		assertEquals(List.of(), listSinceLastPoll(namespace));
+
+		listing.modified.put("C:\\drop\\a.csv", 107L);
+		listing.modified.put("C:\\drop\\c.csv", 103L);
+		listing.modified.put("C:\\drop\\d.csv", 110L);
+		// c.csv, moved in with its modification time, is older than the mark
+		assertEquals(List.of("C:\\drop\\a.csv", "C:\\drop\\d.csv"), listSinceLastPoll(namespace));
+		assertEquals(List.of(), listSinceLastPoll(namespace));
+		// The first poll lists all the files, on the host's clock; the next ones from the mark, less the duration of the
+		// listing (at least one second)
+		assertEquals(Arrays.asList(null, 104L, 109L), listing.queries);
+	}
+
+	@Test
+	void lastPollFilesOfTheMarksSecondAreListedOnceUnlessTheirSizeChanges() {
+		listing.modified.put("C:\\drop\\a.csv", 100L);
+		listSinceLastPoll(namespace);
+
+		// Same second as the mark: b.csv is new, a.csv (in another case: the same file on Windows) was seen
+		listing.modified.remove("C:\\drop\\a.csv");
+		listing.modified.put("C:\\drop\\A.csv", 100L);
+		listing.modified.put("C:\\drop\\b.csv", 100L);
+		assertEquals(List.of("C:\\drop\\b.csv"), listSinceLastPoll(namespace));
+		assertEquals(List.of(), listSinceLastPoll(namespace));
+
+		// Written again within the same second (one-second modification times): its size tells
+		listing.sizes.put("C:\\drop\\b.csv", 2L);
+		assertEquals(List.of("C:\\drop\\b.csv"), listSinceLastPoll(namespace));
+
+		// A later second
+		listing.modified.put("C:\\drop\\b.csv", 101L);
+		assertEquals(List.of("C:\\drop\\b.csv"), listSinceLastPoll(namespace));
+		listing.modified.put("C:\\drop\\A.csv", 101L);
+		assertEquals(List.of("C:\\drop\\A.csv"), listSinceLastPoll(namespace));
+		assertEquals(List.of(), listSinceLastPoll(namespace));
+	}
+
+	@Test
+	void lastPollFileWrittenDuringASlowListingInADirectoryAlreadyWalked() {
+		listing.modified.put("C:\\drop\\a.csv", 100L);
+		listSinceLastPoll(namespace);
+
+		// The listing takes more than a second: x.csv is written after its directory was walked, older than b.csv
+		listing.modified.put("C:\\drop\\b.csv", 110L);
+		listing.duringListing = () -> {
+			try {
+				Thread.sleep(1100);
+			} catch (InterruptedException e) {
+				Thread.currentThread().interrupt();
+			}
+			listing.modified.put("C:\\drop\\x.csv", 108L);
+		};
+		assertEquals(List.of("C:\\drop\\b.csv"), listSinceLastPoll(namespace));
+		assertEquals(List.of("C:\\drop\\x.csv"), listSinceLastPoll(namespace));
+		assertEquals(List.of(), listSinceLastPoll(namespace));
+	}
+
+	@Test
+	void lastPollFirstPollOfAnEmptyDirectoryListsEveryFileLater() {
+		assertEquals(List.of(), listSinceLastPoll(namespace));
+		listing.modified.put("C:\\drop\\a.csv", 1L);
+		assertEquals(List.of("C:\\drop\\a.csv"), listSinceLastPoll(namespace));
+	}
+
+	@Test
+	void lastPollEachSetOfPatternsHasItsMark() {
+		listing.modified.put("C:\\a\\x.csv", 100L);
+		listing.modified.put("C:\\b\\x.csv", 50L);
+		// Two entries of an executeForEachEntryOf, in the first poll of the source
+		assertEquals(List.of(), listSinceLastPoll(namespace, "C:\\a\\*", 60_000));
+		assertEquals(List.of(), listSinceLastPoll(namespace, "C:\\b\\*", 60_000));
+
+		// The mark of C:\a does not hide the files of C:\b
+		listing.modified.put("C:\\b\\y.csv", 60L);
+		assertEquals(List.of("C:\\b\\y.csv"), listSinceLastPoll(namespace, "C:\\b\\*", 120_000));
+		assertEquals(List.of(), listSinceLastPoll(namespace, "C:\\a\\*", 120_000));
+
+		// A new entry after the first poll lists the files modified since the previous poll, less one interval
+		listing.modified.put("C:\\c\\old.csv", 59L);
+		listing.modified.put("C:\\c\\new.csv", 60L);
+		assertEquals(List.of("C:\\c\\new.csv"), listSinceLastPoll(namespace, "C:\\c\\*", 180_000));
+		assertEquals(List.of(), listSinceLastPoll(namespace, "C:\\c\\*", 240_000));
+	}
+
+	@Test
+	void lastPollMarkNeverPassesTheTimeOfTheHost() {
+		// Modified in the future of the host (1,060 s at the first poll)
+		listing.modified.put("C:\\drop\\future.csv", 5000L);
+		assertEquals(List.of(), listSinceLastPoll(namespace));
+
+		listing.modified.put("C:\\drop\\b.csv", 1100L);
+		assertEquals(List.of("C:\\drop\\b.csv"), listSinceLastPoll(namespace));
+		assertEquals(List.of(), listSinceLastPoll(namespace));
+		assertEquals(Arrays.asList(null, 1060L, 1120L), listing.queries);
+	}
+
+	@Test
+	void lastPollNewSetOfPatternsListsTheFilesOfThePreviousIntervalOnTheClockOfTheHost() {
+		// The host is an hour ahead of the collector
+		hostOffset = 3_600_000;
+		listSinceLastPoll(namespace);
+		pollTime += 60_000;
+
+		// Since the previous poll less one interval, on the host's clock: 4,720 s - 120 s
+		listing.modified.put("C:\\c\\old.csv", 1050L);
+		listing.modified.put("C:\\c\\new.csv", 4650L);
+		assertEquals(List.of("C:\\c\\new.csv"), listSinceLastPoll(namespace, "C:\\c\\*", pollTime));
+		assertEquals(4600L, listing.queries.get(1));
+	}
+
+	@Test
+	void lastPollFailedListingKeepsTheMark() {
+		listing.modified.put("C:\\drop\\a.csv", 100L);
+		listSinceLastPoll(namespace);
+		final Object mark = namespace.getSourceCursor(KEY);
+
+		listing.failing = true;
+		assertTrue(
+			FileSourceRunner.listFilesSinceLastPoll(
+				sinceLastPoll("C:\\drop\\*"),
+				listing,
+				DeviceKind.WINDOWS,
+				namespace,
+				pollTime + 60_000,
+				pollTime + 60_000,
+				"host"
+			).isFailed()
+		);
+		assertEquals(mark, namespace.getSourceCursor(KEY));
+	}
+
+	@Test
+	void lastPollRollbackListsTheFilesAgain() {
+		listing.modified.put("C:\\drop\\a.csv", 100L);
+		listSinceLastPoll(namespace);
+
+		listing.modified.put("C:\\drop\\b.csv", 101L);
+		final long poll = namespace.beginPoll(KEY);
+		final Map<String, Object> before = namespace.getRunState(KEY);
+		assertEquals(List.of("C:\\drop\\b.csv"), listSinceLastPoll(namespace));
+		namespace.rollBackRunState(KEY, poll, before, namespace.getRunState(KEY));
+		assertEquals(before, namespace.getRunState(KEY));
+		assertEquals(List.of("C:\\drop\\b.csv"), listSinceLastPoll(namespace));
+	}
+
+	@Test
+	void lastPollRolledBackFirstPollKeepsItsMark() {
+		listing.modified.put("C:\\drop\\a.csv", 100L);
+		final long poll = namespace.beginPoll(KEY);
+		final Map<String, Object> before = namespace.getRunState(KEY);
+		listSinceLastPoll(namespace);
+		namespace.rollBackRunState(KEY, poll, before, namespace.getRunState(KEY));
+
+		// The first poll listed nothing: its mark stays, and the files modified since are not lost
+		listing.modified.put("C:\\drop\\b.csv", 101L);
+		assertEquals(List.of("C:\\drop\\b.csv"), listSinceLastPoll(namespace));
+		// Its poll time stays too: a new entry is not a first poll, it lists the files of the previous interval
+		listing.modified.put("C:\\c\\new.csv", 1050L);
+		assertEquals(List.of("C:\\c\\new.csv"), listSinceLastPoll(namespace, "C:\\c\\*", pollTime));
+	}
+
+	@Test
+	void lastPollMarkIsCarriedOverAReload() {
+		listing.modified.put("C:\\drop\\a.csv", 100L);
+		listSinceLastPoll(namespace);
+
+		final ConnectorNamespace reloaded = new ConnectorNamespace();
+		reloaded.carryOverSourceCursors(namespace);
+		listing.modified.put("C:\\drop\\b.csv", 101L);
+		assertEquals(List.of("C:\\drop\\b.csv"), listSinceLastPoll(reloaded));
 	}
 }

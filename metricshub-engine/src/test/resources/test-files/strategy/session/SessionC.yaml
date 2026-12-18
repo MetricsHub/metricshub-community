@@ -5,9 +5,6 @@ connector:
   version: 1.0
   information: Test connector that opens its session with two beforeAll sources and closes its session with two afterAll sources
   detection:
-    connectionTypes:
-      - remote
-      - local
     appliesTo:
       - Linux
     criteria:

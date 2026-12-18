@@ -35,7 +35,12 @@ import KeyValueRowsEditor, {
 	makeKvRow,
 	objectToKvRows,
 } from "./KeyValueRowsEditor";
-import { getGroupResources, getHostNames, isMultiHostConfig } from "./host-config-utils";
+import {
+	getGroupResources,
+	getHostNames,
+	getHostTypeAttribute,
+	isMultiHostConfig,
+} from "./host-config-utils";
 import { sortHostEntries } from "./hosts-filter-utils";
 import {
 	DEFAULT_METRIC_SEEDS,
@@ -709,6 +714,7 @@ const ResourceGroupFormPage = ({
 									) : (
 										<HostsResourceTable
 											hostEntries={hostEntries}
+											inheritedHostType={getHostTypeAttribute(rawAttributes)}
 											healthByHostId={healthByHostId}
 											onHostClick={onOpenResource}
 											checkboxSelection

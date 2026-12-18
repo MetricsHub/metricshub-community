@@ -159,7 +159,7 @@ public final class InvokeHostTool {
 	 * @param node the {@code hostname} argument: an array of names, or a single name
 	 * @return the names as an array, or {@code null} when there is none or one is not a name
 	 */
-	private static ArrayNode hostnamesOf(final JsonNode node) {
+	static ArrayNode hostnamesOf(final JsonNode node) {
 		final ArrayNode hostnames = JsonNodeFactory.instance.arrayNode();
 		if (node != null && node.isTextual()) {
 			hostnames.add(node);

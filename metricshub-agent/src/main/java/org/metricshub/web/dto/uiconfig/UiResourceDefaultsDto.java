@@ -61,9 +61,18 @@ public class UiResourceDefaultsDto {
 	/** Job timeout in seconds. */
 	private Long jobTimeout;
 
+	/** Period of the clock offset measure in seconds, 0 for none. */
+	private Long clockOffsetPeriod;
+
 	private String stateSetCompression;
 
 	private List<String> enrichments;
 
 	private UiAlertingSystemConfigDto alertingSystem;
+
+	/**
+	 * The host.type a resource without its own inherits (linux, windows...): agent attributes overridden by the
+	 * group's. {@code null} when none: MetricsHub detects the type.
+	 */
+	private String hostType;
 }

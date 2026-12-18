@@ -31,6 +31,11 @@ describe("HostTypeIcon", () => {
 		expect(glyph.querySelector("title")?.textContent).toBe("Other");
 	});
 
+	it("draws automatic detection (no host type) from a neutral glyph", () => {
+		const { container } = renderIcon("");
+		expect(container.querySelector("svg title")?.textContent).toBe("Automatic");
+	});
+
 	it("renders an empty slot for an unknown host type", () => {
 		const { container } = renderIcon("nope");
 		expect(container.querySelector("img, svg")).toBeNull();

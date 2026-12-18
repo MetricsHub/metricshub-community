@@ -70,6 +70,7 @@ import lombok.NoArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.metricshub.engine.awk.AwkExecutor;
 import org.metricshub.engine.awk.AwkExitException;
+import org.metricshub.engine.awk.AwkMemory;
 import org.metricshub.engine.awk.AwkVariableHelper;
 import org.metricshub.engine.awk.TableInputSource;
 import org.metricshub.engine.client.ClientsExecutor;
@@ -147,6 +148,12 @@ public class ComputeProcessor implements IComputeProcessor {
 	private SourceResult sourceResult;
 	private Integer index;
 	private Map<String, String> attributes;
+
+	/**
+	 * The id of the monitor when the job runs once per monitor, <code>null</code> otherwise: each monitor has the
+	 * globals of its own persistent awk computes.
+	 */
+	private String monitorId;
 
 	/**
 	 * The sources that ran before this source in this run of the job, by name: the AWK variables of an awk compute.
@@ -414,6 +421,12 @@ public class ComputeProcessor implements IComputeProcessor {
 
 		log.debug("Hostname {} - Compute Operation [{}]. AWK Script:\n{}\n", hostname, computeKey, awkScript);
 
+		// hostTime() on the clock of the host
+		final io.jawk.Awk engine = AwkExecutor.newAwk(
+			null,
+			telemetryManager == null ? null : telemetryManager.getHostProperties()
+		);
+
 		try {
 			// Resolve the variables declared on the compute, in one pass: every textual reference is substituted and a
 			// variable referencing a source is exposed to the script as an array holding that source's table. The
@@ -424,9 +437,15 @@ public class ComputeProcessor implements IComputeProcessor {
 				connectorId,
 				attributes,
 				computeKey,
-				AwkExecutor.compile(awkScript, AwkExecutor.getUtilityEngine()).getGlobalVariableOffsetMap().keySet(),
+				AwkExecutor.compile(awkScript, engine).getGlobalVariableOffsetMap().keySet(),
 				namedSources
 			);
+
+			final AwkMemory memory = awk.isPersistent()
+				? telemetryManager.getHostProperties()
+					.getConnectorNamespace(connectorId)
+					.getAwkMemory(computeKey, awkScript, monitorId)
+				: null;
 
 			if (awk.getOutputContentType() == ContentType.TABLE) {
 				// Each print is a row: no re-parsing
@@ -434,22 +453,18 @@ public class ComputeProcessor implements IComputeProcessor {
 					? AwkExecutor.executeAwkToTable(
 						awkScript,
 						new TableInputSource(sourceResult.getTable()),
-						AwkExecutor.getUtilityEngine(),
-						variables
+						engine,
+						variables,
+						memory
 					)
-					: AwkExecutor.executeAwkToTable(awkScript, input, AwkExecutor.getUtilityEngine(), variables);
+					: AwkExecutor.executeAwkToTable(awkScript, input, engine, variables, memory);
 				sourceResult.setTable(rows);
 				return;
 			}
 
 			String awkResult = tableInput
-				? AwkExecutor.executeAwk(
-					awkScript,
-					new TableInputSource(sourceResult.getTable()),
-					AwkExecutor.getUtilityEngine(),
-					variables
-				)
-				: AwkExecutor.executeAwk(awkScript, input, AwkExecutor.getUtilityEngine(), variables);
+				? AwkExecutor.executeAwk(awkScript, new TableInputSource(sourceResult.getTable()), engine, variables, memory)
+				: AwkExecutor.executeAwk(awkScript, input, engine, variables, memory);
 
 			if (awkResult == null || awkResult.isEmpty()) {
 				log.warn(

@@ -296,7 +296,7 @@ class ReloadServiceTest {
 			.get("top-level-server-2")
 			.getHostProperties()
 			.getConnectorNamespace("connector");
-		previousNamespace.getFileCursors("source").put("/var/log/app.log", cursor);
+		previousNamespace.updateLogFiles("source", files -> files.withCursor("/var/log/app.log", cursor));
 		final TelemetryManager reloadedTelemetryManager = newContext.getTaskSchedulingService()
 			.getTelemetryManagers()
 			.get(TOP_LEVEL_VIRTUAL_RESOURCE_GROUP_KEY)
@@ -323,7 +323,7 @@ class ReloadServiceTest {
 		);
 		// Shared: a poll of the previous manager still running moves the cursors the new one reads
 		final FileCursor moved = new FileCursor(20, "", "UTF-8", 2, 20, null);
-		previousNamespace.getFileCursors("source").put("/var/log/app.log", moved);
+		previousNamespace.updateLogFiles("source", files -> files.withCursor("/var/log/app.log", moved));
 		assertEquals(
 			moved,
 			reloadedTelemetryManager.getHostProperties()
@@ -688,6 +688,11 @@ class ReloadServiceTest {
 				AgentConfig.builder().otelDestinations(noopOtel()).jobTimeout(20L).build()
 			),
 			Arguments.of(
+				"clockOffsetPeriod",
+				AgentConfig.builder().otelDestinations(noopOtel()).clockOffsetPeriod(3600L).build(),
+				AgentConfig.builder().otelDestinations(noopOtel()).clockOffsetPeriod(600L).build()
+			),
+			Arguments.of(
 				"otelCollector",
 				AgentConfig.builder().otelDestinations(noopOtel()).otelCollector(OtelCollectorConfig.builder().build()).build(),
 				AgentConfig.builder()
@@ -869,6 +874,11 @@ class ReloadServiceTest {
 				"jobTimeout",
 				ResourceGroupConfig.builder().jobTimeout(30L).build(),
 				ResourceGroupConfig.builder().jobTimeout(60L).build()
+			),
+			Arguments.of(
+				"clockOffsetPeriod",
+				ResourceGroupConfig.builder().clockOffsetPeriod(3600L).build(),
+				ResourceGroupConfig.builder().clockOffsetPeriod(0L).build()
 			),
 			Arguments.of(
 				"attributes",

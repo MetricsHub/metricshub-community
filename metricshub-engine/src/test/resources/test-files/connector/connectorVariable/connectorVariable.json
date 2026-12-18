@@ -6,10 +6,6 @@
     "version": 1.0,
     "information": "This connector provides disk monitoring through the Adaptec Storage Manager Web Edition SNMP sub-agent which supports all AAC-based Adaptec RAID controllers.",
     "detection": {
-      "connectionTypes": [
-        "remote",
-        "${var::local-connection-type}"
-      ],
       "appliesTo": [
         "NT",
         "Linux"

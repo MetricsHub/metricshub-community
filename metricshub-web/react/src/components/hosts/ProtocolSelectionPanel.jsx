@@ -4,7 +4,6 @@ import RadioButtonUncheckedIcon from "@mui/icons-material/RadioButtonUnchecked";
 import { alpha, Box, Chip, FormControl, FormHelperText, Stack, Typography } from "@mui/material";
 import {
 	getProtocolOptionsForHostType,
-	HOST_TYPE_UNSELECTED,
 	isProtocolAvailableOnAgentOs,
 } from "./protocol-definitions";
 import { getProtocolPickerMetadata } from "./protocol-picker-metadata";
@@ -99,7 +98,6 @@ const ProtocolSelectionPanel = ({
 			),
 		[hostType, agentOsType, selectedSet],
 	);
-	const hostTypeReady = Boolean(hostType) && hostType !== HOST_TYPE_UNSELECTED;
 
 	const toggle = (protocolId) => {
 		const next = new Set(selectedSet);
@@ -147,81 +145,63 @@ const ProtocolSelectionPanel = ({
 					) : null}
 				</Stack>
 
-				{!hostTypeReady ? (
-					<Box
-						sx={{
-							py: 3,
-							px: 2,
-							borderRadius: 1.5,
-							border: 1,
-							borderStyle: "dashed",
-							borderColor: "divider",
-							textAlign: "center",
-						}}
-					>
-						<Typography variant="body2" sx={{ color: "text.secondary" }}>
-							Choose a host type above to see the protocols available for this resource.
-						</Typography>
-					</Box>
-				) : (
-					<Box
-						role="group"
-						aria-label="Protocols"
-						sx={{
-							display: "grid",
-							gridTemplateColumns: {
-								xs: "1fr",
-								sm: "repeat(2, minmax(0, 1fr))",
-								lg: "repeat(3, minmax(0, 1fr))",
-							},
-							gap: 1.25,
-						}}
-					>
-						{protocolOptions.map((protocol) => {
-							const selected = selectedSet.has(protocol.id);
-							const { Icon, summary } = getProtocolPickerMetadata(protocol.id);
-							return (
-								<Box
-									key={protocol.id}
-									component="button"
-									type="button"
-									role="checkbox"
-									aria-checked={selected}
-									aria-label={`${protocol.label}. ${summary}`}
-									onClick={() => toggle(protocol.id)}
-									sx={protocolCardSx(selected, error && !selected && selectedCount === 0)}
-								>
-									<Box sx={protocolIconBoxSx(selected)}>
-										<Icon sx={{ fontSize: 22 }} />
-									</Box>
-									<Box sx={{ flex: 1, minWidth: 0, pt: 0.25 }}>
-										<Stack direction="row" spacing={0.75} sx={{ alignItems: "flex-start" }}>
-											<Typography
-												variant="body2"
-												sx={{ fontWeight: selected ? 700 : 600, flex: 1, lineHeight: 1.3 }}
-											>
-												{protocol.label}
-											</Typography>
-											{selected ? (
-												<CheckCircleIcon color="primary" sx={{ fontSize: 20, mt: "-1px" }} />
-											) : (
-												<RadioButtonUncheckedIcon
-													sx={{ fontSize: 20, mt: "-1px", color: "action.disabled" }}
-												/>
-											)}
-										</Stack>
-										<Typography
-											variant="caption"
-											sx={{ color: "text.secondary", display: "block", mt: 0.5, lineHeight: 1.35 }}
-										>
-											{summary}
-										</Typography>
-									</Box>
+				<Box
+					role="group"
+					aria-label="Protocols"
+					sx={{
+						display: "grid",
+						gridTemplateColumns: {
+							xs: "1fr",
+							sm: "repeat(2, minmax(0, 1fr))",
+							lg: "repeat(3, minmax(0, 1fr))",
+						},
+						gap: 1.25,
+					}}
+				>
+					{protocolOptions.map((protocol) => {
+						const selected = selectedSet.has(protocol.id);
+						const { Icon, summary } = getProtocolPickerMetadata(protocol.id);
+						return (
+							<Box
+								key={protocol.id}
+								component="button"
+								type="button"
+								role="checkbox"
+								aria-checked={selected}
+								aria-label={`${protocol.label}. ${summary}`}
+								onClick={() => toggle(protocol.id)}
+								sx={protocolCardSx(selected, error && !selected && selectedCount === 0)}
+							>
+								<Box sx={protocolIconBoxSx(selected)}>
+									<Icon sx={{ fontSize: 22 }} />
 								</Box>
-							);
-						})}
-					</Box>
-				)}
+								<Box sx={{ flex: 1, minWidth: 0, pt: 0.25 }}>
+									<Stack direction="row" spacing={0.75} sx={{ alignItems: "flex-start" }}>
+										<Typography
+											variant="body2"
+											sx={{ fontWeight: selected ? 700 : 600, flex: 1, lineHeight: 1.3 }}
+										>
+											{protocol.label}
+										</Typography>
+										{selected ? (
+											<CheckCircleIcon color="primary" sx={{ fontSize: 20, mt: "-1px" }} />
+										) : (
+											<RadioButtonUncheckedIcon
+												sx={{ fontSize: 20, mt: "-1px", color: "action.disabled" }}
+											/>
+										)}
+									</Stack>
+									<Typography
+										variant="caption"
+										sx={{ color: "text.secondary", display: "block", mt: 0.5, lineHeight: 1.35 }}
+									>
+										{summary}
+									</Typography>
+								</Box>
+							</Box>
+						);
+					})}
+				</Box>
 			</Box>
 			{error && helperText ? <FormHelperText sx={{ mt: 1 }}>{helperText}</FormHelperText> : null}
 		</FormControl>

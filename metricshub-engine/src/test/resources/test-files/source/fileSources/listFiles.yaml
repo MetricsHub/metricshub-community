@@ -16,3 +16,7 @@ beforeAll:
     recursive: ""
     maxDepth: ""
     modifiedSince: ""
+  changes:
+    type: listFiles
+    path: /drop/*
+    modifiedSince: LastPoll

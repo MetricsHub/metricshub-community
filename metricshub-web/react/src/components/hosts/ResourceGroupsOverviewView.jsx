@@ -26,6 +26,7 @@ import {
 	flattenToRows,
 	getGroupResources,
 	getHostNames,
+	getHostTypeAttribute,
 	isMultiHostConfig,
 	summarizeHostsSnapshot,
 } from "./host-config-utils";
@@ -207,6 +208,7 @@ const ResourceGroupOverviewAccordion = ({
 							) : (
 								<HostsResourceTable
 									hostEntries={hostEntries}
+									inheritedHostType={getHostTypeAttribute(group.node?.attributes)}
 									healthByHostId={healthByHostId}
 									onHostClick={onOpenHost}
 								/>

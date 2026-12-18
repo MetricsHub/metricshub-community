@@ -147,7 +147,8 @@ public class SshConfigCli implements IProtocolConfigCli {
 
 		configuration.set("privateKey", new TextNode(privateKey));
 		configuration.set("useSudoCommands", sudoCommands);
-		configuration.set("useSudo", BooleanNode.TRUE);
+		// Only for the commands listed: useSudo alone would elevate every ${sudo::command} of the connectors
+		configuration.set("useSudo", BooleanNode.valueOf(!sudoCommands.isEmpty()));
 		configuration.set("sudoCommand", new TextNode(sudoCommand));
 		configuration.set("timeout", new TextNode(timeout));
 		configuration.set("port", new IntNode(getPort()));

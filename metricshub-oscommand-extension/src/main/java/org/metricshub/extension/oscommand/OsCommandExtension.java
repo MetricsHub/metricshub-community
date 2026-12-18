@@ -50,6 +50,7 @@ import org.metricshub.engine.connector.model.monitor.task.source.Source;
 import org.metricshub.engine.extension.IFileTransportExtension;
 import org.metricshub.engine.extension.IProtocolExtension;
 import org.metricshub.engine.strategy.detection.CriterionTestResult;
+import org.metricshub.engine.strategy.detection.HostTypeDetector;
 import org.metricshub.engine.strategy.source.SourceResult;
 import org.metricshub.engine.strategy.source.file.FileTools;
 import org.metricshub.engine.strategy.source.file.FileTransport;
@@ -105,6 +106,27 @@ public class OsCommandExtension implements IProtocolExtension, IFileTransportExt
 	 * SSH test command to execute
 	 */
 	public static final String SSH_TEST_COMMAND = "echo test";
+
+	/**
+	 * Prints the current time of a Unix host, in seconds since the epoch
+	 */
+	static final String UNIX_TIME_COMMAND = "date -u +%s";
+
+	/**
+	 * Prints the current time of a Windows host, in seconds since the epoch, whether OpenSSH runs cmd.exe or PowerShell
+	 */
+	static final String WINDOWS_TIME_COMMAND = "powershell -NoProfile -Command [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()";
+
+	/**
+	 * The command that names a Unix system: Linux, SunOS, HP-UX, AIX, OSF1, OS400, or MINGW/MSYS/CYGWIN on Windows
+	 */
+	static final String UNIX_NAME_COMMAND = "uname -s";
+
+	/**
+	 * The command that names a Windows system, from cmd.exe or PowerShell: "Microsoft Windows [Version ...]". Not
+	 * <code>cmd /c ver</code>, which the OpenSSH server of Windows runs as <code>ver"</code>.
+	 */
+	static final String WINDOWS_VERSION_COMMAND = "cmd.exe /c ver";
 
 	/**
 	 * Identifier reported for the SSH protocol health check, and {@code operation_type} of the requests sent over SSH
@@ -180,13 +202,137 @@ public class OsCommandExtension implements IProtocolExtension, IFileTransportExt
 				hostname,
 				sshResult,
 				sshConfiguration,
-				telemetryManager.getHostConfiguration().getHostType(),
+				telemetryManager.getHostConfiguration().getEffectiveHostType(),
 				timeout,
 				requestStats
 			);
 		}
 
 		return Optional.of(UP.equals(sshResult));
+	}
+
+	/**
+	 * Reads the time of the host with an SSH command. None on localhost, whose commands the collector runs itself.
+	 */
+	@Override
+	public Optional<Long> getHostTime(final TelemetryManager telemetryManager) {
+		final SshConfiguration sshConfiguration = (SshConfiguration) telemetryManager.getHostConfiguration()
+			.getConfigurations()
+			.get(SshConfiguration.class);
+		if (sshConfiguration == null || telemetryManager.getHostProperties().isLocalhost()) {
+			return Optional.empty();
+		}
+		return readHostTime(
+			telemetryManager.getHostname(List.of(SshConfiguration.class)),
+			sshConfiguration,
+			telemetryManager.getHostConfiguration().getEffectiveHostType(),
+			telemetryManager.getRequestStats()
+		);
+	}
+
+	/**
+	 * Reads the time of a host with an SSH command.
+	 *
+	 * @param hostname         The host
+	 * @param sshConfiguration Its SSH configuration
+	 * @param hostType         Its type: a Windows host runs PowerShell
+	 * @param requestStats     The request statistics of the host, where the command is recorded, null for a tool
+	 * @return the time of the host in seconds since the epoch, empty when the command fails
+	 */
+	private Optional<Long> readHostTime(
+		final String hostname,
+		final SshConfiguration sshConfiguration,
+		final DeviceKind hostType,
+		final RequestStats requestStats
+	) {
+		try {
+			final String output = OsCommandService.recordSshCommand(
+				requestStats,
+				() -> osCommandService.runSshCommand(
+					DeviceKind.WINDOWS == hostType ? WINDOWS_TIME_COMMAND : UNIX_TIME_COMMAND,
+					hostname,
+					sshConfiguration,
+					resolveTimeout(sshConfiguration),
+					null,
+					null,
+					hostType
+				)
+			);
+			return Optional.of(Long.parseLong(output.trim()));
+		} catch (Exception e) {
+			OsCommandService.restoreInterrupt(e);
+			log.debug("Hostname {} - Unable to read the time of the host through SSH: {}", hostname, e.getMessage());
+			return Optional.empty();
+		}
+	}
+
+	/**
+	 * Over SSH, <code>uname -s</code> names a Unix system, otherwise <code>cmd.exe /c ver</code> names a Windows system. A
+	 * host that runs neither, such as the command line interface of a storage system or a switch, is a device. A local
+	 * host is the business of the engine, which knows its system.
+	 */
+	@Override
+	public Set<DeviceKind> detectHostTypes(final TelemetryManager telemetryManager) {
+		final SshConfiguration sshConfiguration = (SshConfiguration) telemetryManager.getHostConfiguration()
+			.getConfigurations()
+			.get(SshConfiguration.class);
+		if (sshConfiguration == null) {
+			return Set.of();
+		}
+
+		final String hostname = telemetryManager.getHostname(List.of(SshConfiguration.class));
+		final long timeout = resolveTimeout(sshConfiguration);
+		final RequestStats requestStats = telemetryManager.getRequestStats();
+
+		try {
+			final String unixName = runSshProbe(UNIX_NAME_COMMAND, hostname, sshConfiguration, timeout, requestStats);
+			if (HostTypeDetector.findOperatingSystem(unixName).isPresent()) {
+				return HostTypeDetector.fromSystemDescription(unixName);
+			}
+
+			final String windowsVersion = runSshProbe(
+				WINDOWS_VERSION_COMMAND,
+				hostname,
+				sshConfiguration,
+				timeout,
+				requestStats
+			);
+			if (unixName == null && windowsVersion == null) {
+				return null;
+			}
+			return HostTypeDetector.findOperatingSystem(windowsVersion).orElse(null) == DeviceKind.WINDOWS
+				? Set.of(DeviceKind.WINDOWS)
+				: HostTypeDetector.DEVICE_TYPES;
+		} catch (Exception e) {
+			// An interrupted detection (job timeout, reload): keep the interrupt
+			OsCommandService.restoreInterrupt(e);
+			log.debug("Hostname {} - The SSH probe of the host type failed.", hostname, e);
+			return null;
+		}
+	}
+
+	/**
+	 * Runs a command of the host type probe over SSH, counted in the requests of the host.
+	 *
+	 * @param command          The command to run.
+	 * @param hostname         The hostname.
+	 * @param sshConfiguration The SSH configuration.
+	 * @param timeout          The timeout in seconds.
+	 * @param requestStats     The request statistics of the host.
+	 * @return What the command wrote
+	 * @throws Exception When the SSH request fails.
+	 */
+	private String runSshProbe(
+		final String command,
+		final String hostname,
+		final SshConfiguration sshConfiguration,
+		final long timeout,
+		final RequestStats requestStats
+	) throws Exception {
+		return OsCommandService.recordSshCommand(
+			requestStats,
+			() -> osCommandService.runSshCommand(command, hostname, sshConfiguration, timeout, null, command, null)
+		);
 	}
 
 	/**
@@ -519,8 +665,17 @@ public class OsCommandExtension implements IProtocolExtension, IFileTransportExt
 		try {
 			return ThreadHelper.execute(() -> {
 				// A tool does not know the type of the host: its path tells it
-				try (FileTransport transport = openSftp(hostname, sshConfiguration, FileTools.hostTypeOf(arguments))) {
-					return FileTools.execute(toolName, transport, arguments, hostname);
+				final DeviceKind hostType = FileTools.hostTypeOf(arguments);
+				try (FileTransport transport = openSftp(hostname, sshConfiguration, hostType)) {
+					return FileTools.execute(
+						toolName,
+						transport,
+						arguments,
+						() -> readHostTime(hostname, sshConfiguration, hostType, null).orElseGet(
+							() -> System.currentTimeMillis() / 1000
+						),
+						hostname
+					);
 				}
 			}, timeout);
 		} catch (TimeoutException e) {

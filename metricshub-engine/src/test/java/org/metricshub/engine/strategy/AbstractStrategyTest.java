@@ -44,11 +44,13 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.LongFunction;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.mockito.MockedStatic;
+import org.metricshub.engine.awk.AwkExecutor;
 import org.metricshub.engine.client.ClientsExecutor;
 import org.metricshub.engine.common.JobInfo;
 import org.metricshub.engine.common.exception.SourceFailedException;
@@ -875,6 +877,115 @@ class AbstractStrategyTest {
 		}
 	}
 
+	/**
+	 * The globals of a persistent awk compute go back with the job: a later source that fails or an interrupt rolls
+	 * them back, as it rolls back the cursors, so the next poll does not count the same entries twice.
+	 */
+	@Test
+	void testPersistentAwkComputeRollsBackWithTheJob() throws Exception {
+		final TelemetryManager telemetryManager = newInterruptibleTelemetryManager();
+		final ConnectorNamespace namespace = telemetryManager.getHostProperties().getConnectorNamespace(TEST_CONNECTOR_ID);
+		final IProtocolExtension extension = mock(IProtocolExtension.class);
+		doReturn(true).when(extension).isValidConfiguration(any());
+		doReturn(Set.of(SnmpTableSource.class)).when(extension).getSupportedSources();
+		final AtomicReference<String> second = new AtomicReference<>("ok");
+		doAnswer(invocation -> {
+			final Source source = invocation.getArgument(0);
+			if ("${source::b}".equals(source.getKey())) {
+				switch (second.get()) {
+					case "fail":
+						return SourceResult.failed("boom");
+					case "interrupt":
+						Thread.currentThread().interrupt();
+						break;
+					default:
+						break;
+				}
+			}
+			return SourceResult.ofTable(SourceResult.csvToTable("x;1", ";"));
+		}).when(extension).processSource(any(), anyString(), any());
+
+		final SimpleStrategy strategy = SimpleStrategy.builder()
+			.strategyTime(STRATEGY_TIME)
+			.telemetryManager(telemetryManager)
+			.clientsExecutor(new ClientsExecutor(telemetryManager))
+			.extensionManager(ExtensionManager.builder().withProtocolExtensions(List.of(extension)).build())
+			.build();
+		final Supplier<List<Source>> sources = () -> List.of(
+			SnmpTableSource.builder()
+				.oid("1.3")
+				.selectColumns(List.of("1"))
+				.key("${source::a}")
+				.computes(List.of(Awk.builder().script("{ n++ } END { print n }").persistent(true).build()))
+				.build(),
+			SnmpTableSource.builder().oid("1.3").selectColumns(List.of("1")).key("${source::b}").build()
+		);
+
+		strategy.processSourcesAndComputes(sources.get(), SIMPLE_JOB);
+		assertEquals("1\n", namespace.getSourceResult("${source::a}").getText());
+
+		// The second source fails: the job stops, and the compute is rolled back
+		second.set("fail");
+		assertThrows(SourceFailedException.class, () -> strategy.processSourcesAndComputes(sources.get(), SIMPLE_JOB));
+		second.set("ok");
+		strategy.processSourcesAndComputes(sources.get(), SIMPLE_JOB);
+		assertEquals("2\n", namespace.getSourceResult("${source::a}").getText());
+
+		// The job is interrupted: the same
+		second.set("interrupt");
+		try {
+			strategy.processSourcesAndComputes(sources.get(), SIMPLE_JOB);
+		} finally {
+			Thread.interrupted();
+		}
+		second.set("ok");
+		strategy.processSourcesAndComputes(sources.get(), SIMPLE_JOB);
+		assertEquals("3\n", namespace.getSourceResult("${source::a}").getText());
+	}
+
+	/**
+	 * A persistent source that gives nothing while it gave data before is retried from its globals before the poll:
+	 * the retry does not count the poll twice.
+	 */
+	@Test
+	void testPersistentSourceRetriedFromItsGlobalsBeforeThePoll() throws Exception {
+		final TelemetryManager telemetryManager = newInterruptibleTelemetryManager();
+		telemetryManager.getHostConfiguration().setRetryDelay(0L);
+		final ConnectorNamespace namespace = telemetryManager.getHostProperties().getConnectorNamespace(TEST_CONNECTOR_ID);
+		final IProtocolExtension extension = mock(IProtocolExtension.class);
+		doReturn(true).when(extension).isValidConfiguration(any());
+		doReturn(Set.of(SnmpTableSource.class)).when(extension).getSupportedSources();
+		// Like a persistent awk source: it counts its runs, and its first run of the second poll gives nothing
+		final String script = "END { n++; print n }";
+		final AtomicInteger runs = new AtomicInteger();
+		doAnswer(invocation -> {
+			final String count = AwkExecutor.executeAwk(
+				script,
+				"",
+				AwkExecutor.getUtilityEngine(),
+				null,
+				namespace.getAwkMemory("${source::a}", script, null)
+			);
+			return runs.incrementAndGet() == 2 ? SourceResult.empty() : SourceResult.ofTable(List.of(List.of(count.trim())));
+		}).when(extension).processSource(any(), anyString(), any());
+
+		final SimpleStrategy strategy = SimpleStrategy.builder()
+			.strategyTime(STRATEGY_TIME)
+			.telemetryManager(telemetryManager)
+			.clientsExecutor(new ClientsExecutor(telemetryManager))
+			.extensionManager(ExtensionManager.builder().withProtocolExtensions(List.of(extension)).build())
+			.build();
+		final Supplier<List<Source>> sources = () -> List.of(
+			SnmpTableSource.builder().oid("1.3").selectColumns(List.of("1")).key("${source::a}").build()
+		);
+
+		strategy.processSourcesAndComputes(sources.get(), SIMPLE_JOB);
+		assertEquals(List.of(List.of("1")), namespace.getSourceResult("${source::a}").getTable());
+		strategy.processSourcesAndComputes(sources.get(), SIMPLE_JOB);
+		assertEquals(3, runs.get());
+		assertEquals(List.of(List.of("2")), namespace.getSourceResult("${source::a}").getTable());
+	}
+
 	@Test
 	void testInterruptAfterTheLastSourceCheckRollsBackAtTheMappingCheck() throws Exception {
 		final TelemetryManager telemetryManager = newInterruptibleTelemetryManager();
@@ -1434,7 +1545,7 @@ class AbstractStrategyTest {
 			() -> strategy.processSourcesAndComputes(List.of(lines, failing), SIMPLE_JOB)
 		);
 		assertEquals(before, namespace.getFileCursors("${source::lines}"));
-		assertEquals(new PollTimes(1000L, null, 1000L), namespace.getPollTimes().get("${source::lines}"));
+		assertEquals(new PollTimes(1000L, null, 1000L), namespace.getPollTimes("${source::lines}"));
 
 		// The next poll reads the line again
 		telemetryManager.setStrategyTime(3000L);
@@ -1467,7 +1578,7 @@ class AbstractStrategyTest {
 		namespace.addSourceResult("${source::files}", SourceResult.failed("No connection"));
 		telemetryManager.setStrategyTime(1000L);
 		strategy.processSourcesAndComputes(List.of(lines), SIMPLE_JOB);
-		assertNull(namespace.getPollTimes().get("${source::lines}"));
+		assertNull(namespace.getPollTimes("${source::lines}"));
 
 		// The listing answers again: the first poll starts at the end of the file
 		namespace.addSourceResult("${source::files}", SourceResult.ofTable(SourceResult.csvToTable(file.toString(), ";")));
@@ -1512,7 +1623,7 @@ class AbstractStrategyTest {
 			telemetryManager.setStrategyTime(1000L);
 			strategy.processSourcesAndComputes(List.of(lines), SIMPLE_JOB);
 		}
-		assertNull(namespace.getPollTimes().get("${source::lines}"));
+		assertNull(namespace.getPollTimes("${source::lines}"));
 
 		// The lock is available: the first poll starts at the end of the file
 		telemetryManager.setStrategyTime(2000L);
@@ -1549,7 +1660,7 @@ class AbstractStrategyTest {
 		strategy.processSourcesAndComputes(List.of(files, lines), SIMPLE_JOB);
 		final ConnectorNamespace namespace = telemetryManager.getHostProperties().getConnectorNamespace(TEST_CONNECTOR_ID);
 		assertEquals("", namespace.getSourceResult("${source::lines}").getText());
-		assertEquals(new PollTimes(STRATEGY_TIME, null, STRATEGY_TIME), namespace.getPollTimes().get("${source::lines}"));
+		assertEquals(new PollTimes(STRATEGY_TIME, null, STRATEGY_TIME), namespace.getPollTimes("${source::lines}"));
 	}
 
 	@Test

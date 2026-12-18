@@ -322,18 +322,15 @@ public class MonitoringTask implements Runnable {
 
 	/**
 	 * Initialize the host resource attributes since they are required for the host monitor as well as the other monitors.
+	 * Built again after each discovery: the type of a host that is not declared may be detected after the first one.
 	 *
 	 * @param telemetryManager Wraps monitors
 	 * @param resourceConfig   The resource configuration
 	 */
 	void initHostAttributes(final TelemetryManager telemetryManager, final ResourceConfig resourceConfig) {
-		// Create a resource if it hasn't been created during the previous cycle
-		if (hostResourceAttributes.isEmpty()) {
-			// Create the resource
-			final Monitor hostMonitor = telemetryManager.getEndpointHostMonitor();
-			final Map<String, String> userAttributes = resourceConfig.getAttributes();
-			hostResourceAttributes = OtelHelper.buildHostAttributes(hostMonitor.getAttributes(), userAttributes);
-		}
+		final Monitor hostMonitor = telemetryManager.getEndpointHostMonitor();
+		final Map<String, String> userAttributes = resourceConfig.getAttributes();
+		hostResourceAttributes = OtelHelper.buildHostAttributes(hostMonitor.getAttributes(), userAttributes);
 	}
 
 	/**

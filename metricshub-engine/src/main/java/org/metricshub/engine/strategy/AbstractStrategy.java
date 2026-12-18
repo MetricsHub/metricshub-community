@@ -82,7 +82,6 @@ import org.metricshub.engine.strategy.source.compute.ComputeUpdaterProcessor;
 import org.metricshub.engine.strategy.surrounding.AfterAllStrategy;
 import org.metricshub.engine.strategy.utils.ForceSerializationHelper;
 import org.metricshub.engine.telemetry.ConnectorNamespace;
-import org.metricshub.engine.telemetry.ConnectorNamespace.SourceCursors;
 import org.metricshub.engine.telemetry.MetricFactory;
 import org.metricshub.engine.telemetry.Monitor;
 import org.metricshub.engine.telemetry.RequestOutcome;
@@ -257,33 +256,31 @@ public abstract class AbstractStrategy implements IStrategy {
 			final ConnectorNamespace connectorNamespace = telemetryManager.getHostProperties()
 				.getConnectorNamespace(connectorId);
 			final SourceResult previousSourceResult = connectorNamespace.getSourceResult(sourceKey);
-			// The poll begins before its cursors are read: a late rollback of an older poll then leaves them alone
+			// The poll begins before its run state is read: a late rollback of an older poll then leaves it alone
 			final boolean incremental = source.isIncremental();
 			final long poll = incremental ? connectorNamespace.beginPoll(sourceKey) : 0L;
-			final SourceCursors cursorsBefore = incremental ? connectorNamespace.getSourceCursors(sourceKey) : null;
+			// What the source and its computes keep from one poll to the next, its cursors included
+			final Map<String, Object> runStateBefore = connectorNamespace.getRunState(sourceKey);
 
 			// A source that reads a failed source fails as well. Otherwise, execute the source and retry it once when it
 			// fails or gives nothing while it gave data before: the last attempt is the result. Never an incremental
 			// source: nothing new is not an error, and a retry would lose what the first attempt read
 			SourceResult sourceResult = failureOfReferences(source, connectorNamespace);
 			if (sourceResult == null) {
-				sourceResult = runSource(connectorId, attributes, source, namedSources);
+				sourceResult = runSource(connectorId, attributes, jobInfo.getMonitorId(), source, namedSources);
 				if (
 					sourceResult.isEmpty() &&
 						!incremental &&
 						!isNullOrEmptySourceResult(previousSourceResult) &&
 						waitBeforeRetry(sourceKey)
 				) {
-					sourceResult = runSource(connectorId, attributes, source, namedSources);
+					// The retry starts again from the run state before the poll
+					connectorNamespace.rollBackRunState(sourceKey, 0L, runStateBefore, connectorNamespace.getRunState(sourceKey));
+					sourceResult = runSource(connectorId, attributes, jobInfo.getMonitorId(), source, namedSources);
 				}
 			}
 
-			if (cursorsBefore != null) {
-				final SourceCursors cursorsAfter = connectorNamespace.getSourceCursors(sourceKey);
-				cursorRollbacks.add(
-					() -> connectorNamespace.rollBackSourceCursors(sourceKey, poll, cursorsBefore, cursorsAfter)
-				);
-			}
+			addRunStateRollback(connectorNamespace, sourceKey, poll, runStateBefore, cursorRollbacks);
 
 			// Interrupted while it ran, the source may have been cut short (an executeForEachEntryOf stops between two
 			// entries): it did not answer, whatever it returned
@@ -355,6 +352,7 @@ public abstract class AbstractStrategy implements IStrategy {
 				.clientsExecutor(clientsExecutor)
 				.telemetryManager(telemetryManager)
 				.attributes(attributes)
+				.monitorId(jobInfo.getMonitorId())
 				.namedSources(namedSources)
 				.build();
 
@@ -377,6 +375,7 @@ public abstract class AbstractStrategy implements IStrategy {
 
 				// process the compute
 				compute.accept(computeUpdaterProcessor);
+				addRunStateRollback(connectorNamespace, sourceKey, poll, runStateBefore, cursorRollbacks);
 
 				// Interrupted during a compute, the last one included: the table is half computed and is not stored
 				if (
@@ -425,6 +424,29 @@ public abstract class AbstractStrategy implements IStrategy {
 			recordNamedSource(recordedSources, source, computeProcessor.getSourceResult(), failed || computeFailed);
 		}
 		return namedSources;
+	}
+
+	/**
+	 * Adds the rollback of the run state that a source changed since the poll began, as it is now: a rollback then
+	 * leaves alone the values that a later poll changed.
+	 *
+	 * @param connectorNamespace The namespace of the connector
+	 * @param sourceKey          The source key
+	 * @param poll               The number of the poll of an incremental source, 0 for another source
+	 * @param before             The run state of the source before the poll
+	 * @param cursorRollbacks    The rollbacks of the job
+	 */
+	private static void addRunStateRollback(
+		final ConnectorNamespace connectorNamespace,
+		final String sourceKey,
+		final long poll,
+		final Map<String, Object> before,
+		final List<Runnable> cursorRollbacks
+	) {
+		final Map<String, Object> after = connectorNamespace.getRunState(sourceKey);
+		if (!after.equals(before)) {
+			cursorRollbacks.add(() -> connectorNamespace.rollBackRunState(sourceKey, poll, before, after));
+		}
 	}
 
 	/**
@@ -843,6 +865,7 @@ public abstract class AbstractStrategy implements IStrategy {
 	 * @param connectorId         The connector compiled filename (identifier) we currently process
 	 * @param attributes          Key-value pairs of the monitor's attributes used
 	 *                            in the mono instance processing
+	 * @param monitorId           The id of the monitor when the job runs once per monitor, null otherwise
 	 * @param source              The source we want to run
 	 * @param namedSources         The sources that ran before this source in this run of the job, by name
 	 * @return new {@link SourceResult} instance, a failed one when the source processor gave nothing
@@ -850,6 +873,7 @@ public abstract class AbstractStrategy implements IStrategy {
 	private SourceResult runSource(
 		final String connectorId,
 		final Map<String, String> attributes,
+		final String monitorId,
 		final Source source,
 		final Map<String, Object> namedSources
 	) {
@@ -861,6 +885,7 @@ public abstract class AbstractStrategy implements IStrategy {
 				.telemetryManager(telemetryManager)
 				.extensionManager(extensionManager)
 				.attributes(attributes)
+				.monitorId(monitorId)
 				.strategyTime(strategyTime)
 				.namedSources(namedSources)
 				.build()
@@ -895,7 +920,7 @@ public abstract class AbstractStrategy implements IStrategy {
 	}
 
 	/**
-	 * Begins the poll time of an incremental source as it runs. Its cursors were read before, so that a rollback
+	 * Begins the poll time of an incremental source as it runs. Its run state was read before, so that a rollback
 	 * restores it too, and only a source that runs polls: one skipped (a failed reference, the force serialization lock
 	 * not available) did not, and its first poll still starts at the end of the files. It counts even when the source
 	 * reads nothing (an executeForEachEntryOf without entry): a file found later was created after it, and is read from

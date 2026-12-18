@@ -27,6 +27,7 @@ import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonSetter;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
@@ -38,8 +39,10 @@ import lombok.NoArgsConstructor;
 import lombok.ToString;
 import org.metricshub.engine.common.helpers.EscapeType;
 import org.metricshub.engine.common.helpers.JsonHelper;
+import org.metricshub.engine.connector.model.common.EmbeddedFile;
 import org.metricshub.engine.connector.model.monitor.task.AbstractMonitorTask;
 import org.metricshub.engine.connector.model.monitor.task.source.Source;
+import org.metricshub.engine.strategy.utils.EmbeddedFileHelper;
 import org.metricshub.engine.tool.ToolDefinition;
 import org.metricshub.engine.tool.ToolParameter;
 
@@ -55,6 +58,14 @@ import org.metricshub.engine.tool.ToolParameter;
 public class ConnectorTool extends AbstractMonitorTask {
 
 	private static final long serialVersionUID = 1L;
+
+	/**
+	 * The parameter MetricsHub adds to a tool whose commands use <code>${sudo::command}</code>: with <code>true</code>,
+	 * every one of them is elevated; otherwise none, whatever <code>useSudoCommands</code> lists.
+	 */
+	public static final String USE_SUDO = "useSudo";
+
+	private static final String SUDO_MACRO = "${sudo::";
 
 	/**
 	 * A {@code ${param::name}} reference, with its optional {@code esc(TYPE)::} prefix. {@code ${attribute::name}}
@@ -126,13 +137,16 @@ public class ConnectorTool extends AbstractMonitorTask {
 	 * {@link ToolParameter#DEFAULT_PATTERN}. Where the sources insert the parameters is not checked here: that is
 	 * for the review of the connector.
 	 *
-	 * @param name the name the connector declares the tool under
+	 * @param name          the name the connector declares the tool under
+	 * @param embeddedFiles the embedded files of the connector: a <code>${sudo::command}</code> in a file that the
+	 *                      tool runs gives the tool its <code>useSudo</code> parameter too
 	 * @return the definition of the tool
 	 * @throws IllegalArgumentException if a reference names an undeclared parameter, an optional parameter without
 	 *                                  default, or an unknown escape type: the reference would stay in the source
 	 */
-	public ToolDefinition toDefinition(final String name) {
-		final Matcher matcher = PARAMETER_REFERENCE.matcher(serializedSources(name));
+	public ToolDefinition toDefinition(final String name, final Map<Integer, EmbeddedFile> embeddedFiles) {
+		final String serializedSources = serializedSources(name);
+		final Matcher matcher = PARAMETER_REFERENCE.matcher(serializedSources);
 		while (matcher.find()) {
 			final String reference = matcher.group();
 			final ToolParameter parameter = parameters.get(matcher.group("name").trim());
@@ -152,8 +166,30 @@ public class ConnectorTool extends AbstractMonitorTask {
 				throw new IllegalArgumentException("Tool %s uses an unknown escape type in %s".formatted(name, reference));
 			}
 		}
+		if (parameters.containsKey(USE_SUDO)) {
+			throw new IllegalArgumentException("Tool %s declares %s, which MetricsHub reserves".formatted(name, USE_SUDO));
+		}
 		final Map<String, ToolParameter> constrained = new LinkedHashMap<>();
 		parameters.forEach((key, parameter) -> constrained.put(key, parameter.withDefaultPattern()));
+		// ponytail: the files the sources reference, not the files those files reference
+		if (
+			serializedSources.toLowerCase(Locale.ROOT).contains(SUDO_MACRO) ||
+				EmbeddedFileHelper.findEmbeddedFiles(serializedSources, embeddedFiles == null ? Map.of() : embeddedFiles)
+					.values()
+					.stream()
+					.anyMatch(file -> file != null && file.getContentAsString().toLowerCase(Locale.ROOT).contains(SUDO_MACRO))
+		) {
+			constrained.put(
+				USE_SUDO,
+				new ToolParameter(
+					"boolean",
+					"Runs the commands of the tool that need elevated privileges with sudo, on a host that enables sudo. " +
+						"Only when the tool fails without it: the user approves each such call.",
+					false,
+					"false"
+				)
+			);
+		}
 		return new ToolDefinition(name, description, constrained, destructive);
 	}
 
