@@ -7,8 +7,10 @@ import {
 	getGroupResources,
 	getHostNames,
 	getHostProtocolNames,
+	getHostTypeAttribute,
 	isMultiHostConfig,
 } from "./host-config-utils";
+import { HOST_TYPE_AUTOMATIC_LABEL } from "./protocol-definitions";
 import { HOSTS_VIEWS } from "./hosts-navigation";
 import { pathForView } from "./hosts-route-sync";
 import { NO_RESOURCE_GROUP } from "./hosts-labels";
@@ -48,9 +50,10 @@ const normalize = (text) =>
  * @param {(to: string) => void} navigate
  * @returns {GuidedConfigSearchOption[]}
  */
-const buildOptions = (snapshot, onViewChange, navigate) => {
+export const buildOptions = (snapshot, onViewChange, navigate) => {
 	/** @type {GuidedConfigSearchOption[]} */
 	const options = [];
+	const agentHostType = String(snapshot?.agentHostType || "").trim();
 
 	for (const setting of GLOBAL_SETTINGS_ENTRIES) {
 		options.push({
@@ -105,17 +108,21 @@ const buildOptions = (snapshot, onViewChange, navigate) => {
 				onSelect: openHost,
 			});
 
-			if (hostType) {
-				options.push({
-					id: `host-type:${groupName}:${hostId}`,
-					name: `${hostType} (${hostId})`,
-					kind: "host type",
-					iconType: isMultiHostConfig(hostConfig) ? "multi-host-resource" : "resource",
-					breadcrumb: hostBreadcrumb,
-					tokens: [hostType, "host.type", hostId, groupName],
-					onSelect: openHost,
-				});
-			}
+			// The resource's type, else its group's, else the agent's, else Automatic
+			const shownHostType =
+				hostType ||
+				getHostTypeAttribute(groupNode?.attributes) ||
+				agentHostType ||
+				HOST_TYPE_AUTOMATIC_LABEL;
+			options.push({
+				id: `host-type:${groupName}:${hostId}`,
+				name: `${shownHostType} (${hostId})`,
+				kind: "host type",
+				iconType: isMultiHostConfig(hostConfig) ? "multi-host-resource" : "resource",
+				breadcrumb: hostBreadcrumb,
+				tokens: [shownHostType, "host.type", hostId, groupName],
+				onSelect: openHost,
+			});
 
 			for (const protocol of getHostProtocolNames(hostConfig)) {
 				const protocolId = `${groupName}:${hostId}:${protocol}`;
@@ -228,17 +235,16 @@ const buildOptions = (snapshot, onViewChange, navigate) => {
 			onSelect: openHost,
 		});
 
-		if (hostType) {
-			options.push({
-				id: `host-type:standalone:${hostId}`,
-				name: `${hostType} (${hostId})`,
-				kind: "host type",
-				iconType: isMultiHostConfig(hostConfig) ? "multi-host-resource" : "resource",
-				breadcrumb,
-				tokens: [hostType, "host.type", hostId, NO_RESOURCE_GROUP],
-				onSelect: openHost,
-			});
-		}
+		const shownHostType = hostType || agentHostType || HOST_TYPE_AUTOMATIC_LABEL;
+		options.push({
+			id: `host-type:standalone:${hostId}`,
+			name: `${shownHostType} (${hostId})`,
+			kind: "host type",
+			iconType: isMultiHostConfig(hostConfig) ? "multi-host-resource" : "resource",
+			breadcrumb,
+			tokens: [shownHostType, "host.type", hostId, NO_RESOURCE_GROUP],
+			onSelect: openHost,
+		});
 
 		for (const protocol of getHostProtocolNames(hostConfig)) {
 			options.push({

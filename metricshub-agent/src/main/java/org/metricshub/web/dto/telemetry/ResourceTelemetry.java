@@ -47,6 +47,16 @@ public class ResourceTelemetry extends AbstractBaseTelemetry {
 	@JsonInclude(JsonInclude.Include.NON_EMPTY)
 	private List<ConnectorTelemetry> connectors = new ArrayList<>();
 
+	@JsonInclude(JsonInclude.Include.NON_NULL)
+	@Schema(description = "Host type declared for the resource (linux, windows...), null when MetricsHub detects it")
+	private String hostType;
+
+	@JsonInclude(JsonInclude.Include.NON_NULL)
+	@Schema(
+		description = "Host types MetricsHub detected (linux, windows...), null when the type is declared or not detected yet"
+	)
+	private List<String> detectedHostTypes;
+
 	/**
 	 * Creates a Resource telemetry node.
 	 *

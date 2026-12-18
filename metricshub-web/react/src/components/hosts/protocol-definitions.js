@@ -123,6 +123,19 @@ export const formatHostTypeLabel = (hostType = "") =>
 	String(hostType ?? "").trim() ||
 	HOST_TYPE_AUTOMATIC_LABEL;
 
+/**
+ * The host type of a monitored resource, as the Explorer gets it: the declared type, otherwise the types MetricsHub
+ * detected, otherwise Automatic (not detected yet).
+ *
+ * @param {{ hostType?: string, detectedHostTypes?: string[] }} [resource]
+ * @returns {string}
+ */
+export const formatResourceHostType = ({ hostType, detectedHostTypes } = {}) =>
+	hostType ||
+	(detectedHostTypes?.length
+		? `${detectedHostTypes.join(", ")} (detected)`
+		: HOST_TYPE_AUTOMATIC_LABEL);
+
 /** Empty host.type: automatic detection, the key is left out of the saved attributes. */
 export const HOST_TYPE_UNSELECTED = "";
 

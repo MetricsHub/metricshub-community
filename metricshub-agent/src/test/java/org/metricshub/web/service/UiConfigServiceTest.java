@@ -210,6 +210,34 @@ class UiConfigServiceTest {
 	}
 
 	@Test
+	void testSnapshotGivesTheHostTypeOfTheAgent() throws Exception {
+		Files.writeString(tempDir.resolve("metricshub.yaml"), """
+			attributes:
+			  host.type: linux
+			resources:
+			  r1:
+			    attributes:
+			      host.name: r1
+			""");
+		final AgentContext agentContext = Mockito.mock(AgentContext.class, Mockito.RETURNS_DEEP_STUBS);
+		when(agentContext.getConfigDirectory()).thenReturn(tempDir);
+		when(agentContext.getExtensionManager()).thenReturn(
+			ExtensionManager.builder().withConfigurationProviderExtensions(List.of(new YamlConfigurationProvider())).build()
+		);
+		final AgentContextHolder holder = mock(AgentContextHolder.class);
+		when(holder.getAgentContext()).thenReturn(agentContext);
+
+		final UiConfigSnapshotDto snapshot = new UiConfigService(
+			holder,
+			mock(UiConnectorCompatibilityService.class),
+			new ConnectorStore()
+		).getSnapshot();
+
+		assertEquals("linux", snapshot.getAgentHostType());
+		assertNull(service.getSnapshot().getAgentHostType());
+	}
+
+	@Test
 	void testExternalConfigIsFreshAndExcludesItemsDeletedFromUiYaml() throws Exception {
 		// A resource group and a standalone resource defined in another YAML file (not metricshub-ui.yaml).
 		Files.writeString(tempDir.resolve("metricshub-other.yaml"), """

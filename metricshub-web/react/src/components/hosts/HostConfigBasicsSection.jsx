@@ -4,6 +4,7 @@ import DnsOutlinedIcon from "@mui/icons-material/DnsOutlined";
 import SettingsInputHdmiIcon from "@mui/icons-material/SettingsInputHdmi";
 import HostNameChipInput from "./HostNameChipInput";
 import HostTypeIcon from "./HostTypeIcon";
+import HostTypeDetectButton from "./HostTypeDetectButton";
 import ProtocolSelectionPanel from "./ProtocolSelectionPanel";
 // Revert to chip grid: import ProtocolSelectionGridLegacy as ProtocolSelectionPanel from "./ProtocolSelectionGrid.legacy";
 import ResourceGroupPlacementCombobox from "./ResourceGroupPlacementCombobox";
@@ -282,6 +283,16 @@ const HostConfigBasicsSection = ({
 								</MenuItem>
 							))}
 						</LabeledSelect>
+						{/* MetricsHub detects the type only when none is declared or inherited */}
+						{!values.hostType && !inheritedHostType ? (
+							<Box sx={{ mt: 1 }}>
+								<HostTypeDetectButton
+									hostName={values.hostName}
+									selectedProtocols={values.selectedProtocols}
+									protocols={values.protocols}
+								/>
+							</Box>
+						) : null}
 					</Box>
 					<ProtocolSelectionPanel
 						hostType={values.hostType || inheritedHostType}

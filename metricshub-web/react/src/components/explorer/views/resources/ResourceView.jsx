@@ -15,6 +15,7 @@ import {
 	setResourceScrollTop,
 } from "../../../../store/slices/explorer-slice";
 import EntityHeader from "../common/EntityHeader";
+import { formatResourceHostType } from "../../../hosts/protocol-definitions";
 import MetricsAccordion from "../common/MetricsAccordion";
 import MonitorsView from "../monitors/MonitorsView";
 import HoverInfo from "../monitors/components/HoverInfo";
@@ -240,6 +241,9 @@ const ResourceView = ({ resourceName, resourceGroupName, isPaused, onTogglePause
 	return (
 		<Box ref={rootRef} sx={{ p: 2, display: "flex", flexDirection: "column", gap: 2 }}>
 			<EntityHeader title={resourceTitle} iconType="resource" attributes={resource.attributes}>
+				<Typography variant="body2" color="text.secondary">
+					Host type: {formatResourceHostType(resource)}
+				</Typography>
 				<Box sx={{ display: "flex", gap: 1 }}>
 					<Button
 						size="small"

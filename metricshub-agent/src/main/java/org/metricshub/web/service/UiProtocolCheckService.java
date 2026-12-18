@@ -21,10 +21,16 @@ package org.metricshub.web.service;
  * ╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱
  */
 
+import java.util.Set;
+import org.metricshub.engine.configuration.HostConfiguration;
+import org.metricshub.engine.connector.model.common.DeviceKind;
+import org.metricshub.web.dto.uiconfig.HostTypeDetectionResponseDto;
 import org.metricshub.web.dto.uiconfig.HostUpCheckResponseDto;
 import org.metricshub.web.dto.uiconfig.ProtocolCheckRequestDto;
 import org.metricshub.web.mcp.ProtocolCheckResponse;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
 
 /**
  * Guided-configuration UI adapter for on-demand protocol health checks.
@@ -56,6 +62,37 @@ public class UiProtocolCheckService {
 			request.getProtocolConfig()
 		);
 		return toHostUpResponse(response);
+	}
+
+	/**
+	 * Detects the type of the host with the protocols of the UI configuration form.
+	 *
+	 * @param request hostname and protocol configurations keyed by protocol (the protocol id is not used)
+	 * @return the types the host may be, and the one MetricsHub will consider it to be when there is one
+	 */
+	public HostTypeDetectionResponseDto detectHostTypes(final ProtocolCheckRequestDto request) {
+		if (request.getHostname() == null || request.getHostname().isBlank()) {
+			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Hostname must be provided.");
+		}
+		// A protocol that cannot be built is dropped: with none left, the detection would describe the agent's own system
+		if (request.getProtocolConfig() == null || request.getProtocolConfig().isEmpty()) {
+			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "No valid protocol configuration was provided.");
+		}
+
+		final Set<DeviceKind> hostTypes = protocolHealthCheckService.detectHostTypes(
+			request.getHostname(),
+			request.getProtocolConfig()
+		);
+
+		// The engine's rule: one type, or one type and a management card, is the type of the host
+		final HostConfiguration detected = HostConfiguration.builder().build();
+		detected.setDetectedHostTypes(hostTypes.isEmpty() ? null : hostTypes);
+		final DeviceKind hostType = detected.getEffectiveHostType();
+
+		return HostTypeDetectionResponseDto.builder()
+			.hostTypes(hostTypes.stream().map(UiConnectorCompatibilityService::deviceKindKey).sorted().toList())
+			.hostType(hostType == null ? null : UiConnectorCompatibilityService.deviceKindKey(hostType))
+			.build();
 	}
 
 	private static HostUpCheckResponseDto toHostUpResponse(final ProtocolCheckResponse response) {

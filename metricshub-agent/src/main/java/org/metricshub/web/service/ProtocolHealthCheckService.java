@@ -21,6 +21,7 @@ package org.metricshub.web.service;
  * ╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱
  */
 
+import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -28,7 +29,9 @@ import org.metricshub.engine.common.helpers.NetworkHelper;
 import org.metricshub.engine.common.helpers.NumberHelper;
 import org.metricshub.engine.configuration.HostConfiguration;
 import org.metricshub.engine.configuration.IConfiguration;
+import org.metricshub.engine.connector.model.common.DeviceKind;
 import org.metricshub.engine.extension.IProtocolExtension;
+import org.metricshub.engine.strategy.detection.HostTypeDetector;
 import org.metricshub.engine.telemetry.HostProperties;
 import org.metricshub.engine.telemetry.TelemetryManager;
 import org.metricshub.web.AgentContextHolder;
@@ -135,6 +138,44 @@ public class ProtocolHealthCheckService {
 					.errorMessage(protocol + " extension is not available")
 					.build()
 			);
+	}
+
+	/**
+	 * Runs the host type probes of the protocols supplied by the UI configuration form, as the detection does when
+	 * the resource declares no host type. Nothing is stored: the running resources keep their state.
+	 *
+	 * @param hostname       resource hostname, which back-fills the protocols that declare none
+	 * @param protocolConfig protocol blocks as written in YAML, keyed by protocol
+	 * @return the types the host may be, empty when the protocols cannot tell
+	 */
+	public Set<DeviceKind> detectHostTypes(final String hostname, final Map<String, IConfiguration> protocolConfig) {
+		final Map<Class<? extends IConfiguration>, IConfiguration> configurations = new HashMap<>();
+		for (final IConfiguration configuration : protocolConfig.values()) {
+			if (isBlank(configuration.getHostname())) {
+				configuration.setHostname(hostname.trim());
+			}
+			configuration.setTimeout(
+				NumberHelper.getPositiveOrDefault(
+					resolveTimeoutFromConfiguration(configuration),
+					DEFAULT_PROTOCOL_CHECK_TIMEOUT
+				).longValue()
+			);
+			configurations.put(configuration.getClass(), configuration);
+		}
+
+		// Local when every protocol targets the agent's host, as the detection decides
+		final boolean isLocalhost = configurations.values()
+			.stream()
+			.allMatch(
+				configuration -> NetworkHelper.isLocalhost(configuration.getHostname(), configuration.resolvesHostname())
+			);
+
+		final TelemetryManager telemetryManager = TelemetryManager.builder()
+			.hostConfiguration(HostConfiguration.builder().hostname(hostname.trim()).configurations(configurations).build())
+			.hostProperties(HostProperties.builder().isLocalhost(isLocalhost).build())
+			.build();
+
+		return HostTypeDetector.detect(telemetryManager, agentContextHolder.getAgentContext().getExtensionManager());
 	}
 
 	private static boolean isBlank(final String value) {

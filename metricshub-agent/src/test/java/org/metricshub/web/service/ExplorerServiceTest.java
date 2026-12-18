@@ -2,6 +2,7 @@ package org.metricshub.web.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.metricshub.agent.helper.AgentConstants.AGENT_RESOURCE_AGENT_HOST_NAME_ATTRIBUTE_KEY;
 import static org.metricshub.agent.helper.AgentConstants.AGENT_RESOURCE_SERVICE_NAME_ATTRIBUTE_KEY;
 import static org.metricshub.agent.helper.ConfigHelper.TOP_LEVEL_VIRTUAL_RESOURCE_GROUP_KEY;
@@ -13,9 +14,12 @@ import static org.mockito.Mockito.when;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 import org.metricshub.agent.context.AgentContext;
+import org.metricshub.engine.configuration.HostConfiguration;
+import org.metricshub.engine.connector.model.common.DeviceKind;
 import org.metricshub.engine.telemetry.Monitor;
 import org.metricshub.engine.telemetry.TelemetryManager;
 import org.metricshub.web.AgentContextHolder;
@@ -202,6 +206,40 @@ class ExplorerServiceTest {
 		assertEquals("resource", resource.getType(), "Resource type should be 'resource'");
 		assertEquals("top1", resource.getName(), "Resource name should be 'top1'");
 		assertEquals("cTop", resource.getConnectors().get(0).getName(), "Connector name should be 'cTop'");
+	}
+
+	@Test
+	void testResourceHostTypes() {
+		final TelemetryManager declared = newTelemetryManager("c1", "C1", Map.of());
+		declared.setHostConfiguration(HostConfiguration.builder().hostname("a").hostType(DeviceKind.WINDOWS).build());
+		final TelemetryManager detected = newTelemetryManager("c2", "C2", Map.of());
+		detected.setHostConfiguration(
+			HostConfiguration.builder().hostname("b").detectedHostTypes(Set.of(DeviceKind.OOB, DeviceKind.LINUX)).build()
+		);
+		final TelemetryManager notDetected = newTelemetryManager("c3", "C3", Map.of());
+		notDetected.setHostConfiguration(HostConfiguration.builder().hostname("c").build());
+
+		final Map<String, Map<String, TelemetryManager>> telemetryManagers = new HashMap<>();
+		telemetryManagers.put(TOP_LEVEL_VIRTUAL_RESOURCE_GROUP_KEY, Map.of("a", declared, "b", detected, "c", notDetected));
+		final ExplorerService service = new ExplorerService(
+			newMockedAgentContextHolder(telemetryManagers, Map.of()),
+			searchService
+		);
+
+		// The full resource node
+		assertEquals("windows", service.getTopLevelResource("a").getHostType());
+		assertNull(service.getTopLevelResource("a").getDetectedHostTypes());
+		assertNull(service.getTopLevelResource("b").getHostType());
+		assertEquals(List.of("linux", "oob"), service.getTopLevelResource("b").getDetectedHostTypes());
+		assertNull(service.getTopLevelResource("c").getHostType());
+		assertNull(service.getTopLevelResource("c").getDetectedHostTypes());
+
+		// The nodes of the hierarchy, sorted by name
+		final List<ResourceTelemetry> resources = service.getHierarchy().getResources();
+		assertEquals("windows", resources.get(0).getHostType());
+		assertEquals(List.of("linux", "oob"), resources.get(1).getDetectedHostTypes());
+		assertNull(resources.get(2).getHostType());
+		assertNull(resources.get(2).getDetectedHostTypes());
 	}
 
 	@Test

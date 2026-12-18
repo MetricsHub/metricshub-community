@@ -43,6 +43,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -51,7 +52,10 @@ import org.metricshub.agent.context.AgentContext;
 import org.metricshub.engine.client.ClientsExecutor;
 import org.metricshub.engine.configuration.HostConfiguration;
 import org.metricshub.engine.configuration.IConfiguration;
+import org.metricshub.engine.connector.model.common.DeviceKind;
 import org.metricshub.engine.extension.ExtensionManager;
+import org.metricshub.engine.telemetry.TelemetryManager;
+import org.mockito.ArgumentCaptor;
 import org.metricshub.engine.strategy.collect.ProtocolHealthCheckStrategy;
 import org.metricshub.engine.telemetry.HostProperties;
 import org.metricshub.engine.telemetry.Monitor;
@@ -337,5 +341,24 @@ class ProtocolHealthCheckServiceTest {
 			)
 		);
 		return extension;
+	}
+
+	@Test
+	void testDetectHostTypes() {
+		final ArgumentCaptor<TelemetryManager> captor = ArgumentCaptor.forClass(TelemetryManager.class);
+		doReturn(Set.of(DeviceKind.OOB)).when(httpExtension).detectHostTypes(captor.capture());
+
+		final HttpConfiguration configuration = HttpConfiguration.builder().username("user").build();
+		final Set<DeviceKind> result = service.detectHostTypes(" " + HOSTNAME + " ", Map.of("http", configuration));
+
+		assertEquals(Set.of(DeviceKind.OOB), result);
+		final TelemetryManager telemetryManager = captor.getValue();
+		assertEquals(HOSTNAME, telemetryManager.getHostname());
+		assertFalse(telemetryManager.getHostProperties().isLocalhost());
+		// The resource hostname back-fills the protocol, which keeps its own timeout
+		assertEquals(HOSTNAME, configuration.getHostname());
+		assertEquals(120L, configuration.getTimeout());
+		// Nothing is stored
+		assertNull(telemetryManager.getHostConfiguration().getDetectedHostTypes());
 	}
 }

@@ -203,6 +203,28 @@ class UiConfigApi {
 			throw normalizeAxiosError(e);
 		}
 	}
+
+	/**
+	 * Detect the type of a host with the protocols of the resource form.
+	 *
+	 * @param {{ hostname: string; protocolConfig: Record<string, unknown> }} payload
+	 * @param {{ signal?: AbortSignal }} [options]
+	 * @returns {Promise<{ hostTypes: string[]; hostType?: string | null }>}
+	 */
+	async detectHostType(payload, { signal } = {}) {
+		try {
+			const { data } = await httpRequest({
+				url: `${BASE}/host-type-detection`,
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				data: payload,
+				signal,
+			});
+			return data;
+		} catch (e) {
+			throw normalizeAxiosError(e);
+		}
+	}
 }
 
 export const uiConfigApi = new UiConfigApi();
