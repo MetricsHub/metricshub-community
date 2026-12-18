@@ -41,12 +41,12 @@ class PrintParameterExceptionHandlerServiceTest {
 		final StringWriter errWriter = new StringWriter();
 		cli.setErr(new PrintWriter(errWriter, true));
 
-		final int exitCode = cli.execute("example-host");
+		final int exitCode = cli.execute("--type", "linux");
 
 		assertEquals(CommandLine.ExitCode.USAGE, exitCode);
 
 		final String errorOutput = errWriter.toString();
-		assertTrue(errorOutput.contains("Missing required option: '--type=TYPE'"));
+		assertTrue(errorOutput.contains("Missing required parameter: 'HOSTNAME'"));
 		assertTrue(errorOutput.contains(PrintParameterExceptionHandlerService.HELP_HINT));
 		assertFalse(errorOutput.contains("Usage"));
 	}

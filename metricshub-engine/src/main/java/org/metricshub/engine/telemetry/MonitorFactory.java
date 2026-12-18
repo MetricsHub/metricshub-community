@@ -195,7 +195,9 @@ public class MonitorFactory {
 
 		final String hostname = hostConfiguration.getHostname();
 
-		final DeviceKind deviceKind = hostConfiguration.getHostType();
+		// The type of the host, "other" while it is not known
+		final DeviceKind effectiveHostType = hostConfiguration.getEffectiveHostType();
+		final DeviceKind deviceKind = effectiveHostType != null ? effectiveHostType : DeviceKind.OTHER;
 
 		// The host resource os.type
 		final String osType = HOST_TYPE_TO_OTEL_OS_TYPE.getOrDefault(deviceKind, deviceKind.getDisplayName().toLowerCase());

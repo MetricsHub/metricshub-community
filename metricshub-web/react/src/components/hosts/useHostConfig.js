@@ -1,6 +1,5 @@
 import * as React from "react";
 import {
-	filterSelectedProtocolsForHostType,
 	PROTOCOL_DEFAULTS,
 	collectProtocolConfigErrors,
 	protocolConfigToForm,
@@ -34,13 +33,14 @@ import {
 	pruneFormConnectorsForHostContext,
 } from "./connector-utils";
 import {
-	applySelectedProtocols,
+	applyProtocolsForHostType,
 	createEmptyHostFormState,
 	getHostFormCommittedFingerprint,
 	isHostFormDirty,
 	normalizeHostFormState,
 	getFormSectionFingerprint,
 } from "./host-config-state";
+import { useResourceDefaults } from "./use-resource-defaults";
 
 /**
  * @param {object} state
@@ -58,9 +58,6 @@ const areAllFormSectionsValid = (state, steps) => {
 					return false;
 				}
 				if (validateHostNameValue(state.hostName, { required: true })) {
-					return false;
-				}
-				if (!state.hostType) {
 					return false;
 				}
 				if (state.targetType !== "standalone" && state.targetType !== "group") {
@@ -369,16 +366,34 @@ export const useHostConfig = ({
 		};
 	}, [open]);
 
+	// A resource without host.type inherits the one of its resource group or of the agent
+	// attributes (no detection then).
+	const resourceDefaults = useResourceDefaults(state.targetType, state.resourceGroup);
+	const inheritedHostType = resourceDefaults?.hostType || "";
+	const effectiveHostType = String(state.hostType ?? "").trim() || inheritedHostType;
+	const inheritedHostTypeRef = React.useRef(inheritedHostType);
+	inheritedHostTypeRef.current = inheritedHostType;
+	const placementChangedRef = React.useRef(false);
+
+	// The user moved the resource: drop the protocols the type it now inherits excludes
+	// (WMI under a Linux group). The type a loaded resource inherits changes nothing.
+	React.useEffect(() => {
+		if (!placementChangedRef.current) {
+			return;
+		}
+		placementChangedRef.current = false;
+		setState((prev) => applyProtocolsForHostType(prev, inheritedHostType));
+	}, [inheritedHostType]);
+
 	const annotatedConnectorCatalog = React.useMemo(() => {
-		const hostType = String(state.hostType ?? "").trim();
-		if (!hostType || !selectedProtocolsKey || fullConnectorCatalog.length === 0) {
+		if (!selectedProtocolsKey || fullConnectorCatalog.length === 0) {
 			return [];
 		}
 		return annotateConnectorCatalog(fullConnectorCatalog, {
-			hostType,
+			hostType: effectiveHostType,
 			protocols: state.selectedProtocols,
 		});
-	}, [fullConnectorCatalog, state.hostType, state.selectedProtocols, selectedProtocolsKey]);
+	}, [fullConnectorCatalog, effectiveHostType, state.selectedProtocols, selectedProtocolsKey]);
 
 	const connectorCatalog = React.useMemo(
 		() => annotatedConnectorCatalog.filter((item) => item.compatible),
@@ -396,8 +411,7 @@ export const useHostConfig = ({
 	}, [annotatedConnectorCatalog]);
 
 	React.useEffect(() => {
-		const hostType = String(state.hostType ?? "").trim();
-		if (!hostType || !selectedProtocolsKey) {
+		if (!selectedProtocolsKey) {
 			setState((prev) => {
 				if (
 					(prev.compatibleConnectorIds ?? []).length === 0 &&
@@ -414,11 +428,10 @@ export const useHostConfig = ({
 				};
 			});
 		}
-	}, [state.hostType, selectedProtocolsKey]);
+	}, [selectedProtocolsKey]);
 
 	React.useEffect(() => {
-		const hostType = String(state.hostType ?? "").trim();
-		if (!hostType || !selectedProtocolsKey || connectorCatalogLoading) {
+		if (!selectedProtocolsKey || connectorCatalogLoading) {
 			return;
 		}
 		const catalogById = connectorCatalogError
@@ -469,7 +482,6 @@ export const useHostConfig = ({
 		annotatedConnectorCatalog,
 		connectorCatalogError,
 		connectorCatalogLoading,
-		state.hostType,
 		selectedProtocolsKey,
 	]);
 
@@ -621,6 +633,9 @@ export const useHostConfig = ({
 	const showSaveHostChanges = isDirty;
 
 	const patchState = React.useCallback((patch) => {
+		if (patch.targetType !== undefined || patch.resourceGroup !== undefined) {
+			placementChangedRef.current = true;
+		}
 		setState((prev) => {
 			let next = { ...prev, ...patch };
 			if (patch.hostName !== undefined) {
@@ -653,18 +668,7 @@ export const useHostConfig = ({
 				}
 			}
 			if (patch.hostType !== undefined || patch.selectedProtocols !== undefined) {
-				const filtered = filterSelectedProtocolsForHostType(next.selectedProtocols, next.hostType);
-				next = applySelectedProtocols(next, filtered);
-				const protocols = { ...(next.protocols || {}) };
-				for (const protocolId of next.selectedProtocols || []) {
-					if (!protocols[protocolId]) {
-						protocols[protocolId] = protocolConfigToForm(
-							protocolId,
-							PROTOCOL_DEFAULTS[protocolId] || {},
-						);
-					}
-				}
-				next = { ...next, protocols };
+				next = applyProtocolsForHostType(next, inheritedHostTypeRef.current);
 			}
 			if (patch.additionalConnectors !== undefined || patch.connectors !== undefined) {
 				next.compatibleVariableConnectorIdsStale = true;
@@ -708,9 +712,6 @@ export const useHostConfig = ({
 		const hostnameError = validateHostNameValue(state.hostName, { required: true });
 		if (hostnameError) {
 			next.hostName = hostnameError;
-		}
-		if (!state.hostType) {
-			next.hostType = "host.type is required";
 		}
 		if (state.targetType !== "standalone" && state.targetType !== "group") {
 			next.resourceGroup = "Select a resource group or no resource group";
@@ -1056,6 +1057,9 @@ export const useHostConfig = ({
 		isLastStep,
 		connectorsStepIndex,
 		variablesStepIndex,
+		resourceDefaults,
+		inheritedHostType,
+		effectiveHostType,
 		orderedProtocols: getOrderedSelectedProtocols(state.selectedProtocols),
 		connectorCatalog,
 		annotatedConnectorCatalog,

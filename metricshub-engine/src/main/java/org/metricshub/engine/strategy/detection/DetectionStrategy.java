@@ -45,6 +45,7 @@ import org.metricshub.engine.common.helpers.NetworkHelper;
 import org.metricshub.engine.configuration.HostConfiguration;
 import org.metricshub.engine.configuration.IConfiguration;
 import org.metricshub.engine.connector.model.Connector;
+import org.metricshub.engine.connector.model.common.DeviceKind;
 import org.metricshub.engine.connector.model.identity.ConnectorIdentity;
 import org.metricshub.engine.connector.model.identity.criterion.CommandLineCriterion;
 import org.metricshub.engine.connector.model.identity.criterion.Criterion;
@@ -103,13 +104,9 @@ public class DetectionStrategy extends AbstractStrategy {
 		log.debug("Hostname {} - Start detection strategy.", hostname);
 
 		// Create the host monitor before any connector test, so it exists even when the detection fails or times out:
-		// the next strategies and the CLI collect metrics on it
-		MonitorFactory.builder()
-			.telemetryManager(telemetryManager)
-			.discoveryTime(strategyTime)
-			.keys(new HashSet<>(Set.of(MetricsHubConstants.HOST_NAME)))
-			.build()
-			.createEndpointHostMonitor();
+		// the next strategies and the CLI collect metrics on it. Its labels name the host type known so far
+		final DeviceKind knownHostType = hostConfiguration.getEffectiveHostType();
+		createEndpointHostMonitor();
 
 		final Map<Class<? extends IConfiguration>, IConfiguration> configurations = hostConfiguration.getConfigurations();
 		if (configurations == null || configurations.isEmpty()) {
@@ -130,6 +127,9 @@ public class DetectionStrategy extends AbstractStrategy {
 				.stream()
 				.allMatch(config -> NetworkHelper.isLocalhost(config.getHostname(), config.resolvesHostname()))
 		);
+
+		// Without a declared type, the types the host may be choose the connectors to test
+		detectHostTypes();
 
 		// Get the configured connector
 		final String configuredConnectorId = hostConfiguration.getConfiguredConnectorId();
@@ -161,8 +161,9 @@ public class DetectionStrategy extends AbstractStrategy {
 
 		// Process automatic detection if connectors are staged for automatic detection.
 		// If a custom connector has been created then the automatic detection is skipped.
+		final List<ConnectorTestResult> automaticDetectionResults = new ArrayList<>();
 		if (stagedConnectorIdentifiers.isAutoDetectionStaged() && configuredConnectorId == null) {
-			connectorTestResults.addAll(
+			automaticDetectionResults.addAll(
 				new AutomaticDetection(
 					telemetryManager,
 					clientsExecutor,
@@ -170,21 +171,133 @@ public class DetectionStrategy extends AbstractStrategy {
 					extensionManager
 				).run()
 			);
+			connectorTestResults.addAll(automaticDetectionResults);
 		}
 
 		// A detection cut short proves nothing: the connector monitors and their status are left as they are
 		if (Thread.currentThread().isInterrupted()) {
 			log.warn("Hostname {} - Thread interrupted: the connector monitors are left unchanged.", hostname);
 		} else {
+			// The connectors that matched may tell which of the detected types the host is
+			narrowHostTypes(automaticDetectionResults);
+
 			// Create monitors
 			createConnectorMonitors(connectorTestResults);
 
 			// Create configured connector monitor
 			createConfiguredConnectorMonitor(configuredConnectorId);
+
+			// The labels of the host monitor name the type found by this detection
+			if (hostConfiguration.getEffectiveHostType() != knownHostType) {
+				createEndpointHostMonitor();
+			}
 		}
 
 		// Collect per-host request metrics (completed/timeout by operation type)
 		collectRequestMetrics();
+	}
+
+	/**
+	 * Creates the endpoint host monitor, or updates its labels.
+	 */
+	private void createEndpointHostMonitor() {
+		MonitorFactory.builder()
+			.telemetryManager(telemetryManager)
+			.discoveryTime(strategyTime)
+			.keys(new HashSet<>(Set.of(MetricsHubConstants.HOST_NAME)))
+			.build()
+			.createEndpointHostMonitor();
+	}
+
+	/**
+	 * Detects the types the host may be, when its type is not declared and no detection gave an answer yet. A host
+	 * that did not answer is probed again at the next discovery.
+	 */
+	void detectHostTypes() {
+		final HostConfiguration hostConfiguration = telemetryManager.getHostConfiguration();
+		if (hostConfiguration.getHostType() != null || hostConfiguration.getDetectedHostTypes() != null) {
+			return;
+		}
+
+		final Set<DeviceKind> detectedHostTypes = HostTypeDetector.detect(telemetryManager, extensionManager);
+		if (detectedHostTypes.isEmpty() || Thread.currentThread().isInterrupted()) {
+			log.debug(
+				"Hostname {} - The type of the host could not be detected: the connectors of every type are tested.",
+				hostConfiguration.getHostname()
+			);
+			return;
+		}
+
+		hostConfiguration.setDetectedHostTypes(detectedHostTypes);
+		log.info(
+			"Hostname {} - The host type is not declared. Detected type: {}.",
+			hostConfiguration.getHostname(),
+			detectedHostTypes.stream().map(DeviceKind::getDisplayName).sorted().collect(Collectors.joining(", "))
+		);
+	}
+
+	/**
+	 * When the type of the host is not declared and the host may be several types, keeps the type that every connector
+	 * the automatic detection matched applies to, when there is only one. The next detections test the connectors of
+	 * this type only. A connector that applies only to out-of-band management is a management card beside the system,
+	 * as in {@link HostTypeDetector}: it does not take part in the choice. OOB stays next to the type chosen when the probes allow it, whether the
+	 * connectors of the management card matched or not.
+	 *
+	 * @param automaticDetectionResults The connectors the automatic detection matched.
+	 */
+	void narrowHostTypes(final List<ConnectorTestResult> automaticDetectionResults) {
+		final HostConfiguration hostConfiguration = telemetryManager.getHostConfiguration();
+		// Only the types the probes detected are narrowed: while they did not answer, the matching connectors may be
+		// those of a management card beside the system, and narrowing to its type would stop the detection
+		final Set<DeviceKind> hostTypes = hostConfiguration.getHostTypes();
+		if (
+			hostConfiguration.getHostType() != null ||
+				hostConfiguration.getDetectedHostTypes() == null ||
+				hostTypes.size() < 2
+		) {
+			return;
+		}
+
+		final Set<DeviceKind> managementCard = Set.of(DeviceKind.OOB);
+		final Set<DeviceKind> agreedHostTypes = new HashSet<>(hostTypes);
+		boolean matchedSystem = false;
+		for (final ConnectorTestResult connectorTestResult : automaticDetectionResults) {
+			if (!connectorTestResult.isSuccess()) {
+				continue;
+			}
+			final Set<DeviceKind> appliesTo = connectorTestResult.getConnector()
+				.getConnectorIdentity()
+				.getDetection()
+				.getAppliesTo();
+			if (!managementCard.equals(appliesTo)) {
+				matchedSystem = true;
+				agreedHostTypes.retainAll(appliesTo);
+			}
+		}
+
+		// Only management connectors matched: the system connectors may have failed this time (a timeout), and narrowing
+		// to the management card would stop testing them for good. The candidates stay.
+		if (!matchedSystem || agreedHostTypes.size() != 1) {
+			return;
+		}
+
+		// A management card the probes allow stays, whether its connectors matched this time or not: they may have
+		// failed this time too
+		final DeviceKind agreedHostType = agreedHostTypes.iterator().next();
+		if (hostTypes.contains(DeviceKind.OOB)) {
+			agreedHostTypes.add(DeviceKind.OOB);
+		}
+		if (agreedHostTypes.equals(hostTypes)) {
+			return;
+		}
+
+		hostConfiguration.setDetectedHostTypes(Set.copyOf(agreedHostTypes));
+		log.info(
+			"Hostname {} - The connectors that match the host apply to one type: {}{}.",
+			hostConfiguration.getHostname(),
+			agreedHostType.getDisplayName(),
+			agreedHostTypes.size() > 1 ? ", with an out-of-band management card" : ""
+		);
 	}
 
 	/**

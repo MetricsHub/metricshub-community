@@ -3,10 +3,12 @@ package org.metricshub.extension.snmp;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.ArgumentMatchers.same;
 import static org.mockito.Mockito.when;
@@ -16,6 +18,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.TimeoutException;
 import java.util.function.UnaryOperator;
 import org.junit.jupiter.api.BeforeEach;
@@ -24,11 +27,13 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.metricshub.engine.common.exception.InvalidConfigurationException;
 import org.metricshub.engine.configuration.HostConfiguration;
 import org.metricshub.engine.configuration.IConfiguration;
+import org.metricshub.engine.connector.model.common.DeviceKind;
 import org.metricshub.engine.connector.model.identity.criterion.SnmpGetCriterion;
 import org.metricshub.engine.connector.model.identity.criterion.SnmpGetNextCriterion;
 import org.metricshub.engine.connector.model.monitor.task.source.SnmpGetSource;
 import org.metricshub.engine.connector.model.monitor.task.source.SnmpTableSource;
 import org.metricshub.engine.strategy.detection.CriterionTestResult;
+import org.metricshub.engine.strategy.detection.HostTypeDetector;
 import org.metricshub.engine.strategy.source.SourceResult;
 import org.metricshub.engine.telemetry.TelemetryManager;
 import org.mockito.Mock;
@@ -106,6 +111,72 @@ class AbstractSnmpExtensionTest {
 		assertEquals(2, criteria.size());
 		assertTrue(criteria.contains(SnmpGetCriterion.class));
 		assertTrue(criteria.contains(SnmpGetNextCriterion.class));
+	}
+
+	/**
+	 * Runs the SNMP probe of the host type on a host whose sysDescr is the given text.
+	 */
+	private Set<DeviceKind> detectHostTypesFromSysDescr(final String sysDescr) throws Exception {
+		final TelemetryManager telemetryManager = createTelemetryManager(snmpConfiguration);
+		when(
+			requestExecutor.executeSNMPGet(
+				eq(AbstractSnmpExtension.SYS_DESCR_OID),
+				same(snmpConfiguration),
+				anyString(),
+				anyBoolean(),
+				same(telemetryManager.getRequestStats())
+			)
+		).thenReturn(sysDescr);
+		return extension.detectHostTypes(telemetryManager);
+	}
+
+	@Test
+	void testDetectHostTypesWindowsSysDescr() throws Exception {
+		assertEquals(
+			Set.of(DeviceKind.WINDOWS),
+			detectHostTypesFromSysDescr(
+				"Hardware: Intel64 Family 6 Model 85 - Software: Windows Version 6.3 (Build 20348 Multiprocessor Free)"
+			)
+		);
+	}
+
+	@Test
+	void testDetectHostTypesCiscoSysDescrIsDevice() throws Exception {
+		assertEquals(
+			HostTypeDetector.DEVICE_TYPES,
+			detectHostTypesFromSysDescr("Cisco IOS Software, C2960 Software (C2960-LANBASEK9-M), Version 15.0(2)SE4")
+		);
+	}
+
+	@Test
+	void testDetectHostTypesLinuxSysDescrMayBeDevice() throws Exception {
+		final Set<DeviceKind> hostTypes = detectHostTypesFromSysDescr("Linux srv01 5.14.0-362.el9.x86_64 #1 SMP x86_64");
+		assertTrue(hostTypes.contains(DeviceKind.LINUX));
+		assertTrue(hostTypes.containsAll(HostTypeDetector.DEVICE_TYPES));
+	}
+
+	@Test
+	void testDetectHostTypesNullWhenSnmpFails() throws Exception {
+		final TelemetryManager telemetryManager = createTelemetryManager(snmpConfiguration);
+		when(requestExecutor.executeSNMPGet(anyString(), any(), anyString(), anyBoolean(), any())).thenThrow(
+			new TimeoutException()
+		);
+		assertNull(extension.detectHostTypes(telemetryManager));
+	}
+
+	@Test
+	void testDetectHostTypesNullWithoutSysDescr() throws Exception {
+		assertNull(detectHostTypesFromSysDescr(null));
+	}
+
+	@Test
+	void testDetectHostTypesSolarisSysDescr() throws Exception {
+		assertEquals(Set.of(DeviceKind.SOLARIS), detectHostTypesFromSysDescr("SunOS sol11 5.11 11.4.0.15.0 i86pc"));
+	}
+
+	@Test
+	void testDetectHostTypesEmptyWithoutConfiguration() {
+		assertTrue(extension.detectHostTypes(createTelemetryManager(null)).isEmpty());
 	}
 
 	@Test

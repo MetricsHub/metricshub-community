@@ -43,6 +43,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.metricshub.engine.common.exception.InvalidConfigurationException;
 import org.metricshub.engine.common.helpers.LoggingHelper;
 import org.metricshub.engine.configuration.IConfiguration;
+import org.metricshub.engine.connector.model.common.DeviceKind;
 import org.metricshub.engine.connector.model.identity.criterion.Criterion;
 import org.metricshub.engine.connector.model.identity.criterion.IpmiCriterion;
 import org.metricshub.engine.connector.model.monitor.task.source.IpmiRawSource;
@@ -142,6 +143,14 @@ public class IpmiExtension implements IProtocolExtension {
 			log.debug("Hostname {} - Unable to read the time of the BMC: {}", hostname, e.getMessage());
 			return Optional.empty();
 		}
+	}
+
+	/**
+	 * IPMI over the network is the interface of a baseboard management controller.
+	 */
+	@Override
+	public Set<DeviceKind> detectHostTypes(final TelemetryManager telemetryManager) {
+		return Set.of(DeviceKind.OOB);
 	}
 
 	@Override

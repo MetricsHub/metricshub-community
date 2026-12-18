@@ -1,7 +1,6 @@
 ---
 connector:
   detection:
-    connectionTypes: [ "local", "remote" ]
     disableAutoDetection: true
     onLastResort: "enclosure"
     supersedes: [ "Connector1", "Connector2" ]

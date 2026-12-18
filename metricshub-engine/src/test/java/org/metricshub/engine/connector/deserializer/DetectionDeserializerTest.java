@@ -17,7 +17,6 @@ import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.metricshub.engine.connector.model.Connector;
 import org.metricshub.engine.connector.model.common.DeviceKind;
-import org.metricshub.engine.connector.model.identity.ConnectionType;
 import org.metricshub.engine.connector.model.identity.Detection;
 import org.metricshub.engine.connector.model.identity.criterion.Criterion;
 import org.metricshub.engine.connector.model.identity.criterion.SnmpGetCriterion;
@@ -47,14 +46,8 @@ class DetectionDeserializerTest extends DeserializerTest {
 		assertNotNull(detection.getConnectorIdentity().getDetection());
 
 		// appliesTo
-		final Detection expected = Detection.builder()
-			.appliesTo(Set.of(DeviceKind.values()))
-			.connectionTypes(Set.of(ConnectionType.values()))
-			.build();
+		final Detection expected = Detection.builder().appliesTo(Set.of(DeviceKind.values())).build();
 		assertEquals(expected.getAppliesTo(), detection.getConnectorIdentity().getDetection().getAppliesTo());
-
-		// connectionTypes
-		assertEquals(expected.getConnectionTypes(), detection.getConnectorIdentity().getDetection().getConnectionTypes());
 
 		// disableAutoDetection
 		assertEquals(true, detection.getConnectorIdentity().getDetection().isDisableAutoDetection());
@@ -166,7 +159,7 @@ class DetectionDeserializerTest extends DeserializerTest {
 			getConnector("appliesToCommentedOut");
 			fail(MISMATCHED_EXCEPTION_MSG);
 		} catch (MismatchedInputException e) {
-			final String message = "Missing required creator property 'appliesTo' (index 3)";
+			final String message = "Missing required creator property 'appliesTo' (index 2)";
 			checkMessage(e, message);
 		}
 	}
@@ -177,70 +170,14 @@ class DetectionDeserializerTest extends DeserializerTest {
 
 	@Test
 	/**
-	 * connectionTypes: check that an empty value is defaulted to local
+	 * connectionTypes: the obsolete property of older connectors is ignored, the connector still loads
 	 *
-	 * @throws Exception
-	 */
-	void testDeserializeConnectionTypeEmpty() throws IOException {
-		try {
-			getConnector("connectionTypesEmpty");
-			fail(IO_EXCEPTION_MSG);
-		} catch (Exception e) {
-			final String message = "ConnectionType must be a known connection type (local, remote)";
-			checkMessage(e, message);
-		}
-	}
-
-	/**
-	 * Check that the parsing of the given connector is defaulted to local
-	 * connection type
-	 *
-	 * @param connectorId
 	 * @throws IOException
 	 */
-	private void testDefaultConnectionType(String connectorId) throws IOException {
-		final Connector detection = getConnector(connectorId);
+	void testDeserializeObsoleteConnectionTypes() throws IOException {
+		final Connector connector = getConnector("connectionTypes");
 
-		assertEquals(
-			Set.of(ConnectionType.LOCAL, ConnectionType.REMOTE),
-			detection.getConnectorIdentity().getDetection().getConnectionTypes()
-		);
-	}
-
-	@Test
-	/**
-	 * connectionTypes: check that a null value is defaulted to local
-	 *
-	 * @throws Exception
-	 */
-	void testDeserializeConnectionTypeNull() throws IOException {
-		testDefaultConnectionType("connectionTypesNull");
-	}
-
-	@Test
-	/**
-	 * connectionTypes: check that an commented-out value is defaulted to local
-	 * @throws IOException
-	 *
-	 */
-	void testDeserializeConnectionTypeCommentedOut() throws IOException {
-		testDefaultConnectionType("connectionTypesCommentedOut");
-	}
-
-	@Test
-	/**
-	 * connectionTypes: check an invalid value is rejected
-	 *
-	 * @throws Exception
-	 */
-	void testDeserializeConnectionTypeInvalid() throws Exception {
-		try {
-			getConnector("connectionTypesInvalid");
-			fail(IO_EXCEPTION_MSG);
-		} catch (Exception e) {
-			final String message = "ConnectionType must be a known connection type (local, remote)";
-			checkMessage(e, message);
-		}
+		assertEquals(Set.of(DeviceKind.LINUX), connector.getConnectorIdentity().getDetection().getAppliesTo());
 	}
 
 	//

@@ -656,6 +656,44 @@ class CriterionProcessorTest {
 	}
 
 	@Test
+	void testProcessDeviceTypeCriterionWithADeclaredType() {
+		doReturn(
+			HostConfiguration.builder().hostname(LOCALHOST).hostType(DeviceKind.LINUX).detectedHostTypes(Set.of()).build()
+		).when(telemetryManagerMock).getHostConfiguration();
+
+		final CriterionTestResult result = criterionProcessor.process(
+			DeviceTypeCriterion.builder().keep(Set.of(DeviceKind.STORAGE)).build()
+		);
+
+		assertFalse(result.isSuccess());
+		assertEquals("Configured OS type : LINUX", result.getResult());
+	}
+
+	@Test
+	void testProcessDeviceTypeCriterionPassesWhenOneDetectedTypePasses() {
+		doReturn(
+			HostConfiguration.builder()
+				.hostname(LOCALHOST)
+				.detectedHostTypes(Set.of(DeviceKind.STORAGE, DeviceKind.LINUX))
+				.build()
+		).when(telemetryManagerMock).getHostConfiguration();
+
+		// Linux is excluded, but the host may be a storage system
+		final CriterionTestResult excludeLinux = criterionProcessor.process(
+			DeviceTypeCriterion.builder().exclude(Set.of(DeviceKind.LINUX)).build()
+		);
+		assertTrue(excludeLinux.isSuccess());
+		assertEquals("Detected OS type : LINUX, STORAGE", excludeLinux.getResult());
+
+		assertTrue(
+			criterionProcessor.process(DeviceTypeCriterion.builder().keep(Set.of(DeviceKind.LINUX)).build()).isSuccess()
+		);
+		assertFalse(
+			criterionProcessor.process(DeviceTypeCriterion.builder().keep(Set.of(DeviceKind.WINDOWS)).build()).isSuccess()
+		);
+	}
+
+	@Test
 	void testIsDeviceTypeIncluded() {
 		// Create the device criterion instance
 		final DeviceTypeCriterion deviceTypeCriterion = DeviceTypeCriterion.builder().build();

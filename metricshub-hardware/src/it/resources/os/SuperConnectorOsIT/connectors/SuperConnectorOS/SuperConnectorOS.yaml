@@ -8,9 +8,6 @@ connector:
   reliesOn: SuperConnector Test OS
   information: This connector provides super power connector.
   detection:
-    connectionTypes:
-    - remote
-    - local
     appliesTo:
     - HP
     - NT

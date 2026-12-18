@@ -115,7 +115,7 @@ import picocli.CommandLine.Spec;
 	customSynopsis = {
 		"@|bold ${ROOT-COMMAND-NAME}|@ " +
 			"@|yellow HOSTNAME|@ " +
-			"@|yellow -t|@=@|italic TYPE|@ " +
+			"[@|yellow -t|@=@|italic TYPE|@] " +
 			"<@|yellow --http|@|@|yellow --https|@|@|yellow --ipmi|@|@|yellow --jdbc|@|@|yellow " +
 			"--snmp|@=@|italic VERSION|@|@|yellow --ssh|@|@|yellow --wbem|@|@|yellow --wmi|@|@|yellow --winrm|@> " +
 			"[@|yellow -u|@=@|italic USER|@ [@|yellow -p|@=@|italic P4SSW0RD|@]] [OPTIONS]..." }
@@ -147,9 +147,8 @@ public class MetricsHubCliService implements Callable<Integer> {
 	@Option(
 		names = { "-t", "--type" },
 		order = 1,
-		required = true,
 		paramLabel = "TYPE",
-		description = "Reports the type of the host to monitor (lin, linux, win, windows, mgmt, management, storage, network, aix, hpux, ibmi, solaris, tru64, vms)",
+		description = "Type of the host to monitor (lin, linux, win, windows, mgmt, management, storage, network, aix, hpux, ibmi, solaris, tru64, vms, other). Detected from the protocols when omitted",
 		converter = DeviceKindConverter.class
 	)
 	DeviceKind deviceType;
@@ -528,7 +527,9 @@ public class MetricsHubCliService implements Callable<Integer> {
 	 * @return a map of <key,value>	 pairs representing resource attributes
 	 */
 	Map<String, String> buildResourceAttributes() {
-		return Map.of(MetricsHubConstants.HOST_NAME, hostname, "host.type", deviceType.name().toLowerCase());
+		return deviceType == null
+			? Map.of(MetricsHubConstants.HOST_NAME, hostname)
+			: Map.of(MetricsHubConstants.HOST_NAME, hostname, "host.type", deviceType.name().toLowerCase());
 	}
 
 	/**

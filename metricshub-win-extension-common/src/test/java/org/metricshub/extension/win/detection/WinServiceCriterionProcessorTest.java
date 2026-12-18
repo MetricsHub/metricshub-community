@@ -10,6 +10,7 @@ import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mockStatic;
 
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import org.junit.jupiter.api.Test;
@@ -46,7 +47,7 @@ class WinServiceCriterionProcessorTest {
 	private static final String CONNECTOR_ID = "connector_id";
 
 	@Test
-	void testProcessServiceCheckOsNull() {
+	void testProcessServiceCheckOsDeclaredLinux() {
 		final WmiTestConfiguration wmiConfiguration = WmiTestConfiguration.builder()
 			.username(USERNAME)
 			.password(PASSWORD)
@@ -58,6 +59,7 @@ class WinServiceCriterionProcessorTest {
 					.hostname(HOST_NAME)
 					.hostId(HOST_NAME)
 					.configurations(Map.of(WmiTestConfiguration.class, wmiConfiguration))
+					.hostType(DeviceKind.LINUX)
 					.build()
 			)
 			.build();
@@ -78,6 +80,44 @@ class WinServiceCriterionProcessorTest {
 		assertFalse(criterionTestResult.isSuccess());
 		assertTrue(criterionTestResult.getMessage().contains("Host OS is not Windows"));
 		assertNull(criterionTestResult.getResult());
+	}
+
+	@Test
+	void testProcessServiceRunsOnDetectedWindowsHost() {
+		final WmiTestConfiguration wmiConfiguration = WmiTestConfiguration.builder()
+			.username(USERNAME)
+			.password(PASSWORD)
+			.timeout(15L)
+			.build();
+		final HostConfiguration hostConfiguration = HostConfiguration.builder()
+			.hostname(HOST_NAME)
+			.hostId(HOST_NAME)
+			.configurations(Map.of(WmiTestConfiguration.class, wmiConfiguration))
+			.build();
+		// No declared type: the protocols told a Windows host
+		hostConfiguration.setDetectedHostTypes(Set.of(DeviceKind.WINDOWS));
+		final TelemetryManager telemetryManager = TelemetryManager.builder().hostConfiguration(hostConfiguration).build();
+
+		doReturn(wmiConfiguration).when(configurationRetrieverMock).apply(telemetryManager);
+
+		try (final MockedStatic<LocalOsHandler> mockedLocalOSHandler = mockStatic(LocalOsHandler.class)) {
+			mockedLocalOSHandler.when(LocalOsHandler::isWindows).thenReturn(true);
+
+			final ServiceCriterion serviceCriterion = new ServiceCriterion();
+			serviceCriterion.setName(SERVICE_NAME);
+
+			doReturn(CriterionTestResult.success(serviceCriterion, SERVICE_NAME + ";running")).when(wmiDetectionServiceMock)
+				.performDetectionTest(any(), any(), any(), any(), anyBoolean(), any(), any());
+
+			final CriterionTestResult criterionTestResult = winServiceCriterionProcessor.process(
+				serviceCriterion,
+				telemetryManager,
+				CONNECTOR_ID,
+				true
+			);
+
+			assertTrue(criterionTestResult.isSuccess());
+		}
 	}
 
 	@Test

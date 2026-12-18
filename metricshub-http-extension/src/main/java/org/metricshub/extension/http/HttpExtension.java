@@ -45,6 +45,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.metricshub.engine.common.exception.InvalidConfigurationException;
 import org.metricshub.engine.configuration.HostConfiguration;
 import org.metricshub.engine.configuration.IConfiguration;
+import org.metricshub.engine.connector.model.common.DeviceKind;
 import org.metricshub.engine.connector.model.common.ResultContent;
 import org.metricshub.engine.connector.model.identity.criterion.Criterion;
 import org.metricshub.engine.connector.model.identity.criterion.HttpCriterion;
@@ -78,6 +79,21 @@ public class HttpExtension implements IProtocolExtension, IHttpRequestExtension 
 	 * The <code>Date</code> line of the header of a response
 	 */
 	private static final Pattern DATE_HEADER = Pattern.compile("(?im)^date:(.*)$");
+
+	/**
+	 * The service root of Redfish, the management API of servers, which a client may read without credentials
+	 */
+	static final String REDFISH_SERVICE_ROOT = "/redfish/v1/";
+
+	/**
+	 * A Redfish service root names its version
+	 */
+	private static final Pattern REDFISH_SERVICE_ROOT_PATTERN = Pattern.compile("\"RedfishVersion\"\\s*:");
+
+	/**
+	 * A Swordfish service root, the Redfish of storage systems, links to its storage services or systems
+	 */
+	private static final Pattern SWORDFISH_PATTERN = Pattern.compile("\"Storage(Services|Systems)\"\\s*:");
 
 	private HttpRequestExecutor httpRequestExecutor;
 
@@ -160,6 +176,46 @@ public class HttpExtension implements IProtocolExtension, IHttpRequestExtension 
 		} catch (DateTimeParseException e) {
 			return Optional.empty();
 		}
+	}
+
+	/**
+	 * The service root of Redfish answers without credentials, and names a management card, or a storage system for
+	 * a Swordfish service root. Any other answer tells nothing: a web server runs on any system. The probe sends no
+	 * credentials: the HTTP client would answer an authentication challenge with the configured ones.
+	 */
+	@Override
+	public Set<DeviceKind> detectHostTypes(final TelemetryManager telemetryManager) {
+		final HttpConfiguration httpConfiguration = (HttpConfiguration) telemetryManager.getHostConfiguration()
+			.getConfigurations()
+			.get(HttpConfiguration.class);
+		if (httpConfiguration == null) {
+			return Set.of();
+		}
+
+		final String hostname = telemetryManager.getHostname(List.of(HttpConfiguration.class));
+		final HttpConfiguration anonymousConfiguration = HttpConfiguration.builder()
+			.https(httpConfiguration.getHttps())
+			.port(httpConfiguration.getPort())
+			.timeout(httpConfiguration.getTimeout())
+			.hostname(httpConfiguration.getHostname())
+			.build();
+
+		final HttpResult httpResult = httpRequestExecutor.executeHttpRequest(
+			HttpRequest.builder()
+				.hostname(hostname)
+				.httpConfiguration(anonymousConfiguration)
+				.method("GET")
+				.path(REDFISH_SERVICE_ROOT)
+				.build(),
+			false,
+			telemetryManager
+		);
+
+		final String body = httpResult == null ? null : httpResult.body();
+		if (body == null || !REDFISH_SERVICE_ROOT_PATTERN.matcher(body).find()) {
+			return Set.of();
+		}
+		return SWORDFISH_PATTERN.matcher(body).find() ? Set.of(DeviceKind.STORAGE) : Set.of(DeviceKind.OOB);
 	}
 
 	@Override

@@ -45,7 +45,6 @@ import org.metricshub.engine.connector.model.ConnectorStore;
 import org.metricshub.engine.connector.model.RawConnector;
 import org.metricshub.engine.connector.model.RawConnectorStore;
 import org.metricshub.engine.connector.model.common.DeviceKind;
-import org.metricshub.engine.connector.model.identity.ConnectionType;
 import org.metricshub.engine.connector.model.identity.ConnectorIdentity;
 import org.metricshub.engine.connector.model.identity.Detection;
 import org.metricshub.engine.connector.model.monitor.task.source.Source;
@@ -77,6 +76,16 @@ public class UiConnectorCompatibilityService {
 		"oscommand",
 		"ping"
 	);
+
+	/**
+	 * Protocols that exist on Windows only: without a declared type, they tell a Windows host
+	 */
+	private static final Set<String> WINDOWS_ONLY_PROTOCOLS = Set.of("wmi", "winrm");
+
+	/**
+	 * Protocols whose probe may name another system than Windows, when the type is not declared
+	 */
+	private static final Set<String> SYSTEM_PROBE_PROTOCOLS = Set.of("ssh", "snmp", "snmpv3", "http");
 
 	private static final JsonNode EMPTY_PROTOCOL_JSON = JsonNodeFactory.instance.objectNode();
 
@@ -178,7 +187,7 @@ public class UiConnectorCompatibilityService {
 		final List<String> reasons
 	) {
 		if (probe.invalidHostType) {
-			reasons.add("Invalid or missing host.type: " + probe.hostTypeInput);
+			reasons.add("Invalid host.type: " + probe.hostTypeInput);
 			return false;
 		}
 		if (probe.configuredProtocols.isEmpty()) {
@@ -197,31 +206,20 @@ public class UiConnectorCompatibilityService {
 			reasons.add("Connector has no detection definition.");
 			return false;
 		}
-		if (probe.deviceKind == null || !summary.getAppliesToHostTypes().contains(deviceKindKey(probe.deviceKind))) {
+		// The declared type, otherwise the types the protocols allow: the engine detects the type
+		final Set<DeviceKind> hostTypes = probe.hostConfiguration.getHostTypes();
+		if (
+			hostTypes.stream()
+				.map(UiConnectorCompatibilityService::deviceKindKey)
+				.noneMatch(summary.getAppliesToHostTypes()::contains)
+		) {
+			final DeviceKind hostType = probe.hostConfiguration.getEffectiveHostType();
 			reasons.add(
 				"Requires host.type " +
 					formatDisplayHostTypes(summary) +
 					" (current: " +
-					(probe.deviceKind != null ? probe.deviceKind.getDisplayName() : probe.hostTypeInput) +
-					" / " +
-					(probe.deviceKind != null ? deviceKindKey(probe.deviceKind) : probe.hostTypeInput) +
-					")."
-			);
-			return false;
-		}
-		final ConnectionType expected = probe.isLocalhost ? ConnectionType.LOCAL : ConnectionType.REMOTE;
-		final Set<String> allowedConnections = summary.getConnectionTypes() == null
-			? Set.of()
-			: summary.getConnectionTypes()
-				.stream()
-				.map(String::toUpperCase)
-				.collect(Collectors.toCollection(LinkedHashSet::new));
-		if (!allowedConnections.contains(expected.name())) {
-			reasons.add(
-				"Requires " +
-					expected.name().toLowerCase() +
-					" connection (connector allows: " +
-					allowedConnections.stream().map(String::toLowerCase).collect(Collectors.joining(", ")) +
+					(hostType != null ? hostType.getDisplayName() + " / " + deviceKindKey(hostType) : probe.hostTypeInput) +
+					(probe.deviceKind == null ? ", detected from the protocols" : "") +
 					")."
 			);
 			return false;
@@ -297,10 +295,6 @@ public class UiConnectorCompatibilityService {
 			? detection.getAppliesTo().stream().map(DeviceKind::getDisplayName).sorted().toList()
 			: List.of();
 
-		final List<String> connectionTypes = detection != null && detection.getConnectionTypes() != null
-			? detection.getConnectionTypes().stream().map(Enum::name).sorted().toList()
-			: List.of();
-
 		final Set<String> requiredProtocols = resolveRequiredProtocolKeys(connector.getSourceTypes(), extensionManager);
 		final boolean autoDetectionDisabled = detection == null || detection.isDisableAutoDetection();
 
@@ -316,7 +310,6 @@ public class UiConnectorCompatibilityService {
 			.tags(tags)
 			.appliesToHostTypes(appliesToHostTypes)
 			.appliesToDisplayNames(appliesToDisplayNames)
-			.connectionTypes(connectionTypes)
 			.requiredProtocols(requiredProtocols.stream().sorted().toList())
 			.autoDetectionDisabled(autoDetectionDisabled)
 			.patched(connector.isPatched())
@@ -494,8 +487,17 @@ public class UiConnectorCompatibilityService {
 
 		HostConfiguration hostConfiguration = null;
 		Set<Class<? extends Source>> acceptedSources = Set.of();
-		if (deviceKind != null && !invalidHostType) {
+		if (!invalidHostType) {
 			hostConfiguration = HostConfiguration.builder().hostType(deviceKind).configurations(configurations).build();
+			// Without a declared type, WMI and WinRM tell a Windows host, as they do to the engine, unless another
+			// protocol may name another system: the engine then tests the connectors of both
+			if (
+				deviceKind == null &&
+					configuredProtocols.stream().anyMatch(protocol -> WINDOWS_ONLY_PROTOCOLS.contains(protocol.toLowerCase())) &&
+					configuredProtocols.stream().noneMatch(protocol -> SYSTEM_PROBE_PROTOCOLS.contains(protocol.toLowerCase()))
+			) {
+				hostConfiguration.setDetectedHostTypes(Set.of(DeviceKind.WINDOWS));
+			}
 			acceptedSources = hostConfiguration.determineAcceptedSources(false, extensionManager);
 		}
 
@@ -505,7 +507,6 @@ public class UiConnectorCompatibilityService {
 			invalidHostType,
 			configuredProtocols,
 			acceptedSources,
-			false,
 			extensionManager,
 			hostConfiguration
 		);
@@ -527,7 +528,6 @@ public class UiConnectorCompatibilityService {
 	 * @param invalidHostType     whether host.type could not be resolved
 	 * @param configuredProtocols protocol keys configured on the resource
 	 * @param acceptedSources     sources accepted for the host (from {@link HostConfiguration#determineAcceptedSources})
-	 * @param isLocalhost         whether the resource is localhost
 	 * @param extensionManager    extension manager
 	 * @param hostConfiguration   built host configuration probe
 	 */
@@ -537,7 +537,6 @@ public class UiConnectorCompatibilityService {
 		boolean invalidHostType,
 		Set<String> configuredProtocols,
 		Set<Class<? extends Source>> acceptedSources,
-		boolean isLocalhost,
 		ExtensionManager extensionManager,
 		HostConfiguration hostConfiguration
 	) {}

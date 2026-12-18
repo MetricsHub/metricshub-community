@@ -6,9 +6,12 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 import java.io.IOException;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import org.junit.jupiter.api.BeforeEach;
@@ -283,6 +286,72 @@ class WinCommandLineCriterionProcessorTest {
 		);
 
 		assertEquals(isSuccess, criterionTestResult.isSuccess());
+	}
+
+	/**
+	 * Processes the Navisphere criterion on a remote host whose type is not declared but detected.
+	 *
+	 * @param detectedHostTypes The types the detection found.
+	 * @return The result of the criterion
+	 */
+	private CriterionTestResult processOnDetectedHost(final Set<DeviceKind> detectedHostTypes) throws Exception {
+		final CommandLineCriterion commandLineCriterion = new CommandLineCriterion();
+		commandLineCriterion.setCommandLine(COMMAND_LINE);
+		commandLineCriterion.setExpectedResult("Agent Rev:");
+		commandLineCriterion.setExecuteLocally(false);
+
+		final WmiTestConfiguration wmiConfiguration = WmiTestConfiguration.builder()
+			.username(USERNAME)
+			.password(PASSWORD)
+			.build();
+
+		final HostConfiguration hostConfiguration = HostConfiguration.builder()
+			.hostId(HOST_NAME)
+			.hostname(HOST_NAME)
+			.configurations(Map.of(WmiTestConfiguration.class, wmiConfiguration))
+			.build();
+		hostConfiguration.setDetectedHostTypes(detectedHostTypes);
+
+		final ConnectorStore connectorStore = new ConnectorStore();
+		connectorStore.setStore(Map.of(CONNECTOR_ID, Connector.builder().build()));
+
+		final TelemetryManager telemetryManager = TelemetryManager.builder()
+			.hostConfiguration(hostConfiguration)
+			.hostProperties(HostProperties.builder().isLocalhost(false).build())
+			.connectorStore(connectorStore)
+			.build();
+
+		lenient().doReturn(wmiConfiguration).when(configurationRetrieverMock).apply(telemetryManager);
+		lenient().doReturn(new OsCommandResult("Agent Rev: v0.9.03", COMMAND_LINE))
+			.when(winCommandServiceMock)
+			.runOsCommand(
+				commandLineCriterion.getCommandLine(),
+				HOST_NAME,
+				wmiConfiguration,
+				Map.of(),
+				telemetryManager.getRequestStats()
+			);
+
+		return winCommandLineCriterionProcessor.process(commandLineCriterion, telemetryManager);
+	}
+
+	@Test
+	void testProcessCommandLineCriterionRunsOnDetectedWindowsHost() throws Exception {
+		assertTrue(processOnDetectedHost(Set.of(DeviceKind.WINDOWS)).isSuccess());
+	}
+
+	@Test
+	void testProcessCommandLineCriterionRunsOnAHostThatMayBeWindows() throws Exception {
+		// WMI configured beside an SSH answer that names Linux: the Windows connectors are tried too
+		assertTrue(processOnDetectedHost(Set.of(DeviceKind.WINDOWS, DeviceKind.LINUX)).isSuccess());
+	}
+
+	@Test
+	void testProcessCommandLineCriterionSkippedOnAHostThatCannotBeWindows() throws Exception {
+		final CriterionTestResult criterionTestResult = processOnDetectedHost(Set.of(DeviceKind.LINUX, DeviceKind.STORAGE));
+
+		assertFalse(criterionTestResult.isSuccess());
+		verifyNoInteractions(winCommandServiceMock);
 	}
 
 	@Test

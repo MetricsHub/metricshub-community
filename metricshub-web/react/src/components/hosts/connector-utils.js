@@ -1,6 +1,11 @@
 import { uiConfigApi } from "../../api/ui-config";
 import { compareLocale, sortConnectorSummaries } from "../../utils/alphabetic-sort";
-import { HOST_TYPE_LABELS, formatHostTypeLabel } from "./protocol-definitions";
+import {
+	HOST_TYPE_LABELS,
+	WINDOWS_ONLY_PROTOCOL_IDS,
+	SYSTEM_PROBE_PROTOCOL_IDS,
+	formatHostTypeLabel,
+} from "./protocol-definitions";
 import { getOrderedSelectedProtocols } from "./host-config-sections";
 
 /** @type {Promise<object[]> | null} */
@@ -690,26 +695,33 @@ const formatConnectorAppliesTo = (connector) => {
  * Evaluates connector compatibility for a resource context (client-side).
  *
  * @param {object} connector
- * @param {{ hostType?: string; protocols?: string[]; isLocalhost?: boolean }} context
+ * @param {{ hostType?: string; protocols?: string[] }} context
  * @returns {{ compatible: boolean; incompatibilityReasons: string[] }}
  */
 export const evaluateConnectorCompatibility = (
 	connector,
-	{ hostType = "", protocols = [], isLocalhost = false } = {},
+	{ hostType = "", protocols = [] } = {},
 ) => {
 	/** @type {string[]} */
 	const reasons = [];
 	const hostTypeInput = String(hostType ?? "").trim();
-	const normalizedHostType = hostTypeInput.toLowerCase();
 	const configuredProtocols = getOrderedSelectedProtocols(protocols);
 	const configuredSet = new Set(configuredProtocols);
+	// Without host.type, the engine detects the type: WMI or WinRM mean Windows, unless another
+	// protocol may name another system (the engine then tests the connectors of both). Otherwise it
+	// tests the connectors of the detected types, so any type is compatible here.
+	const normalizedHostType =
+		hostTypeInput.toLowerCase() ||
+		(WINDOWS_ONLY_PROTOCOL_IDS.some((id) => configuredSet.has(id)) &&
+		!SYSTEM_PROBE_PROTOCOL_IDS.some((id) => configuredSet.has(id))
+			? "windows"
+			: "");
 
-	if (!hostTypeInput) {
-		reasons.push(`Invalid or missing host.type: ${hostTypeInput}`);
-		return { compatible: false, incompatibilityReasons: reasons };
-	}
-	if (!Object.prototype.hasOwnProperty.call(HOST_TYPE_LABELS, normalizedHostType)) {
-		reasons.push(`Invalid or missing host.type: ${hostTypeInput}`);
+	if (
+		hostTypeInput &&
+		!Object.prototype.hasOwnProperty.call(HOST_TYPE_LABELS, normalizedHostType)
+	) {
+		reasons.push(`Invalid host.type: ${hostTypeInput}`);
 		return { compatible: false, incompatibilityReasons: reasons };
 	}
 	if (configuredProtocols.length === 0) {
@@ -724,20 +736,9 @@ export const evaluateConnectorCompatibility = (
 		reasons.push("Connector has no detection definition.");
 		return { compatible: false, incompatibilityReasons: reasons };
 	}
-	if (!appliesToHostTypes.includes(normalizedHostType)) {
+	if (normalizedHostType && !appliesToHostTypes.includes(normalizedHostType)) {
 		reasons.push(
 			`Requires host.type ${formatConnectorAppliesTo(connector)} (current: ${formatHostTypeLabel(normalizedHostType)} / ${normalizedHostType}).`,
-		);
-		return { compatible: false, incompatibilityReasons: reasons };
-	}
-
-	const expectedConnection = isLocalhost ? "LOCAL" : "REMOTE";
-	const connectionTypes = (connector?.connectionTypes || []).map((c) => String(c).toUpperCase());
-	if (!connectionTypes.includes(expectedConnection)) {
-		reasons.push(
-			`Requires ${expectedConnection.toLowerCase()} connection (connector allows: ${connectionTypes
-				.map((c) => c.toLowerCase())
-				.join(", ")}).`,
 		);
 		return { compatible: false, incompatibilityReasons: reasons };
 	}
@@ -757,7 +758,7 @@ export const evaluateConnectorCompatibility = (
  * Annotates each catalog entry with compatibility for the given resource context.
  *
  * @param {object[]} catalog
- * @param {{ hostType?: string; protocols?: string[]; isLocalhost?: boolean }} context
+ * @param {{ hostType?: string; protocols?: string[] }} context
  * @returns {object[]}
  */
 export const annotateConnectorCatalog = (catalog = [], context = {}) =>

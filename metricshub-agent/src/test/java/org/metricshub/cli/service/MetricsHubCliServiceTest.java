@@ -25,6 +25,7 @@ import org.metricshub.engine.connector.model.ConnectorStore;
 import org.metricshub.engine.connector.model.common.DeviceKind;
 import org.metricshub.engine.connector.model.identity.ConnectorIdentity;
 import org.metricshub.engine.connector.model.identity.Detection;
+import picocli.CommandLine;
 
 class MetricsHubCliServiceTest {
 
@@ -56,6 +57,23 @@ class MetricsHubCliServiceTest {
 		assertTrue(result.contains(displayName));
 		assertTrue(result.contains(connectorId));
 		assertTrue(result.contains(DeviceKind.LINUX.getDisplayName()));
+	}
+
+	@Test
+	void testBuildResourceAttributesWithType() {
+		final MetricsHubCliService cli = new MetricsHubCliService();
+		new CommandLine(cli).parseArgs("server-1", "--type", "win", "--wmi");
+
+		assertEquals(Map.of("host.name", "server-1", "host.type", "windows"), cli.buildResourceAttributes());
+	}
+
+	@Test
+	void testBuildResourceAttributesWithoutTypeLeavesItToDetection() {
+		final MetricsHubCliService cli = new MetricsHubCliService();
+		// --type is optional
+		new CommandLine(cli).parseArgs("server-1", "--ssh");
+
+		assertEquals(Map.of("host.name", "server-1"), cli.buildResourceAttributes());
 	}
 
 	@Test

@@ -158,6 +158,32 @@ class MonitoringTaskTest {
 	}
 
 	@Test
+	void testInitHostAttributesFollowsTheDetectedHostType() {
+		final Monitor host = Monitor.builder().id("id").type(KnownMonitorType.HOST.getKey()).isEndpoint(true).build();
+		host.addAttribute(HOST_NAME, HOSTNAME);
+		host.addAttribute(HOST_TYPE_ATTRIBUTE_KEY, "other");
+		host.addAttribute(OS_TYPE_ATTRIBUTE_KEY, "other");
+		final TelemetryManager telemetryManager = TelemetryManager.builder()
+			.monitors(new HashMap<>(Map.of(KnownMonitorType.HOST.getKey(), new HashMap<>(Map.of("id", host)))))
+			.build();
+		final ResourceConfig resourceConfig = ResourceConfig.builder()
+			.attributes(Map.of(HOST_NAME, HOSTNAME, "site", "paris"))
+			.build();
+
+		monitoringTask.initHostAttributes(telemetryManager, resourceConfig);
+		assertEquals("other", monitoringTask.getHostResourceAttributes().get(OS_TYPE_ATTRIBUTE_KEY));
+
+		// The discovery detected the type of the host: the endpoint host monitor tells it
+		host.addAttribute(HOST_TYPE_ATTRIBUTE_KEY, COMPUTE_HOST_TYPE);
+		host.addAttribute(OS_TYPE_ATTRIBUTE_KEY, OS_LINUX);
+		monitoringTask.initHostAttributes(telemetryManager, resourceConfig);
+
+		assertEquals(COMPUTE_HOST_TYPE, monitoringTask.getHostResourceAttributes().get(HOST_TYPE_ATTRIBUTE_KEY));
+		assertEquals(OS_LINUX, monitoringTask.getHostResourceAttributes().get(OS_TYPE_ATTRIBUTE_KEY));
+		assertEquals("paris", monitoringTask.getHostResourceAttributes().get("site"));
+	}
+
+	@Test
 	void testRegisterTelemetryManagerRecorders() {
 		final Map<String, String> hostAttributes = Map.of(
 			HOST_NAME,

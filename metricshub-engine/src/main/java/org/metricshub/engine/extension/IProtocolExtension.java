@@ -29,6 +29,7 @@ import java.util.Set;
 import java.util.function.UnaryOperator;
 import org.metricshub.engine.common.exception.InvalidConfigurationException;
 import org.metricshub.engine.configuration.IConfiguration;
+import org.metricshub.engine.connector.model.common.DeviceKind;
 import org.metricshub.engine.connector.model.identity.criterion.Criterion;
 import org.metricshub.engine.connector.model.monitor.task.source.Source;
 import org.metricshub.engine.strategy.detection.CriterionTestResult;
@@ -105,6 +106,21 @@ public interface IProtocolExtension {
 	 */
 	default Optional<Long> getHostTime(TelemetryManager telemetryManager) {
 		return Optional.empty();
+	}
+
+	/**
+	 * Tells which types the host may be, through the protocol of this extension, for a host whose type is not
+	 * declared. Called once per host, before the detection of the connectors, only when the host configuration holds
+	 * a configuration this extension validates. A probe sends at most a few harmless requests, without credentials
+	 * when the protocol allows it.<br>
+	 * The default implementation cannot tell.
+	 *
+	 * @param telemetryManager The telemetry manager holding the host configuration.
+	 * @return The types the host may be, an empty set when this protocol cannot tell, or <code>null</code> when the
+	 *         host did not answer the probe: the detection is tried again at the next discovery
+	 */
+	default Set<DeviceKind> detectHostTypes(TelemetryManager telemetryManager) {
+		return Set.of();
 	}
 
 	/**

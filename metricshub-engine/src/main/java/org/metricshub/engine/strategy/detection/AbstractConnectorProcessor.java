@@ -414,7 +414,17 @@ public abstract class AbstractConnectorProcessor {
 			return connectorTestResult;
 		}
 
-		return runConnectorCriteria(connector, criteria, hostname);
+		return runConnectorCriteria(connector, criteria, hostname, stopsAtFirstFailedCriterion());
+	}
+
+	/**
+	 * Tells whether the detection of a connector stops at its first failed criterion, or tests them all to report each
+	 * result.
+	 *
+	 * @return <code>true</code> to stop at the first failed criterion. The default tests them all.
+	 */
+	protected boolean stopsAtFirstFailedCriterion() {
+		return false;
 	}
 
 	/**
@@ -438,7 +448,7 @@ public abstract class AbstractConnectorProcessor {
 			return connectorTestResult;
 		}
 
-		return runConnectorCriteria(connector, healthChecks, hostname);
+		return runConnectorCriteria(connector, healthChecks, hostname, false);
 	}
 
 	/**
@@ -447,13 +457,15 @@ public abstract class AbstractConnectorProcessor {
 	 * @param connector The connector defining the criteria
 	 * @param criteria  Criteria to run
 	 * @param hostname  The hostname of the host device
+	 * @param stopAtFirstFailedCriterion Whether the criteria after a failed one are not tested
 	 *
 	 * @return {@link ConnectorTestResult} instance which tells if the connector test succeeded or not.
 	 */
 	private ConnectorTestResult runConnectorCriteria(
 		final Connector connector,
 		final List<Criterion> criteria,
-		final String hostname
+		final String hostname,
+		final boolean stopAtFirstFailedCriterion
 	) {
 		final ConnectorTestResult connectorTestResult = ConnectorTestResult.builder().connector(connector).build();
 
@@ -472,6 +484,10 @@ public abstract class AbstractConnectorProcessor {
 				);
 			}
 			connectorTestResult.getCriterionTestResults().add(criterionTestResult);
+
+			if (stopAtFirstFailedCriterion && !criterionTestResult.isSuccess()) {
+				break;
+			}
 		}
 
 		// The interrupt may arrive while the last criterion is tested, which may still report a success
