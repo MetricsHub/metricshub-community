@@ -54,6 +54,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.metricshub.agent.config.AgentConfig;
 import org.metricshub.agent.context.AgentContext;
 import org.metricshub.agent.deserialization.DeserializationFailure;
+import org.metricshub.agent.deserialization.MonitorJobsDeserializer;
 import org.metricshub.agent.deserialization.PostConfigDeserializer;
 import org.metricshub.agent.deserialization.TrackingDeserializationProblemHandler;
 import org.metricshub.agent.helper.ConfigHelper;
@@ -534,7 +535,10 @@ public class ConfigurationFilesService {
 			final var mapper = AgentContext.newAgentConfigObjectMapper(agentContext.getExtensionManager());
 			mapper.addHandler(tracking);
 			try (var parser = new EnvironmentParser(mapper.getFactory().createParser(content))) {
-				mapper.readValue(parser, AgentConfig.class);
+				// Strict: the monitors of a resource that break the strict content types are an error, not skipped
+				mapper.readerFor(AgentConfig.class)
+					.withAttribute(MonitorJobsDeserializer.STRICT_CONTENT_TYPES, true)
+					.readValue(parser);
 			}
 			return Validation.ok(fileName);
 		} catch (JsonProcessingException e) {

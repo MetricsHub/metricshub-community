@@ -1,0 +1,231 @@
+# Run from this folder with: promtool test rules metricshub-llm-rules.test.yaml
+# The MetricsHub rules are loaded too, because the alert on a silent server stops when a protocol or connector alert fires for its host and port.
+rule_files:
+  - ../../../main/resources/common/alert-rules/metricshub-llm-rules.yaml
+  - ../../../main/resources/common/alert-rules/metricshub-rules.yaml
+
+evaluation_interval: 15s
+
+tests:
+
+  - name: Server that stops sending metrics
+    interval: 1m
+    input_series:
+      - series: 'gen_ai_server_request_running{host_name="h1", site="s1", server_port="8000", gen_ai_request_model="m1", gen_ai_server_engine="0"}'
+        values: '0x10'
+      # A healthy server.
+      - series: 'gen_ai_server_request_running{host_name="h1", site="s1", server_port="8001", gen_ai_request_model="m1", gen_ai_server_engine="0"}'
+        values: '0x90'
+      # A server that switches to another model is still sending.
+      - series: 'gen_ai_server_request_running{host_name="h1", site="s1", server_port="8002", gen_ai_request_model="m1", gen_ai_server_engine="0"}'
+        values: '0x10'
+      - series: 'gen_ai_server_request_running{host_name="h1", site="s1", server_port="8002", gen_ai_request_model="m2", gen_ai_server_engine="0"}'
+        values: '_x11 0x70'
+      # A server that switches to another model, then stops. It alerts once, with the last model.
+      - series: 'gen_ai_server_request_running{host_name="h1", site="s1", server_port="8003", gen_ai_request_model="m1", gen_ai_server_engine="0"}'
+        values: '0x10'
+      - series: 'gen_ai_server_request_running{host_name="h1", site="s1", server_port="8003", gen_ai_request_model="m2", gen_ai_server_engine="0"}'
+        values: '_x11 0x5'
+      # The HTTP protocol of the server on h2 goes down, which already alerts.
+      - series: 'gen_ai_server_request_running{host_name="h2", site="s1", server_port="8000", gen_ai_request_model="m1", gen_ai_server_engine="0"}'
+        values: '0x10'
+      - series: 'metricshub_host_up{host_name="h2", site="s1", server_port="8000", protocol="http"}'
+        values: '1x10 0x70'
+      # The vLLM connector of the server on h3 fails, which already alerts.
+      - series: 'gen_ai_server_request_running{host_name="h3", site="s1", server_port="8000", gen_ai_request_model="m1", gen_ai_server_engine="0"}'
+        values: '0x10'
+      - series: 'metricshub_connector_status{host_name="h3", site="s1", server_port="8000", connector_id="vLLM", state="failed"}'
+        values: '0x10 1x70'
+      # The HTTP protocol of another server on h4 goes down. It does not stop the alert.
+      - series: 'gen_ai_server_request_running{host_name="h4", site="s1", server_port="8000", gen_ai_request_model="m1", gen_ai_server_engine="0"}'
+        values: '0x10'
+      - series: 'metricshub_host_up{host_name="h4", site="s1", server_port="8001", protocol="http"}'
+        values: '1x10 0x70'
+      # An older MetricsHub gives no port on the connector status, so the alert is not stopped.
+      - series: 'gen_ai_server_request_running{host_name="h5", site="s1", server_port="8000", gen_ai_request_model="m1", gen_ai_server_engine="0"}'
+        values: '0x10'
+      - series: 'metricshub_connector_status{host_name="h5", site="s1", connector_id="vLLM", state="failed"}'
+        values: '0x10 1x70'
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: MetricsHub-LLM-Server-NotReporting-Critical
+      - eval_time: 17m
+        alertname: MetricsHub-LLM-Server-NotReporting-Critical
+        exp_alerts:
+          - exp_labels: {severity: critical, category: llm, host_name: h1, site: s1, server_port: "8000", gen_ai_request_model: m1}
+            exp_annotations:
+              summary: "m1 on h1 port 8000: the server has sent no metrics for 5 minutes"
+              description: "The inference server reported metrics in the last hour, but none in the last 5 minutes.\nConsequence: The server may be stopped, and the requests sent to it may fail.\nRecommended action: Check that vLLM is running, that /metrics responds, and that MetricsHub can collect it.\n\nHost: h1\nPort: 8000\nModel: m1\n"
+          - exp_labels: {severity: critical, category: llm, host_name: h4, site: s1, server_port: "8000", gen_ai_request_model: m1}
+            exp_annotations:
+              summary: "m1 on h4 port 8000: the server has sent no metrics for 5 minutes"
+              description: "The inference server reported metrics in the last hour, but none in the last 5 minutes.\nConsequence: The server may be stopped, and the requests sent to it may fail.\nRecommended action: Check that vLLM is running, that /metrics responds, and that MetricsHub can collect it.\n\nHost: h4\nPort: 8000\nModel: m1\n"
+          - exp_labels: {severity: critical, category: llm, host_name: h5, site: s1, server_port: "8000", gen_ai_request_model: m1}
+            exp_annotations:
+              summary: "m1 on h5 port 8000: the server has sent no metrics for 5 minutes"
+              description: "The inference server reported metrics in the last hour, but none in the last 5 minutes.\nConsequence: The server may be stopped, and the requests sent to it may fail.\nRecommended action: Check that vLLM is running, that /metrics responds, and that MetricsHub can collect it.\n\nHost: h5\nPort: 8000\nModel: m1\n"
+      - eval_time: 22m
+        alertname: MetricsHub-LLM-Server-NotReporting-Critical
+        exp_alerts:
+          - exp_labels: {severity: critical, category: llm, host_name: h1, site: s1, server_port: "8000", gen_ai_request_model: m1}
+            exp_annotations:
+              summary: "m1 on h1 port 8000: the server has sent no metrics for 5 minutes"
+              description: "The inference server reported metrics in the last hour, but none in the last 5 minutes.\nConsequence: The server may be stopped, and the requests sent to it may fail.\nRecommended action: Check that vLLM is running, that /metrics responds, and that MetricsHub can collect it.\n\nHost: h1\nPort: 8000\nModel: m1\n"
+          - exp_labels: {severity: critical, category: llm, host_name: h1, site: s1, server_port: "8003", gen_ai_request_model: m2}
+            exp_annotations:
+              summary: "m2 on h1 port 8003: the server has sent no metrics for 5 minutes"
+              description: "The inference server reported metrics in the last hour, but none in the last 5 minutes.\nConsequence: The server may be stopped, and the requests sent to it may fail.\nRecommended action: Check that vLLM is running, that /metrics responds, and that MetricsHub can collect it.\n\nHost: h1\nPort: 8003\nModel: m2\n"
+          - exp_labels: {severity: critical, category: llm, host_name: h4, site: s1, server_port: "8000", gen_ai_request_model: m1}
+            exp_annotations:
+              summary: "m1 on h4 port 8000: the server has sent no metrics for 5 minutes"
+              description: "The inference server reported metrics in the last hour, but none in the last 5 minutes.\nConsequence: The server may be stopped, and the requests sent to it may fail.\nRecommended action: Check that vLLM is running, that /metrics responds, and that MetricsHub can collect it.\n\nHost: h4\nPort: 8000\nModel: m1\n"
+          - exp_labels: {severity: critical, category: llm, host_name: h5, site: s1, server_port: "8000", gen_ai_request_model: m1}
+            exp_annotations:
+              summary: "m1 on h5 port 8000: the server has sent no metrics for 5 minutes"
+              description: "The inference server reported metrics in the last hour, but none in the last 5 minutes.\nConsequence: The server may be stopped, and the requests sent to it may fail.\nRecommended action: Check that vLLM is running, that /metrics responds, and that MetricsHub can collect it.\n\nHost: h5\nPort: 8000\nModel: m1\n"
+      # About an hour after their last sample, the servers are forgotten.
+      - eval_time: 85m
+        alertname: MetricsHub-LLM-Server-NotReporting-Critical
+
+  - name: Server that stops sending metrics, then fails its HTTP check for 3 minutes
+    interval: 1m
+    input_series:
+      - series: 'gen_ai_server_request_running{host_name="h1", site="s1", server_port="8000", gen_ai_request_model="m1", gen_ai_server_engine="0"}'
+        values: '0x10'
+      - series: 'metricshub_host_up{host_name="h1", site="s1", server_port="8000", protocol="http"}'
+        values: '1x17 0x3 1x10'
+    alert_rule_test:
+      - eval_time: 17m
+        alertname: MetricsHub-LLM-Server-NotReporting-Critical
+        exp_alerts:
+          - exp_labels: {severity: critical, category: llm, host_name: h1, site: s1, server_port: "8000", gen_ai_request_model: m1}
+            exp_annotations:
+              summary: "m1 on h1 port 8000: the server has sent no metrics for 5 minutes"
+              description: "The inference server reported metrics in the last hour, but none in the last 5 minutes.\nConsequence: The server may be stopped, and the requests sent to it may fail.\nRecommended action: Check that vLLM is running, that /metrics responds, and that MetricsHub can collect it.\n\nHost: h1\nPort: 8000\nModel: m1\n"
+      # The HTTP alert is pending, so this alert is cleared.
+      - eval_time: 19m
+        alertname: MetricsHub-LLM-Server-NotReporting-Critical
+      # The HTTP alert cleared without firing, so this alert fires again.
+      - eval_time: 24m
+        alertname: MetricsHub-LLM-Server-NotReporting-Critical
+        exp_alerts:
+          - exp_labels: {severity: critical, category: llm, host_name: h1, site: s1, server_port: "8000", gen_ai_request_model: m1}
+            exp_annotations:
+              summary: "m1 on h1 port 8000: the server has sent no metrics for 5 minutes"
+              description: "The inference server reported metrics in the last hour, but none in the last 5 minutes.\nConsequence: The server may be stopped, and the requests sent to it may fail.\nRecommended action: Check that vLLM is running, that /metrics responds, and that MetricsHub can collect it.\n\nHost: h1\nPort: 8000\nModel: m1\n"
+
+  - name: Requests waiting
+    interval: 1m
+    input_series:
+      # Two engines with one waiting request each, for 10 minutes.
+      - series: 'gen_ai_server_request_queued{host_name="h1", site="s1", server_port="8000", gen_ai_request_model="m1", gen_ai_server_engine="0"}'
+        values: '0x5 1x10 0x10'
+      - series: 'gen_ai_server_request_queued{host_name="h1", site="s1", server_port="8000", gen_ai_request_model="m1", gen_ai_server_engine="1"}'
+        values: '0x5 1x10 0x10'
+      # Requests that wait 3 minutes.
+      - series: 'gen_ai_server_request_queued{host_name="h1", site="s1", server_port="8001", gen_ai_request_model="m1", gen_ai_server_engine="0"}'
+        values: '0x5 3x3 0x20'
+      # An idle server.
+      - series: 'gen_ai_server_request_queued{host_name="h1", site="s1", server_port="8002", gen_ai_request_model="m1", gen_ai_server_engine="0"}'
+        values: '0x30'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: MetricsHub-LLM-Server-Queue-Warning
+      - eval_time: 12m
+        alertname: MetricsHub-LLM-Server-Queue-Warning
+        exp_alerts:
+          - exp_labels: {severity: warning, category: llm, host_name: h1, site: s1, server_port: "8000", gen_ai_request_model: m1}
+            exp_annotations:
+              summary: "m1 on h1 port 8000: the queue has not been empty for 5 minutes"
+              description: "The queue of the server has not been empty for 5 minutes.\nConsequence: Waiting requests get their first token later.\nRecommended action: Check request traffic, KV cache use and preemptions. If demand stays high, spread traffic across servers or add capacity.\n\nHost: h1\nPort: 8000\nModel: m1\nWaiting requests: 2\n"
+      - eval_time: 18m
+        alertname: MetricsHub-LLM-Server-Queue-Warning
+
+  - name: KV cache use
+    interval: 1m
+    input_series:
+      # One of the two engines is at 95% for 15 minutes.
+      - series: 'gen_ai_server_kv_cache_utilization_ratio{host_name="h1", site="s1", server_port="8000", gen_ai_request_model="m1", gen_ai_server_engine="0"}'
+        values: '0.5x5 0.95x15 0.5x10'
+      - series: 'gen_ai_server_kv_cache_utilization_ratio{host_name="h1", site="s1", server_port="8000", gen_ai_request_model="m1", gen_ai_server_engine="1"}'
+        values: '0.5x30'
+      # A server just below the threshold.
+      - series: 'gen_ai_server_kv_cache_utilization_ratio{host_name="h1", site="s1", server_port="8001", gen_ai_request_model="m1", gen_ai_server_engine="0"}'
+        values: '0.89x30'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: MetricsHub-LLM-Server-KVCache-High-Warning
+      - eval_time: 12m
+        alertname: MetricsHub-LLM-Server-KVCache-High-Warning
+        exp_alerts:
+          - exp_labels: {severity: warning, category: llm, host_name: h1, site: s1, server_port: "8000", gen_ai_request_model: m1}
+            exp_annotations:
+              summary: "m1 on h1 port 8000: KV cache at 95%"
+              description: "The KV cache of at least one engine of the server has been 90% full or more for 5 minutes.\nConsequence: A full KV cache makes new requests wait, or pushes running requests out to start over later.\nRecommended action: Check for long prompts, long answers or too many simultaneous requests. Reduce request concurrency or token limits if needed.\n\nHost: h1\nPort: 8000\nModel: m1\nKV cache use of the fullest engine: 95%\n"
+      - eval_time: 22m
+        alertname: MetricsHub-LLM-Server-KVCache-High-Warning
+
+  - name: Preemptions
+    interval: 1m
+    input_series:
+      - series: 'gen_ai_server_preemptions_total{host_name="h1", site="s1", server_port="8000", gen_ai_request_model="m1", gen_ai_server_engine="0"}'
+        values: '0x10 2x20'
+      # A counter that first appears above zero is a starting point, not growth.
+      - series: 'gen_ai_server_preemptions_total{host_name="h1", site="s1", server_port="8001", gen_ai_request_model="m1", gen_ai_server_engine="0"}'
+        values: '_x5 5x25'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: MetricsHub-LLM-Server-Preemptions-Warning
+        exp_alerts:
+          - exp_labels: {severity: warning, category: llm, host_name: h1, site: s1, server_port: "8000", gen_ai_request_model: m1}
+            exp_annotations:
+              summary: "m1 on h1 port 8000: requests preempted in the last 5 minutes"
+              description: "The server pushed running requests out of its KV cache in the last 5 minutes to make room for others.\nConsequence: A preempted request starts over, so it answers later.\nRecommended action: Check KV cache use and waiting requests. Reduce concurrent requests or token lengths to ease memory pressure.\n\nHost: h1\nPort: 8000\nModel: m1\nPreemptions in the last 5 minutes: 2\n"
+      - eval_time: 17m
+        alertname: MetricsHub-LLM-Server-Preemptions-Warning
+
+  - name: Refused requests
+    interval: 1m
+    input_series:
+      - series: 'gen_ai_server_errors_total{host_name="h1", site="s1", server_port="8000", gen_ai_request_model="m1", gen_ai_server_engine="0", error_type="admission_rejected"}'
+        values: '0x10 3x20'
+      # Corrupted requests have no rule.
+      - series: 'gen_ai_server_errors_total{host_name="h1", site="s1", server_port="8001", gen_ai_request_model="m1", gen_ai_server_engine="0", error_type="corrupted"}'
+        values: '0x10 3x20'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: MetricsHub-LLM-Server-Rejections-Warning
+        exp_alerts:
+          - exp_labels: {severity: warning, category: llm, host_name: h1, site: s1, server_port: "8000", gen_ai_request_model: m1}
+            exp_annotations:
+              summary: "m1 on h1 port 8000: requests refused in the last 5 minutes"
+              description: "The server refused requests in the last 5 minutes because a configured queue limit was reached.\nConsequence: The clients of these requests got an error and no answer.\nRecommended action: Check the queue and its configured limit. Spread incoming traffic across servers or add capacity. Raising the queue limit allows longer waits but does not increase processing capacity.\n\nHost: h1\nPort: 8000\nModel: m1\nRequests refused in the last 5 minutes: 3\n"
+      - eval_time: 17m
+        alertname: MetricsHub-LLM-Server-Rejections-Warning
+
+  - name: Requests that end with an error
+    interval: 1m
+    input_series:
+      # 2 requests in 100 end with an error.
+      - series: 'gen_ai_server_operations_total{host_name="h1", site="s1", server_port="8000", gen_ai_request_model="m1", gen_ai_server_engine="0", gen_ai_response_finish_reason="stop"}'
+        values: '0+98x30'
+      - series: 'gen_ai_server_operations_total{host_name="h1", site="s1", server_port="8000", gen_ai_request_model="m1", gen_ai_server_engine="0", gen_ai_response_finish_reason="error"}'
+        values: '0+2x30'
+      # 1 request in 200 ends with an error.
+      - series: 'gen_ai_server_operations_total{host_name="h1", site="s1", server_port="8001", gen_ai_request_model="m1", gen_ai_server_engine="0", gen_ai_response_finish_reason="stop"}'
+        values: '0+199x30'
+      - series: 'gen_ai_server_operations_total{host_name="h1", site="s1", server_port="8001", gen_ai_request_model="m1", gen_ai_server_engine="0", gen_ai_response_finish_reason="error"}'
+        values: '0+1x30'
+      # An idle server.
+      - series: 'gen_ai_server_operations_total{host_name="h1", site="s1", server_port="8002", gen_ai_request_model="m1", gen_ai_server_engine="0", gen_ai_response_finish_reason="stop"}'
+        values: '0x30'
+      - series: 'gen_ai_server_operations_total{host_name="h1", site="s1", server_port="8002", gen_ai_request_model="m1", gen_ai_server_engine="0", gen_ai_response_finish_reason="error"}'
+        values: '0x30'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: MetricsHub-LLM-Server-RequestErrors-Warning
+        exp_alerts:
+          - exp_labels: {severity: warning, category: llm, host_name: h1, site: s1, server_port: "8000", gen_ai_request_model: m1}
+            exp_annotations:
+              summary: "m1 on h1 port 8000: 2% of the requests ended with an error"
+              description: "At least 1% of the requests that finished in the last 5 minutes ended with an error.\nConsequence: The clients of these requests got no complete answer.\nRecommended action: Check vLLM logs around the alert time. Look for errors and recent changes to the model or server configuration.\n\nHost: h1\nPort: 8000\nModel: m1\nRequests ended with an error: 2%\n"
