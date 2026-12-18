@@ -1622,7 +1622,7 @@ class AbstractStrategyTest {
 			() -> strategy.processSourcesAndComputes(List.of(lines, failing), SIMPLE_JOB)
 		);
 		assertEquals(before, namespace.getFileCursors("${source::lines}"));
-		assertEquals(new PollTimes(1000L, null, 1000L), namespace.getPollTimes().get("${source::lines}"));
+		assertEquals(new PollTimes(1000L, null, 1000L), namespace.getPollTimes("${source::lines}"));
 
 		// The next poll reads the line again
 		telemetryManager.setStrategyTime(3000L);
@@ -1655,7 +1655,7 @@ class AbstractStrategyTest {
 		namespace.addSourceResult("${source::files}", SourceResult.failed("No connection"));
 		telemetryManager.setStrategyTime(1000L);
 		strategy.processSourcesAndComputes(List.of(lines), SIMPLE_JOB);
-		assertNull(namespace.getPollTimes().get("${source::lines}"));
+		assertNull(namespace.getPollTimes("${source::lines}"));
 
 		// The listing answers again: the first poll starts at the end of the file
 		namespace.addSourceResult("${source::files}", SourceResult.ofTable(SourceResult.csvToTable(file.toString(), ";")));
@@ -1700,7 +1700,7 @@ class AbstractStrategyTest {
 			telemetryManager.setStrategyTime(1000L);
 			strategy.processSourcesAndComputes(List.of(lines), SIMPLE_JOB);
 		}
-		assertNull(namespace.getPollTimes().get("${source::lines}"));
+		assertNull(namespace.getPollTimes("${source::lines}"));
 
 		// The lock is available: the first poll starts at the end of the file
 		telemetryManager.setStrategyTime(2000L);
@@ -1737,7 +1737,7 @@ class AbstractStrategyTest {
 		strategy.processSourcesAndComputes(List.of(files, lines), SIMPLE_JOB);
 		final ConnectorNamespace namespace = telemetryManager.getHostProperties().getConnectorNamespace(TEST_CONNECTOR_ID);
 		assertEquals("", namespace.getSourceResult("${source::lines}").getText());
-		assertEquals(new PollTimes(STRATEGY_TIME, null, STRATEGY_TIME), namespace.getPollTimes().get("${source::lines}"));
+		assertEquals(new PollTimes(STRATEGY_TIME, null, STRATEGY_TIME), namespace.getPollTimes("${source::lines}"));
 	}
 
 	@Test

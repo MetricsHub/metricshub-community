@@ -84,7 +84,6 @@ import org.metricshub.engine.strategy.source.compute.ComputeUpdaterProcessor;
 import org.metricshub.engine.strategy.surrounding.AfterAllStrategy;
 import org.metricshub.engine.strategy.utils.ForceSerializationHelper;
 import org.metricshub.engine.telemetry.ConnectorNamespace;
-import org.metricshub.engine.telemetry.ConnectorNamespace.SourceCursors;
 import org.metricshub.engine.telemetry.MetricFactory;
 import org.metricshub.engine.telemetry.Monitor;
 import org.metricshub.engine.telemetry.RequestOutcome;
@@ -264,11 +263,10 @@ public abstract class AbstractStrategy implements IStrategy {
 			final ConnectorNamespace connectorNamespace = telemetryManager.getHostProperties()
 				.getConnectorNamespace(connectorId);
 			final SourceResult previousSourceResult = connectorNamespace.getSourceResult(sourceKey);
-			// The poll begins before its cursors are read: a late rollback of an older poll then leaves them alone
+			// The poll begins before its run state is read: a late rollback of an older poll then leaves it alone
 			final boolean incremental = source.isIncremental();
 			final long poll = incremental ? connectorNamespace.beginPoll(sourceKey) : 0L;
-			final SourceCursors cursorsBefore = incremental ? connectorNamespace.getSourceCursors(sourceKey) : null;
-			// What the source and its computes keep from one poll to the next, rolled back with the cursors
+			// What the source and its computes keep from one poll to the next, its cursors included
 			final Map<String, Object> runStateBefore = connectorNamespace.getRunState(sourceKey);
 
 			// A source that reads a failed source fails as well. Otherwise, execute the source and retry it once when it
@@ -289,12 +287,6 @@ public abstract class AbstractStrategy implements IStrategy {
 				}
 			}
 
-			if (cursorsBefore != null) {
-				final SourceCursors cursorsAfter = connectorNamespace.getSourceCursors(sourceKey);
-				cursorRollbacks.add(
-					() -> connectorNamespace.rollBackSourceCursors(sourceKey, poll, cursorsBefore, cursorsAfter)
-				);
-			}
 			addRunStateRollback(connectorNamespace, sourceKey, poll, runStateBefore, cursorRollbacks);
 
 			// Interrupted while it ran, the source may have been cut short (an executeForEachEntryOf stops between two
@@ -935,7 +927,7 @@ public abstract class AbstractStrategy implements IStrategy {
 	}
 
 	/**
-	 * Begins the poll time of an incremental source as it runs. Its cursors were read before, so that a rollback
+	 * Begins the poll time of an incremental source as it runs. Its run state was read before, so that a rollback
 	 * restores it too, and only a source that runs polls: one skipped (a failed reference, the force serialization lock
 	 * not available) did not, and its first poll still starts at the end of the files. It counts even when the source
 	 * reads nothing (an executeForEachEntryOf without entry): a file found later was created after it, and is read from

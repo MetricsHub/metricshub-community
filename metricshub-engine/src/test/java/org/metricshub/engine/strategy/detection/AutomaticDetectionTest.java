@@ -3,6 +3,11 @@ package org.metricshub.engine.strategy.detection;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
 import static org.metricshub.engine.common.helpers.MetricsHubConstants.DEFAULT_KEYS;
 import static org.metricshub.engine.common.helpers.MetricsHubConstants.MONITOR_ATTRIBUTE_ID;
 import static org.metricshub.engine.constants.Constants.CONNECTOR;
@@ -19,6 +24,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 import org.metricshub.engine.client.ClientsExecutor;
 import org.metricshub.engine.common.helpers.KnownMonitorType;
@@ -119,6 +125,7 @@ class AutomaticDetectionTest {
 			hostConfiguration,
 			connectorStore,
 			STRATEGY_TIME,
+			null,
 			null
 		);
 		final ClientsExecutor clientsExecutor = new ClientsExecutor(telemetryManager);
@@ -182,6 +189,7 @@ class AutomaticDetectionTest {
 			hostConfiguration,
 			connectorStore,
 			STRATEGY_TIME,
+			null,
 			null
 		);
 		final ClientsExecutor clientsExecutor = new ClientsExecutor(telemetryManager);
@@ -245,6 +253,7 @@ class AutomaticDetectionTest {
 			hostConfiguration,
 			connectorStore,
 			STRATEGY_TIME,
+			null,
 			null
 		);
 		final ClientsExecutor clientsExecutor = new ClientsExecutor(telemetryManager);
@@ -308,6 +317,7 @@ class AutomaticDetectionTest {
 			hostConfiguration,
 			connectorStore,
 			STRATEGY_TIME,
+			null,
 			null
 		);
 		final ClientsExecutor clientsExecutor = new ClientsExecutor(telemetryManager);
@@ -371,6 +381,7 @@ class AutomaticDetectionTest {
 			hostConfiguration,
 			connectorStore,
 			STRATEGY_TIME,
+			null,
 			null
 		);
 		final ClientsExecutor clientsExecutor = new ClientsExecutor(telemetryManager);
@@ -436,6 +447,7 @@ class AutomaticDetectionTest {
 			hostConfiguration,
 			connectorStore,
 			STRATEGY_TIME,
+			null,
 			null
 		);
 		final ClientsExecutor clientsExecutor = new ClientsExecutor(telemetryManager);
@@ -465,7 +477,7 @@ class AutomaticDetectionTest {
 						.detection(
 							Detection.builder()
 								.appliesTo(Set.of(DeviceKind.LINUX))
-								.onLastResort(KnownMonitorType.ENCLOSURE.getKey())
+								.onLastResort(Set.of(KnownMonitorType.ENCLOSURE.getKey()))
 								.build()
 						)
 						.build()
@@ -533,7 +545,7 @@ class AutomaticDetectionTest {
 						.detection(
 							Detection.builder()
 								.appliesTo(Set.of(DeviceKind.LINUX))
-								.onLastResort(KnownMonitorType.DISK_CONTROLLER.getKey())
+								.onLastResort(Set.of(KnownMonitorType.DISK_CONTROLLER.getKey()))
 								.build()
 						)
 						.build()
@@ -630,7 +642,7 @@ class AutomaticDetectionTest {
 						.detection(
 							Detection.builder()
 								.appliesTo(Set.of(DeviceKind.LINUX))
-								.onLastResort(KnownMonitorType.DISK_CONTROLLER.getKey())
+								.onLastResort(Set.of(KnownMonitorType.DISK_CONTROLLER.getKey()))
 								.build()
 						)
 						.build()
@@ -650,7 +662,7 @@ class AutomaticDetectionTest {
 						.detection(
 							Detection.builder()
 								.appliesTo(Set.of(DeviceKind.LINUX))
-								.onLastResort(KnownMonitorType.DISK_CONTROLLER.getKey())
+								.onLastResort(Set.of(KnownMonitorType.DISK_CONTROLLER.getKey()))
 								.build()
 						)
 						.build()
@@ -775,5 +787,171 @@ class AutomaticDetectionTest {
 			assertTrue(testedConnectors.contains(lastResortConnectorTestResultDiskController));
 			assertTrue(testedConnectors.contains(lastResortConnectorTestResultGpu));
 		}
+	}
+
+	/**
+	 * A Windows connector run locally, with one criterion that keeps Windows.
+	 */
+	private static Connector windowsConnector(
+		final String id,
+		final Set<String> onLastResort,
+		final Set<String> supersedes,
+		final Map<String, MonitorJob> monitors
+	) {
+		return Connector.builder()
+			.sourceTypes(Set.of(CommandLineSource.class))
+			.monitors(monitors)
+			.connectorIdentity(
+				ConnectorIdentity.builder()
+					.compiledFilename(id)
+					.detection(
+						Detection.builder()
+							.appliesTo(Set.of(DeviceKind.WINDOWS))
+							.connectionTypes(Set.of(ConnectionType.LOCAL))
+							.onLastResort(onLastResort)
+							.supersedes(supersedes)
+							.criteria(
+								List.of(DeviceTypeCriterion.builder().type("deviceType").keep(Set.of(DeviceKind.WINDOWS)).build())
+							)
+							.build()
+					)
+					.build()
+			)
+			.build();
+	}
+
+	@Test
+	void testLastResortConnectorIsTestedOnlyWhenNeeded() {
+		final String logicalDisk = KnownMonitorType.LOGICAL_DISK.getKey();
+		final Connector lastResort = windowsConnector("lastResort", Set.of(logicalDisk), Set.of(), Map.of());
+		final Connector withLogicalDisks = windowsConnector("withLogicalDisks", Set.of(), Set.of(), discovers(logicalDisk));
+		final Connector withoutLogicalDisks = windowsConnector("withoutLogicalDisks", Set.of(), Set.of(), Map.of());
+
+		// Another connector reports the logical disks: the last resort connector is not even tested
+		AutomaticDetection detection = localDetection(lastResort, withLogicalDisks);
+		assertEquals(Set.of("withLogicalDisks"), matchedIds(detection.run()));
+		verify(detection, never()).runConnectorDetectionCriteria(eq(lastResort), any());
+		// A last resort connector left out this way is not a lost result
+		assertEquals(Set.of("withLogicalDisks"), matchedIds(detection.getCandidateResults()));
+		assertTrue(detection.isComplete());
+
+		// No other connector reports them: the last resort connector is tested, and kept
+		detection = localDetection(lastResort, withoutLogicalDisks);
+		assertEquals(Set.of("lastResort", "withoutLogicalDisks"), matchedIds(detection.run()));
+		verify(detection).runConnectorDetectionCriteria(eq(lastResort), any());
+		assertEquals(Set.of("lastResort", "withoutLogicalDisks"), matchedIds(detection.getCandidateResults()));
+		assertTrue(detection.isComplete());
+	}
+
+	@Test
+	void testLastResortConnectorOfSeveralTypes() {
+		final String network = KnownMonitorType.NETWORK.getKey();
+		final String enclosure = KnownMonitorType.ENCLOSURE.getKey();
+		// A generic switch connector: a last resort for the ports and the enclosure, which supersedes the generic ports
+		final Connector genericSwitch = windowsConnector(
+			"genericSwitch",
+			Set.of(network, enclosure),
+			Set.of("genericPorts"),
+			discovers(network)
+		);
+		final Connector genericPorts = windowsConnector("genericPorts", Set.of(), Set.of(), discovers(network));
+		final Connector device = windowsConnector("device", Set.of(), Set.of(), discovers(enclosure));
+
+		// A switch nothing else reports: the generic switch connector stays, and supersedes the generic ports
+		assertEquals(Set.of("genericSwitch"), matchedIds(localDetection(genericSwitch, genericPorts).run()));
+
+		// A device whose enclosure another connector reports: the generic switch connector is left out, and supersedes
+		// nothing, so the generic ports stay
+		assertEquals(
+			Set.of("device", "genericPorts"),
+			matchedIds(localDetection(genericSwitch, genericPorts, device).run())
+		);
+	}
+
+	@Test
+	void testReplacedLastResortConnectorsFreeWhatTheySupersede() {
+		final String network = KnownMonitorType.NETWORK.getKey();
+		final String enclosure = KnownMonitorType.ENCLOSURE.getKey();
+		final String temperature = KnownMonitorType.TEMPERATURE.getKey();
+		final Connector device = windowsConnector("device", Set.of(), Set.of(), discovers(enclosure));
+		// Replaced by the device, it frees the ports and the sensors
+		final Connector enclosureLastResort = windowsConnector(
+			"enclosureLastResort",
+			Set.of(enclosure),
+			Set.of("ports", "sensors"),
+			Map.of()
+		);
+		// Then replaced by the ports, it frees the other connector
+		final Connector networkLastResort = windowsConnector(
+			"networkLastResort",
+			Set.of(network),
+			Set.of("other"),
+			Map.of()
+		);
+		final Connector ports = windowsConnector("ports", Set.of(), Set.of(), discovers(network));
+		final Connector other = windowsConnector("other", Set.of(), Set.of(), Map.of());
+		// Deferred, and superseded only by a replaced connector: it is tested
+		final Connector sensors = windowsConnector("sensors", Set.of(temperature), Set.of(), Map.of());
+
+		final AutomaticDetection detection = localDetection(
+			device,
+			enclosureLastResort,
+			networkLastResort,
+			ports,
+			other,
+			sensors
+		);
+		assertEquals(Set.of("device", "ports", "other", "sensors"), matchedIds(detection.run()));
+		verify(detection).runConnectorDetectionCriteria(eq(sensors), any());
+	}
+
+	/**
+	 * A discovery job, with a mapping, for the given monitor type.
+	 */
+	private static Map<String, MonitorJob> discovers(final String monitorType) {
+		return Map.of(
+			monitorType,
+			StandardMonitorJob.standardBuilder()
+				.discovery(
+					Discovery.builder()
+						.mapping(Mapping.builder().attributes(Map.of(MONITOR_ATTRIBUTE_ID, COLUMN_1_REF)).build())
+						.build()
+				)
+				.keys(DEFAULT_KEYS)
+				.build()
+		);
+	}
+
+	private static Set<String> matchedIds(final List<ConnectorTestResult> results) {
+		return results.stream().map(result -> result.getConnector().getCompiledFilename()).collect(Collectors.toSet());
+	}
+
+	private static AutomaticDetection localDetection(final Connector... connectors) {
+		final ConnectorStore connectorStore = new ConnectorStore();
+		final Map<String, Connector> store = new HashMap<>();
+		for (final Connector connector : connectors) {
+			store.put(connector.getCompiledFilename(), connector);
+		}
+		connectorStore.setStore(store);
+		final TelemetryManager telemetryManager = TelemetryManager.builder()
+			.hostConfiguration(
+				HostConfiguration.builder()
+					.hostname(LOCALHOST)
+					.hostId("hostId")
+					.hostType(DeviceKind.WINDOWS)
+					.sequential(true)
+					.build()
+			)
+			.hostProperties(HostProperties.builder().isLocalhost(true).build())
+			.connectorStore(connectorStore)
+			.build();
+		return spy(
+			new AutomaticDetection(
+				telemetryManager,
+				new ClientsExecutor(telemetryManager),
+				store.keySet(),
+				ExtensionManager.empty()
+			)
+		);
 	}
 }

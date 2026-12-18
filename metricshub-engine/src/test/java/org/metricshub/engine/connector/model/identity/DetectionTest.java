@@ -15,7 +15,7 @@ class DetectionTest {
 		Detection detection = new Detection(
 			null,
 			false,
-			"onLastResort",
+			Set.of("onLastResort"),
 			Collections.singleton(DeviceKind.WINDOWS),
 			Collections.emptySet(),
 			Collections.emptyList(),
@@ -28,7 +28,7 @@ class DetectionTest {
 		detection = new Detection(
 			Set.of(ConnectionType.LOCAL),
 			false,
-			"onLastResort",
+			Set.of("onLastResort"),
 			Collections.singleton(DeviceKind.WINDOWS),
 			Collections.emptySet(),
 			Collections.emptyList(),
@@ -41,7 +41,7 @@ class DetectionTest {
 		detection = new Detection(
 			Set.of(ConnectionType.REMOTE),
 			false,
-			"onLastResort",
+			Set.of("onLastResort"),
 			Collections.singleton(DeviceKind.WINDOWS),
 			Collections.emptySet(),
 			Collections.emptyList(),

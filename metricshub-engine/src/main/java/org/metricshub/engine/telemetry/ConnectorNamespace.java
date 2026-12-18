@@ -24,6 +24,7 @@ package org.metricshub.engine.telemetry;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Queue;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -43,6 +44,7 @@ import lombok.ToString;
 import org.metricshub.engine.awk.AwkMemory;
 import org.metricshub.engine.strategy.source.SourceResult;
 import org.metricshub.engine.strategy.source.file.FileCursor;
+import org.metricshub.engine.strategy.source.file.LogFiles;
 
 /**
  * Represents a namespace for a connector, containing information about source tables and related settings.
@@ -52,6 +54,21 @@ import org.metricshub.engine.strategy.source.file.FileCursor;
 @AllArgsConstructor
 @NoArgsConstructor
 public class ConnectorNamespace {
+
+	/**
+	 * The end of the run state key of the poll times and cursor of an incremental source.
+	 */
+	private static final String POLL = " poll";
+
+	/**
+	 * The end of the run state key of the cursor of an event log source.
+	 */
+	private static final String EVENT_LOG = " eventLog";
+
+	/**
+	 * The end of the run state key of the files of a readFile source with <code>log: true</code>.
+	 */
+	private static final String LOG_FILES = " logFiles";
 
 	@Default
 	private Map<String, SourceResult> sourceResults = new ConcurrentHashMap<>();
@@ -75,43 +92,14 @@ public class ConnectorNamespace {
 	private String automaticWbemNamespace;
 	private boolean isStatusOk;
 
-	@Default
-	private Map<String, Integer> eventLogSourceCursors = new ConcurrentHashMap<>();
-
-	/**
-	 * The cursors of the readFile sources with <code>log: true</code>, by source key, then by file path (lower case on
-	 * a Windows host).
-	 */
-	@Default
-	private Map<String, Map<String, FileCursor>> fileCursors = new ConcurrentHashMap<>();
-
-	/**
-	 * The poll times of the incremental sources, by source key.
-	 */
-	@Default
-	private Map<String, PollTimes> pollTimes = new ConcurrentHashMap<>();
-
-	/**
-	 * The files that the readFile sources with <code>log: true</code> failed to read during their first poll, by source
-	 * key: the first read that succeeds starts at the end of the file, as the first poll would have.
-	 */
-	@Default
-	private Map<String, Set<String>> filesToStartAtEnd = new ConcurrentHashMap<>();
-
-	/**
-	 * The cursor of each incremental source handled by an extension (the ipmiSel source, for one), or the marks of a
-	 * listFiles source with <code>modifiedSince: lastPoll</code>, by source key. The code that runs the source owns the
-	 * type of the cursor, immutable: a rollback compares it with the one the poll left.
-	 */
-	@Default
-	private Map<String, Object> sourceCursors = new ConcurrentHashMap<>();
-
 	/**
 	 * What the sources, their computes and the mappings keep from one poll to the next, by key. A key that starts with a
 	 * source key belongs to that source: it is rolled back with the jobs that run the source (see
 	 * {@link #rollBackRunState}). A key ends with <code>#&lt;monitor id&gt;</code> when the job runs once per monitor. A
-	 * value is immutable: its owner replaces it, never changes it, and a rollback compares it with the one the poll left.
-	 * The globals of the <code>persistent</code> AWK scripts are kept there, see {@link #getAwkMemory}.
+	 * value is immutable: its owner replaces it, never changes it, and a rollback compares it with the one the poll left,
+	 * unless it is a {@link RunStateValue} with its own rule. The cursors and poll times of the incremental sources are
+	 * kept there (see {@link #beginPollAt}, {@link #getSourceCursor}, {@link #getEventLogCursor}, {@link #getLogFiles}),
+	 * as are the globals of the <code>persistent</code> AWK scripts (see {@link #getAwkMemory}).
 	 */
 	@Default
 	@EqualsAndHashCode.Exclude
@@ -201,7 +189,7 @@ public class ConnectorNamespace {
 	 * @return the cursor value, or null if not set
 	 */
 	public Integer getEventLogCursor(@NonNull String sourceKey) {
-		return eventLogSourceCursors.get(sourceKey);
+		return (Integer) runState.get(sourceKey + EVENT_LOG);
 	}
 
 	/**
@@ -211,46 +199,64 @@ public class ConnectorNamespace {
 	 * @param cursor the cursor value to set.
 	 */
 	public void setEventLogCursor(@NonNull String sourceKey, @NonNull Integer cursor) {
-		eventLogSourceCursors.put(sourceKey, cursor);
+		runState.put(sourceKey + EVENT_LOG, cursor);
 	}
 
 	/**
-	 * Gets the cursors of the specified readFile source, by file. The map is created on first access.
+	 * Gets the cursors of the specified readFile source with <code>log: true</code>, and the files to start at their
+	 * end.
 	 *
 	 * @param sourceKey the source key
-	 * @return a mutable map of file to cursor; never null
+	 * @return the files of the source; never null
+	 */
+	public LogFiles getLogFiles(@NonNull String sourceKey) {
+		return runState.get(sourceKey + LOG_FILES) instanceof LogFiles files ? files : LogFiles.EMPTY;
+	}
+
+	/**
+	 * Replaces the files of the specified readFile source atomically, for the entries of a source that run in parallel.
+	 *
+	 * @param sourceKey the source key
+	 * @param update    gives the new files from the current ones
+	 */
+	public void updateLogFiles(@NonNull String sourceKey, @NonNull UnaryOperator<LogFiles> update) {
+		runState.compute(
+			sourceKey + LOG_FILES,
+			(_, files) -> update.apply(files instanceof LogFiles f ? f : LogFiles.EMPTY)
+		);
+	}
+
+	/**
+	 * Gets the cursors of the specified readFile source, by file.
+	 *
+	 * @param sourceKey the source key
+	 * @return an immutable map of file to cursor; never null
 	 */
 	public Map<String, FileCursor> getFileCursors(@NonNull String sourceKey) {
-		return fileCursors.computeIfAbsent(sourceKey, _ -> new ConcurrentHashMap<>());
+		return getLogFiles(sourceKey).cursors();
 	}
 
 	/**
-	 * Gets the paths of the files that the specified readFile source failed to read during its first poll. The set is
-	 * created on first access.
+	 * Gets the paths of the files that the specified readFile source failed to read during its first poll.
 	 *
 	 * @param sourceKey the source key
-	 * @return a mutable set of paths; never null
+	 * @return an immutable set of paths; never null
 	 */
 	public Set<String> getFilesToStartAtEnd(@NonNull String sourceKey) {
-		return filesToStartAtEnd.computeIfAbsent(sourceKey, _ -> ConcurrentHashMap.newKeySet());
+		return getLogFiles(sourceKey).toStartAtEnd();
 	}
 
 	/**
-	 * Takes over the cursors and poll times of the incremental sources, and the run state, of the namespace of the same
+	 * Takes over the run state, with the cursors and poll times of the incremental sources, of the namespace of the same
 	 * connector before a configuration reload, so that the entries added since the last poll are not lost: a first poll
 	 * would start at the end of each log. The keys of the sources that no longer exist are never polled. This namespace,
 	 * created by the reload, has not polled yet: it shares the maps of the previous one, poll numbers included, instead
 	 * of copying them, so that a poll of the previous namespace still running (cancelled by the reload) moves or rolls
-	 * back the cursors, poll times and run state this namespace reads, all together.
+	 * back the run state this namespace reads.
 	 *
 	 * @param previous the namespace of the connector before the reload
 	 */
 	public void carryOverSourceCursors(@NonNull ConnectorNamespace previous) {
-		eventLogSourceCursors = previous.eventLogSourceCursors;
-		sourceCursors = previous.sourceCursors;
-		fileCursors = previous.fileCursors;
-		pollTimes = previous.pollTimes;
-		filesToStartAtEnd = previous.filesToStartAtEnd;
 		sourcePolls = previous.sourcePolls;
 		runState = previous.runState;
 		awkMemories = previous.awkMemories;
@@ -309,9 +315,10 @@ public class ConnectorNamespace {
 	}
 
 	/**
-	 * Puts back the run state that a source had before a poll that is rolled back, except the values a later run
-	 * replaced. For an incremental source, only while no later poll began, as for its cursors (see
-	 * {@link #rollBackSourceCursors}): the run state stays paired with the cursors.
+	 * Puts back the run state that a source had before a poll that is rolled back, so that the next poll returns its
+	 * entries again, except the values a later run replaced: a value the run state still holds as the poll left it goes
+	 * back to where it was, unless it is a {@link RunStateValue}, which decides. For an incremental source, nothing is
+	 * rolled back once a newer poll of the source began.
 	 *
 	 * @param sourceKey the source key
 	 * @param poll      the number of the poll (see {@link #beginPoll(String)}), 0 for a source that is not incremental
@@ -329,7 +336,16 @@ public class ConnectorNamespace {
 		}
 		final Set<String> keys = new HashSet<>(before.keySet());
 		keys.addAll(after.keySet());
-		keys.forEach(key -> rollBack(runState, key, before.get(key), after.get(key)));
+		for (final String key : keys) {
+			final Object was = before.get(key);
+			final Object left = after.get(key);
+			runState.compute(
+				key,
+				(_, current) -> left instanceof RunStateValue value
+					? value.rollBack(was, current)
+					: Objects.equals(current, left) ? was : current
+			);
+		}
 	}
 
 	/**
@@ -341,7 +357,23 @@ public class ConnectorNamespace {
 	 * @return the poll times of the source
 	 */
 	public PollTimes beginPollAt(@NonNull String sourceKey, final long time) {
-		return pollTimes.compute(sourceKey, (_, polls) -> PollTimes.begin(polls, time));
+		return ((SourcePoll) runState.compute(sourceKey + POLL, (_, poll) -> {
+			final SourcePoll polled = (SourcePoll) poll;
+			return new SourcePoll(
+				PollTimes.begin(polled == null ? null : polled.times(), time),
+				polled == null ? null : polled.cursor()
+			);
+		})).times();
+	}
+
+	/**
+	 * Gets the poll times of the specified incremental source.
+	 *
+	 * @param sourceKey the source key
+	 * @return the poll times, or null before the first poll
+	 */
+	public PollTimes getPollTimes(@NonNull String sourceKey) {
+		return runState.get(sourceKey + POLL) instanceof SourcePoll poll ? poll.times() : null;
 	}
 
 	/**
@@ -351,7 +383,7 @@ public class ConnectorNamespace {
 	 * @return the cursor, or null before the first poll
 	 */
 	public Object getSourceCursor(@NonNull String sourceKey) {
-		return sourceCursors.get(sourceKey);
+		return runState.get(sourceKey + POLL) instanceof SourcePoll poll ? poll.cursor() : null;
 	}
 
 	/**
@@ -361,7 +393,7 @@ public class ConnectorNamespace {
 	 * @param cursor    the cursor, owned by the extension
 	 */
 	public void setSourceCursor(@NonNull String sourceKey, @NonNull Object cursor) {
-		sourceCursors.put(sourceKey, cursor);
+		updateSourceCursor(sourceKey, _ -> cursor);
 	}
 
 	/**
@@ -372,116 +404,41 @@ public class ConnectorNamespace {
 	 * @param update    gives the new cursor from the current one (null before the first poll)
 	 */
 	public void updateSourceCursor(@NonNull String sourceKey, @NonNull UnaryOperator<Object> update) {
-		sourceCursors.compute(sourceKey, (_, cursor) -> update.apply(cursor));
+		runState.compute(sourceKey + POLL, (_, poll) -> {
+			final PollTimes times = poll == null ? null : ((SourcePoll) poll).times();
+			final Object cursor = update.apply(poll == null ? null : ((SourcePoll) poll).cursor());
+			return times == null && cursor == null ? null : new SourcePoll(times, cursor);
+		});
 	}
 
 	/**
-	 * The cursors of an incremental source at one point in time: its event log cursor, the cursor its extension owns
-	 * its readFile cursors and its poll times.
-	 *
-	 * @param eventLog    The event log cursor, null if none
-	 * @param source      The cursor the extension owns, null if none
-	 * @param fileCursors A copy of the readFile cursors, by file
-	 * @param pollTimes   The poll times of the source, null if none
-	 */
-	public record SourceCursors(
-		Integer eventLog,
-		Object source,
-		Map<String, FileCursor> fileCursors,
-		PollTimes pollTimes
-	) {}
-
-	/**
-	 * Gets a snapshot of the cursors of the specified incremental source.
-	 *
-	 * @param sourceKey the source key
-	 * @return the cursors as they are now
-	 */
-	public SourceCursors getSourceCursors(@NonNull String sourceKey) {
-		return new SourceCursors(
-			eventLogSourceCursors.get(sourceKey),
-			sourceCursors.get(sourceKey),
-			Map.copyOf(getFileCursors(sourceKey)),
-			pollTimes.get(sourceKey)
-		);
-	}
-
-	/**
-	 * Begins a poll of the specified incremental source, before its cursors are read. Its time is begun once they are,
+	 * Begins a poll of the specified incremental source, before its run state is read. Its time is begun once it is,
 	 * see {@link #beginPollAt}: a rollback then restores the poll times as well.
 	 *
 	 * @param sourceKey the source key
-	 * @return the number of this poll, to pass to {@link #rollBackSourceCursors}
+	 * @return the number of this poll, to pass to {@link #rollBackRunState}
 	 */
 	public synchronized long beginPoll(@NonNull String sourceKey) {
 		return sourcePolls.merge(sourceKey, 1L, Long::sum);
 	}
 
 	/**
-	 * Rolls back a poll of the specified incremental source whose entries were not mapped, so that the next poll
-	 * returns them again: each cursor the poll moved goes back to where it was. Nothing is rolled back once a newer
-	 * poll of the source began, and a cursor that changed since the poll (moved by another run) is left as it is. The
-	 * poll returned no line of a file it started at its end, or left to start there: such a cursor stays, as do the files
-	 * to start at their end, also when another instance of the same first poll keeps the source past its first poll.
-	 * Likewise, the cursor of an extension or of a listFiles source that the first poll of the source created (no cursor
-	 * nor poll time before it) stays with the poll times of that first poll: a first poll returns nothing, and a set of
-	 * path patterns first polled after it (a new entry of an executeForEachEntryOf) is not a first poll. A cursor created
-	 * by a later poll (the first entry of an executeForEachEntryOf without entry at the first poll) is removed.
+	 * The poll times of an incremental source and the cursor its extension (or its listFiles marks) owns, rolled back
+	 * together. The cursor that the first poll of the source created (no cursor nor poll time before it) stays with the
+	 * poll times of that first poll: a first poll returns nothing, and a set of path patterns first polled after it (a
+	 * new entry of an executeForEachEntryOf) is not a first poll. A cursor created by a later poll (the first entry of an
+	 * executeForEachEntryOf without entry at the first poll) is removed.
 	 *
-	 * @param sourceKey the source key
-	 * @param poll      the number of the poll, returned by {@link #beginPoll}
-	 * @param before    the cursors before the poll
-	 * @param after     the cursors right after the poll
+	 * @param times  the poll times, null if none
+	 * @param cursor the cursor, immutable, null if none
 	 */
-	public synchronized void rollBackSourceCursors(
-		@NonNull String sourceKey,
-		final long poll,
-		@NonNull SourceCursors before,
-		@NonNull SourceCursors after
-	) {
-		if (!Long.valueOf(poll).equals(sourcePolls.get(sourceKey))) {
-			return;
-		}
-		rollBack(eventLogSourceCursors, sourceKey, before.eventLog(), after.eventLog());
-		if (before.source() != null || before.pollTimes() != null || after.source() == null) {
-			rollBack(sourceCursors, sourceKey, before.source(), after.source());
-			rollBack(pollTimes, sourceKey, before.pollTimes(), after.pollTimes());
-		}
-		// A cursor the poll created is removed, a cursor it pruned comes back
-		final Map<String, FileCursor> cursors = getFileCursors(sourceKey);
-		final Set<String> keys = new HashSet<>(before.fileCursors().keySet());
-		keys.addAll(after.fileCursors().keySet());
-		for (final String key : keys) {
-			final FileCursor created = before.fileCursors().containsKey(key) ? null : after.fileCursors().get(key);
-			if (created == null || !created.startedAtEnd()) {
-				rollBack(cursors, key, before.fileCursors().get(key), after.fileCursors().get(key));
+	private record SourcePoll(PollTimes times, Object cursor) implements RunStateValue {
+		@Override
+		public Object rollBack(final Object before, final Object current) {
+			if (!equals(current)) {
+				return current;
 			}
-		}
-	}
-
-	/**
-	 * Puts the given key of the given concurrent map back to its value before a poll, atomically and only if it still
-	 * holds the value the poll left.
-	 *
-	 * @param map    the concurrent map of cursors, or the run state
-	 * @param key    the key
-	 * @param before the value before the poll, null if absent
-	 * @param after  the value the poll left, null if absent
-	 */
-	private static <K, V> void rollBack(final Map<K, V> map, final K key, final V before, final V after) {
-		if (after == null) {
-			if (before != null) {
-				map.putIfAbsent(key, before);
-			}
-			return;
-		}
-		if (after.equals(before)) {
-			return;
-		}
-		if (before == null) {
-			map.remove(key, after);
-		} else {
-			map.replace(key, after, before);
+			return before == null && cursor != null ? this : before;
 		}
 	}
 }

@@ -1,0 +1,5 @@
+---
+connector:
+  detection:
+    appliesTo: [ network ]
+    onLastResort: network, enclosure

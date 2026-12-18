@@ -1,0 +1,32 @@
+connector:
+  displayName: Sudo test connector
+  platforms: Test platform
+  reliesOn: Nothing
+  version: 1.0
+  information: Declares tools with commands elevated through sudo
+  detection:
+    appliesTo:
+      - Linux
+    criteria:
+      - type: snmpGetNext
+        oid: 1.3.6.1.4.1.795.10.1.1.3.1.1
+tools:
+  diskUsage:
+    description: Measures the disk usage.
+    sources:
+      usage:
+        type: static
+        value: [ "${sudo::du}" ]
+    result:
+      source: ${source::usage}
+      columns: [ command ]
+  kill:
+    description: Pretends to kill.
+    destructive: true
+    sources:
+      killed:
+        type: static
+        value: [ "${sudo::kill}" ]
+    result:
+      source: ${source::killed}
+      columns: [ command ]

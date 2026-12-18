@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { formatReasoningDuration } from "./formatters";
+import dayjs from "dayjs";
+import { formatMetricValue, formatReasoningDuration } from "./formatters";
 
 describe("formatReasoningDuration", () => {
 	it("formats milliseconds when less than 1000ms", () => {
@@ -63,5 +64,19 @@ describe("formatReasoningDuration", () => {
 			const result = formatReasoningDuration(ms);
 			expect(result).not.toMatch(/\d+m 60s/);
 		});
+	});
+});
+
+describe("formatMetricValue", () => {
+	it("shows a file time as a date, not a duration", () => {
+		const epoch = 1797379200;
+		const date = dayjs.unix(epoch).format("YYYY-MM-DD HH:mm:ss");
+		expect(formatMetricValue(epoch, "s", "system.file.mtime")).toBe(date);
+		expect(formatMetricValue(epoch, "s", "system.file.atime")).toBe(date);
+		expect(formatMetricValue(epoch, "s", 'system.file.ctime{id="a"}')).toBe(date);
+	});
+
+	it("keeps other seconds metrics as durations", () => {
+		expect(formatMetricValue(90061, "s", "system.uptime")).toBe("1d 1h 1m 1s");
 	});
 });

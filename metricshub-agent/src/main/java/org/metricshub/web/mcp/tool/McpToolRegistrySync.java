@@ -198,8 +198,8 @@ public class McpToolRegistrySync {
 	}
 
 	/**
-	 * A connector or protocol tool is always re-registered: its body captures the connector or extension of the
-	 * context it was built from, which a reload replaces even when the advertised schema stays the same. Any other
+	 * A connector or protocol tool, and {@link InvokeHostToolWithSudo#NAME}, are always re-registered: their body
+	 * captures the connectors, extensions or tools of the context it was built from, which a reload replaces even when the advertised schema stays the same. Any other
 	 * tool, {@link InvokeHostTool#NAME} included, which reads the tools at each call, is re-registered only when its schema
 	 * changed.
 	 *
@@ -213,7 +213,8 @@ public class McpToolRegistrySync {
 		final SyncToolSpecification specification,
 		final McpSchema.Tool advertised
 	) {
-		final boolean capturesContext = callback instanceof final DynamicToolCallback dynamic && dynamic.getOwner() != null;
+		final boolean capturesContext = callback instanceof final DynamicToolCallback dynamic &&
+			(dynamic.getOwner() != null || InvokeHostToolWithSudo.NAME.equals(dynamic.getToolDefinition().name()));
 		return capturesContext || !specification.tool().equals(advertised);
 	}
 }

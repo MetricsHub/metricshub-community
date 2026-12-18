@@ -109,13 +109,6 @@ public class Connector implements Serializable {
 	private Map<String, String> variableValues = new HashMap<>();
 
 	/**
-	 * Set of sudo commands.
-	 */
-	@Default
-	@JsonSetter(nulls = SKIP)
-	private Set<String> sudoCommands = new HashSet<>();
-
-	/**
 	 * Map of beforeAll sources, where each key is the name of the beforeAll source and the value is its definition.
 	 */
 	@Default
