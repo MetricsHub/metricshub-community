@@ -23,6 +23,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
@@ -81,6 +82,7 @@ import org.metricshub.engine.connector.model.monitor.task.source.TableUnionSourc
 import org.metricshub.engine.connector.model.monitor.task.source.TextUnionSource;
 import org.metricshub.engine.connector.model.monitor.task.source.compute.Append;
 import org.metricshub.engine.connector.model.monitor.task.source.compute.Awk;
+import org.metricshub.engine.connector.model.monitor.task.source.compute.Divide;
 import org.metricshub.engine.connector.model.monitor.task.source.compute.Json2Csv;
 import org.metricshub.engine.extension.ExtensionManager;
 import org.metricshub.engine.extension.IProtocolExtension;
@@ -1313,6 +1315,41 @@ class AbstractStrategyTest {
 		strategy.processSourcesAndComputes(List.of(source), SIMPLE_JOB);
 		assertEquals(SourceResult.ofText("default"), namespace.getSourceResult("${source::b}"));
 		assertEquals(Set.of("${source::b}"), namespace.getUnansweredSourceKeys());
+	}
+
+	/**
+	 * A compute that throws fails its source like one that leaves a failed result: the exception never leaves the job,
+	 * where the thread pool of the parallel jobs would drop it without a log (metricshub-enterprise#338).
+	 */
+	@Test
+	void testComputeExceptionFailsTheSource() throws Exception {
+		final TelemetryManager telemetryManager = newInterruptibleTelemetryManager();
+		final SimpleStrategy strategy = newFailingHttpStrategy(
+			telemetryManager,
+			mock(IProtocolExtension.class),
+			new ClientsExecutor(telemetryManager)
+		);
+		final Divide throwing = spy(Divide.builder().column(1).value("2").build());
+		doThrow(new IllegalStateException("bug")).when(throwing).accept(any());
+		final SnmpTableSource source = SnmpTableSource.builder()
+			.oid("1.3")
+			.selectColumns(List.of("1"))
+			.key("${source::b}")
+			.computes(List.of(throwing))
+			.build();
+		final ConnectorNamespace namespace = telemetryManager.getHostProperties().getConnectorNamespace(TEST_CONNECTOR_ID);
+
+		assertEquals(
+			"${source::b} -> computes[0]: IllegalStateException: bug",
+			assertThrows(SourceFailedException.class, () -> strategy.processSourcesAndComputes(List.of(source), SIMPLE_JOB))
+				.getMessage()
+		);
+		assertEquals(Set.of("${source::b}"), namespace.getUnansweredSourceKeys());
+
+		// With continueOnFailure, the job goes on with the empty result of the compute
+		source.setContinueOnFailure(true);
+		strategy.processSourcesAndComputes(List.of(source), SIMPLE_JOB);
+		assertEquals(SourceResult.empty(), namespace.getSourceResult("${source::b}"));
 	}
 
 	@Test

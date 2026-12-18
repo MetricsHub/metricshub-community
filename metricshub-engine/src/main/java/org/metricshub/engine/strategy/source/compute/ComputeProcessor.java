@@ -2148,7 +2148,8 @@ public class ComputeProcessor implements IComputeProcessor {
 	) {
 		if (columnIndex < line.size()) {
 			String operand1 = line.get(columnIndex);
-			if (!operand1.isBlank()) {
+			// A null cell (a SQL NULL) is left unchanged, like a blank one
+			if (StringHelper.nonNullNonBlank(operand1)) {
 				if (operand2Index != -1) {
 					if (operand2Index < line.size()) {
 						performMathComputeOnLine(computeOperation.getClass(), columnIndex, line, operand1, line.get(operand2Index));
@@ -2177,7 +2178,7 @@ public class ComputeProcessor implements IComputeProcessor {
 		final String operand1,
 		final String operand2
 	) {
-		if (operand1.isBlank() || operand2.isBlank()) {
+		if (!StringHelper.nonNullNonBlank(operand1) || !StringHelper.nonNullNonBlank(operand2)) {
 			return;
 		}
 
