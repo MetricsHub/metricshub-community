@@ -185,7 +185,7 @@ class ConnectorParserTest {
 		);
 
 		// The plain string parameters take the default pattern
-		final ToolDefinition definition = reboot.toDefinition("reboot");
+		final ToolDefinition definition = reboot.toDefinition("reboot", Map.of());
 		assertEquals(new ToolDefinition("reboot", "Reboots the server.", definition.parameters(), true), definition);
 		assertEquals(reboot.getParameters().get("mode"), definition.parameters().get("mode"));
 		assertEquals(ToolParameter.DEFAULT_PATTERN, definition.parameters().get("comment").pattern());

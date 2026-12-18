@@ -89,6 +89,13 @@ public class TelemetryManager {
 	private String recordOutputDirectory;
 
 	/**
+	 * Whether the call of the connector tool run on this telemetry manager elevates the tool's
+	 * <code>${sudo::command}</code>, every one of them; <code>null</code> outside a tool, where <code>useSudo</code> elevates
+	 * them all, or those <code>useSudoCommands</code> lists.
+	 */
+	private Boolean toolSudo;
+
+	/**
 	 * Executes the given {@link IStrategy} instances.
 	 *
 	 * @param strategies	The {@link IStrategy} instances to be executed.

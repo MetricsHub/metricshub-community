@@ -203,7 +203,7 @@ public class OsCommandHelper {
 	 * Replace every <code>${sudo::command}</code> in the given text with the command, preceded by the sudo command and
 	 * a space when the configuration enables sudo for it: <code>useSudo</code> is set, and <code>useSudoCommands</code>
 	 * lists the command, or a command with the same file name (<code>ethtool</code> elevates
-	 * <code>/usr/sbin/ethtool</code>).
+	 * <code>/usr/sbin/ethtool</code>), or is <code>null</code>: every command.
 	 *
 	 * @param text            The text containing the sudo macros to be replaced.
 	 * @param sudoInformation The Sudo Information of the Os Command configuration, <code>null</code> when the system
@@ -221,9 +221,10 @@ public class OsCommandHelper {
 			final String fileName = FILE_NAME.apply(command);
 			return Matcher.quoteReplacement(
 				useSudo &&
-					sudoInformation.useSudoCommands().stream().anyMatch(c -> c != null && FILE_NAME.apply(c).equals(fileName))
-						? sudoInformation.sudoCommand() + " " + command
-						: command
+					(sudoInformation.useSudoCommands() == null ||
+						sudoInformation.useSudoCommands().stream().anyMatch(c -> c != null && FILE_NAME.apply(c).equals(fileName)))
+							? sudoInformation.sudoCommand() + " " + command
+							: command
 			);
 		});
 	}
