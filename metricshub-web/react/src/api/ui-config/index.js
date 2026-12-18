@@ -215,11 +215,13 @@ class UiConfigApi {
 	}
 
 	/**
-	 * Run an on-demand protocol health check (metricshub.host.up).
+	 * Run on-demand connectivity and authentication checks (metricshub.host.up).
+	 * hostUp: 1 when the service answers; authentication: 1 when the credentials are accepted,
+	 * 0 when they are refused, absent when they were not checked.
 	 *
 	 * @param {{ hostname: string; protocol: string; protocolConfig?: Record<string, unknown> }} payload
 	 * @param {{ signal?: AbortSignal }} [options]
-	 * @returns {Promise<{ hostUp?: number; timedOut?: boolean; errorMessage?: string; responseTimeMs?: number }>}
+	 * @returns {Promise<{ hostUp?: number; authentication?: number; timedOut?: boolean; errorMessage?: string; responseTimeMs?: number }>}
 	 */
 	async checkProtocol(payload, { signal } = {}) {
 		try {

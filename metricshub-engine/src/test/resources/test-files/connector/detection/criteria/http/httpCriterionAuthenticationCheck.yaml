@@ -1,0 +1,15 @@
+---
+connector:
+  detection:
+    appliesTo: [ linux ]
+    criteria:
+      - type: http
+        url: /api/session
+        authenticationCheck: true
+        expectedResult: OK
+      - type: http
+        url: /api/version
+  healthChecks:
+    - type: http
+      url: /api/session
+      authenticationCheck: true

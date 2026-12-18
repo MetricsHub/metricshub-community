@@ -34,6 +34,32 @@ class HttpResultTest {
 	}
 
 	/**
+	 * A replayed text is read back as a response that gives the same text.
+	 */
+	@Test
+	void testFromText() {
+		for (final ResultContent resultContent : ResultContent.values()) {
+			final String text = RESULT.toText(resultContent);
+			assertEquals(text, HttpResult.fromText(resultContent, text).toText(resultContent), resultContent.name());
+		}
+		assertEquals(401, HttpResult.fromText(ResultContent.HTTP_STATUS, "401").statusCode());
+		assertEquals(401, HttpResult.fromText(ResultContent.ALL_WITH_STATUS, "Status: 401\n\n").statusCode());
+		// A text without a status is an answer
+		assertEquals(200, HttpResult.fromText(ResultContent.BODY, "{}").statusCode());
+		assertEquals(200, HttpResult.fromText(ResultContent.ALL, "X: 1\n\n{}").statusCode());
+		// The header alone, without the empty line
+		assertEquals("X: 1\n{}", HttpResult.fromText(ResultContent.ALL, "X: 1\n{}").toText(ResultContent.ALL));
+
+		// A written file ending with a line feed, a text without line feed
+		assertEquals(200, HttpResult.fromText(ResultContent.HTTP_STATUS, "200\n").statusCode());
+		assertEquals(new HttpResult(200, "{}", ""), HttpResult.fromText(ResultContent.ALL, "{}"));
+
+		// Not a text of this part of a response
+		assertNull(HttpResult.fromText(ResultContent.HTTP_STATUS, "OK"));
+		assertNull(HttpResult.fromText(ResultContent.ALL_WITH_STATUS, "{}"));
+	}
+
+	/**
 	 * A response is recorded as the text of its status, header and body, and read back from it.
 	 */
 	@Test

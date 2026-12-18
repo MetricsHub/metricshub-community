@@ -27,7 +27,9 @@ import java.sql.SQLException;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.ExecutionException;
+import java.util.function.Predicate;
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 import org.metricshub.engine.common.exception.ClientException;
@@ -55,6 +57,16 @@ public class SqlRequestExecutor {
 	 * The SQLState of PostgreSQL {@code query_canceled}, how pgjdbc reports the expiry of a query timeout.
 	 */
 	static final String QUERY_CANCELED_SQL_STATE = "57014";
+
+	/**
+	 * The SQLState class of an invalid authorization specification, how the databases report refused credentials.
+	 */
+	static final String INVALID_AUTHORIZATION_SQL_STATE_CLASS = "28";
+
+	/**
+	 * The vendor codes of a refused login: MySQL and MariaDB 1045, SQL Server 18456, Oracle 1017, ClickHouse 516.
+	 */
+	private static final Set<Integer> LOGIN_REFUSED_VENDOR_CODES = Set.of(1045, 18456, 1017, 516);
 
 	/**
 	 * Maximum number of causes visited, a guard against cause chains that loop.
@@ -233,12 +245,42 @@ public class SqlRequestExecutor {
 	 * @return {@link RequestOutcome#TIMEOUT} or {@link RequestOutcome#FAILED}.
 	 */
 	static RequestOutcome classify(final SQLException exception) {
-		// JDBC keeps the getNextException() chain apart from the causes, and a wrapper can hold either: walk both
+		return anyInChain(exception, SqlRequestExecutor::isTimeout) ? RequestOutcome.TIMEOUT : RequestOutcome.FAILED;
+	}
+
+	/**
+	 * Whether the exception of a connection attempt reports that the database refused the credentials: SQLState class
+	 * {@value #INVALID_AUTHORIZATION_SQL_STATE_CLASS}, or the vendor code of a refused login (MySQL and MariaDB 1045,
+	 * SQL Server 18456, Oracle 1017, ClickHouse 516). Both the causes and the {@link SQLException#getNextException()}
+	 * chain are searched.
+	 *
+	 * @param exception The exception thrown by the connection attempt.
+	 * @return {@code true} when the credentials were refused.
+	 */
+	static boolean isLoginRefused(final SQLException exception) {
+		return anyInChain(
+			exception,
+			current -> current instanceof SQLException sqlException &&
+				((sqlException.getSQLState() != null &&
+					sqlException.getSQLState().startsWith(INVALID_AUTHORIZATION_SQL_STATE_CLASS)) ||
+					LOGIN_REFUSED_VENDOR_CODES.contains(sqlException.getErrorCode()))
+		);
+	}
+
+	/**
+	 * Whether an exception of the cause and {@link SQLException#getNextException()} chains matches: JDBC keeps the
+	 * next-exception chain apart from the causes, and a wrapper can hold either, so both are walked.
+	 *
+	 * @param exception The exception.
+	 * @param matches   The condition.
+	 * @return {@code true} when the exception or one in its chains matches.
+	 */
+	private static boolean anyInChain(final SQLException exception, final Predicate<Throwable> matches) {
 		final Deque<Throwable> pending = new ArrayDeque<>(List.of(exception));
 		for (int visited = 0; !pending.isEmpty() && visited < MAX_CAUSE_DEPTH; visited++) {
 			final Throwable current = pending.pop();
-			if (isTimeout(current)) {
-				return RequestOutcome.TIMEOUT;
+			if (matches.test(current)) {
+				return true;
 			}
 			if (current instanceof SQLException sqlException && sqlException.getNextException() != null) {
 				pending.push(sqlException.getNextException());
@@ -247,7 +289,7 @@ public class SqlRequestExecutor {
 				pending.push(current.getCause());
 			}
 		}
-		return RequestOutcome.FAILED;
+		return false;
 	}
 
 	/**

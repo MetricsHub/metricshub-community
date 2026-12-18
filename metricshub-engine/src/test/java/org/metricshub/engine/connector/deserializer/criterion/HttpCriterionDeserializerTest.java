@@ -1,9 +1,15 @@
 package org.metricshub.engine.connector.deserializer.criterion;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.databind.JsonMappingException;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.ObjectInputStream;
+import java.io.ObjectOutputStream;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Assertions;
@@ -144,5 +150,30 @@ class HttpCriterionDeserializerTest extends DeserializerTest {
 				);
 			}
 		}
+	}
+
+	/**
+	 * The flag of a criterion that verifies the credentials, in the detection criteria and in the health checks: false
+	 * when absent, and kept by a Java serialization (a connector store).
+	 */
+	@Test
+	void testDeserializeAuthenticationCheck() throws Exception {
+		final Connector connector = getConnector("httpCriterionAuthenticationCheck");
+		assertAuthenticationChecks(connector);
+
+		final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+		try (ObjectOutputStream out = new ObjectOutputStream(bytes)) {
+			out.writeObject(connector);
+		}
+		try (ObjectInputStream in = new ObjectInputStream(new ByteArrayInputStream(bytes.toByteArray()))) {
+			assertAuthenticationChecks((Connector) in.readObject());
+		}
+	}
+
+	private static void assertAuthenticationChecks(final Connector connector) {
+		final List<Criterion> criteria = connector.getConnectorIdentity().getDetection().getCriteria();
+		assertTrue(((HttpCriterion) criteria.get(0)).isAuthenticationCheck());
+		assertFalse(((HttpCriterion) criteria.get(1)).isAuthenticationCheck());
+		assertTrue(((HttpCriterion) connector.getConnectorIdentity().getHealthChecks().get(0)).isAuthenticationCheck());
 	}
 }

@@ -34,17 +34,30 @@ groups:
 - name: MetricsHub-Protocol-Availability
   rules:
   - alert: MetricsHub-Protocol-Down-Critical
-    expr: metricshub_host_up == 0
+    expr: metricshub_host_up{check!="authentication"} == 0
     for: 5m
     labels:
       severity: critical
     annotations:
       summary: >
-        {{ $labels.host_name }} — Protocol {{ $labels.protocol }} is down
+        {{ $labels.host_name }} — Protocol {{ $labels.protocol }} does not answer
       description: |
-        The {{ $labels.protocol }} protocol on host {{ $labels.host_name }} has been reporting a down status for at least 5 minutes.
-        Consequence: If a protocol fails, monitoring and communication with the host may be interrupted.
-        Recommended Action: Verify the protocol configuration and service health. Check firewall or network routes.
+        The {{ $labels.protocol }} connectivity check on host {{ $labels.host_name }} has failed for at least 5 minutes: the service does not answer or, for a protocol that can only be checked with credentials, the credentials are refused.
+        Consequence: No metrics are collected through this protocol.
+        Recommended Action: Verify that the service is running and that the port and timeout in the configuration are correct. Check firewall or network routes. If the protocol can only be checked with credentials, also verify the credentials.
+
+  - alert: MetricsHub-Authentication-Failed-Critical
+    expr: metricshub_host_up{check="authentication"} == 0
+    for: 5m
+    labels:
+      severity: critical
+    annotations:
+      summary: >
+        {{ $labels.host_name }} — Credentials refused for {{ $labels.protocol }}{{ with $labels.connector_id }} ({{ . }}){{ end }}
+      description: |
+        The {{ $labels.protocol }} service on host {{ $labels.host_name }} answers, but has refused the configured credentials for at least 5 minutes.
+        Consequence: No metrics are collected through this protocol, and repeated refusals may lock the account.
+        Recommended Action: Fix the credentials of this protocol in the configuration.
 
 - name: MetricsHub-Availability
   rules:

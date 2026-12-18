@@ -22,6 +22,7 @@ package org.metricshub.extension.http;
  */
 
 import static java.net.HttpURLConnection.HTTP_BAD_REQUEST;
+import static java.net.HttpURLConnection.HTTP_UNAUTHORIZED;
 import static org.metricshub.engine.common.helpers.MetricsHubConstants.EMPTY;
 import static org.springframework.util.Assert.notNull;
 
@@ -49,12 +50,12 @@ import org.metricshub.engine.strategy.utils.RetryOperation;
 import org.metricshub.engine.telemetry.RequestOutcome;
 import org.metricshub.engine.telemetry.RequestStats;
 import org.metricshub.engine.telemetry.TelemetryManager;
+import org.metricshub.extension.http.client.HttpClient;
+import org.metricshub.extension.http.client.HttpResponse;
 import org.metricshub.extension.http.utils.Body;
 import org.metricshub.extension.http.utils.Header;
 import org.metricshub.extension.http.utils.HttpRequest;
 import org.metricshub.extension.http.utils.UrlHelper;
-import org.metricshub.http.HttpClient;
-import org.metricshub.http.HttpResponse;
 import org.slf4j.event.Level;
 
 /**
@@ -88,15 +89,31 @@ public class HttpRequestExecutor {
 	 * @param telemetryManager The telemetry manager providing access to host configuration.
 	 * @return The result of the execution of the given HTTP request.
 	 */
-	@WithSpan("HTTP")
 	public String executeHttp(
-		@SpanAttribute("http.config") @NonNull HttpRequest httpRequest,
+		@NonNull final HttpRequest httpRequest,
 		final boolean logMode,
 		final TelemetryManager telemetryManager
 	) {
-		final ResultContent resultContent = httpRequest.getResultContent();
+		return toText(executeHttpResponse(httpRequest, logMode, telemetryManager), httpRequest.getResultContent());
+	}
+
+	/**
+	 * Executes the given HTTP request and gives its response, recorded with the result content of the request: the
+	 * text of {@link #executeHttp} is {@link #toText(HttpResult, ResultContent)} of it.
+	 *
+	 * @param httpRequest      The {@link HttpRequest} values.
+	 * @param logMode          Whether or not logging is enabled.
+	 * @param telemetryManager The telemetry manager providing access to host configuration.
+	 * @return The response, <code>null</code> when the request got none.
+	 */
+	@WithSpan("HTTP")
+	public HttpResult executeHttpResponse(
+		@SpanAttribute("http.config") @NonNull final HttpRequest httpRequest,
+		final boolean logMode,
+		final TelemetryManager telemetryManager
+	) {
 		try {
-			return toText(execute(httpRequest, logMode, telemetryManager, resultContent), resultContent);
+			return execute(httpRequest, logMode, telemetryManager, httpRequest.getResultContent());
 		} catch (UncheckedIOException e) {
 			return null;
 		}
@@ -318,7 +335,8 @@ public class HttpRequestExecutor {
 					protocol,
 					fullUrl,
 					retriedResponse,
-					telemetryManager.getRequestStats()
+					telemetryManager.getRequestStats(),
+					httpRequest.isConnectivityCheck()
 				)
 			);
 
@@ -380,6 +398,7 @@ public class HttpRequestExecutor {
 	 * @param retriedResponse        Receives the response of a request that is retried
 	 * @param requestStats           The request counters of the monitored resource, which receive the outcome of the
 	 *                               attempt
+	 * @param connectivityCheck      Whether the request is the connectivity probe, sent without credentials
 	 * @return The response
 	 * @throws UncheckedIOException When the attempt got no response
 	 */
@@ -400,7 +419,8 @@ public class HttpRequestExecutor {
 		final String protocol,
 		final String fullUrl,
 		final AtomicReference<HttpResult> retriedResponse,
-		final RequestStats requestStats
+		final RequestStats requestStats,
+		final boolean connectivityCheck
 	) {
 		// The response of a previous attempt is not the response of this one
 		retriedResponse.set(null);
@@ -416,7 +436,8 @@ public class HttpRequestExecutor {
 				headerContent,
 				bodyContent,
 				httpConfiguration.getTimeout().intValue(),
-				requestStats
+				requestStats,
+				connectivityCheck
 			);
 
 			// Compute the response time
@@ -425,8 +446,10 @@ public class HttpRequestExecutor {
 			final int statusCode = httpResponse.getStatusCode();
 			final HttpResult result = new HttpResult(statusCode, httpResponse.getHeader(), httpResponse.getBody());
 
-			// The request returned an error
-			if (statusCode >= HTTP_BAD_REQUEST) {
+			// The probe sent no credentials: a 401 is the expected answer of a protected service
+			if (connectivityCheck && statusCode == HTTP_UNAUTHORIZED) {
+				log.debug("Hostname {} - HTTP request {} {} answered {}.", hostname, method, fullUrl, statusCode);
+			} else if (statusCode >= HTTP_BAD_REQUEST) {
 				log.warn("Hostname {} - Bad response for HTTP request {} {}: {}.", hostname, method, fullUrl, statusCode);
 
 				// Retry the request when receiving the following HTTP statuses
@@ -434,7 +457,8 @@ public class HttpRequestExecutor {
 				// 503 Service Unavailable
 				// 504 Gateway Timeout
 				// 507 Insufficient Storage
-				if (statusCode == 500 || statusCode == 503 || statusCode == 504 || statusCode == 507) {
+				// The probe is not retried: any answer proves the service answers
+				if (!connectivityCheck && (statusCode == 500 || statusCode == 503 || statusCode == 504 || statusCode == 507)) {
 					retriedResponse.set(result);
 					throw new RetryableException();
 				}
@@ -494,6 +518,7 @@ public class HttpRequestExecutor {
 	 * @param bodyContent   The body as a plain text.
 	 * @param timeout       The timeout of the request.
 	 * @param requestStats  The request counters of the monitored resource, which receive the outcome of the attempt.
+	 * @param connectivityCheck Whether the request is the connectivity probe, whose 401 counts as completed.
 	 * @return The {@link HttpResponse} returned by the server.
 	 * @throws IOException If a reading or writing operation fails, an {@link InterruptedIOException} when the caller
 	 *                     is interrupted.
@@ -506,7 +531,8 @@ public class HttpRequestExecutor {
 		Map<String, String> headerContent,
 		String bodyContent,
 		int timeout,
-		final RequestStats requestStats
+		final RequestStats requestStats,
+		final boolean connectivityCheck
 	) throws IOException {
 		// A thread already interrupted (an expired deadline of its job) sends nothing and counts nothing:
 		// HttpURLConnection connects and sends without looking at the interrupt
@@ -515,7 +541,18 @@ public class HttpRequestExecutor {
 		}
 		final HttpResponse httpResponse;
 		try {
-			httpResponse = sendInterruptibly(url, method, username, password, headerContent, bodyContent, timeout);
+			// The probe takes a redirection as the answer: following it to a login page that does not answer would
+			// make a service that answered look down
+			httpResponse = sendInterruptibly(
+				url,
+				method,
+				username,
+				password,
+				headerContent,
+				bodyContent,
+				timeout,
+				!connectivityCheck
+			);
 		} catch (MalformedURLException e) {
 			// The URL is invalid: nothing was sent
 			throw e;
@@ -529,7 +566,12 @@ public class HttpRequestExecutor {
 			requestStats.record(OPERATION_TYPE, RequestOutcome.FAILED);
 			throw e;
 		}
-		requestStats.record(OPERATION_TYPE, outcomeOf(httpResponse.getStatusCode()));
+		// The probe sent no credentials, so its 401 refused nothing: the server answered
+		final int statusCode = httpResponse.getStatusCode();
+		requestStats.record(
+			OPERATION_TYPE,
+			connectivityCheck && statusCode == HTTP_UNAUTHORIZED ? RequestOutcome.COMPLETED : outcomeOf(statusCode)
+		);
 		return httpResponse;
 	}
 
@@ -544,6 +586,7 @@ public class HttpRequestExecutor {
 	 * @param headerContent The {@link Map} of properties-values in the header.
 	 * @param bodyContent   The body as a plain text.
 	 * @param timeout       The timeout of the request.
+	 * @param followRedirects Whether a redirection is followed, or is itself the response.
 	 * @return The {@link HttpResponse} returned by the server.
 	 * @throws IOException If a reading or writing operation fails, an {@link InterruptedIOException} when the caller
 	 *                     is interrupted (its interrupt status is kept).
@@ -555,11 +598,12 @@ public class HttpRequestExecutor {
 		final char[] password,
 		final Map<String, String> headerContent,
 		final String bodyContent,
-		final int timeout
+		final int timeout,
+		final boolean followRedirects
 	) throws IOException {
 		try {
 			return ThreadHelper.executeInterruptibly(
-				() -> send(url, method, username, password, headerContent, bodyContent, timeout)
+				() -> send(url, method, username, password, headerContent, bodyContent, timeout, followRedirects)
 			);
 		} catch (InterruptedException e) {
 			final InterruptedIOException interrupted = new InterruptedIOException("HTTP request interrupted");
@@ -590,6 +634,7 @@ public class HttpRequestExecutor {
 	 * @param headerContent The {@link Map} of properties-values in the header.
 	 * @param bodyContent   The body as a plain text.
 	 * @param timeout       The timeout of the request.
+	 * @param followRedirects Whether a redirection is followed, or is itself the response.
 	 * @return The {@link HttpResponse} returned by the server.
 	 * @throws IOException If a reading or writing operation fails.
 	 */
@@ -600,23 +645,18 @@ public class HttpRequestExecutor {
 		final char[] password,
 		final Map<String, String> headerContent,
 		final String bodyContent,
-		final int timeout
+		final int timeout,
+		final boolean followRedirects
 	) throws IOException {
 		return HttpClient.sendRequest(
 			url,
 			method,
-			null,
 			username,
 			password,
-			null,
-			0,
-			null,
-			null,
-			null,
 			headerContent,
 			bodyContent,
 			timeout,
-			null
+			followRedirects
 		);
 	}
 

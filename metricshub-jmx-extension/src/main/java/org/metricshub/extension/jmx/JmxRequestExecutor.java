@@ -261,40 +261,63 @@ public class JmxRequestExecutor {
 	}
 
 	/**
-	 * Checks if a JMX connection can be established with the given configuration.
+	 * Checks whether the JMX server answers, by connecting without credentials.
+	 *
+	 * @param configuration the JMX configuration containing hostname and port
+	 * @param requestStats  the request counters of the monitored resource, or {@code null} to record nothing
+	 * @return true when the connection succeeds or is refused for its missing credentials, false otherwise
+	 * @throws Exception if the connection times out
+	 */
+	@WithSpan("JMX Connectivity Check")
+	public boolean checkConnectivity(
+		@SpanAttribute("jmx.config") final JmxConfiguration configuration,
+		final RequestStats requestStats
+	) throws Exception {
+		return executeAndRecord(() -> runConnectionCheck(configuration, false), configuration.getTimeout(), requestStats);
+	}
+
+	/**
+	 * Checks whether the JMX server accepts the configured credentials, by connecting with them.
 	 *
 	 * @param configuration the JMX configuration containing hostname, port, username, and password
 	 * @param requestStats  the request counters of the monitored resource, or {@code null} to record nothing
-	 * @return true if the connection is successful, false otherwise
-	 * @throws Exception if an error occurs while connecting to the JMX server or if the connection times out
+	 * @return true when the connection succeeds, false when the server refuses the credentials
+	 * @throws Exception if the connection fails for any other reason or times out
 	 */
 	@WithSpan("JMX Connection Check")
 	public boolean checkConnection(
 		@SpanAttribute("jmx.config") final JmxConfiguration configuration,
 		final RequestStats requestStats
 	) throws Exception {
-		return executeAndRecord(() -> runConnectionCheck(configuration), configuration.getTimeout(), requestStats);
+		return executeAndRecord(() -> runConnectionCheck(configuration, true), configuration.getTimeout(), requestStats);
 	}
 
 	/**
-	 * Runs a connection check to verify if the JMX server is reachable and the
-	 * credentials are correct.
+	 * Connects to the JMX server, with or without the configured credentials, then closes the connection.
+	 * <p>
+	 * A {@link SecurityException} thrown while connecting is the server refusing the credentials: the server
+	 * answered. Without credentials, any other error gives false; with credentials, it is returned as the error of
+	 * the attempt.
 	 *
-	 * @param configuration the JMX configuration containing hostname, port,
-	 *                      username, and password
-	 * @return true if the connection is successful, false otherwise, and the outcome of the attempt
+	 * @param configuration   the JMX configuration containing hostname, port, username, and password
+	 * @param withCredentials whether the configured username and password are sent
+	 * @return the verdict and the outcome of the attempt
 	 */
-	private JmxAttempt<Boolean> runConnectionCheck(final JmxConfiguration configuration) {
+	private JmxAttempt<Boolean> runConnectionCheck(final JmxConfiguration configuration, final boolean withCredentials) {
 		final String hostname = configuration.getHostname();
-		final int port = configuration.getPort();
+		final var url = buildJmxRmiUrl(hostname, configuration.getPort());
+		final String username = withCredentials ? configuration.getUsername() : null;
+		final char[] password = withCredentials ? configuration.getPassword() : null;
 
-		final var url = buildJmxRmiUrl(hostname, port);
-
-		try (var _ = connect(hostname, url, configuration.getUsername(), configuration.getPassword())) {
+		try (var _ = connect(hostname, url, username, password)) {
 			return new JmxAttempt<>(true, RequestOutcome.COMPLETED);
+		} catch (SecurityException e) {
+			log.debug("Hostname {} - JMX connection refused. {} → ", hostname, url, e);
+			// Without credentials, nothing was refused: the server answered
+			return withCredentials ? new JmxAttempt<>(false, outcomeOf(e)) : new JmxAttempt<>(true, RequestOutcome.COMPLETED);
 		} catch (Exception e) {
-			log.debug("Hostname {} - JMX health check failed. {} → ", hostname, url, e);
-			return new JmxAttempt<>(false, outcomeOf(e));
+			log.debug("Hostname {} - JMX connection failed. {} → ", hostname, url, e);
+			return withCredentials ? new JmxAttempt<>(null, outcomeOf(e), e) : new JmxAttempt<>(false, outcomeOf(e));
 		}
 	}
 

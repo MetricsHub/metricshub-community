@@ -95,6 +95,12 @@ public class HttpCriterion extends Criterion {
 	private String authenticationToken;
 
 	/**
+	 * Whether this criterion verifies the configured credentials: its outcome is the HTTP authentication verdict of
+	 * the connector (<code>metricshub.host.up{protocol="http", check="authentication", connector_id}</code>).
+	 */
+	private boolean authenticationCheck;
+
+	/**
 	 * Constructor with builder for creating an instance of HttpCriterion.
 	 *
 	 * @param type                Type of the criterion.
@@ -107,6 +113,7 @@ public class HttpCriterion extends Criterion {
 	 * @param errorMessage        Error message for the HTTP test.
 	 * @param resultContent       Result content for the HTTP test.
 	 * @param authenticationToken Authentication token for the HTTP test.
+	 * @param authenticationCheck Whether the criterion verifies the configured credentials.
 	 */
 	@Builder
 	@JsonCreator
@@ -121,7 +128,8 @@ public class HttpCriterion extends Criterion {
 		@JsonProperty("expectedResult") String expectedResult,
 		@JsonProperty("errorMessage") String errorMessage,
 		@JsonProperty("resultContent") ResultContent resultContent,
-		@JsonProperty("authenticationToken") String authenticationToken
+		@JsonProperty("authenticationToken") String authenticationToken,
+		@JsonProperty("authenticationCheck") boolean authenticationCheck
 	) {
 		super(type, forceSerialization);
 		this.method = method == null ? HttpMethod.GET : method;
@@ -133,6 +141,7 @@ public class HttpCriterion extends Criterion {
 		this.errorMessage = errorMessage;
 		this.resultContent = resultContent == null ? ResultContent.BODY : resultContent;
 		this.authenticationToken = authenticationToken;
+		this.authenticationCheck = authenticationCheck;
 	}
 
 	@Override
@@ -164,6 +173,9 @@ public class HttpCriterion extends Criterion {
 		}
 		if (authenticationToken != null) {
 			stringJoiner.add(new StringBuilder("- AuthenticationToken: ").append(authenticationToken));
+		}
+		if (authenticationCheck) {
+			stringJoiner.add("- AuthenticationCheck: true");
 		}
 		return stringJoiner.toString();
 	}

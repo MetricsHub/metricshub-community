@@ -63,23 +63,28 @@ public class ProtocolCheckService implements IMCPToolService {
 	}
 
 	/**
-	 * Checks whether the specified host is reachable using the specified protocol.
+	 * Checks whether the specified host answers on the specified protocol and whether its configured credentials are accepted.
 	 *
 	 * @param hostname the target host to check
 	 * @param protocol the name of the protocol to check (e.g., http, ipmi, jdbc, jmx, oscommand, snmp, snmpv3, ssh, wbem, winrm, wmi)
 	 * @param timeout optional timeout for the protocol check in seconds
 	 * @param poolSize optional pool size for concurrent protocol checks; defaults to {@value #DEFAULT_PROTOCOL_CHECK_POOL_SIZE} when {@code null} or ≤ 0
-	 * @return a {@link ProtocolCheckResponse} indicating whether the host is reachable and how long the check took
+	 * @return a {@link ProtocolCheckResponse} indicating whether the host is reachable, whether the credentials are accepted and how long the check took
 	 */
 	@ToolAccess(Access.READ)
-	@Tool(name = "CheckProtocol", description = """
-		Determines if the specified hosts are accessible using a given protocol.
-		Supported protocols include: http, ipmi, jdbc, jmx, oscommand, snmp, snmpv3, ssh, wbem, winrm, and wmi.
-		OS Command (oscommand) checks command execution on the machine running MetricsHub.
-		The target may be localhost, a loopback address, or a hostname/IP address resolving to that machine.
-		SSH checks targeting that machine also use local command execution, following the collection optimization.
-		Provides a response detailing the host reachability status along with the response time.
-		""")
+	@Tool(
+		name = "CheckProtocol",
+		description = """
+			Determines if the specified hosts are accessible using a given protocol.
+			Supported protocols include: http, ipmi, jdbc, jmx, oscommand, snmp, snmpv3, ssh, wbem, winrm, and wmi.
+			OS Command (oscommand) checks command execution on the machine running MetricsHub.
+			The target may be localhost, a loopback address, or a hostname/IP address resolving to that machine.
+			SSH checks targeting that machine also use local command execution, following the collection optimization.
+			reachable: the service answers a probe sent without credentials (protocols without such a probe use the configured credentials).
+			authentication: the configured credentials are accepted; absent when they were not checked (for HTTP, the connectors check them during detection).
+			responseTime: duration of the connectivity check in milliseconds.
+			"""
+	)
 	public MultiHostToolResponse<ProtocolCheckResponse> checkProtocol(
 		@ToolParam(description = "The hostname(s) to check") final List<String> hostname,
 		@ToolParam(

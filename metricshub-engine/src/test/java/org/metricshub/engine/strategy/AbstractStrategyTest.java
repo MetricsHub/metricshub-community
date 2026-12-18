@@ -23,6 +23,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
@@ -65,6 +66,7 @@ import org.metricshub.engine.connector.model.identity.ConnectorIdentity;
 import org.metricshub.engine.connector.model.identity.Detection;
 import org.metricshub.engine.connector.model.identity.criterion.Criterion;
 import org.metricshub.engine.connector.model.identity.criterion.DeviceTypeCriterion;
+import org.metricshub.engine.connector.model.identity.criterion.HttpCriterion;
 import org.metricshub.engine.connector.model.identity.criterion.SnmpGetCriterion;
 import org.metricshub.engine.connector.model.monitor.MonitorJob;
 import org.metricshub.engine.connector.model.monitor.SimpleMonitorJob;
@@ -81,6 +83,7 @@ import org.metricshub.engine.connector.model.monitor.task.source.TableUnionSourc
 import org.metricshub.engine.connector.model.monitor.task.source.TextUnionSource;
 import org.metricshub.engine.connector.model.monitor.task.source.compute.Append;
 import org.metricshub.engine.connector.model.monitor.task.source.compute.Awk;
+import org.metricshub.engine.connector.model.monitor.task.source.compute.Divide;
 import org.metricshub.engine.connector.model.monitor.task.source.compute.Json2Csv;
 import org.metricshub.engine.extension.ExtensionManager;
 import org.metricshub.engine.extension.IProtocolExtension;
@@ -100,6 +103,7 @@ import org.metricshub.engine.telemetry.Monitor;
 import org.metricshub.engine.telemetry.MonitorFactory;
 import org.metricshub.engine.telemetry.PollTimes;
 import org.metricshub.engine.telemetry.TelemetryManager;
+import org.metricshub.engine.telemetry.metric.NumberMetric;
 import org.metricshub.engine.telemetry.metric.StateSetMetric;
 
 class AbstractStrategyTest {
@@ -692,6 +696,81 @@ class AbstractStrategyTest {
 		assertTrue(strategy.validateConnectorDetectionCriteria(connector, HOST_NAME, "collect"));
 		assertTrue(strategy.validateConnectorDetectionCriteria(connector, HOST_NAME, "collect"));
 		assertConnectorStatus(strategy.getTelemetryManager(), STATE_SET_METRIC_OK, true, 0);
+	}
+
+	/**
+	 * Each validation of a connector whose health check verifies the credentials writes its verdict: 1 when they are
+	 * accepted, 0 when they are refused, no series without a verdict or when the validation is interrupted.
+	 */
+	@Test
+	void testValidationCollectsTheAuthenticationVerdict() {
+		final Connector connector = Connector.builder()
+			.connectorIdentity(
+				ConnectorIdentity.builder()
+					.compiledFilename(TEST_CONNECTOR_ID)
+					.detection(
+						Detection.builder()
+							.appliesTo(Set.of(DeviceKind.LINUX))
+							.criteria(
+								List.of(DeviceTypeCriterion.builder().type("deviceType").keep(Set.of(DeviceKind.LINUX)).build())
+							)
+							.build()
+					)
+					.healthChecks(List.of(HttpCriterion.builder().type("http").url("/session").authenticationCheck(true).build()))
+					.build()
+			)
+			.build();
+		final TelemetryManager telemetryManager = newTelemetryManager(connector);
+		telemetryManager.getHostConfiguration()
+			.setConfigurations(Map.of(TestConfiguration.class, TestConfiguration.builder().build()));
+		final Monitor hostMonitor = Monitor.builder().type(KnownMonitorType.HOST.getKey()).isEndpoint(true).build();
+		telemetryManager.getMonitors().put(HOST, new HashMap<>(Map.of(MONITOR_ID_ATTRIBUTE_VALUE, hostMonitor)));
+
+		final IProtocolExtension extension = mock(IProtocolExtension.class);
+		doReturn(true).when(extension).isValidConfiguration(any());
+		doReturn(Set.of(HttpCriterion.class)).when(extension).getSupportedCriteria();
+		final AtomicReference<CriterionTestResult> answer = new AtomicReference<>();
+		doAnswer(invocation -> answer.get()).when(extension).processCriterion(any(), anyString(), any(), anyBoolean());
+		final CollectStrategy strategy = CollectStrategy.builder()
+			.telemetryManager(telemetryManager)
+			.strategyTime(STRATEGY_TIME)
+			.clientsExecutor(new ClientsExecutor(telemetryManager))
+			.extensionManager(ExtensionManager.builder().withProtocolExtensions(List.of(extension)).build())
+			.build();
+		final String key = "metricshub.host.up{protocol=\"http\", check=\"authentication\", connector_id=\"" +
+			TEST_CONNECTOR_ID +
+			"\"}";
+
+		answer.set(CriterionTestResult.builder().success(true).authentication(true).build());
+		strategy.validateConnectorDetectionCriteria(connector, HOST_NAME, "collect");
+		assertEquals(1.0, hostMonitor.getMetric(key, NumberMetric.class).getValue());
+
+		// Interrupted: the verdict is left as it is
+		answer.set(CriterionTestResult.builder().success(false).build());
+		Thread.currentThread().interrupt();
+		try {
+			strategy.validateConnectorDetectionCriteria(connector, HOST_NAME, "collect");
+		} finally {
+			Thread.interrupted();
+		}
+		assertEquals(1.0, hostMonitor.getMetric(key, NumberMetric.class).getValue());
+
+		answer.set(CriterionTestResult.builder().success(false).authentication(false).build());
+		strategy.validateConnectorDetectionCriteria(connector, HOST_NAME, "collect");
+		assertEquals(0.0, hostMonitor.getMetric(key, NumberMetric.class).getValue());
+
+		// Health checks without the flag leave the verdict of the detection as it is
+		connector.getConnectorIdentity().setHealthChecks(List.of(HttpCriterion.builder().type("http").url("/x").build()));
+		answer.set(CriterionTestResult.builder().success(true).build());
+		strategy.validateConnectorDetectionCriteria(connector, HOST_NAME, "collect");
+		assertEquals(0.0, hostMonitor.getMetric(key, NumberMetric.class).getValue());
+		connector.getConnectorIdentity()
+			.setHealthChecks(List.of(HttpCriterion.builder().type("http").url("/session").authenticationCheck(true).build()));
+
+		// No answer (timeout, refused connection): the verdict of the previous validation is not the current one
+		answer.set(CriterionTestResult.builder().success(false).build());
+		strategy.validateConnectorDetectionCriteria(connector, HOST_NAME, "collect");
+		assertNull(hostMonitor.getMetric(key));
 	}
 
 	private CollectStrategy newValidationStrategy(final Connector connector) {
@@ -1313,6 +1392,41 @@ class AbstractStrategyTest {
 		strategy.processSourcesAndComputes(List.of(source), SIMPLE_JOB);
 		assertEquals(SourceResult.ofText("default"), namespace.getSourceResult("${source::b}"));
 		assertEquals(Set.of("${source::b}"), namespace.getUnansweredSourceKeys());
+	}
+
+	/**
+	 * A compute that throws fails its source like one that leaves a failed result: the exception never leaves the job,
+	 * where the thread pool of the parallel jobs would drop it without a log (metricshub-enterprise#338).
+	 */
+	@Test
+	void testComputeExceptionFailsTheSource() throws Exception {
+		final TelemetryManager telemetryManager = newInterruptibleTelemetryManager();
+		final SimpleStrategy strategy = newFailingHttpStrategy(
+			telemetryManager,
+			mock(IProtocolExtension.class),
+			new ClientsExecutor(telemetryManager)
+		);
+		final Divide throwing = spy(Divide.builder().column(1).value("2").build());
+		doThrow(new IllegalStateException("bug")).when(throwing).accept(any());
+		final SnmpTableSource source = SnmpTableSource.builder()
+			.oid("1.3")
+			.selectColumns(List.of("1"))
+			.key("${source::b}")
+			.computes(List.of(throwing))
+			.build();
+		final ConnectorNamespace namespace = telemetryManager.getHostProperties().getConnectorNamespace(TEST_CONNECTOR_ID);
+
+		assertEquals(
+			"${source::b} -> computes[0]: IllegalStateException: bug",
+			assertThrows(SourceFailedException.class, () -> strategy.processSourcesAndComputes(List.of(source), SIMPLE_JOB))
+				.getMessage()
+		);
+		assertEquals(Set.of("${source::b}"), namespace.getUnansweredSourceKeys());
+
+		// With continueOnFailure, the job goes on with the empty result of the compute
+		source.setContinueOnFailure(true);
+		strategy.processSourcesAndComputes(List.of(source), SIMPLE_JOB);
+		assertEquals(SourceResult.empty(), namespace.getSourceResult("${source::b}"));
 	}
 
 	@Test

@@ -21,6 +21,9 @@ package org.metricshub.extension.http;
  * ╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱
  */
 
+import static java.net.HttpURLConnection.HTTP_FORBIDDEN;
+import static java.net.HttpURLConnection.HTTP_UNAUTHORIZED;
+
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
@@ -29,6 +32,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.metricshub.engine.configuration.HostConfiguration;
 import org.metricshub.engine.connector.model.common.EmbeddedFile;
 import org.metricshub.engine.connector.model.identity.criterion.HttpCriterion;
+import org.metricshub.engine.extension.HttpResult;
 import org.metricshub.engine.strategy.detection.CriterionTestResult;
 import org.metricshub.engine.telemetry.TelemetryManager;
 import org.metricshub.extension.http.utils.HttpRequest;
@@ -138,26 +142,63 @@ public class HttpCriterionProcessor {
 		final Map<Integer, EmbeddedFile> connectorEmbeddedFiles = telemetryManager.getEmbeddedFiles(connectorId);
 
 		try {
-			final String result = httpRequestExecutor.executeHttp(
-				HttpRequest.builder()
-					.hostname(hostname)
-					.method(httpCriterion.getMethod().toString())
-					.url(httpCriterion.getUrl())
-					.path(httpCriterion.getPath())
-					.header(httpCriterion.getHeader(), connectorEmbeddedFiles, connectorId, hostname)
-					.body(httpCriterion.getBody(), connectorEmbeddedFiles, connectorId, hostname)
-					.httpConfiguration(httpConfiguration)
-					.resultContent(httpCriterion.getResultContent())
-					.authenticationToken(httpCriterion.getAuthenticationToken())
-					.build(),
-				logMode,
-				telemetryManager
-			);
+			final HttpRequest httpRequest = HttpRequest.builder()
+				.hostname(hostname)
+				.method(httpCriterion.getMethod().toString())
+				.url(httpCriterion.getUrl())
+				.path(httpCriterion.getPath())
+				.header(httpCriterion.getHeader(), connectorEmbeddedFiles, connectorId, hostname)
+				.body(httpCriterion.getBody(), connectorEmbeddedFiles, connectorId, hostname)
+				.httpConfiguration(httpConfiguration)
+				.resultContent(httpCriterion.getResultContent())
+				.authenticationToken(httpCriterion.getAuthenticationToken())
+				.build();
 
-			return checkHttpResult(hostname, result, httpCriterion.getExpectedResult());
+			if (!httpCriterion.isAuthenticationCheck()) {
+				return checkHttpResult(
+					hostname,
+					httpRequestExecutor.executeHttp(httpRequest, logMode, telemetryManager),
+					httpCriterion.getExpectedResult()
+				);
+			}
+
+			// A criterion that verifies the credentials needs the status of the answer
+			final HttpResult response = httpRequestExecutor.executeHttpResponse(httpRequest, logMode, telemetryManager);
+			final CriterionTestResult criterionTestResult = checkHttpResult(
+				hostname,
+				HttpRequestExecutor.toText(response, httpCriterion.getResultContent()),
+				httpCriterion.getExpectedResult()
+			);
+			if (response != null) {
+				criterionTestResult.setCredentialsRefused(isRefused(response));
+				criterionTestResult.setAuthentication(isAuthenticated(response, criterionTestResult));
+			}
+			return criterionTestResult;
 		} catch (Exception e) {
 			return CriterionTestResult.error(httpCriterion, e);
 		}
+	}
+
+	/**
+	 * The authentication verdict of a criterion that verifies the credentials and got an answer: accepted when the
+	 * criterion passes, refused otherwise. A 401 or a 403 is a refusal even when its empty text matches the expected
+	 * result.
+	 *
+	 * @param response            The answer of the server
+	 * @param criterionTestResult The outcome of the criterion
+	 * @return {@code true} when the credentials are accepted
+	 */
+	static boolean isAuthenticated(final HttpResult response, final CriterionTestResult criterionTestResult) {
+		return !isRefused(response) && criterionTestResult.isSuccess();
+	}
+
+	/**
+	 * @param response The answer of the server
+	 * @return whether the server refused the credentials: a 401 or a 403
+	 */
+	static boolean isRefused(final HttpResult response) {
+		final int statusCode = response.statusCode();
+		return statusCode == HTTP_UNAUTHORIZED || statusCode == HTTP_FORBIDDEN;
 	}
 
 	/**

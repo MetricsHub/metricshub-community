@@ -433,6 +433,37 @@ class ComputeProcessorTest {
 	}
 
 	@Test
+	void testProcessDivideNullCell() {
+		// A SQL NULL is a null cell: left unchanged, as the null operand of a column reference
+		final List<List<String>> table = Arrays.asList(
+			Arrays.asList(ID1, null, TWO),
+			Arrays.asList(ID2, ONE_THOUSAND_FIVE_HUNDRED, null),
+			Arrays.asList(ID1, TWO_HUNDRED, FIVE)
+		);
+		sourceResult.setTable(table);
+
+		computeProcessor.process(Divide.builder().column(3).value("$2").build());
+		assertEquals(
+			Arrays.asList(
+				Arrays.asList(ID1, null, TWO),
+				Arrays.asList(ID2, ONE_THOUSAND_FIVE_HUNDRED, null),
+				Arrays.asList(ID1, TWO_HUNDRED, "0.025")
+			),
+			sourceResult.getTable()
+		);
+
+		computeProcessor.process(Divide.builder().column(2).value(TEN).build());
+		assertEquals(
+			Arrays.asList(
+				Arrays.asList(ID1, null, TWO),
+				Arrays.asList(ID2, "150.0", null),
+				Arrays.asList(ID1, "20.0", "0.025")
+			),
+			sourceResult.getTable()
+		);
+	}
+
+	@Test
 	void testProcessMultiply() {
 		final List<List<String>> table = Arrays.asList(
 			Arrays.asList(ID1, FIVE_HUNDRED, TWO, VALUE_VAL1),
