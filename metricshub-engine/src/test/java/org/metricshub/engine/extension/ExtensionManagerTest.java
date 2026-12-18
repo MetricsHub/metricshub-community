@@ -275,6 +275,39 @@ class ExtensionManagerTest {
 		return extension;
 	}
 
+	/**
+	 * A mock extension of the given configuration type that processes command lines, valid for any configuration.
+	 */
+	private static IProtocolExtension commandLineExtension(final String type) {
+		final IProtocolExtension extension = mock(IProtocolExtension.class);
+		when(extension.isSupportedConfigurationType(type)).thenReturn(true);
+		when(extension.isValidConfiguration(any())).thenReturn(true);
+		when(extension.getSupportedCriteria()).thenReturn(Set.of(CommandLineCriterion.class));
+		return extension;
+	}
+
+	@Test
+	void testFindCriterionExtensionPrefersWmiOnADetectedWindowsHost() {
+		final IProtocolExtension osCommand = commandLineExtension("oscommand");
+		final IProtocolExtension wmi = commandLineExtension("wmi");
+		final ExtensionManager extensionManager = ExtensionManager.builder()
+			.withProtocolExtensions(List.of(osCommand, wmi))
+			.build();
+		final HostConfiguration hostConfiguration = HostConfiguration.builder()
+			.hostname("host")
+			.detectedHostTypes(Set.of(DeviceKind.WINDOWS))
+			.configurations(Map.of(IConfiguration.class, mock(IConfiguration.class)))
+			.build();
+		final TelemetryManager telemetryManager = TelemetryManager.builder().hostConfiguration(hostConfiguration).build();
+		final CommandLineCriterion criterion = new CommandLineCriterion();
+
+		assertSame(wmi, extensionManager.findCriterionExtension(criterion, telemetryManager).orElseThrow());
+
+		// Windows is only one of the types the host may be: the commands run over SSH
+		hostConfiguration.setDetectedHostTypes(Set.of(DeviceKind.WINDOWS, DeviceKind.LINUX));
+		assertSame(osCommand, extensionManager.findCriterionExtension(criterion, telemetryManager).orElseThrow());
+	}
+
 	@Test
 	void testOpenFileTransportRunsTheTransportUnderTheClassLoaderOfItsExtension() throws IOException {
 		final ClassLoader[] contextClassLoader = new ClassLoader[1];

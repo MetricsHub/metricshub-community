@@ -414,7 +414,17 @@ public abstract class AbstractConnectorProcessor {
 			return connectorTestResult;
 		}
 
-		return runConnectorCriteria(connector, criteria, hostname);
+		return runConnectorCriteria(connector, criteria, hostname, stopsAtFirstFailedCriterion());
+	}
+
+	/**
+	 * Tells whether the detection of a connector stops at its first failed criterion, or tests them all to report each
+	 * result.
+	 *
+	 * @return <code>true</code> to stop at the first failed criterion. The default tests them all.
+	 */
+	protected boolean stopsAtFirstFailedCriterion() {
+		return false;
 	}
 
 	/**
@@ -438,7 +448,7 @@ public abstract class AbstractConnectorProcessor {
 			return connectorTestResult;
 		}
 
-		return runConnectorCriteria(connector, healthChecks, hostname);
+		return runConnectorCriteria(connector, healthChecks, hostname, false);
 	}
 
 	/**
@@ -447,13 +457,15 @@ public abstract class AbstractConnectorProcessor {
 	 * @param connector The connector defining the criteria
 	 * @param criteria  Criteria to run
 	 * @param hostname  The hostname of the host device
+	 * @param stopAtFirstFailedCriterion Whether the criteria after a failed one are not tested
 	 *
 	 * @return {@link ConnectorTestResult} instance which tells if the connector test succeeded or not.
 	 */
 	private ConnectorTestResult runConnectorCriteria(
 		final Connector connector,
 		final List<Criterion> criteria,
-		final String hostname
+		final String hostname,
+		final boolean stopAtFirstFailedCriterion
 	) {
 		final ConnectorTestResult connectorTestResult = ConnectorTestResult.builder().connector(connector).build();
 
@@ -471,8 +483,8 @@ public abstract class AbstractConnectorProcessor {
 					connector.getConnectorIdentity().getCompiledFilename(),
 					criterionTestResult.getMessage()
 				);
-				if (stopsAtFirstFailure()) {
-					return connectorTestResult;
+				if (stopAtFirstFailedCriterion) {
+					break;
 				}
 			}
 		}
@@ -483,16 +495,6 @@ public abstract class AbstractConnectorProcessor {
 		}
 
 		return connectorTestResult;
-	}
-
-	/**
-	 * Whether the criteria of a connector stop at the first one that fails: the connector cannot match any more, so the
-	 * next criteria are not sent (fewer requests and credential attempts on a device the connector does not match).
-	 *
-	 * @return {@code false}: by default every criterion is tested, so that the status of the connector shows them all
-	 */
-	protected boolean stopsAtFirstFailure() {
-		return false;
 	}
 
 	/**

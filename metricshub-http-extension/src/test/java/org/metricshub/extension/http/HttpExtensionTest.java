@@ -24,6 +24,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import org.junit.jupiter.api.Test;
@@ -741,5 +742,112 @@ class HttpExtensionTest {
 
 		final String result = httpExtension.executeQuery(httpConfiguration, httpQueryConfiguration);
 		assertEquals(HTTP_SUCCESSFUL_RESPONSE, result);
+	}
+
+	/**
+	 * Runs the Redfish probe of the host type on a host, configured with credentials, that answers the given result.
+	 *
+	 * @param httpResult The answer to GET /redfish/v1/.
+	 * @return The types the probe tells
+	 */
+	private Set<DeviceKind> detectHostTypesFromRedfishAnswer(final HttpResult httpResult) {
+		final HttpConfiguration httpConfiguration = HttpConfiguration.builder()
+			.hostname(HOST_NAME)
+			.username("admin")
+			.password("secret".toCharArray())
+			.build();
+		final TelemetryManager tm = TelemetryManager.builder()
+			.hostConfiguration(
+				HostConfiguration.builder()
+					.hostname(HOST_NAME)
+					.hostId(HOST_NAME)
+					.configurations(Map.of(HttpConfiguration.class, httpConfiguration))
+					.build()
+			)
+			.build();
+		doReturn(httpResult).when(httpRequestExecutorMock)
+			.executeHttpRequest(any(HttpRequest.class), anyBoolean(), any(TelemetryManager.class));
+		return httpExtension.detectHostTypes(tm);
+	}
+
+	@Test
+	void testDetectHostTypesSendsNoCredentials() {
+		final HttpConfiguration httpConfiguration = HttpConfiguration.builder()
+			.hostname(HOST_NAME)
+			.port(8443)
+			.username("admin")
+			.password("secret".toCharArray())
+			.build();
+		final TelemetryManager tm = TelemetryManager.builder()
+			.hostConfiguration(
+				HostConfiguration.builder()
+					.hostname(HOST_NAME)
+					.hostId(HOST_NAME)
+					.configurations(Map.of(HttpConfiguration.class, httpConfiguration))
+					.build()
+			)
+			.build();
+		final ArgumentCaptor<HttpRequest> requestCaptor = ArgumentCaptor.forClass(HttpRequest.class);
+		doReturn(new HttpResult(401, "", "")).when(httpRequestExecutorMock)
+			.executeHttpRequest(requestCaptor.capture(), anyBoolean(), any(TelemetryManager.class));
+
+		httpExtension.detectHostTypes(tm);
+
+		final HttpRequest request = requestCaptor.getValue();
+		assertEquals("GET", request.getMethod());
+		assertEquals(HttpExtension.REDFISH_SERVICE_ROOT, request.getPath());
+		assertEquals(8443, request.getHttpConfiguration().getPort());
+		assertNull(request.getHttpConfiguration().getUsername());
+		assertNull(request.getHttpConfiguration().getPassword());
+		// The configuration of the host keeps its credentials
+		assertEquals("admin", httpConfiguration.getUsername());
+		assertEquals("secret", new String(httpConfiguration.getPassword()));
+	}
+
+	@Test
+	void testDetectHostTypesRedfishIsManagementCard() {
+		assertEquals(
+			Set.of(DeviceKind.OOB),
+			detectHostTypesFromRedfishAnswer(
+				new HttpResult(200, "", "{\"@odata.id\": \"/redfish/v1/\", \"RedfishVersion\": \"1.15.0\", \"Systems\": {}}")
+			)
+		);
+	}
+
+	@Test
+	void testDetectHostTypesSwordfishIsStorage() {
+		assertEquals(
+			Set.of(DeviceKind.STORAGE),
+			detectHostTypesFromRedfishAnswer(
+				new HttpResult(200, "", "{\"RedfishVersion\": \"1.8.0\", \"StorageServices\": {\"@odata.id\": \"/x\"}}")
+			)
+		);
+		assertEquals(
+			Set.of(DeviceKind.STORAGE),
+			detectHostTypesFromRedfishAnswer(
+				new HttpResult(200, "", "{\"RedfishVersion\": \"1.8.0\", \"StorageSystems\": {\"@odata.id\": \"/y\"}}")
+			)
+		);
+	}
+
+	@Test
+	void testDetectHostTypesNonRedfishAnswerTellsNothing() {
+		// A web server runs on any system
+		assertEquals(Set.of(), detectHostTypesFromRedfishAnswer(new HttpResult(200, "", "<html>Welcome</html>")));
+		assertEquals(Set.of(), detectHostTypesFromRedfishAnswer(new HttpResult(404, "", null)));
+		assertEquals(Set.of(), detectHostTypesFromRedfishAnswer(new HttpResult(404, "", "Not Found")));
+	}
+
+	@Test
+	void testDetectHostTypesEmptyWithoutAnswer() {
+		assertTrue(detectHostTypesFromRedfishAnswer(null).isEmpty());
+	}
+
+	@Test
+	void testDetectHostTypesEmptyWithoutHttpConfiguration() {
+		final TelemetryManager tm = TelemetryManager.builder()
+			.hostConfiguration(HostConfiguration.builder().hostname(HOST_NAME).configurations(Map.of()).build())
+			.build();
+		assertTrue(httpExtension.detectHostTypes(tm).isEmpty());
 	}
 }

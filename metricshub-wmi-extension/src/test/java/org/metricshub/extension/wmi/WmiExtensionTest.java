@@ -228,6 +228,11 @@ class WmiExtensionTest {
 	}
 
 	@Test
+	void testDetectHostTypesTellsWindows() {
+		assertEquals(Set.of(DeviceKind.WINDOWS), wmiExtension.detectHostTypes(TelemetryManager.builder().build()));
+	}
+
+	@Test
 	void testGetConfigurationToSourceMapping() {
 		assertEquals(
 			Map.of(WmiConfiguration.class, Set.of(WmiSource.class, EventLogSource.class)),

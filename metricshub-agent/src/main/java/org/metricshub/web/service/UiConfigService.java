@@ -31,6 +31,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -39,10 +40,12 @@ import org.metricshub.agent.config.AlertingSystemConfig;
 import org.metricshub.agent.config.ResourceGroupConfig;
 import org.metricshub.agent.context.AgentContext;
 import org.metricshub.agent.helper.AgentConstants;
+import org.metricshub.agent.helper.ConfigHelper;
 import org.metricshub.agent.service.ConfigurationService;
 import org.metricshub.engine.common.helpers.JsonHelper;
 import org.metricshub.engine.common.helpers.LocalOsHandler;
 import org.metricshub.engine.connector.model.ConnectorStore;
+import org.metricshub.engine.connector.model.common.DeviceKind;
 import org.metricshub.engine.connector.parser.EnvironmentProcessor;
 import org.metricshub.web.AgentContextHolder;
 import org.metricshub.web.dto.uiconfig.AddHostRequestDto;
@@ -560,7 +563,33 @@ public class UiConfigService {
 					: agentConfig.getEnrichments()
 			)
 			.alertingSystem(alerting)
+			.hostType(resolveInheritedHostType(resourceGroup, agentConfig, group))
 			.build();
+	}
+
+	/**
+	 * Resolves the host.type a resource without its own inherits, as {@link ConfigHelper} merges the attributes: the
+	 * agent attributes overridden by the group's.
+	 *
+	 * @param resourceGroup group name, for the log
+	 * @param agentConfig   the agent configuration
+	 * @param group         the resource group, {@code null} for a standalone resource
+	 * @return the lowercase type key (linux, windows...), {@code null} when none or unknown: MetricsHub detects the type
+	 */
+	private static String resolveInheritedHostType(
+		final String resourceGroup,
+		final AgentConfig agentConfig,
+		final ResourceGroupConfig group
+	) {
+		final Map<String, String> attributes = new HashMap<>(agentConfig.getAttributes());
+		if (group != null) {
+			attributes.putAll(group.getAttributes());
+		}
+		final DeviceKind hostType = ConfigHelper.detectHostTypeFromAttribute(
+			attributes.get("host.type"),
+			resourceGroup != null && !resourceGroup.isBlank() ? resourceGroup : "(agent attributes)"
+		);
+		return hostType != null ? hostType.name().toLowerCase() : null;
 	}
 
 	/**

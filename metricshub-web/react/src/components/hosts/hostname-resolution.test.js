@@ -13,6 +13,7 @@ vi.mock("../../api/ui-config", () => ({
 	uiConfigApi: {
 		getAgentHostname: vi.fn(),
 		getConnectorCatalog: vi.fn().mockResolvedValue([]),
+		getResourceDefaults: vi.fn().mockResolvedValue({}),
 		checkProtocol: vi.fn(),
 	},
 }));

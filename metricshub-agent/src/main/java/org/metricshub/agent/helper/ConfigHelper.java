@@ -1192,14 +1192,8 @@ public class ConfigHelper {
 			hostId = resourceKey;
 		}
 
-		// Manage the device kind
-		final DeviceKind hostType;
-		String hostTypeAttribute = attributes.get("host.type");
-		if (hostTypeAttribute == null) {
-			hostType = DeviceKind.OTHER;
-		} else {
-			hostType = detectHostTypeFromAttribute(hostTypeAttribute);
-		}
+		// The declared type of the host, null when the engine is to detect it
+		final DeviceKind hostType = detectHostTypeFromAttribute(attributes.get("host.type"), resourceKey);
 
 		String configuredConnectorId = null;
 		// Retrieve the connector specified by the user in the metricshub.yaml configuration
@@ -1253,16 +1247,26 @@ public class ConfigHelper {
 	}
 
 	/**
-	 * Try to detect the {@link DeviceKind} from the user input
+	 * Reads the type of the host the user declared in the <code>host.type</code> attribute.
 	 *
-	 * @param hostTypeAttribute
-	 * @return {@link DeviceKind} enumeration value
+	 * @param hostTypeAttribute The value of the <code>host.type</code> attribute, <code>null</code> when absent.
+	 * @param resourceKey       The key of the resource, for the log.
+	 * @return The declared type, <code>null</code> when the attribute is absent, blank or unknown: the engine detects
+	 *         the type
 	 */
-	private static DeviceKind detectHostTypeFromAttribute(String hostTypeAttribute) {
+	public static DeviceKind detectHostTypeFromAttribute(final String hostTypeAttribute, final String resourceKey) {
+		if (hostTypeAttribute == null || hostTypeAttribute.isBlank()) {
+			return null;
+		}
 		try {
 			return DeviceKind.detect(hostTypeAttribute);
-		} catch (Exception e) {
-			return DeviceKind.OTHER;
+		} catch (IllegalArgumentException e) {
+			log.warn(
+				"Resource {} - Unknown host.type: {}. The type of the host will be detected.",
+				resourceKey,
+				hostTypeAttribute
+			);
+			return null;
 		}
 	}
 

@@ -6,9 +6,6 @@ connector:
   reliesOn: WMI
   information: Gives OS specific information and metrics
   detection:
-    connectionTypes:
-    - remote
-    - local
     appliesTo:
     - nt
     criteria:

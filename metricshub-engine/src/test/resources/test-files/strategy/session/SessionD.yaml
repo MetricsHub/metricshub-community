@@ -5,9 +5,6 @@ connector:
   version: 1.0
   information: Test connector that logs in with a nonce before its monitor jobs and logs out with the token of its login
   detection:
-    connectionTypes:
-      - remote
-      - local
     appliesTo:
       - Linux
     criteria:

@@ -33,7 +33,6 @@ import org.metricshub.engine.configuration.IConfiguration;
 import org.metricshub.engine.connector.model.Connector;
 import org.metricshub.engine.connector.model.ConnectorStore;
 import org.metricshub.engine.connector.model.common.DeviceKind;
-import org.metricshub.engine.connector.model.identity.ConnectionType;
 import org.metricshub.engine.connector.model.identity.ConnectorIdentity;
 import org.metricshub.engine.connector.model.identity.Detection;
 import org.metricshub.engine.connector.model.identity.criterion.Criterion;
@@ -171,7 +170,6 @@ class AutomaticDetectionTest {
 		// Disable Auto detection
 		detection.setDisableAutoDetection(true);
 		detection.setAppliesTo(Set.of(DeviceKind.WINDOWS));
-		detection.setConnectionTypes(Set.of(ConnectionType.LOCAL));
 
 		final ConnectorIdentity connectorIdentity = new ConnectorIdentity();
 		connectorIdentity.setDetection(detection);
@@ -235,71 +233,6 @@ class AutomaticDetectionTest {
 		detection.setDisableAutoDetection(false);
 		// appliesTo Linux when host is Windows
 		detection.setAppliesTo(Set.of(DeviceKind.LINUX));
-		detection.setConnectionTypes(Set.of(ConnectionType.LOCAL));
-
-		final ConnectorIdentity connectorIdentity = new ConnectorIdentity();
-		connectorIdentity.setDetection(detection);
-
-		final Connector connector = new Connector();
-		connector.setConnectorIdentity(connectorIdentity);
-		connector.setSourceTypes(Set.of(SnmpSource.class));
-
-		final ConnectorStore connectorStore = new ConnectorStore(storePath);
-		connectorStore.getStore().put(CONNECTOR, connector);
-
-		final TelemetryManager telemetryManager = new TelemetryManager(
-			monitors,
-			hostProperties,
-			hostConfiguration,
-			connectorStore,
-			STRATEGY_TIME,
-			null,
-			null
-		);
-		final ClientsExecutor clientsExecutor = new ClientsExecutor(telemetryManager);
-		final StagedConnectorIdentifiers stagedConnectorIdentifiers = new ConnectorStagingManager(LOCALHOST).stage(
-			connectorStore,
-			connectors
-		);
-		assertEquals(
-			new ArrayList<>(),
-			new AutomaticDetection(
-				telemetryManager,
-				clientsExecutor,
-				stagedConnectorIdentifiers.getAutoDetectionConnectorIds(),
-				ExtensionManager.empty()
-			).run()
-		);
-	}
-
-	@Test
-	void testConnectionTypesFiltering() {
-		final Map<String, Map<String, Monitor>> monitors = new HashMap<>();
-		final HostProperties hostProperties = new HostProperties();
-		hostProperties.setLocalhost(true);
-
-		final Set<String> connectors = new HashSet<>();
-		connectors.add(CONNECTOR);
-		final Map<Class<? extends IConfiguration>, IConfiguration> configurations = new HashMap<>();
-		configurations.put(TestConfiguration.class, new TestConfiguration());
-		final HostConfiguration hostConfiguration = HostConfiguration.builder()
-			.hostname(LOCALHOST)
-			.hostId("hostId")
-			.hostType(DeviceKind.WINDOWS)
-			.resolveHostnameToFqdn(false)
-			.connectors(connectors)
-			.configurations(configurations)
-			.retryDelay(0)
-			.build();
-
-		final File store = new File(DETECTION_FOLDER);
-		final Path storePath = store.toPath();
-
-		final Detection detection = new Detection();
-		detection.setDisableAutoDetection(false);
-		detection.setAppliesTo(Set.of(DeviceKind.WINDOWS));
-		// Connection type Remote
-		detection.setConnectionTypes(Set.of(ConnectionType.REMOTE));
 
 		final ConnectorIdentity connectorIdentity = new ConnectorIdentity();
 		connectorIdentity.setDetection(detection);
@@ -362,7 +295,6 @@ class AutomaticDetectionTest {
 		final Detection detection = new Detection();
 		detection.setDisableAutoDetection(false);
 		detection.setAppliesTo(Set.of(DeviceKind.WINDOWS));
-		detection.setConnectionTypes(Set.of(ConnectionType.LOCAL));
 
 		final ConnectorIdentity connectorIdentity = new ConnectorIdentity();
 		connectorIdentity.setDetection(detection);
@@ -461,6 +393,101 @@ class AutomaticDetectionTest {
 
 		assertEquals(1, results.size());
 		assertTrue(results.get(0).isSuccess());
+	}
+
+	/**
+	 * A connector of the given types, detected by the given criteria, that runs commands.
+	 */
+	private static Connector connector(final String id, final Set<DeviceKind> appliesTo, final Criterion... criteria) {
+		return Connector.builder()
+			.connectorIdentity(
+				ConnectorIdentity.builder()
+					.compiledFilename(id)
+					.detection(Detection.builder().appliesTo(appliesTo).criteria(List.of(criteria)).build())
+					.build()
+			)
+			.sourceTypes(Set.of(CommandLineSource.class))
+			.build();
+	}
+
+	private static TelemetryManager localTelemetryManager(
+		final HostConfiguration hostConfiguration,
+		final Connector... connectors
+	) {
+		final ConnectorStore connectorStore = new ConnectorStore();
+		final Map<String, Connector> store = new HashMap<>();
+		for (final Connector connector : connectors) {
+			store.put(connector.getCompiledFilename(), connector);
+		}
+		connectorStore.setStore(store);
+		return TelemetryManager.builder()
+			.hostConfiguration(hostConfiguration)
+			.hostProperties(HostProperties.builder().isLocalhost(true).build())
+			.connectorStore(connectorStore)
+			.build();
+	}
+
+	@Test
+	void testCandidateConnectorsApplyToOneOfTheDetectedTypes() {
+		final Criterion anyType = DeviceTypeCriterion.builder().type("deviceType").build();
+		final HostConfiguration hostConfiguration = HostConfiguration.builder()
+			.hostname(LOCALHOST)
+			.hostId("hostId")
+			.detectedHostTypes(Set.of(DeviceKind.LINUX, DeviceKind.STORAGE))
+			.sequential(true)
+			.build();
+		final TelemetryManager telemetryManager = localTelemetryManager(
+			hostConfiguration,
+			connector("windows", Set.of(DeviceKind.WINDOWS), anyType),
+			connector("linux", Set.of(DeviceKind.LINUX), anyType),
+			connector("storage", Set.of(DeviceKind.STORAGE, DeviceKind.NETWORK), anyType)
+		);
+
+		final List<ConnectorTestResult> results = new AutomaticDetection(
+			telemetryManager,
+			new ClientsExecutor(telemetryManager),
+			Set.of("windows", "linux", "storage"),
+			ExtensionManager.empty()
+		).run();
+
+		assertEquals(
+			Set.of("linux", "storage"),
+			results.stream().map(result -> result.getConnector().getCompiledFilename()).collect(Collectors.toSet())
+		);
+	}
+
+	@Test
+	void testDetectionStopsAtTheFirstFailedCriterion() {
+		final HostConfiguration hostConfiguration = HostConfiguration.builder()
+			.hostname(LOCALHOST)
+			.hostId("hostId")
+			.hostType(DeviceKind.LINUX)
+			.build();
+		final Connector connector = connector(
+			CONNECTOR,
+			Set.of(DeviceKind.LINUX),
+			DeviceTypeCriterion.builder().type("deviceType").keep(Set.of(DeviceKind.WINDOWS)).build(),
+			DeviceTypeCriterion.builder().type("deviceType").keep(Set.of(DeviceKind.LINUX)).build()
+		);
+		final TelemetryManager telemetryManager = localTelemetryManager(hostConfiguration, connector);
+		final ClientsExecutor clientsExecutor = new ClientsExecutor(telemetryManager);
+
+		final ConnectorTestResult result = new AutomaticDetection(
+			telemetryManager,
+			clientsExecutor,
+			Set.of(CONNECTOR),
+			ExtensionManager.empty()
+		).runConnectorDetectionCriteria(connector, LOCALHOST);
+		assertEquals(1, result.getCriterionTestResults().size());
+
+		// A forced connector reports every criterion
+		final ConnectorTestResult forcedResult = new ConnectorSelection(
+			telemetryManager,
+			clientsExecutor,
+			Set.of(CONNECTOR),
+			ExtensionManager.empty()
+		).runConnectorDetectionCriteria(connector, LOCALHOST);
+		assertEquals(2, forcedResult.getCriterionTestResults().size());
 	}
 
 	@Test
@@ -790,7 +817,7 @@ class AutomaticDetectionTest {
 	}
 
 	/**
-	 * A Windows connector run locally, with one criterion that keeps Windows.
+	 * A Windows connector, with one criterion that keeps Windows.
 	 */
 	private static Connector windowsConnector(
 		final String id,
@@ -807,7 +834,6 @@ class AutomaticDetectionTest {
 					.detection(
 						Detection.builder()
 							.appliesTo(Set.of(DeviceKind.WINDOWS))
-							.connectionTypes(Set.of(ConnectionType.LOCAL))
 							.onLastResort(onLastResort)
 							.supersedes(supersedes)
 							.criteria(

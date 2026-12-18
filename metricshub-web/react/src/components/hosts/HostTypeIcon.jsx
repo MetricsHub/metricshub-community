@@ -1,8 +1,10 @@
 import * as React from "react";
 import { Box } from "@mui/material";
 import { useTheme } from "@mui/material/styles";
+import AutoModeIcon from "@mui/icons-material/AutoMode";
+import ComputerIcon from "@mui/icons-material/Computer";
 import DevicesOtherIcon from "@mui/icons-material/DevicesOther";
-import { HOST_TYPE_LABELS } from "./protocol-definitions";
+import { formatHostTypeLabel } from "./protocol-definitions";
 
 /** @param {string} name */
 const themedHostTypeIcon = (name) => ({
@@ -29,10 +31,14 @@ const HOST_TYPE_THEMED_ICONS = {
 
 /**
  * Host types with no vendor artwork, drawn from an MUI glyph instead. `other` is
- * a catch-all device kind, so there is no logo to show.
+ * a catch-all device kind, so there is no logo to show. An empty type means
+ * automatic detection.
  */
 const HOST_TYPE_COMPONENT_ICONS = {
+	"": AutoModeIcon,
 	other: DevicesOtherIcon,
+	tru64: ComputerIcon,
+	vms: ComputerIcon,
 };
 
 /**
@@ -43,7 +49,7 @@ const HOST_TYPE_COMPONENT_ICONS = {
  * @param {string} props.hostType
  * @param {number} [props.size]
  */
-const HostTypeIcon = ({ hostType, size = 20 }) => {
+const HostTypeIcon = ({ hostType = "", size = 20 }) => {
 	const theme = useTheme();
 	const mode = theme.palette.mode === "dark" ? "dark" : "light";
 	// Every icon occupies an identical square box; logos of any aspect ratio are
@@ -65,7 +71,7 @@ const HostTypeIcon = ({ hostType, size = 20 }) => {
 				<Box
 					component="img"
 					src={brandSrc}
-					alt={HOST_TYPE_LABELS[hostType] || hostType}
+					alt={formatHostTypeLabel(hostType)}
 					sx={{
 						maxWidth: "100%",
 						maxHeight: "100%",
@@ -82,7 +88,7 @@ const HostTypeIcon = ({ hostType, size = 20 }) => {
 		return (
 			<Box sx={slotSx}>
 				<IconComponent
-					titleAccess={HOST_TYPE_LABELS[hostType] || hostType}
+					titleAccess={formatHostTypeLabel(hostType)}
 					// Same treatment as the themed SVGs: brand blue in light mode, white in dark.
 					sx={{ fontSize: size, color: mode === "dark" ? "common.white" : "primary.main" }}
 				/>

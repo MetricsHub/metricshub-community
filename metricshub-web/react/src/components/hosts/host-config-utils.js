@@ -89,6 +89,12 @@ export const getGroupResources = (groupNode) => {
 };
 
 /**
+ * @param {Record<string, unknown> | undefined} attributes
+ * @returns {string} the trimmed host.type attribute, "" when absent
+ */
+export const getHostTypeAttribute = (attributes) => String(attributes?.["host.type"] ?? "").trim();
+
+/**
  * @param {Record<string, unknown>} hostConfig
  * @returns {string[]}
  */
@@ -346,7 +352,8 @@ export const buildHostPayloadFromForm = (formState) => {
 		resourceGroup: targetType === "group" ? resourceGroup : null,
 		attributes: {
 			"host.name": formState.originalHostName ?? normalizeHostNameValue(hostName),
-			"host.type": hostType,
+			// No host.type: MetricsHub detects the type of the host.
+			...(hostType ? { "host.type": hostType } : {}),
 		},
 		protocols,
 	};

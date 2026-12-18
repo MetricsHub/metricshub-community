@@ -93,6 +93,8 @@ export const HOST_TYPE_LABELS = {
 	other: "Other",
 	solaris: "Solaris",
 	storage: "Storage",
+	tru64: "Tru64",
+	vms: "OpenVMS",
 	windows: "Windows",
 };
 
@@ -109,14 +111,19 @@ export const HOST_TYPES = [
 	HOST_TYPE_OTHER,
 ];
 
+/** Label of a resource without host.type: MetricsHub detects the type from the protocols. */
+export const HOST_TYPE_AUTOMATIC_LABEL = "Automatic";
+
 /**
  * @param {string} [hostType]
  * @returns {string}
  */
 export const formatHostTypeLabel = (hostType = "") =>
-	HOST_TYPE_LABELS[String(hostType ?? "").trim()] || String(hostType ?? "").trim() || "—";
+	HOST_TYPE_LABELS[String(hostType ?? "").trim()] ||
+	String(hostType ?? "").trim() ||
+	HOST_TYPE_AUTOMATIC_LABEL;
 
-/** Empty value for host.type until the user picks an option in the form. */
+/** Empty host.type: automatic detection, the key is left out of the saved attributes. */
 export const HOST_TYPE_UNSELECTED = "";
 
 /** User-facing copy for the host.name field (create and edit forms). */
@@ -133,11 +140,18 @@ export const HOST_TYPE_UI = {
 	sectionTitle: "Resource Configuration",
 	sectionDescription:
 		"Pick how MetricsHub reaches this host. Protocols drive connector compatibility and add configuration steps next.",
-	fieldHelper: "Required to match connectors and protocols.",
+	fieldHelper: "MetricsHub detects the type from the protocols. Choose a type to force it.",
+	automaticOptionLabel: "Automatic detection",
+	inheritedOptionLabel: "Inherited",
+	inheritedFieldHelper:
+		"The resource group or the agent attributes set the type, so MetricsHub does not detect it. Choose a type to override it.",
 };
 
 /** Protocol ids offered only when host.type is windows. */
 export const WINDOWS_ONLY_PROTOCOL_IDS = ["wmi", "winrm"];
+
+/** Protocol ids whose probe may name another system than Windows, when host.type is not declared. */
+export const SYSTEM_PROBE_PROTOCOL_IDS = ["ssh", "snmp", "snmpv3", "http"];
 
 /** Protocol ids requiring the MetricsHub agent itself to run on Windows. */
 export const WINDOWS_AGENT_ONLY_PROTOCOL_IDS = ["wmi"];

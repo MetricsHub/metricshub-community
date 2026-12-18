@@ -679,7 +679,7 @@ public class OsCommandService {
 		// Embedded files are written with the line endings of the system that executes them
 		final boolean isWindows = isLocalhost || isExecuteLocally
 			? LocalOsHandler.isWindows()
-			: DeviceKind.WINDOWS.equals(telemetryManager.getHostConfiguration().getHostType());
+			: telemetryManager.getHostConfiguration().isWindows();
 
 		final Map<String, File> embeddedTempFiles = createOsCommandEmbeddedFiles(
 			commandLine,
@@ -763,7 +763,7 @@ public class OsCommandService {
 						timeout,
 						new ArrayList<>(embeddedTempFiles.values()),
 						commandNoPassword,
-						telemetryManager.getHostConfiguration().getHostType()
+						telemetryManager.getHostConfiguration().getEffectiveHostType()
 					)
 				);
 			}

@@ -28,7 +28,7 @@ import java.util.regex.Pattern;
 import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
 import org.metricshub.engine.common.exception.NoCredentialProvidedException;
-import org.metricshub.engine.connector.model.common.DeviceKind;
+import org.metricshub.engine.configuration.HostConfiguration;
 import org.metricshub.engine.connector.model.identity.criterion.CommandLineCriterion;
 import org.metricshub.engine.strategy.detection.CriterionTestResult;
 import org.metricshub.engine.strategy.utils.OsCommandResult;
@@ -86,15 +86,15 @@ public class WinCommandLineCriterionProcessor {
 		}
 
 		final boolean isLocalhost = telemetryManager.getHostProperties().isLocalhost();
-		final DeviceKind hostType = telemetryManager.getHostConfiguration().getHostType();
+		final HostConfiguration hostConfiguration = telemetryManager.getHostConfiguration();
 
-		if (isLocalhost || hostType != DeviceKind.WINDOWS) {
+		if (isLocalhost || !hostConfiguration.mayBeWindows()) {
 			return CriterionTestResult.error(
 				commandLineCriterion,
 				String.format(
 					"Cannot process CommandLine criterion for %s host of type %s.",
 					isLocalhost ? "local" : "remote",
-					hostType
+					hostConfiguration.getHostTypes()
 				)
 			);
 		}

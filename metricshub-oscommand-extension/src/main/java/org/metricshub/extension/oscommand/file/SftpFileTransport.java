@@ -102,7 +102,7 @@ public class SftpFileTransport implements FileTransport {
 			sshClient,
 			sshConfiguration,
 			hostname,
-			telemetryManager.getHostConfiguration().getHostType(),
+			telemetryManager.getHostConfiguration().getEffectiveHostType(),
 			telemetryManager.getRequestStats()
 		);
 	}

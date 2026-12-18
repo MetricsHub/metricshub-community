@@ -40,6 +40,7 @@ import java.util.stream.Stream;
 import lombok.extern.slf4j.Slf4j;
 import org.metricshub.engine.common.helpers.TextTableHelper;
 import org.metricshub.engine.configuration.IConfiguration;
+import org.metricshub.engine.connector.model.common.DeviceKind;
 import org.metricshub.engine.connector.model.identity.criterion.Criterion;
 import org.metricshub.engine.connector.model.identity.criterion.SnmpGetCriterion;
 import org.metricshub.engine.connector.model.identity.criterion.SnmpGetNextCriterion;
@@ -48,6 +49,7 @@ import org.metricshub.engine.connector.model.monitor.task.source.SnmpTableSource
 import org.metricshub.engine.connector.model.monitor.task.source.Source;
 import org.metricshub.engine.extension.IProtocolExtension;
 import org.metricshub.engine.strategy.detection.CriterionTestResult;
+import org.metricshub.engine.strategy.detection.HostTypeDetector;
 import org.metricshub.engine.strategy.source.SourceResult;
 import org.metricshub.engine.telemetry.RequestOutcome;
 import org.metricshub.engine.telemetry.RequestStats;
@@ -78,6 +80,11 @@ public abstract class AbstractSnmpExtension implements IProtocolExtension {
 	 * HOST-RESOURCES-MIB::hrSystemDate.0, the current time of the host as a DateAndTime
 	 */
 	static final String HR_SYSTEM_DATE_OID = "1.3.6.1.2.1.25.1.2.0";
+
+	/**
+	 * The description of the system (MIB-2 sysDescr), which names the operating system of a computer
+	 */
+	public static final String SYS_DESCR_OID = "1.3.6.1.2.1.1.1.0";
 
 	public static final String GET = "get";
 	public static final String GET_NEXT = "getnext";
@@ -165,6 +172,36 @@ public abstract class AbstractSnmpExtension implements IProtocolExtension {
 		} catch (RuntimeException e) {
 			return Optional.empty();
 		}
+	}
+
+	/**
+	 * The description of the system (sysDescr) names the operating system of a computer. A system that names none is
+	 * a device, and Linux may also be one: many appliances run it.
+	 */
+	@Override
+	public Set<DeviceKind> detectHostTypes(final TelemetryManager telemetryManager) {
+		final ISnmpConfiguration configuration = getConfiguration(telemetryManager);
+		if (configuration == null) {
+			return Set.of();
+		}
+
+		final String hostname = telemetryManager.getHostname(List.of(getConfigurationClass()));
+		try {
+			return HostTypeDetector.fromSystemDescription(
+				getRequestExecutor().executeSNMPGet(
+					SYS_DESCR_OID,
+					configuration,
+					hostname,
+					false,
+					telemetryManager.getRequestStats()
+				)
+			);
+		} catch (InterruptedException e) {
+			Thread.currentThread().interrupt();
+		} catch (Exception e) {
+			log.debug("Hostname {} - The SNMP probe of the host type failed.", hostname, e);
+		}
+		return null;
 	}
 
 	/**

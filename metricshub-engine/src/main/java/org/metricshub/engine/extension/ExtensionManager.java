@@ -45,7 +45,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.metricshub.engine.common.exception.InvalidConfigurationException;
 import org.metricshub.engine.configuration.IConfiguration;
 import org.metricshub.engine.connector.model.RawConnectorStore;
-import org.metricshub.engine.connector.model.common.DeviceKind;
 import org.metricshub.engine.connector.model.identity.criterion.Criterion;
 import org.metricshub.engine.connector.model.monitor.task.source.Source;
 import org.metricshub.engine.strategy.source.file.FileTransport;
@@ -206,10 +205,7 @@ public class ExtensionManager {
 		final Optional<IProtocolExtension> maybeOsCommandExtension = findExtensionByType(candidateExtensions, "oscommand");
 
 		if ((maybeWmiExtension.isPresent() || maybeWinrmExtension.isPresent()) && maybeOsCommandExtension.isPresent()) {
-			if (
-				DeviceKind.WINDOWS == telemetryManager.getHostConfiguration().getHostType() &&
-					!telemetryManager.getHostProperties().isLocalhost()
-			) {
+			if (telemetryManager.getHostConfiguration().isWindows() && !telemetryManager.getHostProperties().isLocalhost()) {
 				return Stream.of(maybeWmiExtension, maybeWinrmExtension)
 					.filter(Optional::isPresent)
 					.map(Optional::get)

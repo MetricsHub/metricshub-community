@@ -25,6 +25,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -191,6 +192,11 @@ class IpmiExtensionTest {
 	void testGetSupportedCriteria() {
 		assertFalse(ipmiExtension.getSupportedCriteria().isEmpty());
 		assertTrue(ipmiExtension.getSupportedCriteria().contains(IpmiCriterion.class));
+	}
+
+	@Test
+	void testDetectHostTypesTellsManagementCard() {
+		assertEquals(Set.of(DeviceKind.OOB), ipmiExtension.detectHostTypes(TelemetryManager.builder().build()));
 	}
 
 	@Test

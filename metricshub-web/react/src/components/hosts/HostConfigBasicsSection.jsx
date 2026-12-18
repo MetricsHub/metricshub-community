@@ -10,7 +10,6 @@ import ResourceGroupPlacementCombobox from "./ResourceGroupPlacementCombobox";
 import ResourceAdvancedOptionsSection from "./ResourceAdvancedOptionsSection";
 import { createEmptyResourceAdvancedState } from "./resource-config-fields";
 import { getHostNames } from "./host-config-utils";
-import { useResourceDefaults } from "./use-resource-defaults";
 import { useAgentOsType } from "../../hooks/use-agent-os-type";
 import {
 	FormSection,
@@ -20,6 +19,7 @@ import {
 } from "./guided-config-form-primitives";
 import {
 	filterSelectedProtocolsForHostType,
+	formatHostTypeLabel,
 	HOST_TYPE_LABELS,
 	HOST_TYPE_UI,
 	HOST_TYPE_UNSELECTED,
@@ -39,18 +39,33 @@ const hostTypeSelectSx = {
 	},
 };
 
-const HostTypeOption = ({ hostType }) => (
-	<Stack direction="row" spacing={1.25} sx={{ alignItems: "center" }}>
-		<HostTypeIcon hostType={hostType} size={HOST_TYPE_FIELD_ICON_SIZE} />
-		<span>{HOST_TYPE_LABELS[hostType] || hostType}</span>
-	</Stack>
-);
+/**
+ * @param {object} props
+ * @param {string} props.hostType "" for no host.type of its own
+ * @param {string} [props.inheritedHostType] host.type of the resource group, used when hostType is ""
+ */
+const HostTypeOption = ({ hostType, inheritedHostType = "" }) => {
+	let label = HOST_TYPE_LABELS[hostType] || hostType;
+	if (!hostType) {
+		label = inheritedHostType
+			? `${HOST_TYPE_UI.inheritedOptionLabel}: ${formatHostTypeLabel(inheritedHostType)}`
+			: HOST_TYPE_UI.automaticOptionLabel;
+	}
+	return (
+		<Stack direction="row" spacing={1.25} sx={{ alignItems: "center" }}>
+			<HostTypeIcon hostType={hostType || inheritedHostType} size={HOST_TYPE_FIELD_ICON_SIZE} />
+			<span>{label}</span>
+		</Stack>
+	);
+};
 
 /**
  * First form section: host identity and placement.
  *
  * @param {object} props
  * @param {object} props.values
+ * @param {string} [props.inheritedHostType] host.type inherited from the resource group or the agent
+ * @param {object | null} [props.inheritedDefaults] defaults inherited from the placement
  * @param {(patch: object) => void} props.onChange
  * @param {Record<string, string>} [props.errors]
  * @param {string[]} props.resourceGroups
@@ -58,6 +73,8 @@ const HostTypeOption = ({ hostType }) => (
  */
 const HostConfigBasicsSection = ({
 	values,
+	inheritedHostType = "",
+	inheritedDefaults = null,
 	onChange,
 	errors = {},
 	resourceGroups,
@@ -69,7 +86,6 @@ const HostConfigBasicsSection = ({
 }) => {
 	const manualHostIdRef = React.useRef(false);
 	const [autoSuffixMessage, setAutoSuffixMessage] = React.useState("");
-	const inheritedDefaults = useResourceDefaults(values.targetType, values.resourceGroup);
 	const agentOsType = useAgentOsType();
 
 	// Windows hosts can be monitored from any agent OS (via WinRM); only the WMI
@@ -236,9 +252,9 @@ const HostConfigBasicsSection = ({
 							id="host-config-host-type"
 							label={HOST_TYPE_UI.fieldLabel}
 							attributeName={HOST_TYPE_UI.attributeName}
-							required
-							error={Boolean(errors.hostType)}
-							helperText={errors.hostType || HOST_TYPE_UI.fieldHelper}
+							helperText={
+								inheritedHostType ? HOST_TYPE_UI.inheritedFieldHelper : HOST_TYPE_UI.fieldHelper
+							}
 							selectProps={{
 								value: values.hostType || HOST_TYPE_UNSELECTED,
 								sx: hostTypeSelectSx,
@@ -248,28 +264,27 @@ const HostConfigBasicsSection = ({
 										hostType,
 										selectedProtocols: filterSelectedProtocolsForHostType(
 											values.selectedProtocols,
-											hostType,
+											hostType || inheritedHostType,
 										),
 									});
 								},
-								renderValue: (selected) => {
-									if (!selected || selected === HOST_TYPE_UNSELECTED) {
-										return "";
-									}
-									return <HostTypeOption hostType={String(selected)} />;
-								},
+								renderValue: (selected) => (
+									<HostTypeOption
+										hostType={String(selected ?? "")}
+										inheritedHostType={inheritedHostType}
+									/>
+								),
 							}}
 						>
-							<MenuItem value={HOST_TYPE_UNSELECTED} disabled sx={{ display: "none" }} />
-							{hostTypeOptions.map((t) => (
+							{[HOST_TYPE_UNSELECTED, ...hostTypeOptions].map((t) => (
 								<MenuItem key={t} value={t} sx={{ py: 1.5 }}>
-									<HostTypeOption hostType={t} />
+									<HostTypeOption hostType={t} inheritedHostType={inheritedHostType} />
 								</MenuItem>
 							))}
 						</LabeledSelect>
 					</Box>
 					<ProtocolSelectionPanel
-						hostType={values.hostType}
+						hostType={values.hostType || inheritedHostType}
 						agentOsType={agentOsType}
 						value={values.selectedProtocols || []}
 						onChange={(selectedProtocols) => onChange({ selectedProtocols })}

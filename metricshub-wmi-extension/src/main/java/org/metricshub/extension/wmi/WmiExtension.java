@@ -42,6 +42,7 @@ import org.metricshub.engine.common.helpers.NetworkHelper;
 import org.metricshub.engine.common.helpers.TextTableHelper;
 import org.metricshub.engine.common.helpers.ThreadHelper;
 import org.metricshub.engine.configuration.IConfiguration;
+import org.metricshub.engine.connector.model.common.DeviceKind;
 import org.metricshub.engine.connector.model.identity.criterion.CommandLineCriterion;
 import org.metricshub.engine.connector.model.identity.criterion.Criterion;
 import org.metricshub.engine.connector.model.identity.criterion.ProcessCriterion;
@@ -121,6 +122,14 @@ public class WmiExtension implements IProtocolExtension {
 	@Override
 	public Set<Class<? extends Criterion>> getSupportedCriteria() {
 		return Set.of(WmiCriterion.class, ServiceCriterion.class, CommandLineCriterion.class);
+	}
+
+	/**
+	 * WMI runs on Windows systems only.
+	 */
+	@Override
+	public Set<DeviceKind> detectHostTypes(final TelemetryManager telemetryManager) {
+		return Set.of(DeviceKind.WINDOWS);
 	}
 
 	/**

@@ -69,4 +69,10 @@ public class UiResourceDefaultsDto {
 	private List<String> enrichments;
 
 	private UiAlertingSystemConfigDto alertingSystem;
+
+	/**
+	 * The host.type a resource without its own inherits (linux, windows...): agent attributes overridden by the
+	 * group's. {@code null} when none: MetricsHub detects the type.
+	 */
+	private String hostType;
 }

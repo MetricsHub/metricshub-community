@@ -226,6 +226,11 @@ class WinRmExtensionTest {
 	}
 
 	@Test
+	void testDetectHostTypesTellsWindows() {
+		assertEquals(Set.of(DeviceKind.WINDOWS), winRmExtension.detectHostTypes(TelemetryManager.builder().build()));
+	}
+
+	@Test
 	void testGetConfigurationToSourceMapping() {
 		assertEquals(
 			Map.of(

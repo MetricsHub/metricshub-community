@@ -8,12 +8,14 @@ import {
 	getHostDisplayName,
 	getHostNames,
 	getHostProtocolNames,
+	getHostTypeAttribute,
 	isMultiHostConfig,
 	buildMultiHostDerivedIds,
 } from "./host-config-utils";
 import { ProtocolChips } from "./ProtocolChip";
 import { protocolChipSx } from "./protocol-chip-sx";
 import { setHostDragData } from "./host-drag";
+import { HOST_TYPE_AUTOMATIC_LABEL } from "./protocol-definitions";
 
 export { buildMultiHostDerivedIds };
 
@@ -51,10 +53,10 @@ export const aggregateMultiHostHealth = (hostId, hostNames, protocols, healthByH
 /**
  * @param {string} hostId
  * @param {Record<string, unknown>} hostConfig
+ * @param {string} [inheritedHostType] host.type of the resource group, used when the resource sets none
  * @returns {object}
  */
-export const hostConfigToTableRow = (hostId, hostConfig) => {
-	const hostType = hostConfig?.attributes?.["host.type"];
+export const hostConfigToTableRow = (hostId, hostConfig, inheritedHostType = "") => {
 	const hostNames = getHostNames(hostConfig?.attributes?.["host.name"]);
 	const multi = isMultiHostConfig(hostConfig);
 	return {
@@ -64,7 +66,10 @@ export const hostConfigToTableRow = (hostId, hostConfig) => {
 		hostNames,
 		hostCount: multi ? hostNames.length : 1,
 		isMultiHost: multi,
-		hostType: hostType != null && String(hostType).trim() !== "" ? String(hostType) : "—",
+		hostType:
+			getHostTypeAttribute(hostConfig?.attributes) ||
+			inheritedHostType ||
+			HOST_TYPE_AUTOMATIC_LABEL,
 		protocols: getHostProtocolNames(hostConfig),
 	};
 };
@@ -350,6 +355,7 @@ const buildColumns = ({
  * @param {object} props
  * @param {Array<[string, Record<string, unknown>]>} [props.hostEntries] entries as [hostId, hostConfig]
  * @param {(hostId: string) => void} [props.onHostClick]
+ * @param {string} [props.inheritedHostType] host.type of the resource group, shown for resources without one
  * @param {string} [props.dragSource] group name or standalone sentinel; enables drag-and-drop
  * @param {Record<string, Record<string, import("../../utils/host-protocol-health").ProtocolStatus>>} [props.healthByHostId] protocol statuses per host
  * @param {boolean} [props.checkboxSelection]
@@ -364,6 +370,7 @@ const buildColumns = ({
 const HostsResourceTable = ({
 	hostEntries = [],
 	onHostClick,
+	inheritedHostType = "",
 	dragSource,
 	healthByHostId = {},
 	checkboxSelection = false,
@@ -405,7 +412,7 @@ const HostsResourceTable = ({
 	const rows = React.useMemo(
 		() =>
 			paginatedEntries.map(([hostId, hostConfig]) => {
-				const row = hostConfigToTableRow(hostId, hostConfig);
+				const row = hostConfigToTableRow(hostId, hostConfig, inheritedHostType);
 				// Compute aggregate health for multi-host rows so the protocols cell
 				// can render the per-protocol "🟢N 🟠R 🔴M ⚪K" summary in the same table.
 				if (row.isMultiHost) {
@@ -418,7 +425,7 @@ const HostsResourceTable = ({
 				}
 				return row;
 			}),
-		[paginatedEntries, healthByHostId],
+		[paginatedEntries, healthByHostId, inheritedHostType],
 	);
 	const allRowIds = React.useMemo(() => rows.map((r) => String(r.hostId || r.id)), [rows]);
 
