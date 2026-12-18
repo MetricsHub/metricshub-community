@@ -135,7 +135,7 @@ public class IpmiExtension implements IProtocolExtension {
 	 * Asks the BMC for its authentication capabilities (Get Channel Authentication Capabilities, then Get Channel
 	 * Cipher Suites), sessionless requests without credentials: any answer of the BMC, an error included, means the
 	 * BMC answers; a timeout or a connection error means it does not; any other error gives no verdict. A
-	 * {@link IpmiConfiguration#isSkipAuth() skipAuth} BMC is not asked: the option is for BMCs whose sessions are
+	 * {@code skipAuth} BMC is not asked: the option is for BMCs whose sessions are
 	 * opened without these requests, so {@link #checkProtocol(TelemetryManager)} keeps its legacy meaning there.
 	 */
 	@Override
@@ -178,7 +178,7 @@ public class IpmiExtension implements IProtocolExtension {
 	/**
 	 * Checks the credentials with one light request in a session (Get Chassis Status): {@code true} when it succeeds,
 	 * {@code false} when the BMC refuses the login, no verdict on any other error. Without the connectivity probe
-	 * ({@link IpmiConfiguration#isSkipAuth() skipAuth}), this is the legacy check: {@code false} on any error.
+	 * ({@code skipAuth}), this is the legacy check: {@code false} on any error.
 	 */
 	@Override
 	public Optional<Boolean> checkProtocol(final TelemetryManager telemetryManager) {
