@@ -373,8 +373,21 @@ public abstract class AbstractStrategy implements IStrategy {
 
 				logBeginOperation(COMPUTE, compute, computeKey, connectorId, hostname);
 
-				// process the compute
-				compute.accept(computeUpdaterProcessor);
+				// process the compute. A compute that throws fails like one that leaves a failed result: the exception never
+				// leaves the job, where a thread pool would drop it without a log
+				try {
+					compute.accept(computeUpdaterProcessor);
+				} catch (RuntimeException e) {
+					log.error(
+						"Hostname {} - Compute {} threw an exception - Connector {} - Monitor {}.",
+						hostname,
+						computeKey,
+						connectorId,
+						monitorType,
+						e
+					);
+					computeProcessor.setSourceResult(SourceResult.failed(computeKey, e));
+				}
 				addRunStateRollback(connectorNamespace, sourceKey, poll, runStateBefore, cursorRollbacks);
 
 				// Interrupted during a compute, the last one included: the table is half computed and is not stored
