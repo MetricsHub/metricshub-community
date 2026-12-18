@@ -60,7 +60,7 @@ class DetectionDeserializerTest extends DeserializerTest {
 		assertEquals(true, detection.getConnectorIdentity().getDetection().isDisableAutoDetection());
 
 		// onLastResort
-		assertEquals("enclosure", detection.getConnectorIdentity().getDetection().getOnLastResort());
+		assertEquals(Set.of("enclosure"), detection.getConnectorIdentity().getDetection().getOnLastResort());
 
 		// supersedes
 		var expectedSupersedes = detection.getConnectorIdentity().getDetection().getSupersedes();
@@ -405,7 +405,7 @@ class DetectionDeserializerTest extends DeserializerTest {
 	// onLastResort
 	//
 	/**
-	 * onLastResort: check a commented-out line is ignored and returns a null value
+	 * onLastResort: check a commented-out line is ignored and returns an empty set
 	 *
 	 * @throws IOException
 	 *
@@ -413,7 +413,7 @@ class DetectionDeserializerTest extends DeserializerTest {
 	void testDeserializeonLastResortCommentedOut() throws IOException {
 		final Connector detection = getConnector("onLastResortCommentedOut");
 
-		assertNull(detection.getConnectorIdentity().getDetection().getOnLastResort());
+		assertTrue(detection.getConnectorIdentity().getDetection().getOnLastResort().isEmpty());
 	}
 
 	@Test
@@ -427,16 +427,37 @@ class DetectionDeserializerTest extends DeserializerTest {
 		try {
 			getConnector("onLastResortEmpty");
 
-			fail(INVALID_FORMAT_EXCEPTION_MSG);
-		} catch (InvalidFormatException e) {
-			String message = "Invalid blank value encountered for property 'onLastResort'.";
-			checkMessage(e, message);
+			fail(IO_EXCEPTION_MSG);
+		} catch (Exception e) {
+			checkMessage(e, "The value referenced in the collection cannot be empty.");
 		}
 	}
 
 	@Test
 	/**
-	 * onLastResort: check a null value returns a null value
+	 * onLastResort: check a list of monitor types is read in its order
+	 *
+	 * @throws IOException
+	 *
+	 */
+	void testDeserializeOnLastResortList() throws IOException {
+		final Connector detection = getConnector("onLastResortList");
+
+		assertEquals(
+			List.of("network", "enclosure"),
+			List.copyOf(detection.getConnectorIdentity().getDetection().getOnLastResort())
+		);
+
+		// A comma-separated value too
+		assertEquals(
+			List.of("network", "enclosure"),
+			List.copyOf(getConnector("onLastResortCommaList").getConnectorIdentity().getDetection().getOnLastResort())
+		);
+	}
+
+	@Test
+	/**
+	 * onLastResort: check a null value returns an empty set
 	 *
 	 * @throws IOException
 	 *
@@ -444,6 +465,6 @@ class DetectionDeserializerTest extends DeserializerTest {
 	void testDeserializeonLastResortNull() throws IOException {
 		final Connector detection = getConnector("onLastResortNull");
 
-		assertNull(detection.getConnectorIdentity().getDetection().getOnLastResort());
+		assertTrue(detection.getConnectorIdentity().getDetection().getOnLastResort().isEmpty());
 	}
 }

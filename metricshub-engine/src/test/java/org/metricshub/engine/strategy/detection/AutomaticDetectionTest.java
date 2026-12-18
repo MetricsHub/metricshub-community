@@ -477,7 +477,7 @@ class AutomaticDetectionTest {
 						.detection(
 							Detection.builder()
 								.appliesTo(Set.of(DeviceKind.LINUX))
-								.onLastResort(KnownMonitorType.ENCLOSURE.getKey())
+								.onLastResort(Set.of(KnownMonitorType.ENCLOSURE.getKey()))
 								.build()
 						)
 						.build()
@@ -545,7 +545,7 @@ class AutomaticDetectionTest {
 						.detection(
 							Detection.builder()
 								.appliesTo(Set.of(DeviceKind.LINUX))
-								.onLastResort(KnownMonitorType.DISK_CONTROLLER.getKey())
+								.onLastResort(Set.of(KnownMonitorType.DISK_CONTROLLER.getKey()))
 								.build()
 						)
 						.build()
@@ -642,7 +642,7 @@ class AutomaticDetectionTest {
 						.detection(
 							Detection.builder()
 								.appliesTo(Set.of(DeviceKind.LINUX))
-								.onLastResort(KnownMonitorType.DISK_CONTROLLER.getKey())
+								.onLastResort(Set.of(KnownMonitorType.DISK_CONTROLLER.getKey()))
 								.build()
 						)
 						.build()
@@ -662,7 +662,7 @@ class AutomaticDetectionTest {
 						.detection(
 							Detection.builder()
 								.appliesTo(Set.of(DeviceKind.LINUX))
-								.onLastResort(KnownMonitorType.DISK_CONTROLLER.getKey())
+								.onLastResort(Set.of(KnownMonitorType.DISK_CONTROLLER.getKey()))
 								.build()
 						)
 						.build()
@@ -794,7 +794,8 @@ class AutomaticDetectionTest {
 	 */
 	private static Connector windowsConnector(
 		final String id,
-		final String onLastResort,
+		final Set<String> onLastResort,
+		final Set<String> supersedes,
 		final Map<String, MonitorJob> monitors
 	) {
 		return Connector.builder()
@@ -808,6 +809,7 @@ class AutomaticDetectionTest {
 							.appliesTo(Set.of(DeviceKind.WINDOWS))
 							.connectionTypes(Set.of(ConnectionType.LOCAL))
 							.onLastResort(onLastResort)
+							.supersedes(supersedes)
 							.criteria(
 								List.of(DeviceTypeCriterion.builder().type("deviceType").keep(Set.of(DeviceKind.WINDOWS)).build())
 							)
@@ -821,23 +823,9 @@ class AutomaticDetectionTest {
 	@Test
 	void testLastResortConnectorIsTestedOnlyWhenNeeded() {
 		final String logicalDisk = KnownMonitorType.LOGICAL_DISK.getKey();
-		final Connector lastResort = windowsConnector("lastResort", logicalDisk, Map.of());
-		final Connector withLogicalDisks = windowsConnector(
-			"withLogicalDisks",
-			null,
-			Map.of(
-				logicalDisk,
-				StandardMonitorJob.standardBuilder()
-					.discovery(
-						Discovery.builder()
-							.mapping(Mapping.builder().attributes(Map.of(MONITOR_ATTRIBUTE_ID, COLUMN_1_REF)).build())
-							.build()
-					)
-					.keys(DEFAULT_KEYS)
-					.build()
-			)
-		);
-		final Connector withoutLogicalDisks = windowsConnector("withoutLogicalDisks", null, Map.of());
+		final Connector lastResort = windowsConnector("lastResort", Set.of(logicalDisk), Set.of(), Map.of());
+		final Connector withLogicalDisks = windowsConnector("withLogicalDisks", Set.of(), Set.of(), discovers(logicalDisk));
+		final Connector withoutLogicalDisks = windowsConnector("withoutLogicalDisks", Set.of(), Set.of(), Map.of());
 
 		// Another connector reports the logical disks: the last resort connector is not even tested
 		AutomaticDetection detection = localDetection(lastResort, withLogicalDisks);
@@ -848,6 +836,85 @@ class AutomaticDetectionTest {
 		detection = localDetection(lastResort, withoutLogicalDisks);
 		assertEquals(Set.of("lastResort", "withoutLogicalDisks"), matchedIds(detection.run()));
 		verify(detection).runConnectorDetectionCriteria(eq(lastResort), any());
+	}
+
+	@Test
+	void testLastResortConnectorOfSeveralTypes() {
+		final String network = KnownMonitorType.NETWORK.getKey();
+		final String enclosure = KnownMonitorType.ENCLOSURE.getKey();
+		// A generic switch connector: a last resort for the ports and the enclosure, which supersedes the generic ports
+		final Connector genericSwitch = windowsConnector(
+			"genericSwitch",
+			Set.of(network, enclosure),
+			Set.of("genericPorts"),
+			discovers(network)
+		);
+		final Connector genericPorts = windowsConnector("genericPorts", Set.of(), Set.of(), discovers(network));
+		final Connector device = windowsConnector("device", Set.of(), Set.of(), discovers(enclosure));
+
+		// A switch nothing else reports: the generic switch connector stays, and supersedes the generic ports
+		assertEquals(Set.of("genericSwitch"), matchedIds(localDetection(genericSwitch, genericPorts).run()));
+
+		// A device whose enclosure another connector reports: the generic switch connector is left out, and supersedes
+		// nothing, so the generic ports stay
+		assertEquals(
+			Set.of("device", "genericPorts"),
+			matchedIds(localDetection(genericSwitch, genericPorts, device).run())
+		);
+	}
+
+	@Test
+	void testReplacedLastResortConnectorsFreeWhatTheySupersede() {
+		final String network = KnownMonitorType.NETWORK.getKey();
+		final String enclosure = KnownMonitorType.ENCLOSURE.getKey();
+		final String temperature = KnownMonitorType.TEMPERATURE.getKey();
+		final Connector device = windowsConnector("device", Set.of(), Set.of(), discovers(enclosure));
+		// Replaced by the device, it frees the ports and the sensors
+		final Connector enclosureLastResort = windowsConnector(
+			"enclosureLastResort",
+			Set.of(enclosure),
+			Set.of("ports", "sensors"),
+			Map.of()
+		);
+		// Then replaced by the ports, it frees the other connector
+		final Connector networkLastResort = windowsConnector(
+			"networkLastResort",
+			Set.of(network),
+			Set.of("other"),
+			Map.of()
+		);
+		final Connector ports = windowsConnector("ports", Set.of(), Set.of(), discovers(network));
+		final Connector other = windowsConnector("other", Set.of(), Set.of(), Map.of());
+		// Deferred, and superseded only by a replaced connector: it is tested
+		final Connector sensors = windowsConnector("sensors", Set.of(temperature), Set.of(), Map.of());
+
+		final AutomaticDetection detection = localDetection(
+			device,
+			enclosureLastResort,
+			networkLastResort,
+			ports,
+			other,
+			sensors
+		);
+		assertEquals(Set.of("device", "ports", "other", "sensors"), matchedIds(detection.run()));
+		verify(detection).runConnectorDetectionCriteria(eq(sensors), any());
+	}
+
+	/**
+	 * A discovery job, with a mapping, for the given monitor type.
+	 */
+	private static Map<String, MonitorJob> discovers(final String monitorType) {
+		return Map.of(
+			monitorType,
+			StandardMonitorJob.standardBuilder()
+				.discovery(
+					Discovery.builder()
+						.mapping(Mapping.builder().attributes(Map.of(MONITOR_ATTRIBUTE_ID, COLUMN_1_REF)).build())
+						.build()
+				)
+				.keys(DEFAULT_KEYS)
+				.build()
+		);
 	}
 
 	private static Set<String> matchedIds(final List<ConnectorTestResult> results) {

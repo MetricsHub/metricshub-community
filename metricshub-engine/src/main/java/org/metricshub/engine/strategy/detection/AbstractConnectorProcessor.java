@@ -29,6 +29,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -221,8 +222,8 @@ public abstract class AbstractConnectorProcessor {
 	}
 
 	/**
-	 * Removes detected connectors of type "last resort" if their specified "last resort" monitor type (enclosure, fan, etc.) is already
-	 * discovered by a "regular" connector.
+	 * Removes detected connectors of type "last resort" if one of their "last resort" monitor types (enclosure, fan, etc.) is
+	 * already discovered by a "regular" connector.
 	 *
 	 * @param matchingConnectorTestResultList The list of detected connectors, that match the host
 	 * @param hostname                        The name of the host currently discovered
@@ -232,96 +233,74 @@ public abstract class AbstractConnectorProcessor {
 		final @NonNull List<ConnectorTestResult> matchingConnectorTestResultList,
 		final @NonNull String hostname
 	) {
-		// Extract the list of last resort connectors from the list of matching connectors
-		final List<ConnectorTestResult> lastResortConnectorTestResultList = matchingConnectorTestResultList.stream()
-			.filter(
-				connectorTestResult -> connectorTestResult.getConnector()
-					.getConnectorIdentity()
-					.getDetection()
-					.getOnLastResort() != null
-			)
+		final List<Connector> regularConnectors = matchingConnectorTestResultList.stream()
+			.map(ConnectorTestResult::getConnector)
+			.filter(connector -> !isLastResort(connector))
 			.collect(Collectors.toList());
 
-		if (lastResortConnectorTestResultList.isEmpty()) {
-			return;
-		}
-
-		// Extract the list of regular connectors from the list of matching connectors
-		final List<ConnectorTestResult> regularConnectorTestResultList = matchingConnectorTestResultList.stream()
-			.filter(
-				connectorTestResult -> connectorTestResult.getConnector()
-					.getConnectorIdentity()
-					.getDetection()
-					.getOnLastResort() == null
-			)
-			.collect(Collectors.toList());
-
-		// Go through the list of last resort connectors and remove them if a regular connector discovers the same monitor type
-		final String[] connectorIdHolder = new String[1];
-		lastResortConnectorTestResultList.forEach(lastResortConnectorTestResult -> {
-			boolean hasLastResortMonitor = regularConnectorTestResultList.stream()
-				.anyMatch(
-					regularConnectorTestResult -> hasLastResortMonitorJob(
-						hostname,
-						connectorIdHolder,
-						regularConnectorTestResult,
-						lastResortConnectorTestResult
-					)
-				);
-
-			if (hasLastResortMonitor) {
-				// The current connector discovers the same type has the defined last resort type. Discard last resort connector
-				matchingConnectorTestResultList.remove(lastResortConnectorTestResult);
-
-				log.info(
-					"Hostname {} - {} is a \"last resort\" connector and its components are already discovered thanks to connector {}. Connector is therefore discarded.",
-					hostname,
-					lastResortConnectorTestResult.getConnector().getCompiledFilename(),
-					connectorIdHolder[0]
-				);
-			} else {
-				// Add the last resort connector to the list of "regular" connectors so that it prevents other
-				// last resort connectors of the same type from matching (but that should never happen, right connector developers?)
-				regularConnectorTestResultList.add(lastResortConnectorTestResult);
-			}
-		});
+		// Remove the last resort connectors whose monitor types a regular connector discovers
+		matchingConnectorTestResultList.stream()
+			.filter(connectorTestResult -> isLastResort(connectorTestResult.getConnector()))
+			.toList()
+			.forEach(lastResortConnectorTestResult -> {
+				final Connector lastResortConnector = lastResortConnectorTestResult.getConnector();
+				final Optional<Connector> replacingConnector = regularConnectors.stream()
+					.filter(connector -> replaces(connector, lastResortConnector))
+					.findFirst();
+				if (replacingConnector.isPresent()) {
+					matchingConnectorTestResultList.remove(lastResortConnectorTestResult);
+					logReplaced(hostname, lastResortConnector, replacingConnector.get());
+				} else {
+					// A last resort connector that stays prevents the other last resort connectors of its monitor types from
+					// matching: the first one wins
+					regularConnectors.add(lastResortConnector);
+				}
+			});
 	}
 
 	/**
-	 * Whether the regular connector test result has last resort monitor job defining a discovery or simple job and having a mapping section
+	 * Logs that a last resort connector is left out.
 	 *
-	 * @param hostname                      The name of the host currently discovered
-	 * @param connectorIdHolder             Holds connector identifier used to remember connector identifier through the lambda expression
-	 * @param regularConnectorTestResult    Detected connector result, that matches the host and haven't a last resort monitor directive
-	 * @param lastResortConnectorTestResult Detected connector result, that matches the host and have a last resort monitor directive
-	 * @return boolean value
+	 * @param hostname            The name of the host currently discovered
+	 * @param lastResortConnector The last resort connector left out
+	 * @param replacingConnector  The connector that discovers its monitor types
 	 */
-	private boolean hasLastResortMonitorJob(
+	static void logReplaced(
 		final String hostname,
-		final String[] connectorIdHolder,
-		final ConnectorTestResult regularConnectorTestResult,
-		final ConnectorTestResult lastResortConnectorTestResult
+		final Connector lastResortConnector,
+		final Connector replacingConnector
 	) {
-		final Map<String, MonitorJob> monitorJobs = regularConnectorTestResult.getConnector().getMonitors();
-
-		// Remember connector's identifier
-		connectorIdHolder[0] = regularConnectorTestResult.getConnector().getCompiledFilename();
-
-		if (monitorJobs == null || monitorJobs.isEmpty()) {
-			log.warn(
-				"Hostname {} - {} connector detection. On last resort filter: Connector {} has no monitors.",
-				hostname,
-				hostname,
-				connectorIdHolder[0]
-			);
-
-			return false;
-		}
-
-		return discoversMonitorType(
-			regularConnectorTestResult.getConnector(),
-			lastResortConnectorTestResult.getConnector().getConnectorIdentity().getDetection().getOnLastResort()
+		log.info(
+			"Hostname {} - {} is a \"last resort\" connector and its components are already discovered thanks to connector {}. Connector is therefore discarded.",
+			hostname,
+			lastResortConnector.getCompiledFilename(),
+			replacingConnector.getCompiledFilename()
 		);
+	}
+
+	/**
+	 * Whether the connector is a last resort for some monitor types.
+	 *
+	 * @param connector The connector.
+	 * @return <code>true</code> when the connector declares <code>onLastResort</code>
+	 */
+	static boolean isLastResort(final Connector connector) {
+		return !connector.getConnectorIdentity().getDetection().getOnLastResort().isEmpty();
+	}
+
+	/**
+	 * Whether the connector discovers one of the monitor types for which the last resort connector is a last resort.
+	 *
+	 * @param connector           The connector.
+	 * @param lastResortConnector The last resort connector.
+	 * @return <code>true</code> when the connector replaces the last resort connector
+	 */
+	static boolean replaces(final Connector connector, final Connector lastResortConnector) {
+		return lastResortConnector.getConnectorIdentity()
+			.getDetection()
+			.getOnLastResort()
+			.stream()
+			.anyMatch(monitorType -> discoversMonitorType(connector, monitorType));
 	}
 
 	/**

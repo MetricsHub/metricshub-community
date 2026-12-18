@@ -30,6 +30,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
@@ -142,34 +143,26 @@ public class AutomaticDetection extends AbstractConnectorProcessor {
 			.toList();
 
 		final long start = System.nanoTime();
-		final List<ConnectorTestResult> connectorTestResults = new ArrayList<>(
+		final List<ConnectorTestResult> matchingConnectorTestResults = new ArrayList<>(
 			runAllConnectorsDetectionCriteria(regularConnectors.stream(), hostConfiguration)
 				// Keep Only Success Connectors
 				.filter(ConnectorTestResult::isSuccess)
 				.toList()
 		);
 
-		// Find all Superseded connectors
-		final Set<String> supersedes = new HashSet<>();
-		connectorTestResults.forEach(connectorTestResult -> updateSupersedes(supersedes, connectorTestResult));
-
 		// Filter Superseded connectors
-		connectorTestResults.removeIf(
-			connectorTestResult -> supersedes.contains(
-				connectorTestResult.getConnector().getConnectorIdentity().getCompiledFilename().toLowerCase()
-			)
-		);
+		final List<ConnectorTestResult> connectorTestResults = removeSuperseded(matchingConnectorTestResults, hostname);
+		final Set<String> supersedes = supersedesOf(matchingConnectorTestResults);
 
-		// The deferred last resort connectors whose monitor type no regular connector reports
+		// The deferred last resort connectors whose monitor types no regular connector reports
 		final List<Connector> neededLastResortConnectors = deferredConnectors.stream()
 			.filter(connector -> !supersedes.contains(connector.getConnectorIdentity().getCompiledFilename().toLowerCase()))
-			.filter(connector -> {
-				final String monitorType = connector.getConnectorIdentity().getDetection().getOnLastResort();
-				return connectorTestResults.stream()
+			.filter(
+				connector -> connectorTestResults.stream()
 					.map(ConnectorTestResult::getConnector)
-					.filter(regular -> regular.getConnectorIdentity().getDetection().getOnLastResort() == null)
-					.noneMatch(regular -> discoversMonitorType(regular, monitorType));
-			})
+					.filter(regular -> !isLastResort(regular))
+					.noneMatch(regular -> replaces(regular, connector))
+			)
 			.toList();
 		if (neededLastResortConnectors.size() < deferredConnectors.size()) {
 			log.debug(
@@ -209,8 +202,62 @@ public class AutomaticDetection extends AbstractConnectorProcessor {
 	 * @return <code>true</code> when the connector is a last resort that supersedes nothing
 	 */
 	private static boolean isDeferredLastResort(final Connector connector) {
-		final var detection = connector.getConnectorIdentity().getDetection();
-		return detection.getOnLastResort() != null && detection.getSupersedes().isEmpty();
+		return isLastResort(connector) && connector.getConnectorIdentity().getDetection().getSupersedes().isEmpty();
+	}
+
+	/**
+	 * The matching connectors that no matching connector supersedes. A last resort connector that one of them replaces
+	 * (it discovers one of its last resort monitor types) is removed from the matching connectors first, and supersedes
+	 * nothing: when a tape library connector reports the enclosure, MIB2Switch is left out, and MIB2, which it
+	 * supersedes, reports the ports.
+	 *
+	 * @param matchingConnectorTestResults The connectors that match the host. The replaced last resort connectors are
+	 *                                     removed from it.
+	 * @param hostname                     The name of the host currently discovered
+	 * @return the connectors that are not superseded, in the order of the matching connectors
+	 */
+	private List<ConnectorTestResult> removeSuperseded(
+		final List<ConnectorTestResult> matchingConnectorTestResults,
+		final String hostname
+	) {
+		while (true) {
+			final Set<String> supersedes = supersedesOf(matchingConnectorTestResults);
+			final List<ConnectorTestResult> remaining = matchingConnectorTestResults.stream()
+				.filter(result -> !supersedes.contains(result.getConnector().getCompiledFilename().toLowerCase()))
+				.collect(Collectors.toList());
+			final List<Connector> regular = remaining.stream()
+				.map(ConnectorTestResult::getConnector)
+				.filter(connector -> !isLastResort(connector))
+				.toList();
+
+			// A connector a replaced one superseded may replace other last resort connectors: until nothing changes
+			final List<ConnectorTestResult> replaced = matchingConnectorTestResults.stream()
+				.filter(result -> isLastResort(result.getConnector()))
+				.filter(result -> {
+					final Optional<Connector> replacing = regular.stream()
+						.filter(connector -> replaces(connector, result.getConnector()))
+						.findFirst();
+					replacing.ifPresent(connector -> logReplaced(hostname, result.getConnector(), connector));
+					return replacing.isPresent();
+				})
+				.toList();
+			if (replaced.isEmpty()) {
+				return remaining;
+			}
+			matchingConnectorTestResults.removeAll(replaced);
+		}
+	}
+
+	/**
+	 * The connectors that the given connectors supersede, in lower case.
+	 *
+	 * @param connectorTestResults The connectors that match the host
+	 * @return the lower-case identifiers of the superseded connectors
+	 */
+	private Set<String> supersedesOf(final List<ConnectorTestResult> connectorTestResults) {
+		final Set<String> supersedes = new HashSet<>();
+		connectorTestResults.forEach(connectorTestResult -> updateSupersedes(supersedes, connectorTestResult));
+		return supersedes;
 	}
 
 	/**
