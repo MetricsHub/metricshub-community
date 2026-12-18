@@ -1,0 +1,147 @@
+groups:
+
+  # ---------------------------------------------------------------------
+  # LLM inference servers (vLLM connector)
+  # The conditions of the Problems tables of the LLM Inference dashboards.
+  # A server is a host and a port. Its engines are added up, except for the KV cache.
+  # ---------------------------------------------------------------------
+  - name: llm_servers
+    rules:
+
+      - alert: MetricsHub-LLM-Server-NotReporting-Critical
+        expr: |
+          topk by (host_name, server_port) (1,
+            max by (host_name, site, server_port, gen_ai_request_model) (
+              max_over_time(timestamp(gen_ai_server_request_running)[1h:1m])
+            )
+          )
+          unless on (host_name, server_port)
+          group by (host_name, server_port) (
+            present_over_time(gen_ai_server_request_running[5m])
+          )
+          unless on (host_name, server_port) ALERTS{alertname="MetricsHub-Protocol-Down-Critical", protocol="http"}
+          unless on (host_name, server_port) ALERTS{alertname="MetricsHub-Connector-Failed-Critical", connector_id="vLLM"}
+        for: 0m
+        labels:
+          severity: critical
+          category: llm
+        annotations:
+          summary: "{{ $labels.gen_ai_request_model }} on {{ $labels.host_name }} port {{ $labels.server_port }}: the server has sent no metrics for 5 minutes"
+          description: |
+            The inference server reported metrics in the last hour, but none in the last 5 minutes.
+            Consequence: The server may be stopped, and the requests sent to it may fail.
+            Recommended action: Check that vLLM is running, that /metrics responds, and that MetricsHub can collect it.
+
+            Host: {{ $labels.host_name }}
+            Port: {{ $labels.server_port }}
+            Model: {{ $labels.gen_ai_request_model }}
+
+      - alert: MetricsHub-LLM-Server-Queue-Warning
+        expr: |
+          sum by (host_name, site, server_port, gen_ai_request_model) (
+            gen_ai_server_request_queued
+          ) > 0
+        for: 5m
+        labels:
+          severity: warning
+          category: llm
+        annotations:
+          summary: "{{ $labels.gen_ai_request_model }} on {{ $labels.host_name }} port {{ $labels.server_port }}: the queue has not been empty for 5 minutes"
+          description: |
+            The queue of the server has not been empty for 5 minutes.
+            Consequence: Waiting requests get their first token later.
+            Recommended action: Check request traffic, KV cache use and preemptions. If demand stays high, spread traffic across servers or add capacity.
+
+            Host: {{ $labels.host_name }}
+            Port: {{ $labels.server_port }}
+            Model: {{ $labels.gen_ai_request_model }}
+            Waiting requests: {{ $value | humanize }}
+
+      - alert: MetricsHub-LLM-Server-KVCache-High-Warning
+        expr: |
+          max by (host_name, site, server_port, gen_ai_request_model) (
+            gen_ai_server_kv_cache_utilization_ratio
+          ) >= 0.9
+        for: 5m
+        labels:
+          severity: warning
+          category: llm
+        annotations:
+          summary: "{{ $labels.gen_ai_request_model }} on {{ $labels.host_name }} port {{ $labels.server_port }}: KV cache at {{ $value | humanizePercentage }}"
+          description: |
+            The KV cache of at least one engine of the server has been 90% full or more for 5 minutes.
+            Consequence: A full KV cache makes new requests wait, or pushes running requests out to start over later.
+            Recommended action: Check for long prompts, long answers or too many simultaneous requests. Reduce request concurrency or token limits if needed.
+
+            Host: {{ $labels.host_name }}
+            Port: {{ $labels.server_port }}
+            Model: {{ $labels.gen_ai_request_model }}
+            KV cache use of the fullest engine: {{ $value | humanizePercentage }}
+
+      - alert: MetricsHub-LLM-Server-Preemptions-Warning
+        expr: |
+          sum by (host_name, site, server_port, gen_ai_request_model) (
+            increase(gen_ai_server_preemptions_total[5m])
+          ) > 0
+        for: 0m
+        labels:
+          severity: warning
+          category: llm
+        annotations:
+          summary: "{{ $labels.gen_ai_request_model }} on {{ $labels.host_name }} port {{ $labels.server_port }}: requests preempted in the last 5 minutes"
+          description: |
+            The server pushed running requests out of its KV cache in the last 5 minutes to make room for others.
+            Consequence: A preempted request starts over, so it answers later.
+            Recommended action: Check KV cache use and waiting requests. Reduce concurrent requests or token lengths to ease memory pressure.
+
+            Host: {{ $labels.host_name }}
+            Port: {{ $labels.server_port }}
+            Model: {{ $labels.gen_ai_request_model }}
+            Preemptions in the last 5 minutes: {{ $value | humanize }}
+
+      - alert: MetricsHub-LLM-Server-Rejections-Warning
+        expr: |
+          sum by (host_name, site, server_port, gen_ai_request_model) (
+            increase(gen_ai_server_errors_total{error_type="admission_rejected"}[5m])
+          ) > 0
+        for: 0m
+        labels:
+          severity: warning
+          category: llm
+        annotations:
+          summary: "{{ $labels.gen_ai_request_model }} on {{ $labels.host_name }} port {{ $labels.server_port }}: requests refused in the last 5 minutes"
+          description: |
+            The server refused requests in the last 5 minutes because a configured queue limit was reached.
+            Consequence: The clients of these requests got an error and no answer.
+            Recommended action: Check the queue and its configured limit. Spread incoming traffic across servers or add capacity. Raising the queue limit allows longer waits but does not increase processing capacity.
+
+            Host: {{ $labels.host_name }}
+            Port: {{ $labels.server_port }}
+            Model: {{ $labels.gen_ai_request_model }}
+            Requests refused in the last 5 minutes: {{ $value | humanize }}
+
+      - alert: MetricsHub-LLM-Server-RequestErrors-Warning
+        expr: |
+          sum by (host_name, site, server_port, gen_ai_request_model) (
+            rate(gen_ai_server_operations_total{gen_ai_response_finish_reason="error"}[5m])
+          )
+          /
+          sum by (host_name, site, server_port, gen_ai_request_model) (
+            rate(gen_ai_server_operations_total[5m])
+          )
+          >= 0.01
+        for: 0m
+        labels:
+          severity: warning
+          category: llm
+        annotations:
+          summary: "{{ $labels.gen_ai_request_model }} on {{ $labels.host_name }} port {{ $labels.server_port }}: {{ $value | humanizePercentage }} of the requests ended with an error"
+          description: |
+            At least 1% of the requests that finished in the last 5 minutes ended with an error.
+            Consequence: The clients of these requests got no complete answer.
+            Recommended action: Check vLLM logs around the alert time. Look for errors and recent changes to the model or server configuration.
+
+            Host: {{ $labels.host_name }}
+            Port: {{ $labels.server_port }}
+            Model: {{ $labels.gen_ai_request_model }}
+            Requests ended with an error: {{ $value | humanizePercentage }}
