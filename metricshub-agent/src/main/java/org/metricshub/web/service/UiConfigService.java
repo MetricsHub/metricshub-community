@@ -39,6 +39,7 @@ import org.metricshub.agent.config.AgentConfig;
 import org.metricshub.agent.config.AlertingSystemConfig;
 import org.metricshub.agent.config.ResourceGroupConfig;
 import org.metricshub.agent.context.AgentContext;
+import org.metricshub.agent.deserialization.MonitorJobsDeserializer;
 import org.metricshub.agent.helper.AgentConstants;
 import org.metricshub.agent.helper.ConfigHelper;
 import org.metricshub.agent.service.ConfigurationService;
@@ -680,7 +681,10 @@ public class UiConfigService {
 				environment.process(block.getValue());
 			}
 		}
-		mapper.treeToValue(substituted, AgentConfig.class);
+		// Strict: the monitors of a resource that break the strict content types are an error, not skipped
+		mapper.readerFor(AgentConfig.class)
+			.withAttribute(MonitorJobsDeserializer.STRICT_CONTENT_TYPES, true)
+			.readValue(substituted);
 	}
 
 	/**
