@@ -408,6 +408,40 @@ class OsCommandHelperTest {
 	}
 
 	@Test
+	void testSudoInformation() {
+		final String commands = "${sudo::ethtool} -i eth0; ${sudo::/usr/sbin/du} -s; ${sudo::ls}";
+		final OsCommandConfiguration useSudo = OsCommandConfiguration.builder().useSudo(true).sudoCommand("sudo").build();
+
+		// Monitoring: useSudo alone elevates every ${sudo::command}
+		assertEquals(
+			"sudo ethtool -i eth0; sudo /usr/sbin/du -s; sudo ls",
+			OsCommandHelper.replaceSudo(commands, OsCommandService.sudoInformation(useSudo, null))
+		);
+		// useSudoCommands restricts it
+		final OsCommandConfiguration listed = OsCommandConfiguration.builder()
+			.useSudo(true)
+			.useSudoCommands(Set.of("ls"))
+			.sudoCommand("sudo")
+			.build();
+		assertEquals(
+			"ethtool -i eth0; /usr/sbin/du -s; sudo ls",
+			OsCommandHelper.replaceSudo(commands, OsCommandService.sudoInformation(listed, null))
+		);
+		// Nothing without useSudo
+		final OsCommandConfiguration noSudo = OsCommandConfiguration.builder().sudoCommand("sudo").build();
+		final String plain = "ethtool -i eth0; /usr/sbin/du -s; ls";
+		assertEquals(plain, OsCommandHelper.replaceSudo(commands, OsCommandService.sudoInformation(noSudo, null)));
+
+		// A tool: neither list applies, the call elevates every command or none, and only on a host that enables sudo
+		assertEquals(
+			"sudo ethtool -i eth0; sudo /usr/sbin/du -s; sudo ls",
+			OsCommandHelper.replaceSudo(commands, OsCommandService.sudoInformation(listed, true))
+		);
+		assertEquals(plain, OsCommandHelper.replaceSudo(commands, OsCommandService.sudoInformation(listed, false)));
+		assertEquals(plain, OsCommandHelper.replaceSudo(commands, OsCommandService.sudoInformation(noSudo, true)));
+	}
+
+	@Test
 	void testRunLocalCommandKO() throws Exception {
 		final OsCommandService osCommandService = new OsCommandService();
 		assertThrows(IllegalArgumentException.class, () -> osCommandService.runLocalCommand(null, 1, null));

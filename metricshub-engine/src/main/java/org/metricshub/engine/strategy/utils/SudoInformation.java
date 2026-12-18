@@ -30,7 +30,7 @@ import lombok.Builder;
  * and the specific sudo command to be used.
  *
  * @param isUseSudo       Indicates if sudo is to be used.
- * @param useSudoCommands A set of commands that specifically require sudo.
+ * @param useSudoCommands The commands to elevate, matched by file name; {@code null} elevates every command.
  * @param sudoCommand     The actual sudo command string to be used.
  */
 @Builder

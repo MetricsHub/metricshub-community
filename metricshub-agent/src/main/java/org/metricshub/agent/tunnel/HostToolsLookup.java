@@ -39,6 +39,7 @@ import org.metricshub.web.mcp.ToolAccess.Access;
 import org.metricshub.web.mcp.tool.ConnectorToolCallbacks;
 import org.metricshub.web.mcp.tool.DynamicToolCallback;
 import org.metricshub.web.mcp.tool.HostTools;
+import org.metricshub.web.mcp.tool.InvokeHostToolWithSudo;
 import org.metricshub.web.mcp.tool.ProductToolCallback;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.definition.ToolDefinition;
@@ -188,6 +189,15 @@ public final class HostToolsLookup {
 					});
 				}
 			});
+		}
+		// A tool that runs with sudo runs through InvokeHostToolWithSudo, on a host that enables sudo
+		final ToolCallback sudo = byName.get(InvokeHostToolWithSudo.NAME);
+		if (
+			sudo != null &&
+				listed.values().stream().anyMatch(InvokeHostToolWithSudo::runs) &&
+				managers.stream().anyMatch(ConnectorToolCallbacks::enablesSudo)
+		) {
+			listed.put(InvokeHostToolWithSudo.NAME, sudo);
 		}
 		return List.copyOf(listed.values());
 	}
