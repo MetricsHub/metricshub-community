@@ -50,9 +50,11 @@ import org.metricshub.engine.connector.model.monitor.task.source.Source;
 import org.metricshub.engine.extension.IFileTransportExtension;
 import org.metricshub.engine.extension.IProtocolExtension;
 import org.metricshub.engine.strategy.detection.CriterionTestResult;
+import org.metricshub.engine.strategy.detection.HostTypeDetector;
 import org.metricshub.engine.strategy.source.SourceResult;
 import org.metricshub.engine.strategy.source.file.FileTools;
 import org.metricshub.engine.strategy.source.file.FileTransport;
+import org.metricshub.engine.telemetry.HostProperties;
 import org.metricshub.engine.telemetry.RequestStats;
 import org.metricshub.engine.telemetry.TelemetryManager;
 import org.metricshub.engine.tool.ToolDefinition;
@@ -117,6 +119,17 @@ public class OsCommandExtension implements IProtocolExtension, IFileTransportExt
 	static final String WINDOWS_TIME_COMMAND = "powershell -NoProfile -Command [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()";
 
 	/**
+	 * The command that names a Unix system: Linux, SunOS, HP-UX, AIX, OSF1, OS400, or MINGW/MSYS/CYGWIN on Windows
+	 */
+	static final String UNIX_NAME_COMMAND = "uname -s";
+
+	/**
+	 * The command that names a Windows system, from cmd.exe or PowerShell: "Microsoft Windows [Version ...]". Not
+	 * <code>cmd /c ver</code>, which the OpenSSH server of Windows runs as <code>ver"</code>.
+	 */
+	static final String WINDOWS_VERSION_COMMAND = "cmd.exe /c ver";
+
+	/**
 	 * Identifier reported for the SSH protocol health check, and {@code operation_type} of the requests sent over SSH
 	 * (remote commands, SSH health check, SFTP file operations)
 	 */
@@ -150,6 +163,60 @@ public class OsCommandExtension implements IProtocolExtension, IFileTransportExt
 		return Set.of(CommandLineCriterion.class);
 	}
 
+	/**
+	 * Checks that the SSH server answers, without sending any credentials: connects to it (version and key exchange)
+	 * and disconnects. Only when a detected connector runs commands remotely over SSH; empty otherwise, so that a local
+	 * command check keeps its single series.
+	 *
+	 * @param telemetryManager The telemetry manager holding the host configuration and properties
+	 * @return {@code true} when the SSH server answers, {@code false} when it does not, empty when not checked
+	 */
+	@Override
+	public Optional<Boolean> checkConnectivity(final TelemetryManager telemetryManager) {
+		final SshConfiguration sshConfiguration = (SshConfiguration) telemetryManager.getHostConfiguration()
+			.getConfigurations()
+			.get(SshConfiguration.class);
+
+		// The gates of the remote test of checkProtocol
+		if (
+			sshConfiguration == null ||
+				!telemetryManager.getHostProperties().isMustCheckSshStatus() ||
+				!telemetryManager.getHostProperties().isOsCommandExecutesRemotely()
+		) {
+			return Optional.empty();
+		}
+
+		final String hostname = telemetryManager.getHostname(List.of(SshConfiguration.class));
+
+		log.info("Hostname {} - Checking SSH connectivity. Connecting without credentials.", hostname);
+
+		try {
+			OsCommandService.recordSshCommand(telemetryManager.getRequestStats(), () -> {
+				osCommandService.checkSshConnection(hostname, sshConfiguration, resolveTimeout(sshConfiguration));
+				return null;
+			});
+			return Optional.of(true);
+		} catch (Exception e) {
+			// An interrupted check (job timeout, reload): keep the interrupt so that no other protocol is checked
+			OsCommandService.restoreInterrupt(e);
+			log.debug("Hostname {} - Checking SSH connectivity. The SSH server does not answer: ", hostname, e);
+			return Optional.of(false);
+		}
+	}
+
+	/**
+	 * Checks the protocol of the host:
+	 * <ul>
+	 * <li>without an SSH configuration, the local shell (see {@link #checkLocalOsCommand(TelemetryManager)});</li>
+	 * <li>when a detected connector runs commands remotely over SSH, the SSH authentication: an {@code echo test}
+	 * command sent with the configured credentials, {@code false} only when the server refuses them, empty on any other
+	 * error. {@link #checkConnectivity(TelemetryManager)} reports whether the server answers;</li>
+	 * <li>when the commands only run locally, the local shell.</li>
+	 * </ul>
+	 *
+	 * @param telemetryManager The telemetry manager holding the host configuration and properties
+	 * @return The verdict, empty when nothing is checked or no verdict is reached
+	 */
 	@Override
 	public Optional<Boolean> checkProtocol(TelemetryManager telemetryManager) {
 		// Retrieve SSH Configuration
@@ -185,12 +252,12 @@ public class OsCommandExtension implements IProtocolExtension, IFileTransportExt
 			sshResult = localSshTest(hostname, timeout, requestStats);
 		}
 
+		// Remote commands: checkConnectivity probed the server, this is the authentication check
 		if (telemetryManager.getHostProperties().isOsCommandExecutesRemotely()) {
-			sshResult = remoteSshTest(
+			return remoteSshTest(
 				hostname,
-				sshResult,
 				sshConfiguration,
-				telemetryManager.getHostConfiguration().getHostType(),
+				telemetryManager.getHostConfiguration().getEffectiveHostType(),
 				timeout,
 				requestStats
 			);
@@ -200,20 +267,22 @@ public class OsCommandExtension implements IProtocolExtension, IFileTransportExt
 	}
 
 	/**
-	 * Reads the time of the host with an SSH command. None on localhost, whose commands the collector runs itself.
+	 * Reads the time of the host with an SSH command. None on localhost, whose commands the collector runs itself, nor
+	 * when the detected connectors only run commands locally ({@link #getIdentifier(TelemetryManager)} reports
+	 * {@value #OS_COMMAND_IDENTIFIER}).
 	 */
 	@Override
 	public Optional<Long> getHostTime(final TelemetryManager telemetryManager) {
+		if (!SSH_IDENTIFIER.equals(getIdentifier(telemetryManager)) || telemetryManager.getHostProperties().isLocalhost()) {
+			return Optional.empty();
+		}
 		final SshConfiguration sshConfiguration = (SshConfiguration) telemetryManager.getHostConfiguration()
 			.getConfigurations()
 			.get(SshConfiguration.class);
-		if (sshConfiguration == null || telemetryManager.getHostProperties().isLocalhost()) {
-			return Optional.empty();
-		}
 		return readHostTime(
 			telemetryManager.getHostname(List.of(SshConfiguration.class)),
 			sshConfiguration,
-			telemetryManager.getHostConfiguration().getHostType(),
+			telemetryManager.getHostConfiguration().getEffectiveHostType(),
 			telemetryManager.getRequestStats()
 		);
 	}
@@ -252,6 +321,75 @@ public class OsCommandExtension implements IProtocolExtension, IFileTransportExt
 			log.debug("Hostname {} - Unable to read the time of the host through SSH: {}", hostname, e.getMessage());
 			return Optional.empty();
 		}
+	}
+
+	/**
+	 * Over SSH, <code>uname -s</code> names a Unix system, otherwise <code>cmd.exe /c ver</code> names a Windows system. A
+	 * host that runs neither, such as the command line interface of a storage system or a switch, is a device. A local
+	 * host is the business of the engine, which knows its system.
+	 */
+	@Override
+	public Set<DeviceKind> detectHostTypes(final TelemetryManager telemetryManager) {
+		final SshConfiguration sshConfiguration = (SshConfiguration) telemetryManager.getHostConfiguration()
+			.getConfigurations()
+			.get(SshConfiguration.class);
+		if (sshConfiguration == null) {
+			return Set.of();
+		}
+
+		final String hostname = telemetryManager.getHostname(List.of(SshConfiguration.class));
+		final long timeout = resolveTimeout(sshConfiguration);
+		final RequestStats requestStats = telemetryManager.getRequestStats();
+
+		try {
+			final String unixName = runSshProbe(UNIX_NAME_COMMAND, hostname, sshConfiguration, timeout, requestStats);
+			if (HostTypeDetector.findOperatingSystem(unixName).isPresent()) {
+				return HostTypeDetector.fromSystemDescription(unixName);
+			}
+
+			final String windowsVersion = runSshProbe(
+				WINDOWS_VERSION_COMMAND,
+				hostname,
+				sshConfiguration,
+				timeout,
+				requestStats
+			);
+			if (unixName == null && windowsVersion == null) {
+				return null;
+			}
+			return HostTypeDetector.findOperatingSystem(windowsVersion).orElse(null) == DeviceKind.WINDOWS
+				? Set.of(DeviceKind.WINDOWS)
+				: HostTypeDetector.DEVICE_TYPES;
+		} catch (Exception e) {
+			// An interrupted detection (job timeout, reload): keep the interrupt
+			OsCommandService.restoreInterrupt(e);
+			log.debug("Hostname {} - The SSH probe of the host type failed.", hostname, e);
+			return null;
+		}
+	}
+
+	/**
+	 * Runs a command of the host type probe over SSH, counted in the requests of the host.
+	 *
+	 * @param command          The command to run.
+	 * @param hostname         The hostname.
+	 * @param sshConfiguration The SSH configuration.
+	 * @param timeout          The timeout in seconds.
+	 * @param requestStats     The request statistics of the host.
+	 * @return What the command wrote
+	 * @throws Exception When the SSH request fails.
+	 */
+	private String runSshProbe(
+		final String command,
+		final String hostname,
+		final SshConfiguration sshConfiguration,
+		final long timeout,
+		final RequestStats requestStats
+	) throws Exception {
+		return OsCommandService.recordSshCommand(
+			requestStats,
+			() -> osCommandService.runSshCommand(command, hostname, sshConfiguration, timeout, null, command, null)
+		);
 	}
 
 	/**
@@ -430,19 +568,18 @@ public class OsCommandExtension implements IProtocolExtension, IFileTransportExt
 	}
 
 	/**
-	 * Performs a remote SSH test to determine whether the SSH protocol is UP in the given host.
+	 * Performs a remote SSH test to determine whether the SSH server accepts the configured credentials.
 	 *
 	 * @param hostname           The hostname on which we perform health check
-	 * @param previousSshStatus  The results that will be used to create protocol health check metric
 	 * @param sshConfiguration   The SSH configuration retrieved from the telemetryManager
 	 * @param hostType           The type of the host
 	 * @param timeout            The timeout, in seconds, granted to the test command
 	 * @param requestStats       The request statistics of the checked resource, where the test command is recorded
-	 * @return The updated SSH status after performing the remote SSH test or the previous SSH status if the SSH test succeeds.
+	 * @return {@code true} when the test command ran, {@code false} when the server refused the credentials, empty on
+	 *         any other error
 	 */
-	private Double remoteSshTest(
+	private Optional<Boolean> remoteSshTest(
 		final String hostname,
-		final Double previousSshStatus,
 		final SshConfiguration sshConfiguration,
 		final DeviceKind hostType,
 		final long timeout,
@@ -467,7 +604,7 @@ public class OsCommandExtension implements IProtocolExtension, IFileTransportExt
 					"Hostname {} - Checking SSH protocol status. Remote SSH command has not returned any results.",
 					hostname
 				);
-				return DOWN;
+				return Optional.empty();
 			}
 		} catch (Exception e) {
 			// An interrupted check (job timeout, reload): keep the interrupt so that no other protocol is checked
@@ -477,9 +614,22 @@ public class OsCommandExtension implements IProtocolExtension, IFileTransportExt
 				hostname,
 				e
 			);
-			return DOWN;
+			return isAuthenticationRefused(e) ? Optional.of(false) : Optional.empty();
 		}
-		return previousSshStatus;
+		return Optional.of(true);
+	}
+
+	/**
+	 * @param exception The exception of an SSH request
+	 * @return whether the exception, or one of its causes, is a refusal of the credentials
+	 */
+	private static boolean isAuthenticationRefused(final Throwable exception) {
+		for (Throwable cause = exception; cause != null; cause = cause.getCause()) {
+			if (cause instanceof SshAuthenticationException) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/**
@@ -502,12 +652,18 @@ public class OsCommandExtension implements IProtocolExtension, IFileTransportExt
 		return SSH_IDENTIFIER;
 	}
 
+	/**
+	 * Mirrors {@link #checkProtocol(TelemetryManager)}: the transport its check really exercises. {@value #OS_COMMAND_IDENTIFIER}
+	 * for the local shell test, run without an SSH configuration or when the detected connectors only run commands locally
+	 * (the host itself is not contacted over SSH); {@value #SSH_IDENTIFIER} otherwise.
+	 */
 	@Override
 	public String getIdentifier(final TelemetryManager telemetryManager) {
-		// Mirror checkProtocol: without an SSH configuration, the check is a local OS command test
-		return telemetryManager.getHostConfiguration().getConfigurations().containsKey(SshConfiguration.class)
-			? SSH_IDENTIFIER
-			: OS_COMMAND_IDENTIFIER;
+		final HostProperties hostProperties = telemetryManager.getHostProperties();
+		final boolean localTestOnly = hostProperties.isOsCommandExecutesLocally() &&
+			!hostProperties.isOsCommandExecutesRemotely();
+		return telemetryManager.getHostConfiguration().getConfigurations().containsKey(SshConfiguration.class) &&
+			!localTestOnly ? SSH_IDENTIFIER : OS_COMMAND_IDENTIFIER;
 	}
 
 	/**

@@ -45,6 +45,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.metricshub.engine.common.exception.InvalidConfigurationException;
 import org.metricshub.engine.configuration.HostConfiguration;
 import org.metricshub.engine.configuration.IConfiguration;
+import org.metricshub.engine.connector.model.common.DeviceKind;
 import org.metricshub.engine.connector.model.common.ResultContent;
 import org.metricshub.engine.connector.model.identity.criterion.Criterion;
 import org.metricshub.engine.connector.model.identity.criterion.HttpCriterion;
@@ -78,6 +79,21 @@ public class HttpExtension implements IProtocolExtension, IHttpRequestExtension 
 	 * The <code>Date</code> line of the header of a response
 	 */
 	private static final Pattern DATE_HEADER = Pattern.compile("(?im)^date:(.*)$");
+
+	/**
+	 * The service root of Redfish, the management API of servers, which a client may read without credentials
+	 */
+	static final String REDFISH_SERVICE_ROOT = "/redfish/v1/";
+
+	/**
+	 * A Redfish service root names its version
+	 */
+	private static final Pattern REDFISH_SERVICE_ROOT_PATTERN = Pattern.compile("\"RedfishVersion\"\\s*:");
+
+	/**
+	 * A Swordfish service root, the Redfish of storage systems, links to its storage services or systems
+	 */
+	private static final Pattern SWORDFISH_PATTERN = Pattern.compile("\"Storage(Services|Systems)\"\\s*:");
 
 	private HttpRequestExecutor httpRequestExecutor;
 
@@ -162,14 +178,56 @@ public class HttpExtension implements IProtocolExtension, IHttpRequestExtension 
 		}
 	}
 
+	/**
+	 * The service root of Redfish answers without credentials, and names a management card, or a storage system for
+	 * a Swordfish service root. Any other answer tells nothing: a web server runs on any system. The probe sends no
+	 * credentials: the HTTP client would answer an authentication challenge with the configured ones.
+	 */
 	@Override
-	public Optional<Boolean> checkProtocol(TelemetryManager telemetryManager) {
-		// Retrieve HTTP configuration from the telemetry manager
+	public Set<DeviceKind> detectHostTypes(final TelemetryManager telemetryManager) {
+		final HttpConfiguration httpConfiguration = (HttpConfiguration) telemetryManager.getHostConfiguration()
+			.getConfigurations()
+			.get(HttpConfiguration.class);
+		if (httpConfiguration == null) {
+			return Set.of();
+		}
+
+		final String hostname = telemetryManager.getHostname(List.of(HttpConfiguration.class));
+		final HttpConfiguration anonymousConfiguration = HttpConfiguration.builder()
+			.https(httpConfiguration.getHttps())
+			.port(httpConfiguration.getPort())
+			.timeout(httpConfiguration.getTimeout())
+			.hostname(httpConfiguration.getHostname())
+			.build();
+
+		final HttpResult httpResult = httpRequestExecutor.executeHttpRequest(
+			HttpRequest.builder()
+				.hostname(hostname)
+				.httpConfiguration(anonymousConfiguration)
+				.method("GET")
+				.path(REDFISH_SERVICE_ROOT)
+				.build(),
+			false,
+			telemetryManager
+		);
+
+		final String body = httpResult == null ? null : httpResult.body();
+		if (body == null || !REDFISH_SERVICE_ROOT_PATTERN.matcher(body).find()) {
+			return Set.of();
+		}
+		return SWORDFISH_PATTERN.matcher(body).find() ? Set.of(DeviceKind.STORAGE) : Set.of(DeviceKind.OOB);
+	}
+
+	/**
+	 * Sends {@code GET /} without the configured credentials: any HTTP answer, 401 and 404 included, means the
+	 * service answers.
+	 */
+	@Override
+	public Optional<Boolean> checkConnectivity(final TelemetryManager telemetryManager) {
 		final HttpConfiguration httpConfiguration = (HttpConfiguration) telemetryManager.getHostConfiguration()
 			.getConfigurations()
 			.get(HttpConfiguration.class);
 
-		// Stop the HTTP health check if there is not an HTTP configuration
 		if (httpConfiguration == null) {
 			return Optional.empty();
 		}
@@ -177,33 +235,41 @@ public class HttpExtension implements IProtocolExtension, IHttpRequestExtension 
 		// Retrieve the hostname from the HttpConfiguration, otherwise from the telemetryManager
 		final String hostname = telemetryManager.getHostname(List.of(HttpConfiguration.class));
 
-		// Create and set the HTTP result to null
+		// No credentials: a refused password must not cost a refused login at every collect
+		final HttpConfiguration anonymous = (HttpConfiguration) httpConfiguration.copy();
+		anonymous.setUsername(null);
+		anonymous.setPassword(null);
+
+		log.info("Hostname {} - Checking HTTP connectivity. Sending GET request to '/' without credentials.", hostname);
+
 		String httpResult = null;
-
-		log.info("Hostname {} - Performing {} protocol health check.", hostname, getIdentifier());
-		log.info("Hostname {} - Checking HTTP protocol status. Sending GET request to '/'.", hostname);
-
-		// Execute HTTP test request
 		try {
-			// Create an Http request
 			final HttpRequest request = HttpRequest.builder()
 				.hostname(hostname)
 				.path("/")
-				.httpConfiguration(httpConfiguration)
+				.httpConfiguration(anonymous)
 				.resultContent(ResultContent.ALL)
+				.connectivityCheck(true)
 				.build();
 
-			// Execute Http test request
 			httpResult = httpRequestExecutor.executeHttp(request, true, telemetryManager);
 		} catch (Exception e) {
 			log.debug(
-				"Hostname {} - Checking HTTP protocol status. HTTP exception when performing a GET request to '/': ",
+				"Hostname {} - Checking HTTP connectivity. HTTP exception when performing a GET request to '/': ",
 				hostname,
 				e
 			);
 		}
 
 		return Optional.of(httpResult != null);
+	}
+
+	/**
+	 * A generic request cannot verify HTTP credentials: the connector's authentication criterion judges them.
+	 */
+	@Override
+	public Optional<Boolean> checkProtocol(final TelemetryManager telemetryManager) {
+		return Optional.empty();
 	}
 
 	@Override

@@ -56,10 +56,6 @@
 			<artifactId>commons-lang3</artifactId>
 		</dependency>
 		<dependency>
-			<groupId>org.metricshub</groupId>
-			<artifactId>simple-http-java</artifactId>
-		</dependency>
-		<dependency>
 			<groupId>org.codehaus.plexus</groupId>
 			<artifactId>plexus-utils</artifactId>
 			<version>4.0.3</version>
@@ -67,6 +63,12 @@
 		<dependency>
 			<groupId>org.metricshub</groupId>
 			<artifactId>metricshub-jdbc-extension</artifactId>
+			<version>${project.version}</version>
+			<scope>provided</scope>
+		</dependency>
+		<dependency>
+			<groupId>org.metricshub</groupId>
+			<artifactId>metricshub-http-extension</artifactId>
 			<version>${project.version}</version>
 			<scope>provided</scope>
 		</dependency>
@@ -195,7 +197,6 @@
 									<include>org.apache.velocity:velocity-engine-core</include>
 									<include>org.apache.velocity.tools:velocity-tools-generic</include>
 									<include>org.apache.commons:commons-lang3</include>
-									<include>org.metricshub:simple-http-java</include>
 									<include>org.metricshub:metricshub-programmable-configuration-extension</include>
 								</includes>
 							</artifactSet>
@@ -205,7 +206,7 @@
 									<manifestEntries>
 										<Multi-Release>true</Multi-Release>
 										<MetricsHub-Extension-Id>metricshub-programmable-configuration-extension</MetricsHub-Extension-Id>
-										<MetricsHub-Extension-Requires>metricshub-jdbc-extension</MetricsHub-Extension-Requires>
+										<MetricsHub-Extension-Requires>metricshub-jdbc-extension,metricshub-http-extension</MetricsHub-Extension-Requires>
 									</manifestEntries>
 								</transformer>
 							</transformers>

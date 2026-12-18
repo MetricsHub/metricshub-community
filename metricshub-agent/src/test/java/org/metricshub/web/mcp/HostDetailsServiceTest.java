@@ -25,6 +25,7 @@ import org.metricshub.extension.snmp.SnmpConfiguration;
 import org.metricshub.web.AgentContextHolder;
 import org.metricshub.web.mcp.tool.HostToolsFixture;
 import org.springframework.ai.tool.ToolCallback;
+import org.springframework.ai.tool.method.MethodToolCallbackProvider;
 import org.springframework.ai.util.json.JsonParser;
 import tools.jackson.databind.JsonNode;
 
@@ -106,12 +107,12 @@ class HostDetailsServiceTest {
 
 		// Create host up metrics
 		Map<String, AbstractMetric> snmpMetrics = Map.of(
-			"metricshub.host.up{protocol=\"snmp\"}",
-			NumberMetric.builder().attributes(Map.of("protocol", "snmp")).build()
+			"metricshub.host.up{protocol=\"snmp\", check=\"connectivity\"}",
+			NumberMetric.builder().attributes(Map.of("protocol", "snmp", "check", "connectivity")).build()
 		);
 		Map<String, AbstractMetric> sshMetrics = Map.of(
-			"metricshub.host.up{protocol=\"ssh\"}",
-			NumberMetric.builder().attributes(Map.of("protocol", "ssh")).build()
+			"metricshub.host.up{protocol=\"ssh\", check=\"connectivity\"}",
+			NumberMetric.builder().attributes(Map.of("protocol", "ssh", "check", "connectivity")).build()
 		);
 
 		// Create two connector monitors and an endpoint monitor
@@ -253,13 +254,16 @@ class HostDetailsServiceTest {
 			final HostDetailsResponse response = service.getHostDetails(List.of("host-01", "host-02"), null, notAsked);
 			assertNull(response.getToolSchemas());
 			assertEquals(
-				JsonParser.toJson(
-					MultiHostToolResponse.<HostDetails>builder()
-						.hosts(response.getHosts())
-						.errorMessage(response.getErrorMessage())
-						.build()
-				),
-				JsonParser.toJson(response)
+				JsonParser.getJsonMapper()
+					.readTree(
+						JsonParser.toJson(
+							MultiHostToolResponse.<HostDetails>builder()
+								.hosts(response.getHosts())
+								.errorMessage(response.getErrorMessage())
+								.build()
+						)
+					),
+				JsonParser.getJsonMapper().readTree(JsonParser.toJson(response))
 			);
 		}
 
@@ -300,5 +304,17 @@ class HostDetailsServiceTest {
 			ScopedValue.where(HostToolsLookup.CALLER_TOOLS, all).call(() -> answer(service, true).get("toolSchemas")),
 			"through the tunnel, among what Central is offered"
 		);
+	}
+
+	@Test
+	void advertisesParametersByTheirNames() {
+		final JsonNode properties = JsonParser.fromJson(
+			MethodToolCallbackProvider.builder().toolObjects(hostDetailsService).build().getToolCallbacks()[0]
+				.getToolDefinition()
+				.inputSchema(),
+			JsonNode.class
+		).get("properties");
+
+		assertEquals(Set.of("hostname", "poolSize", "toolSchemas"), Set.copyOf(properties.propertyNames()));
 	}
 }

@@ -4,9 +4,6 @@ connector:
   version: 1.0
   information: This connector discovers the enclosure and Ethernet ports of a system equipped with an MIB-2 standard SNMP Agent.
   detection:
-    connectionTypes:
-    - remote
-    - local
     criteria:
     # Criteria(1): there must be something in the ifTable SNMP Table
     - type: snmpGetNext

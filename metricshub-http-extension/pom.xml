@@ -34,10 +34,6 @@
 			<artifactId>opentelemetry-instrumentation-annotations</artifactId>
 		</dependency>
 		<dependency>
-			<groupId>org.metricshub</groupId>
-			<artifactId>simple-http-java</artifactId>
-		</dependency>
-		<dependency>
 			<groupId>com.fasterxml.jackson.core</groupId>
 			<artifactId>jackson-databind</artifactId>
 		</dependency>
@@ -170,7 +166,6 @@
 						<configuration>
 							<artifactSet>
 								<includes>
-									<include>org.metricshub:simple-http-java</include>
 									<include>org.metricshub:metricshub-http-extension</include>
 								</includes>
 							</artifactSet>
@@ -178,7 +173,6 @@
 								<transformer
 									implementation="org.apache.maven.plugins.shade.resource.ManifestResourceTransformer">
 									<manifestEntries>
-										<Multi-Release>true</Multi-Release>
 										<MetricsHub-Extension-Id>${project.artifactId}</MetricsHub-Extension-Id>
 									</manifestEntries>
 								</transformer>

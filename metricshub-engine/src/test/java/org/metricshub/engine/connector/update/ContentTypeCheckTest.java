@@ -1317,7 +1317,10 @@ class ContentTypeCheckTest {
 		final String text = prepare("input: ${source::text}", "script: '{ name = $1 }'");
 		assertEquals(List.of(), findings(text));
 		final SimpleMonitorJob job = (SimpleMonitorJob) parse(text).getMonitors().get("thing");
-		assertEquals(new Mapping.Prepare(THING + "text}", "{ name = $1 }"), job.getSimple().getMapping().getPrepare());
+		assertEquals(
+			new Mapping.Prepare(THING + "text}", "{ name = $1 }", false),
+			job.getSimple().getMapping().getPrepare()
+		);
 		assertTrue(job.isSingleton());
 
 		// No input: the script reads nothing

@@ -19,7 +19,9 @@ import static org.metricshub.engine.constants.Constants.STATE_SET;
 import static org.mockito.Mockito.doReturn;
 
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.metricshub.engine.common.helpers.KnownMonitorType;
@@ -293,6 +295,30 @@ class MonitorFactoryTest {
 
 			assertEquals(expectedHostname, fqdnHostMonitor.getAttributes().get(HOST_NAME));
 		}
+	}
+
+	@Test
+	void testCreateEndpointHostMonitorOfAHostWhoseTypeIsNotKnown() {
+		// No declared type, and the detection found several
+		final TelemetryManager telemetryManager = TelemetryManager.builder()
+			.hostConfiguration(
+				HostConfiguration.builder()
+					.hostId(HOST_ID)
+					.hostname(HOST_NAME)
+					.detectedHostTypes(Set.of(DeviceKind.LINUX, DeviceKind.STORAGE))
+					.build()
+			)
+			.build();
+
+		final Monitor hostMonitor = MonitorFactory.builder()
+			.telemetryManager(telemetryManager)
+			.discoveryTime(System.currentTimeMillis())
+			.keys(new HashSet<>(Set.of(HOST_NAME)))
+			.build()
+			.createEndpointHostMonitor();
+
+		assertEquals("other", hostMonitor.getAttribute(HOST_TYPE));
+		assertEquals("other", hostMonitor.getAttribute(OS_TYPE));
 	}
 
 	@Test

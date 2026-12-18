@@ -51,6 +51,14 @@ class ConnectorParserTest {
 		new ConnectorParserExtendsManagement("arrayObjectsMergeOneExtends").test();
 	}
 
+	/**
+	 * The flag of a criterion that verifies the credentials is kept through extends
+	 */
+	@Test
+	void testExtendsManagementAuthenticationCheck() throws IOException {
+		new ConnectorParserExtendsManagement("authenticationCheck").test();
+	}
+
 	@Test
 	void testExtendsManagementMergeObjects() throws IOException {
 		new ConnectorParserExtendsManagement("mergeObjects").test();
@@ -185,7 +193,7 @@ class ConnectorParserTest {
 		);
 
 		// The plain string parameters take the default pattern
-		final ToolDefinition definition = reboot.toDefinition("reboot");
+		final ToolDefinition definition = reboot.toDefinition("reboot", Map.of());
 		assertEquals(new ToolDefinition("reboot", "Reboots the server.", definition.parameters(), true), definition);
 		assertEquals(reboot.getParameters().get("mode"), definition.parameters().get("mode"));
 		assertEquals(ToolParameter.DEFAULT_PATTERN, definition.parameters().get("comment").pattern());

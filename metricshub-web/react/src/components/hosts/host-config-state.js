@@ -1,6 +1,11 @@
 import { compareLocale } from "../../utils/alphabetic-sort";
 import { hasManualConnectorConfiguration } from "./connector-utils";
-import { PROTOCOL_DEFAULTS, PROTOCOL_OPTIONS, protocolConfigToForm } from "./protocol-definitions";
+import {
+	PROTOCOL_DEFAULTS,
+	PROTOCOL_OPTIONS,
+	filterSelectedProtocolsForHostType,
+	protocolConfigToForm,
+} from "./protocol-definitions";
 import { createEmptyResourceAdvancedState } from "./resource-config-fields";
 import { getOrderedSelectedProtocols } from "./host-config-sections";
 
@@ -108,6 +113,29 @@ export const applySelectedProtocols = (state, selectedProtocols) => ({
 	...state,
 	selectedProtocols: getOrderedSelectedProtocols(selectedProtocols),
 });
+
+/**
+ * Keeps the selected protocols the effective host type allows (no WMI on Linux) and gives
+ * each selected protocol a configuration.
+ *
+ * @param {object} state
+ * @param {string} [inheritedHostType] host.type inherited from the resource group or the agent
+ * @returns {object}
+ */
+export const applyProtocolsForHostType = (state, inheritedHostType = "") => {
+	const hostType = String(state.hostType ?? "").trim() || inheritedHostType;
+	const next = applySelectedProtocols(
+		state,
+		filterSelectedProtocolsForHostType(state.selectedProtocols, hostType),
+	);
+	const protocols = { ...(next.protocols || {}) };
+	for (const protocolId of next.selectedProtocols) {
+		if (!protocols[protocolId]) {
+			protocols[protocolId] = protocolConfigToForm(protocolId, PROTOCOL_DEFAULTS[protocolId] || {});
+		}
+	}
+	return { ...next, protocols };
+};
 
 /**
  * @param {object} state

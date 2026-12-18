@@ -76,7 +76,6 @@ import org.metricshub.agent.context.MetricDefinitions;
 import org.metricshub.agent.security.PasswordEncrypt;
 import org.metricshub.engine.awk.MappingExpression;
 import org.metricshub.engine.common.exception.InvalidConfigurationException;
-import org.metricshub.engine.common.helpers.JsonHelper;
 import org.metricshub.engine.common.helpers.LocalOsHandler;
 import org.metricshub.engine.common.helpers.MetricsHubConstants;
 import org.metricshub.engine.common.helpers.ResourceHelper;
@@ -102,8 +101,8 @@ import org.metricshub.engine.connector.parser.ConnectorStoreComposer;
 import org.metricshub.engine.extension.ExtensionLoader;
 import org.metricshub.engine.extension.ExtensionManager;
 import org.metricshub.engine.security.SecurityManager;
+import org.metricshub.engine.telemetry.HostMetricsDefinitionLoader;
 import org.metricshub.engine.telemetry.TelemetryManager;
-import org.springframework.core.io.ClassPathResource;
 
 /**
  * Helper class for managing configuration-related operations in the MetricsHub agent.
@@ -1193,14 +1192,8 @@ public class ConfigHelper {
 			hostId = resourceKey;
 		}
 
-		// Manage the device kind
-		final DeviceKind hostType;
-		String hostTypeAttribute = attributes.get("host.type");
-		if (hostTypeAttribute == null) {
-			hostType = DeviceKind.OTHER;
-		} else {
-			hostType = detectHostTypeFromAttribute(hostTypeAttribute);
-		}
+		// The declared type of the host, null when the engine is to detect it
+		final DeviceKind hostType = detectHostTypeFromAttribute(attributes.get("host.type"), resourceKey);
 
 		String configuredConnectorId = null;
 		// Retrieve the connector specified by the user in the metricshub.yaml configuration
@@ -1254,16 +1247,26 @@ public class ConfigHelper {
 	}
 
 	/**
-	 * Try to detect the {@link DeviceKind} from the user input
+	 * Reads the type of the host the user declared in the <code>host.type</code> attribute.
 	 *
-	 * @param hostTypeAttribute
-	 * @return {@link DeviceKind} enumeration value
+	 * @param hostTypeAttribute The value of the <code>host.type</code> attribute, <code>null</code> when absent.
+	 * @param resourceKey       The key of the resource, for the log.
+	 * @return The declared type, <code>null</code> when the attribute is absent, blank or unknown: the engine detects
+	 *         the type
 	 */
-	private static DeviceKind detectHostTypeFromAttribute(String hostTypeAttribute) {
+	public static DeviceKind detectHostTypeFromAttribute(final String hostTypeAttribute, final String resourceKey) {
+		if (hostTypeAttribute == null || hostTypeAttribute.isBlank()) {
+			return null;
+		}
 		try {
 			return DeviceKind.detect(hostTypeAttribute);
-		} catch (Exception e) {
-			return DeviceKind.OTHER;
+		} catch (IllegalArgumentException e) {
+			log.warn(
+				"Resource {} - Unknown host.type: {}. The type of the host will be detected.",
+				resourceKey,
+				hostTypeAttribute
+			);
+			return null;
 		}
 	}
 
@@ -1279,18 +1282,13 @@ public class ConfigHelper {
 
 	/**
 	 * Read {@link MetricDefinitions} for the root monitor instance (Endpoint)
-	 * which is automatically created by the MetricsHub engine
-	 * This method deserializes the metrics configuration from the "metricshub-host-metrics.yaml" file.
+	 * which is automatically created by the MetricsHub engine.
+	 * The definitions come from the engine's "metricshub-host-metrics.yaml", loaded once by {@link HostMetricsDefinitionLoader}.
 	 *
 	 * @return A new {@link MetricDefinitions} instance representing the host metric definitions.
-	 * @throws IOException If an I/O error occurs while reading the configuration file.
 	 */
-	public static MetricDefinitions readHostMetricDefinitions() throws IOException {
-		return JsonHelper.deserialize(
-			newObjectMapper(),
-			new ClassPathResource("metricshub-host-metrics.yaml").getInputStream(),
-			MetricDefinitions.class
-		);
+	public static MetricDefinitions readHostMetricDefinitions() {
+		return new MetricDefinitions(HostMetricsDefinitionLoader.getInstance().getHostMetricDefinitions());
 	}
 
 	/**

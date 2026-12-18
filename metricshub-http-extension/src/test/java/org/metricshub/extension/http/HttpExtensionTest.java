@@ -17,10 +17,16 @@ import com.fasterxml.jackson.databind.node.IntNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.databind.node.TextNode;
+import com.sun.net.httpserver.HttpServer;
+import java.io.IOException;
+import java.net.InetSocketAddress;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.metricshub.engine.common.exception.InvalidConfigurationException;
@@ -103,11 +109,11 @@ class HttpExtensionTest {
 	void testCheckHttpDownHealth() {
 		initHttp();
 
-		// Mock HTTP protocol health check response
+		// Mock the response of the connectivity probe
 		doReturn(null).when(httpRequestExecutorMock)
 			.executeHttp(any(HttpRequest.class), anyBoolean(), any(TelemetryManager.class));
 
-		Optional<Boolean> result = httpExtension.checkProtocol(telemetryManager);
+		Optional<Boolean> result = httpExtension.checkConnectivity(telemetryManager);
 
 		// Assert the result
 		assertFalse(result.get());
@@ -141,14 +147,61 @@ class HttpExtensionTest {
 	void testCheckHttpUpHealth() {
 		initHttp();
 
-		// Mock HTTP protocol health check response
+		// Mock the response of the connectivity probe
 		doReturn("success").when(httpRequestExecutorMock)
 			.executeHttp(any(HttpRequest.class), anyBoolean(), any(TelemetryManager.class));
 
-		Optional<Boolean> result = httpExtension.checkProtocol(telemetryManager);
+		Optional<Boolean> result = httpExtension.checkConnectivity(telemetryManager);
 
 		// Assert the result
 		assertTrue(result.get());
+	}
+
+	@Test
+	void testCheckConnectivitySendsNoAuthorizationHeader() throws IOException {
+		final List<String> authorizations = new CopyOnWriteArrayList<>();
+		final HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+		server.createContext("/", exchange -> {
+			authorizations.add(String.valueOf(exchange.getRequestHeaders().getFirst("Authorization")));
+			exchange.getResponseHeaders().add("WWW-Authenticate", "Basic realm=\"device\"");
+			exchange.sendResponseHeaders(401, -1);
+			exchange.close();
+		});
+		server.start();
+		try {
+			final HttpConfiguration httpConfiguration = HttpConfiguration.builder()
+				.hostname("127.0.0.1")
+				.https(false)
+				.port(server.getAddress().getPort())
+				.username("user")
+				.password("secret".toCharArray())
+				.build();
+			final TelemetryManager manager = TelemetryManager.builder()
+				.hostConfiguration(
+					HostConfiguration.builder()
+						.hostname("127.0.0.1")
+						.hostId("127.0.0.1")
+						.hostType(DeviceKind.LINUX)
+						.configurations(Map.of(HttpConfiguration.class, httpConfiguration))
+						.build()
+				)
+				.build();
+
+			// The 401 is an answer: the service answers
+			assertEquals(Optional.of(true), new HttpExtension(new HttpRequestExecutor()).checkConnectivity(manager));
+
+			// One request, without an Authorization header, although the configuration has credentials
+			assertEquals(List.of("null"), authorizations);
+		} finally {
+			server.stop(0);
+		}
+	}
+
+	@Test
+	void testCheckProtocolGivesNoVerdict() {
+		initHttp();
+
+		assertEquals(Optional.empty(), httpExtension.checkProtocol(telemetryManager));
 	}
 
 	@Test
@@ -474,6 +527,106 @@ class HttpExtensionTest {
 		assertFalse(criterionTestResult.isSuccess());
 	}
 
+	/**
+	 * A criterion that verifies the credentials: accepted when it passes, refused on any answer that fails it (a 401
+	 * or a 403 whatever its text), no verdict without an answer. Other criteria give no verdict.
+	 */
+	@Test
+	void testProcessCriterionAuthenticationVerdict() {
+		initHttp();
+		final HttpCriterion httpCriterion = HttpCriterion.builder()
+			.type(HTTP_CRITERION_TYPE)
+			.method(HttpMethod.GET)
+			.url(TEST_URL)
+			.resultContent(ResultContent.BODY)
+			.expectedResult(RESULT)
+			.authenticationCheck(true)
+			.build();
+
+		final Map<HttpResult, Boolean> verdicts = new HashMap<>();
+		verdicts.put(new HttpResult(200, "", RESULT), true);
+		verdicts.put(new HttpResult(200, "", "other"), false);
+		verdicts.put(new HttpResult(401, "", RESULT), false);
+		verdicts.put(new HttpResult(403, "", RESULT), false);
+		verdicts.put(new HttpResult(404, "", RESULT), false);
+		verdicts.put(new HttpResult(500, "", RESULT), false);
+		verdicts.forEach((response, accepted) -> {
+			doReturn(response).when(httpRequestExecutorMock)
+				.executeHttpResponse(any(HttpRequest.class), anyBoolean(), any(TelemetryManager.class));
+			final CriterionTestResult result = httpExtension.processCriterion(
+				httpCriterion,
+				CONNECTOR_ID,
+				telemetryManager,
+				true
+			);
+			assertEquals(accepted, result.getAuthentication(), response.toString());
+			// Only a 401 or a 403 is a refusal of the credentials, the other failures are not
+			assertEquals(
+				response.statusCode() == 401 || response.statusCode() == 403,
+				result.isCredentialsRefused(),
+				response.toString()
+			);
+		});
+
+		// A refusal whose text matches is still a refusal
+		final HttpCriterion withStatus = HttpCriterion.builder()
+			.type(HTTP_CRITERION_TYPE)
+			.method(HttpMethod.GET)
+			.url(TEST_URL)
+			.resultContent(ResultContent.ALL_WITH_STATUS)
+			.expectedResult("Status")
+			.authenticationCheck(true)
+			.build();
+		for (final int status : new int[] { 401, 403 }) {
+			doReturn(new HttpResult(status, "", "")).when(httpRequestExecutorMock)
+				.executeHttpResponse(any(HttpRequest.class), anyBoolean(), any(TelemetryManager.class));
+			final CriterionTestResult refused = httpExtension.processCriterion(
+				withStatus,
+				CONNECTOR_ID,
+				telemetryManager,
+				true
+			);
+			assertTrue(refused.isSuccess());
+			assertFalse(refused.getAuthentication(), "Status " + status);
+			assertTrue(refused.isCredentialsRefused(), "Status " + status);
+		}
+
+		// No answer: no verdict
+		doReturn(null).when(httpRequestExecutorMock)
+			.executeHttpResponse(any(HttpRequest.class), anyBoolean(), any(TelemetryManager.class));
+		final CriterionTestResult unanswered = httpExtension.processCriterion(
+			httpCriterion,
+			CONNECTOR_ID,
+			telemetryManager,
+			true
+		);
+		assertFalse(unanswered.isSuccess());
+		assertNull(unanswered.getAuthentication());
+		assertFalse(unanswered.isCredentialsRefused());
+
+		// A criterion that does not verify the credentials gives no verdict
+		doReturn(RESULT).when(httpRequestExecutorMock)
+			.executeHttp(any(HttpRequest.class), anyBoolean(), any(TelemetryManager.class));
+		final CriterionTestResult other = httpExtension.processCriterion(
+			HttpCriterion.builder()
+				.type(HTTP_CRITERION_TYPE)
+				.method(HttpMethod.GET)
+				.url(TEST_URL)
+				.resultContent(ResultContent.BODY)
+				.expectedResult(RESULT)
+				.build(),
+			CONNECTOR_ID,
+			telemetryManager,
+			true
+		);
+		assertTrue(other.isSuccess());
+		assertNull(other.getAuthentication());
+
+		// Without HTTP configuration: no verdict
+		telemetryManager.getHostConfiguration().setConfigurations(Map.of());
+		assertNull(httpExtension.processCriterion(httpCriterion, CONNECTOR_ID, telemetryManager, true).getAuthentication());
+	}
+
 	@Test
 	void testProcessHttpSourceOk() {
 		initHttp();
@@ -589,5 +742,112 @@ class HttpExtensionTest {
 
 		final String result = httpExtension.executeQuery(httpConfiguration, httpQueryConfiguration);
 		assertEquals(HTTP_SUCCESSFUL_RESPONSE, result);
+	}
+
+	/**
+	 * Runs the Redfish probe of the host type on a host, configured with credentials, that answers the given result.
+	 *
+	 * @param httpResult The answer to GET /redfish/v1/.
+	 * @return The types the probe tells
+	 */
+	private Set<DeviceKind> detectHostTypesFromRedfishAnswer(final HttpResult httpResult) {
+		final HttpConfiguration httpConfiguration = HttpConfiguration.builder()
+			.hostname(HOST_NAME)
+			.username("admin")
+			.password("secret".toCharArray())
+			.build();
+		final TelemetryManager tm = TelemetryManager.builder()
+			.hostConfiguration(
+				HostConfiguration.builder()
+					.hostname(HOST_NAME)
+					.hostId(HOST_NAME)
+					.configurations(Map.of(HttpConfiguration.class, httpConfiguration))
+					.build()
+			)
+			.build();
+		doReturn(httpResult).when(httpRequestExecutorMock)
+			.executeHttpRequest(any(HttpRequest.class), anyBoolean(), any(TelemetryManager.class));
+		return httpExtension.detectHostTypes(tm);
+	}
+
+	@Test
+	void testDetectHostTypesSendsNoCredentials() {
+		final HttpConfiguration httpConfiguration = HttpConfiguration.builder()
+			.hostname(HOST_NAME)
+			.port(8443)
+			.username("admin")
+			.password("secret".toCharArray())
+			.build();
+		final TelemetryManager tm = TelemetryManager.builder()
+			.hostConfiguration(
+				HostConfiguration.builder()
+					.hostname(HOST_NAME)
+					.hostId(HOST_NAME)
+					.configurations(Map.of(HttpConfiguration.class, httpConfiguration))
+					.build()
+			)
+			.build();
+		final ArgumentCaptor<HttpRequest> requestCaptor = ArgumentCaptor.forClass(HttpRequest.class);
+		doReturn(new HttpResult(401, "", "")).when(httpRequestExecutorMock)
+			.executeHttpRequest(requestCaptor.capture(), anyBoolean(), any(TelemetryManager.class));
+
+		httpExtension.detectHostTypes(tm);
+
+		final HttpRequest request = requestCaptor.getValue();
+		assertEquals("GET", request.getMethod());
+		assertEquals(HttpExtension.REDFISH_SERVICE_ROOT, request.getPath());
+		assertEquals(8443, request.getHttpConfiguration().getPort());
+		assertNull(request.getHttpConfiguration().getUsername());
+		assertNull(request.getHttpConfiguration().getPassword());
+		// The configuration of the host keeps its credentials
+		assertEquals("admin", httpConfiguration.getUsername());
+		assertEquals("secret", new String(httpConfiguration.getPassword()));
+	}
+
+	@Test
+	void testDetectHostTypesRedfishIsManagementCard() {
+		assertEquals(
+			Set.of(DeviceKind.OOB),
+			detectHostTypesFromRedfishAnswer(
+				new HttpResult(200, "", "{\"@odata.id\": \"/redfish/v1/\", \"RedfishVersion\": \"1.15.0\", \"Systems\": {}}")
+			)
+		);
+	}
+
+	@Test
+	void testDetectHostTypesSwordfishIsStorage() {
+		assertEquals(
+			Set.of(DeviceKind.STORAGE),
+			detectHostTypesFromRedfishAnswer(
+				new HttpResult(200, "", "{\"RedfishVersion\": \"1.8.0\", \"StorageServices\": {\"@odata.id\": \"/x\"}}")
+			)
+		);
+		assertEquals(
+			Set.of(DeviceKind.STORAGE),
+			detectHostTypesFromRedfishAnswer(
+				new HttpResult(200, "", "{\"RedfishVersion\": \"1.8.0\", \"StorageSystems\": {\"@odata.id\": \"/y\"}}")
+			)
+		);
+	}
+
+	@Test
+	void testDetectHostTypesNonRedfishAnswerTellsNothing() {
+		// A web server runs on any system
+		assertEquals(Set.of(), detectHostTypesFromRedfishAnswer(new HttpResult(200, "", "<html>Welcome</html>")));
+		assertEquals(Set.of(), detectHostTypesFromRedfishAnswer(new HttpResult(404, "", null)));
+		assertEquals(Set.of(), detectHostTypesFromRedfishAnswer(new HttpResult(404, "", "Not Found")));
+	}
+
+	@Test
+	void testDetectHostTypesEmptyWithoutAnswer() {
+		assertTrue(detectHostTypesFromRedfishAnswer(null).isEmpty());
+	}
+
+	@Test
+	void testDetectHostTypesEmptyWithoutHttpConfiguration() {
+		final TelemetryManager tm = TelemetryManager.builder()
+			.hostConfiguration(HostConfiguration.builder().hostname(HOST_NAME).configurations(Map.of()).build())
+			.build();
+		assertTrue(httpExtension.detectHostTypes(tm).isEmpty());
 	}
 }

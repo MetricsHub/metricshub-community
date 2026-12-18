@@ -524,14 +524,16 @@ public final class AgentCredentialStore {
 			? EnumSet.of(AclEntryFlag.FILE_INHERIT, AclEntryFlag.DIRECTORY_INHERIT)
 			: EnumSet.noneOf(AclEntryFlag.class);
 		final UserPrincipal owner = acl.getOwner();
+		// Read once: each read looks up the account of every entry
+		final List<AclEntry> current = acl.getAcl();
 		final List<AclEntry> entries = new ArrayList<>();
-		for (final AclEntry entry : acl.getAcl()) {
+		for (final AclEntry entry : current) {
 			if (entry.type() == AclEntryType.DENY) {
 				entries.add(entry);
 			}
 		}
 		entries.add(fullControl(owner, flags));
-		for (final AclEntry entry : acl.getAcl()) {
+		for (final AclEntry entry : current) {
 			if (
 				entry.type() == AclEntryType.ALLOW &&
 					entry.permissions().contains(AclEntryPermission.WRITE_ACL) &&

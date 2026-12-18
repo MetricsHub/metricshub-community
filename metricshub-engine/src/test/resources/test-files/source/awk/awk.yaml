@@ -13,3 +13,4 @@ beforeAll:
     exitCodes:
       2: Login refused
       "3": No such system
+    persistent: true

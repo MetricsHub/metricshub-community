@@ -2,4 +2,7 @@
 connector:
   detection:
     appliesTo: [ linux ]
-    connectionTypes:
+
+extends:
+- Connector1
+- Connector2

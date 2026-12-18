@@ -23,6 +23,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
@@ -44,11 +45,13 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.LongFunction;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.mockito.MockedStatic;
+import org.metricshub.engine.awk.AwkExecutor;
 import org.metricshub.engine.client.ClientsExecutor;
 import org.metricshub.engine.common.JobInfo;
 import org.metricshub.engine.common.exception.SourceFailedException;
@@ -63,6 +66,7 @@ import org.metricshub.engine.connector.model.identity.ConnectorIdentity;
 import org.metricshub.engine.connector.model.identity.Detection;
 import org.metricshub.engine.connector.model.identity.criterion.Criterion;
 import org.metricshub.engine.connector.model.identity.criterion.DeviceTypeCriterion;
+import org.metricshub.engine.connector.model.identity.criterion.HttpCriterion;
 import org.metricshub.engine.connector.model.identity.criterion.SnmpGetCriterion;
 import org.metricshub.engine.connector.model.monitor.MonitorJob;
 import org.metricshub.engine.connector.model.monitor.SimpleMonitorJob;
@@ -79,6 +83,7 @@ import org.metricshub.engine.connector.model.monitor.task.source.TableUnionSourc
 import org.metricshub.engine.connector.model.monitor.task.source.TextUnionSource;
 import org.metricshub.engine.connector.model.monitor.task.source.compute.Append;
 import org.metricshub.engine.connector.model.monitor.task.source.compute.Awk;
+import org.metricshub.engine.connector.model.monitor.task.source.compute.Divide;
 import org.metricshub.engine.connector.model.monitor.task.source.compute.Json2Csv;
 import org.metricshub.engine.extension.ExtensionManager;
 import org.metricshub.engine.extension.IProtocolExtension;
@@ -98,6 +103,7 @@ import org.metricshub.engine.telemetry.Monitor;
 import org.metricshub.engine.telemetry.MonitorFactory;
 import org.metricshub.engine.telemetry.PollTimes;
 import org.metricshub.engine.telemetry.TelemetryManager;
+import org.metricshub.engine.telemetry.metric.NumberMetric;
 import org.metricshub.engine.telemetry.metric.StateSetMetric;
 
 class AbstractStrategyTest {
@@ -692,6 +698,81 @@ class AbstractStrategyTest {
 		assertConnectorStatus(strategy.getTelemetryManager(), STATE_SET_METRIC_OK, true, 0);
 	}
 
+	/**
+	 * Each validation of a connector whose health check verifies the credentials writes its verdict: 1 when they are
+	 * accepted, 0 when they are refused, no series without a verdict or when the validation is interrupted.
+	 */
+	@Test
+	void testValidationCollectsTheAuthenticationVerdict() {
+		final Connector connector = Connector.builder()
+			.connectorIdentity(
+				ConnectorIdentity.builder()
+					.compiledFilename(TEST_CONNECTOR_ID)
+					.detection(
+						Detection.builder()
+							.appliesTo(Set.of(DeviceKind.LINUX))
+							.criteria(
+								List.of(DeviceTypeCriterion.builder().type("deviceType").keep(Set.of(DeviceKind.LINUX)).build())
+							)
+							.build()
+					)
+					.healthChecks(List.of(HttpCriterion.builder().type("http").url("/session").authenticationCheck(true).build()))
+					.build()
+			)
+			.build();
+		final TelemetryManager telemetryManager = newTelemetryManager(connector);
+		telemetryManager.getHostConfiguration()
+			.setConfigurations(Map.of(TestConfiguration.class, TestConfiguration.builder().build()));
+		final Monitor hostMonitor = Monitor.builder().type(KnownMonitorType.HOST.getKey()).isEndpoint(true).build();
+		telemetryManager.getMonitors().put(HOST, new HashMap<>(Map.of(MONITOR_ID_ATTRIBUTE_VALUE, hostMonitor)));
+
+		final IProtocolExtension extension = mock(IProtocolExtension.class);
+		doReturn(true).when(extension).isValidConfiguration(any());
+		doReturn(Set.of(HttpCriterion.class)).when(extension).getSupportedCriteria();
+		final AtomicReference<CriterionTestResult> answer = new AtomicReference<>();
+		doAnswer(invocation -> answer.get()).when(extension).processCriterion(any(), anyString(), any(), anyBoolean());
+		final CollectStrategy strategy = CollectStrategy.builder()
+			.telemetryManager(telemetryManager)
+			.strategyTime(STRATEGY_TIME)
+			.clientsExecutor(new ClientsExecutor(telemetryManager))
+			.extensionManager(ExtensionManager.builder().withProtocolExtensions(List.of(extension)).build())
+			.build();
+		final String key = "metricshub.host.up{protocol=\"http\", check=\"authentication\", connector_id=\"" +
+			TEST_CONNECTOR_ID +
+			"\"}";
+
+		answer.set(CriterionTestResult.builder().success(true).authentication(true).build());
+		strategy.validateConnectorDetectionCriteria(connector, HOST_NAME, "collect");
+		assertEquals(1.0, hostMonitor.getMetric(key, NumberMetric.class).getValue());
+
+		// Interrupted: the verdict is left as it is
+		answer.set(CriterionTestResult.builder().success(false).build());
+		Thread.currentThread().interrupt();
+		try {
+			strategy.validateConnectorDetectionCriteria(connector, HOST_NAME, "collect");
+		} finally {
+			Thread.interrupted();
+		}
+		assertEquals(1.0, hostMonitor.getMetric(key, NumberMetric.class).getValue());
+
+		answer.set(CriterionTestResult.builder().success(false).authentication(false).build());
+		strategy.validateConnectorDetectionCriteria(connector, HOST_NAME, "collect");
+		assertEquals(0.0, hostMonitor.getMetric(key, NumberMetric.class).getValue());
+
+		// Health checks without the flag leave the verdict of the detection as it is
+		connector.getConnectorIdentity().setHealthChecks(List.of(HttpCriterion.builder().type("http").url("/x").build()));
+		answer.set(CriterionTestResult.builder().success(true).build());
+		strategy.validateConnectorDetectionCriteria(connector, HOST_NAME, "collect");
+		assertEquals(0.0, hostMonitor.getMetric(key, NumberMetric.class).getValue());
+		connector.getConnectorIdentity()
+			.setHealthChecks(List.of(HttpCriterion.builder().type("http").url("/session").authenticationCheck(true).build()));
+
+		// No answer (timeout, refused connection): the verdict of the previous validation is not the current one
+		answer.set(CriterionTestResult.builder().success(false).build());
+		strategy.validateConnectorDetectionCriteria(connector, HOST_NAME, "collect");
+		assertNull(hostMonitor.getMetric(key));
+	}
+
 	private CollectStrategy newValidationStrategy(final Connector connector) {
 		final TelemetryManager telemetryManager = newTelemetryManager(connector);
 		return newValidationStrategy(telemetryManager, new ClientsExecutor(telemetryManager));
@@ -873,6 +954,115 @@ class AbstractStrategyTest {
 		} finally {
 			Thread.interrupted();
 		}
+	}
+
+	/**
+	 * The globals of a persistent awk compute go back with the job: a later source that fails or an interrupt rolls
+	 * them back, as it rolls back the cursors, so the next poll does not count the same entries twice.
+	 */
+	@Test
+	void testPersistentAwkComputeRollsBackWithTheJob() throws Exception {
+		final TelemetryManager telemetryManager = newInterruptibleTelemetryManager();
+		final ConnectorNamespace namespace = telemetryManager.getHostProperties().getConnectorNamespace(TEST_CONNECTOR_ID);
+		final IProtocolExtension extension = mock(IProtocolExtension.class);
+		doReturn(true).when(extension).isValidConfiguration(any());
+		doReturn(Set.of(SnmpTableSource.class)).when(extension).getSupportedSources();
+		final AtomicReference<String> second = new AtomicReference<>("ok");
+		doAnswer(invocation -> {
+			final Source source = invocation.getArgument(0);
+			if ("${source::b}".equals(source.getKey())) {
+				switch (second.get()) {
+					case "fail":
+						return SourceResult.failed("boom");
+					case "interrupt":
+						Thread.currentThread().interrupt();
+						break;
+					default:
+						break;
+				}
+			}
+			return SourceResult.ofTable(SourceResult.csvToTable("x;1", ";"));
+		}).when(extension).processSource(any(), anyString(), any());
+
+		final SimpleStrategy strategy = SimpleStrategy.builder()
+			.strategyTime(STRATEGY_TIME)
+			.telemetryManager(telemetryManager)
+			.clientsExecutor(new ClientsExecutor(telemetryManager))
+			.extensionManager(ExtensionManager.builder().withProtocolExtensions(List.of(extension)).build())
+			.build();
+		final Supplier<List<Source>> sources = () -> List.of(
+			SnmpTableSource.builder()
+				.oid("1.3")
+				.selectColumns(List.of("1"))
+				.key("${source::a}")
+				.computes(List.of(Awk.builder().script("{ n++ } END { print n }").persistent(true).build()))
+				.build(),
+			SnmpTableSource.builder().oid("1.3").selectColumns(List.of("1")).key("${source::b}").build()
+		);
+
+		strategy.processSourcesAndComputes(sources.get(), SIMPLE_JOB);
+		assertEquals("1\n", namespace.getSourceResult("${source::a}").getText());
+
+		// The second source fails: the job stops, and the compute is rolled back
+		second.set("fail");
+		assertThrows(SourceFailedException.class, () -> strategy.processSourcesAndComputes(sources.get(), SIMPLE_JOB));
+		second.set("ok");
+		strategy.processSourcesAndComputes(sources.get(), SIMPLE_JOB);
+		assertEquals("2\n", namespace.getSourceResult("${source::a}").getText());
+
+		// The job is interrupted: the same
+		second.set("interrupt");
+		try {
+			strategy.processSourcesAndComputes(sources.get(), SIMPLE_JOB);
+		} finally {
+			Thread.interrupted();
+		}
+		second.set("ok");
+		strategy.processSourcesAndComputes(sources.get(), SIMPLE_JOB);
+		assertEquals("3\n", namespace.getSourceResult("${source::a}").getText());
+	}
+
+	/**
+	 * A persistent source that gives nothing while it gave data before is retried from its globals before the poll:
+	 * the retry does not count the poll twice.
+	 */
+	@Test
+	void testPersistentSourceRetriedFromItsGlobalsBeforeThePoll() throws Exception {
+		final TelemetryManager telemetryManager = newInterruptibleTelemetryManager();
+		telemetryManager.getHostConfiguration().setRetryDelay(0L);
+		final ConnectorNamespace namespace = telemetryManager.getHostProperties().getConnectorNamespace(TEST_CONNECTOR_ID);
+		final IProtocolExtension extension = mock(IProtocolExtension.class);
+		doReturn(true).when(extension).isValidConfiguration(any());
+		doReturn(Set.of(SnmpTableSource.class)).when(extension).getSupportedSources();
+		// Like a persistent awk source: it counts its runs, and its first run of the second poll gives nothing
+		final String script = "END { n++; print n }";
+		final AtomicInteger runs = new AtomicInteger();
+		doAnswer(invocation -> {
+			final String count = AwkExecutor.executeAwk(
+				script,
+				"",
+				AwkExecutor.getUtilityEngine(),
+				null,
+				namespace.getAwkMemory("${source::a}", script, null)
+			);
+			return runs.incrementAndGet() == 2 ? SourceResult.empty() : SourceResult.ofTable(List.of(List.of(count.trim())));
+		}).when(extension).processSource(any(), anyString(), any());
+
+		final SimpleStrategy strategy = SimpleStrategy.builder()
+			.strategyTime(STRATEGY_TIME)
+			.telemetryManager(telemetryManager)
+			.clientsExecutor(new ClientsExecutor(telemetryManager))
+			.extensionManager(ExtensionManager.builder().withProtocolExtensions(List.of(extension)).build())
+			.build();
+		final Supplier<List<Source>> sources = () -> List.of(
+			SnmpTableSource.builder().oid("1.3").selectColumns(List.of("1")).key("${source::a}").build()
+		);
+
+		strategy.processSourcesAndComputes(sources.get(), SIMPLE_JOB);
+		assertEquals(List.of(List.of("1")), namespace.getSourceResult("${source::a}").getTable());
+		strategy.processSourcesAndComputes(sources.get(), SIMPLE_JOB);
+		assertEquals(3, runs.get());
+		assertEquals(List.of(List.of("2")), namespace.getSourceResult("${source::a}").getTable());
 	}
 
 	@Test
@@ -1204,6 +1394,41 @@ class AbstractStrategyTest {
 		assertEquals(Set.of("${source::b}"), namespace.getUnansweredSourceKeys());
 	}
 
+	/**
+	 * A compute that throws fails its source like one that leaves a failed result: the exception never leaves the job,
+	 * where the thread pool of the parallel jobs would drop it without a log (metricshub-enterprise#338).
+	 */
+	@Test
+	void testComputeExceptionFailsTheSource() throws Exception {
+		final TelemetryManager telemetryManager = newInterruptibleTelemetryManager();
+		final SimpleStrategy strategy = newFailingHttpStrategy(
+			telemetryManager,
+			mock(IProtocolExtension.class),
+			new ClientsExecutor(telemetryManager)
+		);
+		final Divide throwing = spy(Divide.builder().column(1).value("2").build());
+		doThrow(new IllegalStateException("bug")).when(throwing).accept(any());
+		final SnmpTableSource source = SnmpTableSource.builder()
+			.oid("1.3")
+			.selectColumns(List.of("1"))
+			.key("${source::b}")
+			.computes(List.of(throwing))
+			.build();
+		final ConnectorNamespace namespace = telemetryManager.getHostProperties().getConnectorNamespace(TEST_CONNECTOR_ID);
+
+		assertEquals(
+			"${source::b} -> computes[0]: IllegalStateException: bug",
+			assertThrows(SourceFailedException.class, () -> strategy.processSourcesAndComputes(List.of(source), SIMPLE_JOB))
+				.getMessage()
+		);
+		assertEquals(Set.of("${source::b}"), namespace.getUnansweredSourceKeys());
+
+		// With continueOnFailure, the job goes on with the empty result of the compute
+		source.setContinueOnFailure(true);
+		strategy.processSourcesAndComputes(List.of(source), SIMPLE_JOB);
+		assertEquals(SourceResult.empty(), namespace.getSourceResult("${source::b}"));
+	}
+
 	@Test
 	void testSourceThatSkippedAFailedEntryIsUnanswered() throws Exception {
 		final TelemetryManager telemetryManager = newInterruptibleTelemetryManager();
@@ -1434,7 +1659,7 @@ class AbstractStrategyTest {
 			() -> strategy.processSourcesAndComputes(List.of(lines, failing), SIMPLE_JOB)
 		);
 		assertEquals(before, namespace.getFileCursors("${source::lines}"));
-		assertEquals(new PollTimes(1000L, null, 1000L), namespace.getPollTimes().get("${source::lines}"));
+		assertEquals(new PollTimes(1000L, null, 1000L), namespace.getPollTimes("${source::lines}"));
 
 		// The next poll reads the line again
 		telemetryManager.setStrategyTime(3000L);
@@ -1467,7 +1692,7 @@ class AbstractStrategyTest {
 		namespace.addSourceResult("${source::files}", SourceResult.failed("No connection"));
 		telemetryManager.setStrategyTime(1000L);
 		strategy.processSourcesAndComputes(List.of(lines), SIMPLE_JOB);
-		assertNull(namespace.getPollTimes().get("${source::lines}"));
+		assertNull(namespace.getPollTimes("${source::lines}"));
 
 		// The listing answers again: the first poll starts at the end of the file
 		namespace.addSourceResult("${source::files}", SourceResult.ofTable(SourceResult.csvToTable(file.toString(), ";")));
@@ -1512,7 +1737,7 @@ class AbstractStrategyTest {
 			telemetryManager.setStrategyTime(1000L);
 			strategy.processSourcesAndComputes(List.of(lines), SIMPLE_JOB);
 		}
-		assertNull(namespace.getPollTimes().get("${source::lines}"));
+		assertNull(namespace.getPollTimes("${source::lines}"));
 
 		// The lock is available: the first poll starts at the end of the file
 		telemetryManager.setStrategyTime(2000L);
@@ -1549,7 +1774,7 @@ class AbstractStrategyTest {
 		strategy.processSourcesAndComputes(List.of(files, lines), SIMPLE_JOB);
 		final ConnectorNamespace namespace = telemetryManager.getHostProperties().getConnectorNamespace(TEST_CONNECTOR_ID);
 		assertEquals("", namespace.getSourceResult("${source::lines}").getText());
-		assertEquals(new PollTimes(STRATEGY_TIME, null, STRATEGY_TIME), namespace.getPollTimes().get("${source::lines}"));
+		assertEquals(new PollTimes(STRATEGY_TIME, null, STRATEGY_TIME), namespace.getPollTimes("${source::lines}"));
 	}
 
 	@Test

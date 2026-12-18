@@ -31,8 +31,11 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import lombok.Builder;
 import lombok.EqualsAndHashCode;
 import lombok.NoArgsConstructor;
@@ -45,13 +48,18 @@ import org.metricshub.engine.common.helpers.NetworkHelper;
 import org.metricshub.engine.configuration.HostConfiguration;
 import org.metricshub.engine.configuration.IConfiguration;
 import org.metricshub.engine.connector.model.Connector;
+import org.metricshub.engine.connector.model.common.DeviceKind;
 import org.metricshub.engine.connector.model.identity.ConnectorIdentity;
+import org.metricshub.engine.connector.model.identity.Detection;
 import org.metricshub.engine.connector.model.identity.criterion.CommandLineCriterion;
 import org.metricshub.engine.connector.model.identity.criterion.Criterion;
+import org.metricshub.engine.connector.model.identity.criterion.HttpCriterion;
 import org.metricshub.engine.connector.model.monitor.task.source.CommandLineSource;
+import org.metricshub.engine.connector.model.monitor.task.source.HttpSource;
 import org.metricshub.engine.connector.model.monitor.task.source.Source;
 import org.metricshub.engine.extension.ExtensionManager;
 import org.metricshub.engine.strategy.AbstractStrategy;
+import org.metricshub.engine.strategy.collect.ProtocolHealthCheckStrategy;
 import org.metricshub.engine.strategy.detection.ConnectorStagingManager.StagedConnectorIdentifiers;
 import org.metricshub.engine.telemetry.HostProperties;
 import org.metricshub.engine.telemetry.Monitor;
@@ -103,13 +111,9 @@ public class DetectionStrategy extends AbstractStrategy {
 		log.debug("Hostname {} - Start detection strategy.", hostname);
 
 		// Create the host monitor before any connector test, so it exists even when the detection fails or times out:
-		// the next strategies and the CLI collect metrics on it
-		MonitorFactory.builder()
-			.telemetryManager(telemetryManager)
-			.discoveryTime(strategyTime)
-			.keys(new HashSet<>(Set.of(MetricsHubConstants.HOST_NAME)))
-			.build()
-			.createEndpointHostMonitor();
+		// the next strategies and the CLI collect metrics on it. Its labels name the host type known so far
+		final DeviceKind knownHostType = hostConfiguration.getEffectiveHostType();
+		createEndpointHostMonitor();
 
 		final Map<Class<? extends IConfiguration>, IConfiguration> configurations = hostConfiguration.getConfigurations();
 		if (configurations == null || configurations.isEmpty()) {
@@ -130,6 +134,9 @@ public class DetectionStrategy extends AbstractStrategy {
 				.stream()
 				.allMatch(config -> NetworkHelper.isLocalhost(config.getHostname(), config.resolvesHostname()))
 		);
+
+		// Without a declared type, the types the host may be choose the connectors to test
+		detectHostTypes();
 
 		// Get the configured connector
 		final String configuredConnectorId = hostConfiguration.getConfiguredConnectorId();
@@ -161,14 +168,36 @@ public class DetectionStrategy extends AbstractStrategy {
 
 		// Process automatic detection if connectors are staged for automatic detection.
 		// If a custom connector has been created then the automatic detection is skipped.
+		final Set<String> automaticCandidates = new HashSet<>();
+		final List<ConnectorTestResult> automaticDetectionResults = new ArrayList<>();
+		final List<ConnectorTestResult> candidateResults = new ArrayList<>();
+		boolean candidatesComplete = true;
 		if (stagedConnectorIdentifiers.isAutoDetectionStaged() && configuredConnectorId == null) {
-			connectorTestResults.addAll(
-				new AutomaticDetection(
-					telemetryManager,
-					clientsExecutor,
-					stagedConnectorIdentifiers.getAutoDetectionConnectorIds(),
-					extensionManager
-				).run()
+			// By the identifiers of the connectors: a directive may name one in another case
+			final Map<String, Connector> store = telemetryManager.getConnectorStore().getStore();
+			stagedConnectorIdentifiers.getAutoDetectionConnectorIds()
+				.stream()
+				.map(store::get)
+				.filter(Objects::nonNull)
+				.map(Connector::getCompiledFilename)
+				.forEach(automaticCandidates::add);
+			final AutomaticDetection automaticDetection = new AutomaticDetection(
+				telemetryManager,
+				clientsExecutor,
+				stagedConnectorIdentifiers.getAutoDetectionConnectorIds(),
+				extensionManager
+			);
+			automaticDetectionResults.addAll(automaticDetection.run());
+			connectorTestResults.addAll(automaticDetectionResults);
+			candidateResults.addAll(automaticDetection.getCandidateResults());
+			candidatesComplete = automaticDetection.isComplete();
+		}
+		// A candidate without a result (the timeout of the threads pool, a failure) proves nothing
+		final boolean complete = candidatesComplete;
+		if (!complete) {
+			log.warn(
+				"Hostname {} - Automatic detection is incomplete: a candidate without a result keeps its authentication verdict.",
+				hostname
 			);
 		}
 
@@ -176,15 +205,235 @@ public class DetectionStrategy extends AbstractStrategy {
 		if (Thread.currentThread().isInterrupted()) {
 			log.warn("Hostname {} - Thread interrupted: the connector monitors are left unchanged.", hostname);
 		} else {
+			connectorTestResults.forEach(result -> {
+				final Detection detection = result.getConnector().getConnectorIdentity().getDetection();
+				collectAuthenticationVerdict(result, detection == null ? null : detection.getCriteria());
+			});
+			// Automatic detection returns only the connectors it keeps. A candidate it drops (its credentials refused, for
+			// one) has no verdict, unless an earlier detection established it: its connector monitor stays, and so does
+			// its verdict, the one of this detection (0 after a password rotation)
+			connectorTestResults.forEach(result -> automaticCandidates.remove(result.getConnector().getCompiledFilename()));
+			final Map<String, ConnectorTestResult> droppedResults = candidateResults.stream()
+				.filter(result -> automaticCandidates.contains(result.getConnector().getCompiledFilename()))
+				.collect(Collectors.toMap(result -> result.getConnector().getCompiledFilename(), Function.identity()));
+			automaticCandidates.forEach(connectorId -> {
+				final ConnectorTestResult droppedResult = droppedResults.get(connectorId);
+				if (droppedResult != null && hasConnectorMonitor(connectorId)) {
+					final Detection detection = droppedResult.getConnector().getConnectorIdentity().getDetection();
+					collectAuthenticationVerdict(droppedResult, detection == null ? null : detection.getCriteria());
+				} else if (droppedResult != null || complete) {
+					removeAuthenticationVerdict(connectorId);
+				}
+			});
+
+			// The connectors that matched may tell which of the detected types the host is
+			narrowHostTypes(automaticDetectionResults);
+
 			// Create monitors
 			createConnectorMonitors(connectorTestResults);
 
 			// Create configured connector monitor
 			createConfiguredConnectorMonitor(configuredConnectorId);
+
+			// The labels of the host monitor name the type found by this detection
+			if (hostConfiguration.getEffectiveHostType() != knownHostType) {
+				createEndpointHostMonitor();
+			}
+
+			// The host-level 0 is only for a host where no connector uses HTTP: one that does tells by its own verdict,
+			// or tells nothing about the credentials
+			hostProperties.setHttpCredentialsRefused(
+				isHttpCredentialsRefused(candidateResults, complete, stagedConnectorIdentifiers.getForcedConnectorIds())
+			);
+			if (!hostProperties.isHttpCredentialsRefused()) {
+				// The host-level 0 of an earlier detection is not the current verdict: removed now, not at the next
+				// protocol check, after the discovery
+				telemetryManager.getEndpointHostMonitor()
+					.getMetrics()
+					.remove(
+						ProtocolHealthCheckStrategy.UP_METRIC_FORMAT.formatted(
+							HTTP_PROTOCOL,
+							ProtocolHealthCheckStrategy.AUTHENTICATION
+						)
+					);
+			}
 		}
 
 		// Collect per-host request metrics (completed/timeout by operation type)
 		collectRequestMetrics();
+	}
+
+	/**
+	 * @param candidateResults The criteria results of all the candidates of automatic detection, empty when it did not
+	 *                         run
+	 * @param complete         Whether every candidate has its result: a detection cut short keeps the refusal of the
+	 *                         last complete one, unless a candidate accepted the credentials or a connector uses HTTP
+	 * @param forcedConnectorIds The connectors forced by the directives of the host
+	 * @return whether a candidate had the HTTP credentials refused (401 or 403) by a criterion that verifies them, no
+	 *         candidate accepted them (a superseded, last-resort or failed one included: it proves they are right), and
+	 *         no connector of the host, detected or forced, uses HTTP
+	 */
+	private boolean isHttpCredentialsRefused(
+		final List<ConnectorTestResult> candidateResults,
+		final boolean complete,
+		final Set<String> forcedConnectorIds
+	) {
+		if (
+			candidateResults.stream().anyMatch(ConnectorTestResult::isCredentialsAccepted) ||
+				hasConnectorUsingHttp(forcedConnectorIds)
+		) {
+			return false;
+		}
+		return complete
+			? candidateResults.stream().anyMatch(ConnectorTestResult::isCredentialsRefused)
+			: telemetryManager.getHostProperties().isHttpCredentialsRefused();
+	}
+
+	/**
+	 * @param connectorId The compiled file name of a connector
+	 * @return whether the host has its connector monitor
+	 */
+	private boolean hasConnectorMonitor(final String connectorId) {
+		final String monitorId = String.format(CONNECTOR_ID_FORMAT, KnownMonitorType.CONNECTOR.getKey(), connectorId);
+		return telemetryManager.findMonitorByTypeAndId(KnownMonitorType.CONNECTOR.getKey(), monitorId) != null;
+	}
+
+	/**
+	 * @param forcedConnectorIds The connectors forced by the directives of the host: one cut short by the timeout of the
+	 *                           threads pool has no connector monitor yet
+	 * @return whether a connector of the host, forced or with a connector monitor whatever its status, uses HTTP
+	 */
+	private boolean hasConnectorUsingHttp(final Set<String> forcedConnectorIds) {
+		if (telemetryManager.getConnectorStore() == null) {
+			return false;
+		}
+		final Map<String, Monitor> connectorMonitors = telemetryManager.findMonitorsByType(
+			KnownMonitorType.CONNECTOR.getKey()
+		);
+		final Map<String, Connector> store = telemetryManager.getConnectorStore().getStore();
+		return Stream.concat(
+			connectorMonitors == null
+				? Stream.empty()
+				: connectorMonitors.values().stream().map(monitor -> monitor.getAttribute(MONITOR_ATTRIBUTE_ID)),
+			forcedConnectorIds.stream()
+		).filter(Objects::nonNull).map(store::get).filter(Objects::nonNull).anyMatch(DetectionStrategy::usesHttp);
+	}
+
+	/**
+	 * @param connector A connector
+	 * @return whether one of its sources, detection criteria or health checks is an HTTP one
+	 */
+	private static boolean usesHttp(final Connector connector) {
+		final ConnectorIdentity connectorIdentity = connector.getConnectorIdentity();
+		final Detection detection = connectorIdentity.getDetection();
+		return (connector.getSourceTypes() != null && connector.getSourceTypes().contains(HttpSource.class) ||
+			Stream.of(detection == null ? null : detection.getCriteria(), connectorIdentity.getHealthChecks())
+				.filter(Objects::nonNull)
+				.flatMap(List::stream)
+				.anyMatch(HttpCriterion.class::isInstance));
+	}
+
+	/**
+	 * Creates the endpoint host monitor, or updates its labels.
+	 */
+	private void createEndpointHostMonitor() {
+		MonitorFactory.builder()
+			.telemetryManager(telemetryManager)
+			.discoveryTime(strategyTime)
+			.keys(new HashSet<>(Set.of(MetricsHubConstants.HOST_NAME)))
+			.build()
+			.createEndpointHostMonitor();
+	}
+
+	/**
+	 * Detects the types the host may be, when its type is not declared and no detection gave an answer yet. A host
+	 * that did not answer is probed again at the next discovery.
+	 */
+	void detectHostTypes() {
+		final HostConfiguration hostConfiguration = telemetryManager.getHostConfiguration();
+		if (hostConfiguration.getHostType() != null || hostConfiguration.getDetectedHostTypes() != null) {
+			return;
+		}
+
+		final Set<DeviceKind> detectedHostTypes = HostTypeDetector.detect(telemetryManager, extensionManager);
+		if (detectedHostTypes.isEmpty() || Thread.currentThread().isInterrupted()) {
+			log.debug(
+				"Hostname {} - The type of the host could not be detected: the connectors of every type are tested.",
+				hostConfiguration.getHostname()
+			);
+			return;
+		}
+
+		hostConfiguration.setDetectedHostTypes(detectedHostTypes);
+		log.info(
+			"Hostname {} - The host type is not declared. Detected type: {}.",
+			hostConfiguration.getHostname(),
+			detectedHostTypes.stream().map(DeviceKind::getDisplayName).sorted().collect(Collectors.joining(", "))
+		);
+	}
+
+	/**
+	 * When the type of the host is not declared and the host may be several types, keeps the type that every connector
+	 * the automatic detection matched applies to, when there is only one. The next detections test the connectors of
+	 * this type only. A connector that applies only to out-of-band management is a management card beside the system,
+	 * as in {@link HostTypeDetector}: it does not take part in the choice. OOB stays next to the type chosen when the probes allow it, whether the
+	 * connectors of the management card matched or not.
+	 *
+	 * @param automaticDetectionResults The connectors the automatic detection matched.
+	 */
+	void narrowHostTypes(final List<ConnectorTestResult> automaticDetectionResults) {
+		final HostConfiguration hostConfiguration = telemetryManager.getHostConfiguration();
+		// Only the types the probes detected are narrowed: while they did not answer, the matching connectors may be
+		// those of a management card beside the system, and narrowing to its type would stop the detection
+		final Set<DeviceKind> hostTypes = hostConfiguration.getHostTypes();
+		if (
+			hostConfiguration.getHostType() != null ||
+				hostConfiguration.getDetectedHostTypes() == null ||
+				hostTypes.size() < 2
+		) {
+			return;
+		}
+
+		final Set<DeviceKind> managementCard = Set.of(DeviceKind.OOB);
+		final Set<DeviceKind> agreedHostTypes = new HashSet<>(hostTypes);
+		boolean matchedSystem = false;
+		for (final ConnectorTestResult connectorTestResult : automaticDetectionResults) {
+			if (!connectorTestResult.isSuccess()) {
+				continue;
+			}
+			final Set<DeviceKind> appliesTo = connectorTestResult.getConnector()
+				.getConnectorIdentity()
+				.getDetection()
+				.getAppliesTo();
+			if (!managementCard.equals(appliesTo)) {
+				matchedSystem = true;
+				agreedHostTypes.retainAll(appliesTo);
+			}
+		}
+
+		// Only management connectors matched: the system connectors may have failed this time (a timeout), and narrowing
+		// to the management card would stop testing them for good. The candidates stay.
+		if (!matchedSystem || agreedHostTypes.size() != 1) {
+			return;
+		}
+
+		// A management card the probes allow stays, whether its connectors matched this time or not: they may have
+		// failed this time too
+		final DeviceKind agreedHostType = agreedHostTypes.iterator().next();
+		if (hostTypes.contains(DeviceKind.OOB)) {
+			agreedHostTypes.add(DeviceKind.OOB);
+		}
+		if (agreedHostTypes.equals(hostTypes)) {
+			return;
+		}
+
+		hostConfiguration.setDetectedHostTypes(Set.copyOf(agreedHostTypes));
+		log.info(
+			"Hostname {} - The connectors that match the host apply to one type: {}{}.",
+			hostConfiguration.getHostname(),
+			agreedHostType.getDisplayName(),
+			agreedHostTypes.size() > 1 ? ", with an out-of-band management card" : ""
+		);
 	}
 
 	/**

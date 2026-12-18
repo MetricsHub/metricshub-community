@@ -26,7 +26,6 @@ import java.util.function.Function;
 import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
 import org.metricshub.engine.common.helpers.LocalOsHandler;
-import org.metricshub.engine.connector.model.common.DeviceKind;
 import org.metricshub.engine.connector.model.identity.criterion.ServiceCriterion;
 import org.metricshub.engine.connector.model.identity.criterion.WmiCriterion;
 import org.metricshub.engine.strategy.detection.CriterionTestResult;
@@ -79,7 +78,7 @@ public class WinServiceCriterionProcessor {
 		}
 
 		// The host system must be Windows
-		if (!DeviceKind.WINDOWS.equals(telemetryManager.getHostConfiguration().getHostType())) {
+		if (!telemetryManager.getHostConfiguration().mayBeWindows()) {
 			return CriterionTestResult.error(serviceCriterion, "Host OS is not Windows. Skipping this test.");
 		}
 

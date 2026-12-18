@@ -11,6 +11,11 @@
 	<name>MetricsHub Web</name>
 	<description>MetricsHub Web Application</description>
 
+	<properties>
+		<!-- "npm ci" rewrites node_modules (minutes on Windows): only CI, which starts from an empty tree, needs it -->
+		<npm.install.command>install</npm.install.command>
+	</properties>
+
 	<build>
 
 		<plugins>
@@ -34,15 +39,15 @@
 					</execution>
 
 					<!-- generate-resources -->
-					<!-- Run "npm ci" -->
+					<!-- Run "npm install", or "npm ci" on CI -->
 					<execution>
-						<id>npm-ci</id>
+						<id>npm-install</id>
 						<phase>generate-resources</phase>
 						<goals>
 							<goal>npm</goal>
 						</goals>
 						<configuration>
-							<arguments>ci</arguments>
+							<arguments>${npm.install.command}</arguments>
 						</configuration>
 					</execution>
 
@@ -137,5 +142,20 @@
 		</plugins>
 
 	</build>
+
+	<profiles>
+		<!-- CI (GitHub Actions sets CI=true): "npm ci" fails when package-lock.json does not match package.json -->
+		<profile>
+			<id>ci</id>
+			<activation>
+				<property>
+					<name>env.CI</name>
+				</property>
+			</activation>
+			<properties>
+				<npm.install.command>ci</npm.install.command>
+			</properties>
+		</profile>
+	</profiles>
 
 </project>

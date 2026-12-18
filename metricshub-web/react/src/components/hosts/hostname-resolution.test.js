@@ -13,6 +13,7 @@ vi.mock("../../api/ui-config", () => ({
 	uiConfigApi: {
 		getAgentHostname: vi.fn(),
 		getConnectorCatalog: vi.fn().mockResolvedValue([]),
+		getResourceDefaults: vi.fn().mockResolvedValue({}),
 		checkProtocol: vi.fn(),
 	},
 }));
@@ -420,6 +421,35 @@ describe("protocol checks", () => {
 			expect.objectContaining({ hostname: "remote-host" }),
 			expect.anything(),
 		);
+	});
+	it.each([
+		[
+			{ hostUp: 1, authentication: 0 },
+			"ssh",
+			"error",
+			"The service answers, but the credentials were refused.",
+		],
+		[
+			{ hostUp: 1 },
+			"http",
+			"success",
+			"The service answers. HTTP credentials are verified by the connectors during detection.",
+		],
+		[
+			{ hostUp: 1, authentication: 1, responseTimeMs: 12 },
+			"ssh",
+			"success",
+			"Connection successful (12 ms)",
+		],
+	])("reports %j for %s", async (response, protocol, severity, message) => {
+		uiConfigApi.checkProtocol.mockResolvedValue(response);
+		const result = await runProtocolCheck({
+			protocol,
+			protocolValues: PROTOCOL_DEFAULTS[protocol],
+			hostname: "remote-server",
+			hostName: "remote-server",
+		});
+		expect(result).toEqual({ severity, message });
 	});
 	it("tests an unresolved target whose YAML expression is preserved", async () => {
 		const expression = "${env::COLLECTION_HOST}";

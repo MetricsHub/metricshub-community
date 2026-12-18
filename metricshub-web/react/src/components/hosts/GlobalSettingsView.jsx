@@ -23,6 +23,7 @@ import { flattenToRows, summarizeHostsSnapshot } from "./host-config-utils";
 import { dataGridSx } from "../explorer/views/common/table-styles";
 import { EXPLORER_METRIC_FONT_FAMILY } from "../../utils/metric-font";
 import { HOST_CONFIG_STEP_RAIL_WIDTH } from "./host-config-form-layout";
+import { HOST_TYPE_AUTOMATIC_LABEL } from "./protocol-definitions";
 
 const KEY_VALUE_COLUMNS = [
 	{
@@ -304,7 +305,7 @@ const GlobalSettingsView = ({ snapshot, onConfigureGroup, onOpenStandaloneHost }
 				id: h.hostId,
 				hostId: h.hostId,
 				hostName: h.displayName,
-				hostType: h.hostType ?? "",
+				hostType: h.hostType || HOST_TYPE_AUTOMATIC_LABEL,
 			})),
 		[summary.standaloneHosts],
 	);

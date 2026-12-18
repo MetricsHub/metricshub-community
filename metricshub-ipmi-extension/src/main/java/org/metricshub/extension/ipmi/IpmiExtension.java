@@ -43,6 +43,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.metricshub.engine.common.exception.InvalidConfigurationException;
 import org.metricshub.engine.common.helpers.LoggingHelper;
 import org.metricshub.engine.configuration.IConfiguration;
+import org.metricshub.engine.connector.model.common.DeviceKind;
 import org.metricshub.engine.connector.model.identity.criterion.Criterion;
 import org.metricshub.engine.connector.model.identity.criterion.IpmiCriterion;
 import org.metricshub.engine.connector.model.monitor.task.source.IpmiRawSource;
@@ -63,10 +64,16 @@ import org.metricshub.engine.tool.ToolResult;
 import org.metricshub.engine.tool.ToolTable;
 import org.metricshub.engine.tool.ToolText;
 import org.metricshub.extension.ipmi.IpmiRequestExecutor.SelRead;
+import org.metricshub.ipmi.client.BmcCapabilities;
+import org.metricshub.ipmi.client.IpmiAuthenticationException;
 import org.metricshub.ipmi.client.IpmiClientException;
+import org.metricshub.ipmi.client.IpmiConnectionException;
 import org.metricshub.ipmi.client.IpmiTimeoutException;
 import org.metricshub.ipmi.client.SelEntry;
 import org.metricshub.ipmi.core.coding.commands.chassis.PowerCommand;
+import org.metricshub.ipmi.core.coding.payload.CompletionCode;
+import org.metricshub.ipmi.core.coding.payload.lan.IPMIException;
+import org.metricshub.ipmi.core.connection.Ipmi20UnsupportedException;
 
 /**
  * The IpmiExtension class implements the IProtocolExtension interface to provide support for the IPMI (Intelligent Platform Management Interface) protocol in the MetricsHub engine.
@@ -125,6 +132,82 @@ public class IpmiExtension implements IProtocolExtension {
 	}
 
 	/**
+	 * Asks the BMC for its authentication capabilities (Get Channel Authentication Capabilities, then Get Channel
+	 * Cipher Suites), sessionless requests without credentials: any answer of the BMC, an error included, means the
+	 * BMC answers; a timeout or a connection error means it does not; any other error gives no verdict. A
+	 * {@code skipAuth} BMC is not asked: the option is for BMCs whose sessions are
+	 * opened without these requests, so {@link #checkProtocol(TelemetryManager)} keeps its legacy meaning there.
+	 */
+	@Override
+	public Optional<Boolean> checkConnectivity(final TelemetryManager telemetryManager) {
+		final IpmiConfiguration ipmiConfiguration = (IpmiConfiguration) telemetryManager.getHostConfiguration()
+			.getConfigurations()
+			.get(IpmiConfiguration.class);
+
+		if (ipmiConfiguration == null || ipmiConfiguration.isSkipAuth()) {
+			return Optional.empty();
+		}
+
+		// Retrieve the hostname from the IpmiConfiguration, otherwise from the telemetryManager
+		final String hostname = telemetryManager.getHostname(List.of(IpmiConfiguration.class));
+
+		log.info(
+			"Hostname {} - Checking IPMI connectivity. Sending a sessionless 'Get Channel Authentication Capabilities' request.",
+			hostname
+		);
+
+		try {
+			final BmcCapabilities capabilities = send(
+				telemetryManager,
+				() -> ipmiRequestExecutor.checkCapabilities(hostname, ipmiConfiguration)
+			);
+			log.debug("Hostname {} - IPMI capabilities: {}", hostname, capabilities);
+			return Optional.of(true);
+		} catch (IpmiTimeoutException | IpmiConnectionException e) {
+			log.debug("Hostname {} - The BMC does not answer the IPMI capabilities request: ", hostname, e);
+			return Optional.of(false);
+		} catch (Exception e) {
+			log.debug("Hostname {} - IPMI exception when requesting the capabilities of the BMC: ", hostname, e);
+			// An error completion code, or a reply without IPMI 2.0 support, is an answer
+			return cause(e, IPMIException.class) != null || cause(e, Ipmi20UnsupportedException.class) != null
+				? Optional.of(true)
+				: Optional.empty();
+		}
+	}
+
+	/**
+	 * Checks the credentials with one light request in a session (Get Chassis Status): {@code true} when it succeeds,
+	 * {@code false} when the BMC refuses the login, no verdict on any other error. Without the connectivity probe
+	 * ({@code skipAuth}), this is the legacy check: {@code false} on any error.
+	 */
+	@Override
+	public Optional<Boolean> checkProtocol(final TelemetryManager telemetryManager) {
+		final IpmiConfiguration ipmiConfiguration = (IpmiConfiguration) telemetryManager.getHostConfiguration()
+			.getConfigurations()
+			.get(IpmiConfiguration.class);
+
+		if (ipmiConfiguration == null) {
+			return Optional.empty();
+		}
+
+		// Retrieve the hostname from the IpmiConfiguration, otherwise from the telemetryManager
+		final String hostname = telemetryManager.getHostname(List.of(IpmiConfiguration.class));
+
+		log.info(
+			"Hostname {} - Checking the IPMI credentials. Sending a IPMI 'Get Chassis Status' request in a session.",
+			hostname
+		);
+
+		try {
+			send(telemetryManager, () -> ipmiRequestExecutor.executeIpmiDetection(hostname, ipmiConfiguration));
+			return Optional.of(true);
+		} catch (Exception e) {
+			log.debug("Hostname {} - IPMI exception when checking the credentials: ", hostname, e);
+			return ipmiConfiguration.isSkipAuth() || refusedLogin(e) ? Optional.of(false) : Optional.empty();
+		}
+	}
+
+	/**
 	 * Reads the time of the BMC: its SEL time, in UTC.
 	 */
 	@Override
@@ -144,38 +227,37 @@ public class IpmiExtension implements IProtocolExtension {
 		}
 	}
 
+	/**
+	 * IPMI over the network is the interface of a baseboard management controller.
+	 */
 	@Override
-	public Optional<Boolean> checkProtocol(TelemetryManager telemetryManager) {
-		// Retrieve the hostname from the IpmiConfiguration, otherwise from the telemetryManager
-		String hostname = telemetryManager.getHostname(List.of(IpmiConfiguration.class));
+	public Set<DeviceKind> detectHostTypes(final TelemetryManager telemetryManager) {
+		return Set.of(DeviceKind.OOB);
+	}
 
-		// Create and set the IPMI result to null
-		String ipmiResult = null;
+	/**
+	 * @param exception The error of a request
+	 * @return whether the error, or one of its causes, is a login refused by the BMC. ipmi-java reports a BMC that
+	 *         has no session left for the role as a refused login: it is not one.
+	 */
+	private static boolean refusedLogin(final Throwable exception) {
+		final IpmiAuthenticationException refused = cause(exception, IpmiAuthenticationException.class);
+		return refused != null && refused.statusCode() != CompletionCode.InsufficientResourcesForRole;
+	}
 
-		// Retrieve IPMI Configuration from the telemetry manager host configuration
-		final IpmiConfiguration ipmiConfiguration = (IpmiConfiguration) telemetryManager.getHostConfiguration()
-			.getConfigurations()
-			.get(IpmiConfiguration.class);
-
-		// Stop the IPMI health check if there is not an IPMI configuration
-		if (ipmiConfiguration == null) {
-			return Optional.empty();
+	/**
+	 * @param <T>       The type of the cause
+	 * @param exception The error of a request
+	 * @param type      The type of the cause
+	 * @return the error, or the first of its causes, of the given type, {@code null} when there is none
+	 */
+	private static <T extends Throwable> T cause(final Throwable exception, final Class<T> type) {
+		for (Throwable cause = exception; cause != null; cause = cause.getCause()) {
+			if (type.isInstance(cause)) {
+				return type.cast(cause);
+			}
 		}
-
-		log.info("Hostname {} - Performing {} protocol health check.", hostname, getIdentifier());
-		log.info("Hostname {} - Checking IPMI protocol status. Sending a IPMI 'Get Chassis Status' request.", hostname);
-
-		// One light request in a session: the check fails on a wrong password too
-		try {
-			ipmiResult = send(telemetryManager, () -> ipmiRequestExecutor.executeIpmiDetection(hostname, ipmiConfiguration));
-		} catch (Exception e) {
-			log.debug(
-				"Hostname {} - Checking IPMI protocol status. IPMI exception when performing a IPMI 'Get Chassis Status' query: ",
-				hostname,
-				e
-			);
-		}
-		return Optional.of(ipmiResult != null);
+		return null;
 	}
 
 	@Override

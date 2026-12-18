@@ -66,6 +66,14 @@ tools:
         from: ${source::command}
     result:
       source: ${source::output}
+  sudoNotes:
+    description: Has a command elevated through sudo, never run here.
+    sources:
+      notes:
+        type: static
+        value: [ "${sudo::du}" ]
+    result:
+      source: ${source::notes}
 beforeAll:
   session:
     type: static

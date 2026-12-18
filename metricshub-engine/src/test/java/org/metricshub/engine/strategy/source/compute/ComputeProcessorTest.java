@@ -23,6 +23,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -429,6 +430,37 @@ class ComputeProcessorTest {
 		valueValue = Divide.builder().column(2).value(ZERO).build();
 		computeProcessor.process(valueValue);
 		assertEquals(result2, sourceResult.getTable());
+	}
+
+	@Test
+	void testProcessDivideNullCell() {
+		// A SQL NULL is a null cell: left unchanged, as the null operand of a column reference
+		final List<List<String>> table = Arrays.asList(
+			Arrays.asList(ID1, null, TWO),
+			Arrays.asList(ID2, ONE_THOUSAND_FIVE_HUNDRED, null),
+			Arrays.asList(ID1, TWO_HUNDRED, FIVE)
+		);
+		sourceResult.setTable(table);
+
+		computeProcessor.process(Divide.builder().column(3).value("$2").build());
+		assertEquals(
+			Arrays.asList(
+				Arrays.asList(ID1, null, TWO),
+				Arrays.asList(ID2, ONE_THOUSAND_FIVE_HUNDRED, null),
+				Arrays.asList(ID1, TWO_HUNDRED, "0.025")
+			),
+			sourceResult.getTable()
+		);
+
+		computeProcessor.process(Divide.builder().column(2).value(TEN).build());
+		assertEquals(
+			Arrays.asList(
+				Arrays.asList(ID1, null, TWO),
+				Arrays.asList(ID2, "150.0", null),
+				Arrays.asList(ID1, "20.0", "0.025")
+			),
+			sourceResult.getTable()
+		);
 	}
 
 	@Test
@@ -2571,7 +2603,7 @@ class ComputeProcessorTest {
 			awkStatic.when(() -> AwkExecutor.compile(any(), any())).thenReturn(program);
 
 			// 1) Return a multi-line string: the text is what the script printed
-			awkStatic.when(() -> AwkExecutor.executeAwk(any(), anyString(), any(), any()))
+			awkStatic.when(() -> AwkExecutor.executeAwk(any(), anyString(), any(), any(), any()))
 				.thenReturn("FOO;ID1;NAME1\nBAR;ID2;NAME2;");
 
 			computeProcessor.process(awkOK);
@@ -2580,7 +2612,7 @@ class ComputeProcessorTest {
 			// 2) Return null
 			sourceResult.setText("OS command result");
 
-			awkStatic.when(() -> AwkExecutor.executeAwk(any(), anyString(), any(), any())).thenReturn(null);
+			awkStatic.when(() -> AwkExecutor.executeAwk(any(), anyString(), any(), any(), any())).thenReturn(null);
 
 			computeProcessor.process(awkOK);
 			assertEquals(SourceResult.ofText(EMPTY), sourceResult);
@@ -2588,7 +2620,7 @@ class ComputeProcessorTest {
 			// 3) Return EMPTY
 			sourceResult.setText("OS command result");
 
-			awkStatic.when(() -> AwkExecutor.executeAwk(any(), anyString(), any(), any())).thenReturn(EMPTY);
+			awkStatic.when(() -> AwkExecutor.executeAwk(any(), anyString(), any(), any(), any())).thenReturn(EMPTY);
 
 			computeProcessor.process(awkOK);
 			assertEquals(SourceResult.ofText(EMPTY), sourceResult);
@@ -2613,6 +2645,47 @@ class ComputeProcessorTest {
 		final List<List<String>> expectedTable = Arrays.asList(Arrays.asList(ID1, NAME1, MANUFACTURER1));
 		assertEquals(SourceResult.ofText(ID1 + ";" + NAME1 + ";" + MANUFACTURER1 + ";\n"), sourceResult);
 		assertEquals(expectedTable, sourceResult.asTable());
+	}
+
+	/**
+	 * A persistent awk compute keeps its globals from one run to the next, on its host, for each monitor; the copy
+	 * that runs keeps the flag.
+	 */
+	@Test
+	void testProcessPersistentAwk() {
+		computeProcessor.setTelemetryManager(telemetryManager);
+		computeProcessor.setConnectorId("persistentConnector");
+		computeProcessor.setSourceKey("${source::monitors.disk.collect.sources.log}");
+		computeProcessor.setIndex(0);
+		final Awk awk = Awk.builder().script("{ n++ } END { print n }").persistent(true).build().copy();
+		assertTrue(awk.isPersistent());
+		final Supplier<String> poll = () -> {
+			computeProcessor.setSourceResult(SourceResult.ofText("a\nb\n"));
+			computeProcessor.process(awk);
+			return computeProcessor.getSourceResult().getText();
+		};
+
+		assertEquals("2\n", poll.get());
+		assertEquals("4\n", poll.get());
+
+		// Each monitor of a job that runs once per monitor has its own globals
+		computeProcessor.setMonitorId("m1");
+		assertEquals("2\n", poll.get());
+		computeProcessor.setMonitorId(null);
+		assertEquals("6\n", poll.get());
+
+		// Another compute of the source has its own
+		computeProcessor.setIndex(1);
+		assertEquals("2\n", poll.get());
+
+		// Another host has its own
+		computeProcessor.setTelemetryManager(TelemetryManager.builder().build());
+		assertEquals("2\n", poll.get());
+
+		// Not persistent: every run starts with no variable
+		awk.setPersistent(false);
+		assertEquals("2\n", poll.get());
+		assertEquals("2\n", poll.get());
 	}
 
 	/**

@@ -310,6 +310,7 @@ class MonitorJobsDeserializerTest {
 			      prepare:
 			        input: ${source::health}
 			        script: '{ state = $1 }'
+			        persistent: true
 			      metrics:
 			        grafana.db.state: = state
 			""")).when(yamlParserMock).readValueAs(JsonNode.class);
@@ -330,7 +331,7 @@ class MonitorJobsDeserializerTest {
 		final Mapping collect = job.getCollect().getMapping();
 		assertTrue(collect.isSimple());
 		assertEquals(
-			new Mapping.Prepare("${source::monitors.grafana.collect.sources.health}", "{ state = $1 }"),
+			new Mapping.Prepare("${source::monitors.grafana.collect.sources.health}", "{ state = $1 }", true),
 			collect.getPrepare()
 		);
 	}

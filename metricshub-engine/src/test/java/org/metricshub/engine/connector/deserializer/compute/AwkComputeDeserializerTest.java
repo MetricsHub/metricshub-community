@@ -35,6 +35,7 @@ class AwkComputeDeserializerTest extends DeserializerTest {
 					new LinkedHashMap<>(Map.of("FS", ";", "someConstant", "365.25", "aTable", "${source::beforeAll.otherSource}"))
 				)
 				.exitCodes(Map.of(2, "Permission denied"))
+				.persistent(true)
 				.build()
 		);
 

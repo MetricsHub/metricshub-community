@@ -29,6 +29,7 @@ import java.util.Set;
 import java.util.function.UnaryOperator;
 import org.metricshub.engine.common.exception.InvalidConfigurationException;
 import org.metricshub.engine.configuration.IConfiguration;
+import org.metricshub.engine.connector.model.common.DeviceKind;
 import org.metricshub.engine.connector.model.identity.criterion.Criterion;
 import org.metricshub.engine.connector.model.monitor.task.source.Source;
 import org.metricshub.engine.strategy.detection.CriterionTestResult;
@@ -87,14 +88,34 @@ public interface IProtocolExtension {
 	Set<Class<? extends Criterion>> getSupportedCriteria();
 
 	/**
-	 * Performs a protocol check based on the given telemetry manager and its strategy time. This method
-	 * is used to verify if a specific protocol or condition is met for the hostname defined by the
-	 * telemetry manager.
+	 * Checks the protocol for the hostname defined by the telemetry manager.
+	 * <p>
+	 * When {@link #checkConnectivity(TelemetryManager)} returns a value, this method is the authentication check,
+	 * called only once the service answered: {@code Optional.of(true)} when the credentials are accepted (an error
+	 * that proves it, such as an unknown namespace, included), {@code Optional.of(false)} only when the credentials
+	 * are certainly refused, {@code Optional.empty()} on a timeout or any other error.
+	 * <p>
+	 * When {@link #checkConnectivity(TelemetryManager)} returns {@code Optional.empty()}, this method keeps its
+	 * legacy meaning and reports the connectivity: {@code Optional.of(false)} when the service is not usable, so
+	 * that a service that is down still reads 0.
 	 *
 	 * @param telemetryManager The telemetry manager to use for monitoring.
-	 * @return Optional.of(true) if the protocol check succeeds, Optional.of(false) otherwise.
+	 * @return The verdict of the check, or {@code Optional.empty()} when there is none.
 	 */
 	Optional<Boolean> checkProtocol(TelemetryManager telemetryManager);
+
+	/**
+	 * Checks whether the service answers on the hostname defined by the telemetry manager, without sending any
+	 * credentials.
+	 *
+	 * @param telemetryManager The telemetry manager to use for monitoring.
+	 * @return {@code Optional.of(true)} when the service answers, {@code Optional.of(false)} only when it certainly
+	 *         does not answer, {@code Optional.empty()} when the extension has no probe or no conclusion this cycle
+	 *         (the default), in which case {@link #checkProtocol(TelemetryManager)} reports the connectivity.
+	 */
+	default Optional<Boolean> checkConnectivity(TelemetryManager telemetryManager) {
+		return Optional.empty();
+	}
 
 	/**
 	 * Reads the current time of the host defined by the telemetry manager with one cheap request, to measure its
@@ -105,6 +126,21 @@ public interface IProtocolExtension {
 	 */
 	default Optional<Long> getHostTime(TelemetryManager telemetryManager) {
 		return Optional.empty();
+	}
+
+	/**
+	 * Tells which types the host may be, through the protocol of this extension, for a host whose type is not
+	 * declared. Called once per host, before the detection of the connectors, only when the host configuration holds
+	 * a configuration this extension validates. A probe sends at most a few harmless requests, without credentials
+	 * when the protocol allows it.<br>
+	 * The default implementation cannot tell.
+	 *
+	 * @param telemetryManager The telemetry manager holding the host configuration.
+	 * @return The types the host may be, an empty set when this protocol cannot tell, or <code>null</code> when the
+	 *         host did not answer the probe: the detection is tried again at the next discovery
+	 */
+	default Set<DeviceKind> detectHostTypes(TelemetryManager telemetryManager) {
+		return Set.of();
 	}
 
 	/**
@@ -172,11 +208,12 @@ public interface IProtocolExtension {
 	String getIdentifier();
 
 	/**
-	 * Returns the identifier of the protocol actually exercised by {@link #checkProtocol(TelemetryManager)}
-	 * for the given host.
+	 * Returns the identifier of the protocol actually exercised by {@link #checkConnectivity(TelemetryManager)}
+	 * and {@link #checkProtocol(TelemetryManager)} for the given host.
 	 * <p>
-	 * Extensions handling several protocols override this method so that health metrics are labelled with
-	 * the protocol that was really checked. The default implementation returns {@link #getIdentifier()}.
+	 * Extensions handling several protocols override this method so that both health metrics (connectivity and
+	 * authentication) are labelled with the protocol that was really checked. The default implementation returns
+	 * {@link #getIdentifier()}.
 	 *
 	 * @param telemetryManager The telemetry manager holding the host configuration and properties.
 	 * @return The protocol identifier as a string.

@@ -59,9 +59,6 @@ public class UiConnectorSummaryDto {
 	@Builder.Default
 	private List<String> appliesToDisplayNames = new ArrayList<>();
 
-	@Builder.Default
-	private List<String> connectionTypes = new ArrayList<>();
-
 	/** Protocol keys required to run this connector (ssh, snmp, …). */
 	@Builder.Default
 	private List<String> requiredProtocols = new ArrayList<>();

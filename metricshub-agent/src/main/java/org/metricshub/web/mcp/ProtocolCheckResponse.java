@@ -21,6 +21,7 @@ package org.metricshub.web.mcp;
  * ╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱
  */
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -38,5 +39,12 @@ public class ProtocolCheckResponse {
 	private String hostname;
 	private boolean isReachable;
 	private double responseTime;
+
+	/**
+	 * Whether the configured credentials are accepted; {@code null} when they were not checked.
+	 */
+	@JsonInclude(JsonInclude.Include.NON_NULL)
+	private Boolean authentication;
+
 	private String errorMessage;
 }

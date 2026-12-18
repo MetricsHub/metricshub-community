@@ -1,10 +1,10 @@
-package org.metricshub.engine.connector.model.identity;
+package org.metricshub.engine.telemetry;
 
 /*-
  * ╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲
  * MetricsHub Engine
  * ჻჻჻჻჻჻
- * Copyright 2023 - 2025 MetricsHub
+ * Copyright 2023 - 2026 MetricsHub
  * ჻჻჻჻჻჻
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU Affero General Public License as published by
@@ -22,41 +22,16 @@ package org.metricshub.engine.connector.model.identity;
  */
 
 /**
- * Enum representing the types of connections for a connector.
+ * A value of the run state of a connector namespace with its own rollback rule. A value of another type is put back to
+ * the one before the poll only while the run state still holds the one the poll left.
  */
-public enum ConnectionType {
+public interface RunStateValue {
 	/**
-	 * Remote connection
-	 */
-	REMOTE,
-	/**
-	 * Local connection
-	 */
-	LOCAL;
-
-	/**
-	 * Detects {@link ConnectionType} using the value defined in the connector code.
+	 * Rolls back the poll that left this value.
 	 *
-	 * @param value The value to detect.
-	 * @return {@link ConnectionType} instance.
-	 * @throws IllegalArgumentException If the provided value is not a supported connection type.
+	 * @param before  the value before the poll, null if none
+	 * @param current the value the run state holds now, null if none: this value, or the one a later run left
+	 * @return the value the run state keeps, null to remove it
 	 */
-	public static ConnectionType detect(final String value) {
-		// Null returns null
-		if (value == null) {
-			return null;
-		}
-
-		try {
-			return ConnectionType.valueOf(value.toUpperCase());
-		} catch (Exception e) {
-			// No match => Exception
-			throw new IllegalArgumentException(
-				"'" +
-					value +
-					"' is not a supported connection type." +
-					"ConnectionType must be a known connection type (local, remote)."
-			);
-		}
-	}
+	Object rollBack(Object before, Object current);
 }

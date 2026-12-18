@@ -26,6 +26,7 @@ import {
 	flattenToRows,
 	getGroupResources,
 	getHostNames,
+	getHostTypeAttribute,
 	isMultiHostConfig,
 	summarizeHostsSnapshot,
 } from "./host-config-utils";
@@ -38,7 +39,7 @@ import HostsEntityTitle from "./HostsEntityTitle";
  * @param {object} props
  * @param {{ name: string, node: Record<string, unknown>, hostCount: number }} props.group
  * @param {boolean} [props.defaultExpanded]
- * @param {Record<string, Record<string, 0 | 1 | null>>} props.healthByHostId
+ * @param {Record<string, Record<string, import("../../utils/host-protocol-health").ProtocolStatus>>} props.healthByHostId
  * @param {boolean} [props.busy]
  * @param {() => void} props.onOpenGroup
  * @param {(hostId: string) => void} props.onOpenHost
@@ -207,6 +208,7 @@ const ResourceGroupOverviewAccordion = ({
 							) : (
 								<HostsResourceTable
 									hostEntries={hostEntries}
+									inheritedHostType={getHostTypeAttribute(group.node?.attributes)}
 									healthByHostId={healthByHostId}
 									onHostClick={onOpenHost}
 								/>

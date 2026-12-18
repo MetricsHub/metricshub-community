@@ -6,9 +6,6 @@ connector:
   version: "1.0"
   information: Test
   detection:
-    connectionTypes:
-    - remote
-    - local
     appliesTo:
     - storage
     criteria:

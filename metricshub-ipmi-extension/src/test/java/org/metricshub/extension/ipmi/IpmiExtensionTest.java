@@ -25,6 +25,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -43,6 +44,7 @@ import org.metricshub.engine.telemetry.Monitor;
 import org.metricshub.engine.telemetry.RequestOutcome;
 import org.metricshub.engine.telemetry.TelemetryManager;
 import org.metricshub.extension.ipmi.IpmiRequestExecutor.SelRead;
+import org.metricshub.ipmi.client.IpmiAuthenticationException;
 import org.metricshub.ipmi.client.IpmiClientException;
 import org.metricshub.ipmi.client.IpmiClientResults;
 import org.metricshub.ipmi.client.IpmiTimeoutException;
@@ -135,8 +137,9 @@ class IpmiExtensionTest {
 	void testCheckIpmiDownHealth() {
 		initIpmi();
 
-		// Mock null IPMI protocol health check response
-		doReturn(null).when(ipmiRequestExecutorMock).executeIpmiDetection(anyString(), any(IpmiConfiguration.class));
+		// The BMC refuses the login
+		doThrow(new IpmiAuthenticationException("Login refused", null)).when(ipmiRequestExecutorMock)
+			.executeIpmiDetection(anyString(), any(IpmiConfiguration.class));
 
 		// Start the IPMI Health Check strategy
 		Optional<Boolean> result = ipmiExtension.checkProtocol(telemetryManager);
@@ -189,6 +192,11 @@ class IpmiExtensionTest {
 	void testGetSupportedCriteria() {
 		assertFalse(ipmiExtension.getSupportedCriteria().isEmpty());
 		assertTrue(ipmiExtension.getSupportedCriteria().contains(IpmiCriterion.class));
+	}
+
+	@Test
+	void testDetectHostTypesTellsManagementCard() {
+		assertEquals(Set.of(DeviceKind.OOB), ipmiExtension.detectHostTypes(TelemetryManager.builder().build()));
 	}
 
 	@Test

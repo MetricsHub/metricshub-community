@@ -18,7 +18,12 @@ const METRICS_COLUMNS = [
 		align: "left",
 		headerAlign: "left",
 		renderCell: (params) => (
-			<MetricValueCell value={params.row.value} unit={params.row.unit} align="left" />
+			<MetricValueCell
+				value={params.row.value}
+				unit={params.row.unit}
+				name={params.row.name}
+				align="left"
+			/>
 		),
 	},
 ];

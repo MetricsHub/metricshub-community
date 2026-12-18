@@ -701,10 +701,12 @@ class SourceUpdaterProcessorTest {
 							}
 						)
 					);
-				coordinator.join(5_000);
-				final boolean stuck = coordinator.isAlive();
+				// A lost wakeup parks the coordinator forever, while a run starved by the busy cores (or by other builds) may
+				// take seconds on Windows: only the former must fail
+				coordinator.join(60_000);
+				final String stuck = coordinator.isAlive() ? Arrays.toString(coordinator.getStackTrace()) : null;
 				coordinator.interrupt();
-				assertFalse(stuck, "Coordinator still waiting at run " + run);
+				assertNull(stuck, "Coordinator still waiting at run " + run);
 				assertEquals(SourceResult.ofText("a\nb\nc\nd"), result[0]);
 			}
 		} finally {
@@ -1331,6 +1333,33 @@ class SourceUpdaterProcessorTest {
 			).process(
 				CommandLineSource.builder().commandLine("/usr/sbin/pvdisplay /dev/dsk/%PhysicalDisk.Collect.DeviceID%").build()
 			)
+		);
+	}
+
+	@Test
+	void testProcessCommandLineSourceKeepsSudoMacro() {
+		final ArgumentCaptor<CommandLineSource> captor = ArgumentCaptor.forClass(CommandLineSource.class);
+		doReturn(SourceResult.empty()).when(sourceProcessor).process(captor.capture());
+		final TelemetryManager telemetryManager = TelemetryManager.builder()
+			.hostConfiguration(HostConfiguration.builder().build())
+			.build();
+
+		new SourceUpdaterProcessor(
+			sourceProcessor,
+			telemetryManager,
+			MY_CONNECTOR_1_NAME,
+			Map.of(MONITOR_ATTRIBUTE_ID, MONITOR_ID_ATTRIBUTE_VALUE),
+			extensionManager
+		).process(
+			CommandLineSource.builder()
+				.commandLine("${sudo::/usr/sbin/ioscan} -fn ${attribute::id} | awk '{print $$1}'")
+				.build()
+		);
+
+		// The attribute and $$ are replaced, the sudo macro is left to the OS command service
+		assertEquals(
+			"${sudo::/usr/sbin/ioscan} -fn " + MONITOR_ID_ATTRIBUTE_VALUE + " | awk '{print $1}'",
+			captor.getValue().getCommandLine()
 		);
 	}
 

@@ -25,16 +25,17 @@ import static org.metricshub.engine.common.helpers.MetricsHubConstants.SUCCESSFU
 
 import io.opentelemetry.instrumentation.annotations.SpanAttribute;
 import io.opentelemetry.instrumentation.annotations.WithSpan;
-import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.metricshub.engine.client.ClientsExecutor;
 import org.metricshub.engine.common.helpers.LocalOsHandler;
 import org.metricshub.engine.common.helpers.VersionHelper;
+import org.metricshub.engine.configuration.HostConfiguration;
 import org.metricshub.engine.connector.model.common.DeviceKind;
 import org.metricshub.engine.connector.model.identity.criterion.CommandLineCriterion;
 import org.metricshub.engine.connector.model.identity.criterion.Criterion;
@@ -75,6 +76,7 @@ import org.metricshub.engine.telemetry.TelemetryManager;
 public class CriterionProcessor {
 
 	private static final String CONFIGURE_OS_TYPE_MESSAGE = "Configured OS type : ";
+	private static final String DETECTED_OS_TYPE_MESSAGE = "Detected OS type : ";
 
 	private ClientsExecutor clientsExecutor;
 
@@ -126,12 +128,18 @@ public class CriterionProcessor {
 			return CriterionTestResult.empty();
 		}
 
-		final DeviceKind deviceKind = telemetryManager.getHostConfiguration().getHostType();
+		final HostConfiguration hostConfiguration = telemetryManager.getHostConfiguration();
 
-		if (!isDeviceKindIncluded(Collections.singletonList(deviceKind), deviceTypeCriterion)) {
+		// The declared type, or the types the host may be: the criterion passes when one of them passes it
+		final Set<DeviceKind> hostTypes = hostConfiguration.getHostTypes();
+		final String result = (hostConfiguration.getHostType() != null
+			? CONFIGURE_OS_TYPE_MESSAGE
+			: DETECTED_OS_TYPE_MESSAGE) + hostTypes.stream().map(DeviceKind::name).sorted().collect(Collectors.joining(", "));
+
+		if (hostTypes.stream().noneMatch(hostType -> isDeviceKindIncluded(List.of(hostType), deviceTypeCriterion))) {
 			return CriterionTestResult.builder()
 				.message("Failed OS detection operation")
-				.result(CONFIGURE_OS_TYPE_MESSAGE + deviceKind.name())
+				.result(result)
 				.success(false)
 				.criterion(deviceTypeCriterion)
 				.build();
@@ -139,7 +147,7 @@ public class CriterionProcessor {
 
 		return CriterionTestResult.builder()
 			.message(SUCCESSFUL_OS_DETECTION_MESSAGE)
-			.result(CONFIGURE_OS_TYPE_MESSAGE + deviceKind.name())
+			.result(result)
 			.success(true)
 			.criterion(deviceTypeCriterion)
 			.build();
