@@ -101,6 +101,38 @@ class UiConfigApi {
 		}
 	}
 
+	/**
+	 * Agent-level settings: `settings` (defined in metricshub-ui.yaml) and `inherited`
+	 * (set by the other config files or MetricsHub defaults, durations in seconds).
+	 */
+	async getAgentSettings() {
+		try {
+			const { data } = await httpRequest({
+				url: `${BASE}/agent-settings`,
+				method: "GET",
+				headers: { Accept: "application/json" },
+			});
+			return data;
+		} catch (e) {
+			throw normalizeAxiosError(e);
+		}
+	}
+
+	/** Replaces the agent-level settings in metricshub-ui.yaml; omitted keys are removed. */
+	async updateAgentSettings(settings) {
+		try {
+			const { data } = await httpRequest({
+				url: `${BASE}/agent-settings`,
+				method: "PUT",
+				headers: { "Content-Type": "application/json" },
+				data: settings,
+			});
+			return data;
+		} catch (e) {
+			throw normalizeAxiosError(e);
+		}
+	}
+
 	async createResourceGroup(payload) {
 		try {
 			const { data } = await httpRequest({

@@ -15,9 +15,8 @@ import { NO_RESOURCE_GROUP } from "./hosts-labels";
 import { paths } from "../../paths";
 
 const GLOBAL_SETTINGS_ENTRIES = [
-	{ id: "job-duration", label: "Job duration" },
-	{ id: "logging-level", label: "Logging level" },
-	{ id: "license", label: "License" },
+	{ id: "scheduling", label: "Job duration" },
+	{ id: "log", label: "Logging level" },
 ];
 
 /**

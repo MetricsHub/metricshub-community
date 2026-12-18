@@ -53,6 +53,19 @@ public class ConfigurationService {
 	 * @return The merged configuration as a JsonNode.
 	 */
 	public JsonNode loadConfiguration(final ExtensionManager extensionManager) {
+		return loadConfiguration(extensionManager, true);
+	}
+
+	/**
+	 * Loads the configuration from the specified directory, with or without the UI configuration
+	 * ({@code metricshub-ui.yaml}).
+	 *
+	 * @param extensionManager The extension manager to use for loading configuration providers.
+	 * @param withUiFragments  {@code false} to merge only the regular fragments: the values the UI configuration
+	 *                         overrides.
+	 * @return The merged configuration as a JsonNode.
+	 */
+	public JsonNode loadConfiguration(final ExtensionManager extensionManager, final boolean withUiFragments) {
 		final JsonNode mergedConfiguration = JsonNodeFactory.instance.objectNode();
 
 		final var configurationProviders = extensionManager.getConfigurationProviderExtensions();
@@ -63,6 +76,10 @@ public class ConfigurationService {
 				deepMergeFragments(mergedConfiguration, fragments);
 			}
 		});
+
+		if (!withUiFragments) {
+			return mergedConfiguration;
+		}
 
 		// The UI configuration fragments (metricshub-ui.yaml) are merged once every regular
 		// fragment of every provider is in, so the UI configuration always takes precedence.

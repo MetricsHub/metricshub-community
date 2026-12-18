@@ -1,7 +1,6 @@
 import * as React from "react";
-import { Box, Stack, Typography, Collapse, Divider, Link, Button } from "@mui/material";
+import { Box, Stack, Typography, Collapse, Divider, Link } from "@mui/material";
 import { useNavigate } from "react-router-dom";
-import TuneIcon from "@mui/icons-material/Tune";
 import { useAppDispatch, useAppSelector } from "../hooks/store";
 import { fetchApplicationStatus, restartAgent } from "../store/thunks/application-status-thunks";
 import { useSnackbar } from "../hooks/use-snackbar";
@@ -16,12 +15,6 @@ import { objectToRows, EXCLUDED_STATUS_KEYS } from "../components/agent/utils";
 import { SUPPORT_URL } from "../utils/constants";
 import { getLicenseWarning } from "../utils/license-warning";
 import AppAlert from "../components/common/AppAlert";
-
-/**
- * Temporarily hides the agent "Configure" button: the agent configuration form is not
- * complete yet. Flip to true (or remove the guard) to re-enable it — the code is kept.
- */
-const SHOW_AGENT_CONFIGURE_BUTTON = false;
 
 /**
  * Agent page component showing agent information, metrics, and actions.
@@ -131,19 +124,6 @@ function AgentPage() {
 			}}
 		>
 			<Stack spacing={3} sx={{ maxWidth: 1200, mx: "auto" }}>
-				{/* Header — the Configure button is hidden until the agent configuration form is ready. */}
-				{SHOW_AGENT_CONFIGURE_BUTTON && (
-					<Box sx={{ display: "flex", justifyContent: "flex-end" }}>
-						<Button
-							variant="outlined"
-							size="small"
-							startIcon={<TuneIcon />}
-							onClick={() => navigate(paths.agentConfig)}
-						>
-							Configure
-						</Button>
-					</Box>
-				)}
 				<AgentHeader
 					osType={osType}
 					title={title}
@@ -152,6 +132,7 @@ function AgentPage() {
 					restarting={restarting}
 					isReadOnly={isReadOnly}
 					onRefresh={handleRefresh}
+					onConfigure={() => navigate(paths.agentConfig)}
 					onRestart={handleRestart}
 				/>
 

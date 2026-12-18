@@ -57,6 +57,7 @@ import org.metricshub.engine.extension.ExtensionManager;
 import org.metricshub.web.AgentContextHolder;
 import org.metricshub.web.dto.uiconfig.AddHostRequestDto;
 import org.metricshub.web.dto.uiconfig.CreateResourceGroupRequestDto;
+import org.metricshub.web.dto.uiconfig.UiAgentSettingsDto;
 import org.metricshub.web.dto.uiconfig.UiAlertingSystemConfigDto;
 import org.metricshub.web.dto.uiconfig.UiConfigSnapshotDto;
 import org.metricshub.web.dto.uiconfig.UpdateResourceGroupRequestDto;
@@ -649,5 +650,120 @@ class UiConfigServiceTest {
 				"No orphaned temporary file should remain after the save"
 			);
 		}
+	}
+
+	// -------------------------------------------------------------------------
+	// agent settings
+	// -------------------------------------------------------------------------
+
+	@Test
+	void testUpdateAgentSettingsWritesUiYamlAndReportsInheritedValues() throws Exception {
+		Files.writeString(tempDir.resolve("metricshub.yaml"), """
+			loggerLevel: info
+			collectPeriod: 1m
+			jobTimeout: ${env::MH_UI_CONFIG_TEST_UNSET_VARIABLE:-90}
+			enrichments: [bmchelix]
+			""");
+		final AgentContext agentContext = Mockito.mock(AgentContext.class, Mockito.RETURNS_DEEP_STUBS);
+		when(agentContext.getConfigDirectory()).thenReturn(tempDir);
+		when(agentContext.getExtensionManager()).thenReturn(
+			ExtensionManager.builder().withConfigurationProviderExtensions(List.of(new YamlConfigurationProvider())).build()
+		);
+		final AgentContextHolder holder = mock(AgentContextHolder.class);
+		when(holder.getAgentContext()).thenReturn(agentContext);
+		final UiConfigService svc = new UiConfigService(
+			holder,
+			mock(UiConnectorCompatibilityService.class),
+			new ConnectorStore()
+		);
+		final CreateResourceGroupRequestDto group = new CreateResourceGroupRequestDto();
+		group.setName("Paris");
+		svc.createResourceGroup(group);
+
+		// Nothing in metricshub-ui.yaml yet: the other file and the defaults apply.
+		UiAgentSettingsDto result = svc.getAgentSettings();
+		assertTrue(result.getSettings().isEmpty());
+		assertEquals("info", result.getInherited().get("loggerLevel"));
+		assertEquals(60, ((Number) result.getInherited().get("collectPeriod")).intValue());
+		assertEquals(90, ((Number) result.getInherited().get("jobTimeout")).intValue(), "Environment variables resolved");
+		assertEquals(List.of("bmchelix"), result.getInherited().get("enrichments"));
+		assertEquals("suppressZeros", result.getInherited().get("stateSetCompression"));
+		assertEquals(20, ((Number) result.getInherited().get("jobPoolSize")).intValue());
+		assertEquals(false, result.getInherited().get("logFileSourceDetails"));
+		assertFalse(result.getInherited().containsKey("patchDirectory"), "No patch directory by default");
+
+		result = svc.updateAgentSettings(
+			Map.of(
+				"loggerLevel",
+				"debug",
+				"attributes",
+				Map.of("site", "Paris"),
+				"alertingSystemConfig",
+				Map.of("disable", true),
+				"outputDirectory",
+				"  ",
+				"patchDirectory",
+				"/opt/patches",
+				"enrichments",
+				List.of(),
+				"monitorFilters",
+				List.of(),
+				"jobPoolSize",
+				8
+			)
+		);
+		assertEquals(List.of(), result.getSettings().get("monitorFilters"), "An empty list clears the inherited filters");
+		assertEquals(8, ((Number) result.getSettings().get("jobPoolSize")).intValue());
+		assertEquals("debug", result.getSettings().get("loggerLevel"));
+		assertEquals(Map.of("site", "Paris"), result.getSettings().get("attributes"));
+		assertFalse(result.getSettings().containsKey("outputDirectory"), "Blank values are not written");
+		assertEquals(List.of(), result.getSettings().get("enrichments"), "An empty list clears the inherited enrichments");
+		assertFalse(result.getInherited().containsKey("patchDirectory"), "Set in metricshub-ui.yaml only");
+		assertEquals("info", result.getInherited().get("loggerLevel"), "Inherited values ignore metricshub-ui.yaml");
+		assertTrue(svc.getSnapshot().getResourceGroups().containsKey("Paris"), "Resource groups are kept");
+
+		// Clearing a setting removes it, so the other file applies again.
+		result = svc.updateAgentSettings(Map.of());
+		assertTrue(result.getSettings().isEmpty());
+		assertEquals("info", result.getInherited().get("loggerLevel"));
+		assertTrue(svc.getSnapshot().getResourceGroups().containsKey("Paris"));
+
+		final ResponseStatusException e = assertThrows(
+			ResponseStatusException.class,
+			() -> svc.updateAgentSettings(Map.of("resources", Map.of()))
+		);
+		assertEquals(400, e.getStatusCode().value());
+
+		// The scheduler refuses a pool size below 1: nothing is written.
+		final ResponseStatusException poolSize = assertThrows(
+			ResponseStatusException.class,
+			() -> svc.updateAgentSettings(Map.of("jobPoolSize", 0))
+		);
+		assertEquals(400, poolSize.getStatusCode().value());
+		for (final String key : List.of("collectPeriod", "jobTimeout", "discoveryCycle")) {
+			final ResponseStatusException invalid = assertThrows(
+				ResponseStatusException.class,
+				() -> svc.updateAgentSettings(Map.of(key, 0))
+			);
+			assertEquals(400, invalid.getStatusCode().value(), key);
+		}
+		assertTrue(svc.getAgentSettings().getSettings().isEmpty());
+
+		// An environment-backed value is validated resolved, and written as is.
+		result = svc.updateAgentSettings(Map.of("enableSelfMonitoring", "${env::MH_UI_CONFIG_TEST_UNSET_VARIABLE:-true}"));
+		assertEquals("${env::MH_UI_CONFIG_TEST_UNSET_VARIABLE:-true}", result.getSettings().get("enableSelfMonitoring"));
+
+		// A typo in a duration is refused as the user's error, not reported as a failure to write the file.
+		final ResponseStatusException duration = assertThrows(
+			ResponseStatusException.class,
+			() -> svc.updateAgentSettings(Map.of("collectPeriod", "abc"))
+		);
+		assertEquals(400, duration.getStatusCode().value());
+		assertTrue(duration.getReason().contains("Not valid duration: abc"), duration.getReason());
+		assertEquals(
+			"${env::MH_UI_CONFIG_TEST_UNSET_VARIABLE:-true}",
+			svc.getAgentSettings().getSettings().get("enableSelfMonitoring"),
+			"Nothing written"
+		);
 	}
 }

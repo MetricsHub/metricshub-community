@@ -21,6 +21,7 @@ package org.metricshub.web.service;
  * ╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱
  */
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -52,6 +53,7 @@ import org.metricshub.web.AgentContextHolder;
 import org.metricshub.web.dto.uiconfig.AddHostRequestDto;
 import org.metricshub.web.dto.uiconfig.CreateResourceGroupRequestDto;
 import org.metricshub.web.dto.uiconfig.UiAdditionalConnectorDto;
+import org.metricshub.web.dto.uiconfig.UiAgentSettingsDto;
 import org.metricshub.web.dto.uiconfig.UiAlertingSystemConfigDto;
 import org.metricshub.web.dto.uiconfig.UiConfigSnapshotDto;
 import org.metricshub.web.dto.uiconfig.UiConnectorSummaryDto;
@@ -299,6 +301,17 @@ public class UiConfigService {
 	 * @return the freshly merged configuration node, or {@code null} when it cannot be loaded
 	 */
 	private JsonNode loadMergedConfiguration(final AgentContext context) {
+		return loadMergedConfiguration(context, true);
+	}
+
+	/**
+	 * Loads the merged configuration, with or without {@code metricshub-ui.yaml}.
+	 *
+	 * @param context         the agent context, may be {@code null}
+	 * @param withUiFragments {@code false} to leave {@code metricshub-ui.yaml} out
+	 * @return the merged configuration, or {@code null} when it cannot be loaded
+	 */
+	private JsonNode loadMergedConfiguration(final AgentContext context, final boolean withUiFragments) {
 		if (context == null || context.getConfigDirectory() == null || context.getExtensionManager() == null) {
 			return null;
 		}
@@ -306,7 +319,7 @@ public class UiConfigService {
 			return ConfigurationService.builder()
 				.withConfigDirectory(context.getConfigDirectory())
 				.build()
-				.loadConfiguration(context.getExtensionManager());
+				.loadConfiguration(context.getExtensionManager(), withUiFragments);
 		} catch (Exception e) {
 			// On any failure, report no external configuration rather than risk stale data.
 			return null;
@@ -569,6 +582,146 @@ public class UiConfigService {
 	}
 
 	/**
+	 * Top-level agent keys owned by the agent configuration page. Resources and resource
+	 * groups have their own endpoints and are never touched by the agent settings update.
+	 */
+	static final List<String> AGENT_SETTINGS_KEYS = List.of(
+		"loggerLevel",
+		"outputDirectory",
+		"collectPeriod",
+		"discoveryCycle",
+		"alertingSystemConfig",
+		"sequential",
+		"enableSelfMonitoring",
+		"resolveHostnameToFqdn",
+		"monitorFilters",
+		"jobTimeout",
+		"attributes",
+		"metrics",
+		"enrichments",
+		"stateSetCompression",
+		"patchDirectory",
+		"jobPoolSize",
+		"logFileSourceDetails"
+	);
+
+	/**
+	 * Returns the agent-level settings defined in {@code metricshub-ui.yaml} and the values
+	 * inherited from the other configuration files.
+	 *
+	 * @return the agent settings
+	 * @throws org.springframework.web.server.ResponseStatusException if {@code metricshub-ui.yaml} cannot be read
+	 */
+	public UiAgentSettingsDto getAgentSettings() {
+		final ObjectNode root = readUiConfigAsObjectNode();
+		final Map<String, Object> settings = new LinkedHashMap<>();
+		for (final String key : AGENT_SETTINGS_KEYS) {
+			final JsonNode value = root.get(key);
+			if (value != null && !value.isNull()) {
+				settings.put(key, yamlMapper.convertValue(value, Object.class));
+			}
+		}
+		return UiAgentSettingsDto.builder().settings(settings).inherited(resolveInheritedAgentSettings()).build();
+	}
+
+	/**
+	 * Replaces the agent-level settings in {@code metricshub-ui.yaml}. A key absent from the
+	 * request (or null, blank or empty) is removed so the value from the other configuration
+	 * files, or the MetricsHub default, applies again. An empty list ({@code enrichments},
+	 * {@code monitorFilters}) is kept: it clears the list the other files set.
+	 *
+	 * @param settings agent settings keyed by their YAML name, see {@link #AGENT_SETTINGS_KEYS}
+	 * @return the agent settings after persistence
+	 * @throws org.springframework.web.server.ResponseStatusException with {@link HttpStatus#BAD_REQUEST}
+	 *         for a key that is not an agent setting, or if validation, read or write fails
+	 */
+	public UiAgentSettingsDto updateAgentSettings(final Map<String, Object> settings) {
+		final Map<String, Object> requested = settings == null ? Map.of() : settings;
+		final List<String> unsupported = requested.keySet()
+			.stream()
+			.filter(key -> !AGENT_SETTINGS_KEYS.contains(key))
+			.toList();
+		if (!unsupported.isEmpty()) {
+			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unsupported agent settings: " + unsupported);
+		}
+
+		// Agent settings first, then everything else (resources, resource groups, ...) untouched.
+		final ObjectNode root = readUiConfigAsObjectNode();
+		final ObjectNode updated = yamlMapper.createObjectNode();
+		for (final String key : AGENT_SETTINGS_KEYS) {
+			final Object value = requested.get(key);
+			if (isSet(value)) {
+				updated.set(key, yamlMapper.valueToTree(value));
+			}
+		}
+		root.properties().forEach(entry -> {
+			if (!AGENT_SETTINGS_KEYS.contains(entry.getKey())) {
+				updated.set(entry.getKey(), entry.getValue());
+			}
+		});
+
+		writeAndValidate(updated);
+		return getAgentSettings();
+	}
+
+	/**
+	 * @param value a requested setting value
+	 * @return {@code false} for null, a blank string or an empty map. An empty list is set: it clears the
+	 *         list inherited from the other configuration files.
+	 */
+	private static boolean isSet(final Object value) {
+		if (value instanceof String text) {
+			return !text.isBlank();
+		}
+		if (value instanceof Map<?, ?> map) {
+			return !map.isEmpty();
+		}
+		return value != null;
+	}
+
+	/**
+	 * Resolves the agent settings inherited from the other configuration files: those files merged
+	 * without {@code metricshub-ui.yaml}, environment variables resolved, deserialized into
+	 * {@link AgentConfig}, so keys no file sets carry the MetricsHub default.
+	 *
+	 * @return the inherited values keyed by YAML name, empty when the configuration cannot be resolved
+	 */
+	@SuppressWarnings("unchecked")
+	private Map<String, Object> resolveInheritedAgentSettings() {
+		final AgentContext context = agentContextHolder.getAgentContext();
+		final JsonNode merged = loadMergedConfiguration(context, false);
+		final ObjectNode subset = yamlMapper.createObjectNode();
+		if (merged != null) {
+			AGENT_SETTINGS_KEYS.forEach(key -> {
+				final JsonNode value = merged.get(key);
+				if (value != null) {
+					subset.set(key, value);
+				}
+			});
+		}
+		final Map<String, Object> inherited = new LinkedHashMap<>();
+		try {
+			// As AgentContext.loadConfiguration(): ${env::...} placeholders are resolved before deserialization.
+			final JsonNode resolved = new EnvironmentProcessor().process(subset);
+			final ObjectMapper mapper = AgentContext.newAgentConfigObjectMapper(
+				context != null ? context.getExtensionManager() : null
+			);
+			final Map<String, Object> all = yamlMapper.convertValue(
+				mapper.treeToValue(resolved, AgentConfig.class),
+				Map.class
+			);
+			AGENT_SETTINGS_KEYS.forEach(key -> {
+				if (all.get(key) != null) {
+					inherited.put(key, all.get(key));
+				}
+			});
+		} catch (Exception e) {
+			// A malformed value in a configuration file: report no inherited values.
+		}
+		return inherited;
+	}
+
+	/**
 	 * Resolves the host.type a resource without its own inherits, as {@link ConfigHelper} merges the attributes: the
 	 * agent attributes overridden by the group's.
 	 *
@@ -651,8 +804,8 @@ public class UiConfigService {
 	 * Validates the configuration tree, then writes it atomically to disk.
 	 *
 	 * @param root the UI configuration root node to persist
-	 * @throws org.springframework.web.server.ResponseStatusException with
-	 *         {@link HttpStatus#INTERNAL_SERVER_ERROR} if validation or write fails
+	 * @throws org.springframework.web.server.ResponseStatusException with {@link HttpStatus#BAD_REQUEST} if
+	 *         validation fails, or {@link HttpStatus#INTERNAL_SERVER_ERROR} if the write fails
 	 */
 	private void writeAndValidate(final ObjectNode root) {
 		try {
@@ -664,10 +817,13 @@ public class UiConfigService {
 	}
 
 	/**
-	 * Deserializes the UI configuration into {@link AgentConfig} to ensure schema validity.
+	 * Deserializes the UI configuration into {@link AgentConfig} to ensure schema validity, and refuses the agent
+	 * settings the schedulers reject, as the agent would no longer start.
 	 *
 	 * @param root the configuration root node to validate
-	 * @throws IOException if Jackson cannot map the tree to {@link AgentConfig}
+	 * @throws ResponseStatusException with {@link HttpStatus#BAD_REQUEST} if Jackson cannot map the tree to
+	 *         {@link AgentConfig}, or for a collect period, job timeout, discovery cycle or job pool size below 1
+	 * @throws IOException if the {@code ${env::...}} placeholders cannot be resolved
 	 */
 	private void validate(final ObjectNode root) throws IOException {
 		final var context = getAgentContext();
@@ -681,10 +837,41 @@ public class UiConfigService {
 				environment.process(block.getValue());
 			}
 		}
+		// And in the agent settings, which hold no secret: a ${env::...} boolean or duration only deserializes resolved.
+		final ObjectNode agentSettings = substituted.objectNode();
+		AGENT_SETTINGS_KEYS.stream().filter(substituted::has).forEach(key -> agentSettings.set(key, substituted.get(key)));
+		environment.process(agentSettings).properties().forEach(entry -> substituted.set(entry.getKey(), entry.getValue()));
+
 		// Strict: the monitors of a resource that break the strict content types are an error, not skipped
-		mapper.readerFor(AgentConfig.class)
-			.withAttribute(MonitorJobsDeserializer.STRICT_CONTENT_TYPES, true)
-			.readValue(substituted);
+		final AgentConfig config;
+		try {
+			config = mapper.readerFor(AgentConfig.class)
+				.withAttribute(MonitorJobsDeserializer.STRICT_CONTENT_TYPES, true)
+				.readValue(substituted);
+		} catch (IOException e) {
+			// A value the user typed (e.g. a duration), reported as the YAML editor does. A tree has no location.
+			final String message = e instanceof JsonProcessingException json ? json.getOriginalMessage() : e.getMessage();
+			throw new ResponseStatusException(
+				HttpStatus.BAD_REQUEST,
+				"Invalid configuration: " + String.valueOf(message).replaceFirst("^line -1, column -1: ", ""),
+				e
+			);
+		}
+		final Map<String, Long> positive = Map.of(
+			"collect period",
+			config.getCollectPeriod(),
+			"job timeout",
+			config.getJobTimeout(),
+			"discovery cycle",
+			(long) config.getDiscoveryCycle(),
+			"job pool size",
+			(long) config.getJobPoolSize()
+		);
+		positive.forEach((name, value) -> {
+			if (value < 1) {
+				throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid " + name + ": it must be at least 1.");
+			}
+		});
 	}
 
 	/**
