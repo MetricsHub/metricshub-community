@@ -23,7 +23,14 @@ LAUNCHER_AS_SERVICE_SCRIPTS
 case "$1" in
     configure)
 DESKTOP_COMMANDS_INSTALL
-LAUNCHER_AS_SERVICE_COMMANDS_INSTALL
+# Without systemd (WSL without systemd, containers), systemctl fails and dpkg would leave the package
+# half-configured, blocking every later apt operation: enable and start the service only when systemd runs
+if [ -d /run/systemd/system ]; then
+  :; LAUNCHER_AS_SERVICE_COMMANDS_INSTALL
+else
+  echo "systemd is not running: the MetricsHub service is neither enabled nor started."
+  echo "Once systemd runs: systemctl enable --now metricshub-community-service"
+fi
     ;;
 
     abort-upgrade|abort-remove|abort-deconfigure)
