@@ -35,16 +35,18 @@ import org.metricshub.engine.telemetry.HostProperties;
 import org.metricshub.engine.telemetry.MetricFactory;
 import org.metricshub.engine.telemetry.Monitor;
 import org.metricshub.engine.telemetry.TelemetryManager;
+import org.metricshub.engine.telemetry.metric.NumberMetric;
 
 /**
  * A strategy that aims to perform health check over a hostname on each protocol
  * (HTTP, SNMP, IPMI, ...).
  *
  * <p>
- * This aims to report the responsiveness of configured protocols on a resource.
- * The health check is performed at the beginning of each data collection cycle,
- * and a metric is generated for each protocol indicating whether it is
- * responding or not.
+ * The health check is performed at the beginning of each data collection cycle. For each protocol,
+ * {@code metricshub.host.up{check="connectivity"}} reports whether the service answers and, when the
+ * extension can tell, {@code metricshub.host.up{check="authentication"}} reports whether it accepts the
+ * credentials (see {@link ProtocolCheckResult}). The host is observed when at least one service answers and
+ * its credentials are not refused.
  * </p>
  */
 @Slf4j
@@ -53,22 +55,38 @@ public class ProtocolHealthCheckStrategy extends AbstractStrategy {
 	/**
 	 * Protocol up status value '1.0'
 	 */
-	static final Double UP = 1.0;
+	public static final Double UP = 1.0;
 
 	/**
 	 * Protocol down status value '0.0'
 	 */
-	static final Double DOWN = 0.0;
+	public static final Double DOWN = 0.0;
 
 	/**
-	 * Protocol up metric format
+	 * Protocol up metric format: the protocol, then the check ({@link #CONNECTIVITY} or {@link #AUTHENTICATION})
 	 */
-	static final String UP_METRIC_FORMAT = "metricshub.host.up{protocol=\"%s\"}";
+	public static final String UP_METRIC_FORMAT = "metricshub.host.up{protocol=\"%s\", check=\"%s\"}";
 
 	/**
-	 * Protocol response time metric format
+	 * Protocol up metric format of a connector whose criterion verifies the credentials: the protocol, the check, then
+	 * the connector
 	 */
-	static final String RESPONSE_TIME_METRIC_FORMAT = "metricshub.host.response_time{protocol=\"%s\"}";
+	public static final String CONNECTOR_UP_METRIC_FORMAT = UP_METRIC_FORMAT.replace("}", ", connector_id=\"%s\"}");
+
+	/**
+	 * The check of the service answering, without credentials
+	 */
+	static final String CONNECTIVITY = "connectivity";
+
+	/**
+	 * The check of the credentials being accepted
+	 */
+	public static final String AUTHENTICATION = "authentication";
+
+	/**
+	 * Protocol response time metric format: the protocol, then the check that was timed
+	 */
+	static final String RESPONSE_TIME_METRIC_FORMAT = "metricshub.host.response_time{protocol=\"%s\", check=\"%s\"}";
 
 	/**
 	 * Clock offset metric
@@ -136,42 +154,106 @@ public class ProtocolHealthCheckStrategy extends AbstractStrategy {
 	}
 
 	/**
-	 * Executes the protocol check and collects metricshub.host.up and metricshub.host.response_time metrics.
+	 * Executes the protocol checks and collects the metricshub.host.up and metricshub.host.response_time metrics.
 	 *
 	 * @param protocolExtension the protocol extension to check and collect metrics for
-	 * @return {@code true} when the protocol check reports the host as up, {@code false} otherwise
+	 * @return {@code true} when the service answers and its credentials are not refused (no authentication verdict
+	 *         counts as not refused), {@code false} otherwise
 	 */
 	private boolean checkAndCollectProtocolMetrics(final IProtocolExtension protocolExtension) {
-		// Record the start time before launching protocol checks
-		final long startTime = System.currentTimeMillis();
-		return protocolExtension.checkProtocol(telemetryManager).filter(isUp -> !isInterrupted()).map(isUp -> {
-			final Double responseTime = (System.currentTimeMillis() - startTime) / 1000.0;
-			final Monitor endpointHostMonitor = telemetryManager.getEndpointHostMonitor();
-			final Long strategyTime = telemetryManager.getStrategyTime();
-			final MetricFactory metricFactory = new MetricFactory(
-				telemetryManager.getHostname(),
-				telemetryManager.getConnectorStore()
+		final ProtocolCheckResult result = ProtocolCheckResult.check(protocolExtension, telemetryManager);
+		if (result.connectivity() == null) {
+			return false;
+		}
+
+		final Monitor endpointHostMonitor = telemetryManager.getEndpointHostMonitor();
+		final Long strategyTime = telemetryManager.getStrategyTime();
+		final MetricFactory metricFactory = new MetricFactory(
+			telemetryManager.getHostname(),
+			telemetryManager.getConnectorStore()
+		);
+		// The protocol that was really checked: an extension handling several protocols
+		// reports the one it exercised for this host
+		final String identifier = protocolExtension.getIdentifier(telemetryManager);
+
+		final boolean answers = result.connectivity();
+		if (answers) {
+			metricFactory.collectNumberMetric(
+				endpointHostMonitor,
+				RESPONSE_TIME_METRIC_FORMAT.formatted(identifier, CONNECTIVITY),
+				result.connectivityTimeMillis() / 1000.0,
+				strategyTime
 			);
-			// The protocol that was really checked: an extension handling several protocols
-			// reports the one it exercised for this host
-			final String identifier = protocolExtension.getIdentifier(telemetryManager);
+		}
+		metricFactory.collectNumberMetric(
+			endpointHostMonitor,
+			UP_METRIC_FORMAT.formatted(identifier, CONNECTIVITY),
+			answers ? UP : DOWN,
+			strategyTime
+		);
 
-			Double up = DOWN;
-			if (Boolean.TRUE.equals(isUp)) {
-				up = UP;
-				// Collect protocol check response time metric if response up is true
-				metricFactory.collectNumberMetric(
-					endpointHostMonitor,
-					RESPONSE_TIME_METRIC_FORMAT.formatted(identifier),
-					responseTime,
-					strategyTime
-				);
-			}
+		final String authenticationKey = UP_METRIC_FORMAT.formatted(identifier, AUTHENTICATION);
+		final String authenticationTimeKey = RESPONSE_TIME_METRIC_FORMAT.formatted(identifier, AUTHENTICATION);
+		final Boolean authentication = result.authentication() == null && answers
+			? hostLevelAuthentication(identifier)
+			: result.authentication();
+		if (authentication != null) {
+			metricFactory.collectNumberMetric(
+				endpointHostMonitor,
+				authenticationKey,
+				authentication ? UP : DOWN,
+				strategyTime
+			);
+		} else {
+			// No verdict this cycle: the verdict of a previous cycle must not be read as the current one
+			endpointHostMonitor.getMetrics().remove(authenticationKey);
+		}
+		if (result.authenticationTimeMillis() != null) {
+			metricFactory.collectNumberMetric(
+				endpointHostMonitor,
+				authenticationTimeKey,
+				result.authenticationTimeMillis() / 1000.0,
+				strategyTime
+			);
+		} else {
+			endpointHostMonitor.getMetrics().remove(authenticationTimeKey);
+		}
+		// A protocol whose credentials are refused collects nothing: it does not make the host observed
+		return answers && !Boolean.FALSE.equals(authentication) && !connectorsRefuseCredentials(identifier);
+	}
 
-			// Collect protocol check metric
-			metricFactory.collectNumberMetric(endpointHostMonitor, UP_METRIC_FORMAT.formatted(identifier), up, strategyTime);
-			return Boolean.TRUE.equals(isUp);
-		}).orElse(false);
+	/**
+	 * HTTP has no host-level verdict of its own: automatic detection gives the 0 when it had the credentials refused
+	 * and no connector of the host uses HTTP, at every collect up to the next detection.
+	 *
+	 * @param identifier The protocol, which answers and has no verdict of its own
+	 * @return {@code false} for HTTP while automatic detection has its credentials refused, {@code null} otherwise
+	 */
+	private Boolean hostLevelAuthentication(final String identifier) {
+		return HTTP_PROTOCOL.equals(identifier) && telemetryManager.getHostProperties().isHttpCredentialsRefused()
+			? Boolean.FALSE
+			: null;
+	}
+
+	/**
+	 * The verdicts of the connectors are the ones of their last validation: the detection of this cycle, or the previous
+	 * collect, the collect strategies validating the connectors after the protocol checks.
+	 *
+	 * @param identifier The protocol
+	 * @return whether the connectors of the host that verify the credentials of this protocol have verdicts, and all
+	 *         of them are refusals
+	 */
+	private boolean connectorsRefuseCredentials(final String identifier) {
+		// The name of a verdict, up to the identifier of its connector
+		final String prefix = CONNECTOR_UP_METRIC_FORMAT.formatted(identifier, AUTHENTICATION, "").replace("\"}", "");
+		final List<Double> verdicts = telemetryManager.getEndpointHostMonitor()
+			.getMetrics()
+			.entrySet()
+			.stream()
+			.filter(entry -> entry.getKey().startsWith(prefix))
+			.map(entry -> ((NumberMetric) entry.getValue()).getValue())
+			.toList();
+		return !verdicts.isEmpty() && verdicts.stream().noneMatch(UP::equals);
 	}
 
 	/**

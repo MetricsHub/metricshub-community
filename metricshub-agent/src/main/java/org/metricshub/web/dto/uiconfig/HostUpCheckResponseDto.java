@@ -27,7 +27,8 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 /**
- * UI-facing result of a protocol health check, aligned with metricshub.host.up semantics.
+ * UI-facing result of a protocol health check: the {@code check="connectivity"} and
+ * {@code check="authentication"} series of {@code metricshub.host.up}.
  */
 @Data
 @NoArgsConstructor
@@ -36,9 +37,15 @@ import lombok.NoArgsConstructor;
 public class HostUpCheckResponseDto {
 
 	/**
-	 * {@code 1} when the protocol is up, {@code 0} when down. {@code null} when the check could not complete.
+	 * {@code 1} when the service answers, {@code 0} when it does not. {@code null} when the check could not complete.
 	 */
 	private Integer hostUp;
+
+	/**
+	 * {@code 1} when the configured credentials are accepted, {@code 0} when they are refused,
+	 * {@code null} when they were not checked.
+	 */
+	private Integer authentication;
 
 	private boolean timedOut;
 

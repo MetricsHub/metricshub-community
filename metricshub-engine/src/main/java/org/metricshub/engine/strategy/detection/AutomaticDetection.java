@@ -34,6 +34,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
+import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
@@ -63,6 +64,20 @@ import org.metricshub.engine.telemetry.TelemetryManager;
 @Slf4j
 @NoArgsConstructor
 public class AutomaticDetection extends AbstractConnectorProcessor {
+
+	/**
+	 * The criteria results of the candidates tested by the last {@link #run()}, the ones it does not keep included. A
+	 * deferred last resort connector is not tested when another connector reports its monitor types.
+	 */
+	@Getter
+	private List<ConnectorTestResult> candidateResults = List.of();
+
+	/**
+	 * Whether every candidate the last {@link #run()} had to test has its result: not when the threads pool lost some (its
+	 * timeout, a failure), nor when the timeout left no time for the needed last resort connectors
+	 */
+	@Getter
+	private boolean complete = true;
 
 	/**
 	 * Constructs a new {@code AutomaticDetection} instance using the provided telemetry manager and clients executor.
@@ -147,11 +162,14 @@ public class AutomaticDetection extends AbstractConnectorProcessor {
 			.toList();
 
 		final long start = System.nanoTime();
+		final List<ConnectorTestResult> candidates = new ArrayList<>(
+			runAllConnectorsDetectionCriteria(regularConnectors.stream(), hostConfiguration).toList()
+		);
+		boolean allResults = candidates.size() == regularConnectors.size();
+
+		// Keep Only Success Connectors
 		final List<ConnectorTestResult> matchingConnectorTestResults = new ArrayList<>(
-			runAllConnectorsDetectionCriteria(regularConnectors.stream(), hostConfiguration)
-				// Keep Only Success Connectors
-				.filter(ConnectorTestResult::isSuccess)
-				.toList()
+			candidates.stream().filter(ConnectorTestResult::isSuccess).toList()
 		);
 
 		// Filter Superseded connectors
@@ -179,9 +197,14 @@ public class AutomaticDetection extends AbstractConnectorProcessor {
 		final long remainingMillis = TimeUnit.SECONDS.toMillis(THREAD_TIMEOUT) -
 			TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
 		if (!neededLastResortConnectors.isEmpty() && (hostConfiguration.isSequential() || remainingMillis > 0)) {
-			runAllConnectorsDetectionCriteria(neededLastResortConnectors.stream(), hostConfiguration, remainingMillis).filter(
-				ConnectorTestResult::isSuccess
-			).forEach(connectorTestResults::add);
+			final List<ConnectorTestResult> lastResortResults = runAllConnectorsDetectionCriteria(
+				neededLastResortConnectors.stream(),
+				hostConfiguration,
+				remainingMillis
+			).toList();
+			candidates.addAll(lastResortResults);
+			allResults &= lastResortResults.size() == neededLastResortConnectors.size();
+			lastResortResults.stream().filter(ConnectorTestResult::isSuccess).forEach(connectorTestResults::add);
 			// The last resort filter keeps the first of several last resort connectors of a type: the order of the store
 			connectorTestResults.sort(Comparator.comparingInt(result -> connectors.indexOf(result.getConnector())));
 		} else if (!neededLastResortConnectors.isEmpty()) {
@@ -190,7 +213,11 @@ public class AutomaticDetection extends AbstractConnectorProcessor {
 				hostname,
 				neededLastResortConnectors.size()
 			);
+			allResults = false;
 		}
+		// A last resort connector not tested because another connector reports its monitor type is not a lost result
+		candidateResults = List.copyOf(candidates);
+		complete = allResults;
 
 		// Filter onLastResort Connectors
 		filterLastResortConnectors(connectorTestResults, hostname);
@@ -265,8 +292,8 @@ public class AutomaticDetection extends AbstractConnectorProcessor {
 	}
 
 	/**
-	 * A connector that fails a criterion does not match: its next criteria are not tested, which spares the host the
-	 * requests of the connectors of other products.
+	 * A connector that fails a criterion does not match: its next criteria, and the credentials they may carry, are not
+	 * sent, which spares the host the requests of the connectors of other products.
 	 */
 	@Override
 	protected boolean stopsAtFirstFailedCriterion() {

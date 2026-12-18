@@ -13,7 +13,7 @@ import { getFormSectionPageSubtitle } from "./host-config-sections";
  * @param {object} props.form return value of useHostConfig
  * @param {string[]} props.resourceGroups
  * @param {{ groups: Record<string, string[]>; standalone: string[] }} [props.existingHostIdScopes]
- * @param {Record<string, 0 | 1 | null>} [props.protocolHealth]
+ * @param {Record<string, import("../../utils/host-protocol-health").ProtocolStatus>} [props.protocolHealth]
  * @param {() => void} [props.onScrollToConnectorsStep]
  */
 const HostConfigFormBody = ({
@@ -53,7 +53,7 @@ const HostConfigFormBody = ({
 		}
 
 		const sectionId = hostConfigSectionId(step);
-		const protocolUp =
+		const protocolStatus =
 			step.type === "protocol" && protocolHealth
 				? (protocolHealth[step.protocolId] ?? null)
 				: undefined;
@@ -68,7 +68,7 @@ const HostConfigFormBody = ({
 						isInvalid={invalidSet.has(step.id)}
 						isEdited={editedSet.has(step.id)}
 						description={getFormSectionPageSubtitle(step) || undefined}
-						protocolUp={protocolUp}
+						protocolStatus={protocolStatus}
 					/>
 					{content}
 				</Box>

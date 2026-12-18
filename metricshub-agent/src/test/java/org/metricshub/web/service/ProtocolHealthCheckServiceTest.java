@@ -31,15 +31,18 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockConstruction;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -68,8 +71,10 @@ import org.metricshub.extension.oscommand.OsCommandExtension;
 import org.metricshub.extension.oscommand.OsCommandService;
 import org.metricshub.extension.oscommand.SshConfiguration;
 import org.metricshub.web.AgentContextHolder;
+import org.metricshub.web.mcp.MCPConfigHelper;
 import org.metricshub.web.mcp.ProtocolCheckResponse;
 import org.mockito.MockedConstruction;
+import org.mockito.MockedStatic;
 
 class ProtocolHealthCheckServiceTest {
 
@@ -185,6 +190,97 @@ class ProtocolHealthCheckServiceTest {
 		assertTrue(response.isReachable());
 		assertEquals(HOSTNAME, response.getHostname());
 		assertTrue(response.getResponseTime() >= 0);
+		assertNull(response.getAuthentication());
+	}
+
+	@Test
+	void testCheckWithInlineConfigurationReportsRefusedCredentials() {
+		doReturn(Optional.of(Boolean.TRUE)).when(httpExtension).checkConnectivity(any());
+		doReturn(Optional.of(Boolean.FALSE)).when(httpExtension).checkProtocol(any());
+
+		final ProtocolCheckResponse response = checkInlineHttp();
+
+		assertTrue(response.isReachable());
+		assertEquals(Boolean.FALSE, response.getAuthentication());
+		assertNull(response.getErrorMessage());
+	}
+
+	@Test
+	void testCheckWithInlineConfigurationReportsNoAuthenticationVerdict() {
+		doReturn(Optional.of(Boolean.TRUE)).when(httpExtension).checkConnectivity(any());
+		doReturn(Optional.empty()).when(httpExtension).checkProtocol(any());
+
+		final ProtocolCheckResponse response = checkInlineHttp();
+
+		assertTrue(response.isReachable());
+		assertNull(response.getAuthentication());
+	}
+
+	@Test
+	void testCheckWithInlineConfigurationSendsNoCredentialsWhenTheServiceIsDown() {
+		doReturn(Optional.of(Boolean.FALSE)).when(httpExtension).checkConnectivity(any());
+
+		final ProtocolCheckResponse response = checkInlineHttp();
+
+		assertFalse(response.isReachable());
+		assertNull(response.getAuthentication());
+		verify(httpExtension, never()).checkProtocol(any());
+	}
+
+	@Test
+	void testCheckFromAgentContextPrefersTheConfigurationWhoseCredentialsAreAccepted() {
+		final ProtocolCheckResponse response = checkTwoHttpConfigurations(Boolean.TRUE);
+
+		assertTrue(response.isReachable());
+		assertEquals(Boolean.TRUE, response.getAuthentication());
+	}
+
+	@Test
+	void testCheckFromAgentContextReportsRefusedCredentialsWhenNoConfigurationIsAccepted() {
+		final ProtocolCheckResponse response = checkTwoHttpConfigurations(Boolean.FALSE);
+
+		assertTrue(response.isReachable());
+		assertEquals(Boolean.FALSE, response.getAuthentication());
+	}
+
+	/**
+	 * Checks two HTTP configurations of the host, in order: the first one's credentials are refused,
+	 * the second one's get the given verdict.
+	 */
+	private ProtocolCheckResponse checkTwoHttpConfigurations(final Boolean secondVerdict) {
+		final HttpConfiguration refused = HttpConfiguration.builder().username("refused").build();
+		final HttpConfiguration second = HttpConfiguration.builder().username("second").build();
+		doReturn(Optional.of(Boolean.TRUE)).when(httpExtension).checkConnectivity(any());
+		doReturn(Optional.of(Boolean.FALSE)).when(httpExtension).checkProtocol(argThat(tm -> usesUsername(tm, "refused")));
+		doReturn(Optional.of(secondVerdict)).when(httpExtension).checkProtocol(argThat(tm -> usesUsername(tm, "second")));
+
+		try (MockedStatic<MCPConfigHelper> helper = mockStatic(MCPConfigHelper.class, CALLS_REAL_METHODS)) {
+			helper.when(() -> MCPConfigHelper.resolveAllHostConfigurationCopiesFromContext(HOSTNAME, agentContextHolder))
+				.thenReturn(new LinkedHashSet<>(List.<IConfiguration>of(refused, second)));
+			return service.checkFromAgentContext(HOSTNAME, "http", 5L, httpExtension);
+		}
+	}
+
+	private static boolean usesUsername(final TelemetryManager telemetryManager, final String username) {
+		return telemetryManager != null &&
+			telemetryManager.getHostConfiguration()
+				.getConfigurations()
+				.values()
+				.stream()
+				.anyMatch(
+					configuration -> configuration instanceof HttpConfiguration http && username.equals(http.getUsername())
+				);
+	}
+
+	private ProtocolCheckResponse checkInlineHttp() {
+		return service.checkWithInlineConfiguration(
+			HOSTNAME,
+			"http",
+			Map.of(
+				"http",
+				HttpConfiguration.builder().hostname(HOSTNAME).username("user").password("pass".toCharArray()).build()
+			)
+		);
 	}
 
 	@Test
@@ -315,9 +411,65 @@ class ProtocolHealthCheckServiceTest {
 
 			new ProtocolHealthCheckStrategy(telemetryManager, 1L, mock(ClientsExecutor.class), extensionManager).run();
 
-			assertEquals(1.0, monitor.getMetric("metricshub.host.up{protocol=\"oscommand\"}", NumberMetric.class).getValue());
+			assertEquals(
+				1.0,
+				monitor.getMetric("metricshub.host.up{protocol=\"oscommand\", check=\"connectivity\"}", NumberMetric.class)
+					.getValue()
+			);
 			assertEquals(1.0, monitor.getMetric("metricshub.host.observed", NumberMetric.class).getValue());
-			assertNull(monitor.getMetric("metricshub.host.up{protocol=\"ssh\"}", NumberMetric.class));
+			assertNull(monitor.getMetric("metricshub.host.up{protocol=\"ssh\", check=\"connectivity\"}", NumberMetric.class));
+			verify(construction.constructed().getFirst()).runLocalCommand("echo test", 5L, null);
+		}
+	}
+
+	@Test
+	void testSshHostWithLocalCommandsOnlyReportsOsCommandLabel() throws Exception {
+		// EMCuemcli: an SSH configuration, but the detected connector runs its commands on the collector
+		try (
+			MockedConstruction<OsCommandService> construction = mockConstruction(
+				OsCommandService.class,
+				(commandService, context) -> when(commandService.runLocalCommand(anyString(), anyLong(), any())).thenReturn(
+					"test"
+				)
+			)
+		) {
+			final Monitor monitor = Monitor.builder().type("host").isEndpoint(true).build();
+			final TelemetryManager telemetryManager = TelemetryManager.builder()
+				.hostConfiguration(
+					HostConfiguration.builder()
+						.hostname("vnxe")
+						.configurations(
+							Map.of(
+								SshConfiguration.class,
+								SshConfiguration.sshConfigurationBuilder()
+									.username("admin")
+									.password("secret".toCharArray())
+									.timeout(5L)
+									.build()
+							)
+						)
+						.build()
+				)
+				.hostProperties(HostProperties.builder().mustCheckSshStatus(true).osCommandExecutesLocally(true).build())
+				.monitors(new HashMap<>(Map.of("host", new HashMap<>(Map.of("vnxe", monitor)))))
+				.strategyTime(1L)
+				.build();
+			final ExtensionManager extensionManager = ExtensionManager.builder()
+				.withProtocolExtensions(List.of(new OsCommandExtension()))
+				.build();
+
+			new ProtocolHealthCheckStrategy(telemetryManager, 1L, mock(ClientsExecutor.class), extensionManager).run();
+
+			// The local shell test, not the SSH server of the host
+			assertEquals(
+				1.0,
+				monitor.getMetric("metricshub.host.up{protocol=\"oscommand\", check=\"connectivity\"}", NumberMetric.class)
+					.getValue()
+			);
+			assertNull(monitor.getMetric("metricshub.host.up{protocol=\"ssh\", check=\"connectivity\"}", NumberMetric.class));
+			assertNull(
+				monitor.getMetric("metricshub.host.up{protocol=\"ssh\", check=\"authentication\"}", NumberMetric.class)
+			);
 			verify(construction.constructed().getFirst()).runLocalCommand("echo test", 5L, null);
 		}
 	}

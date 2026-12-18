@@ -81,7 +81,7 @@ public class UiConfigController {
 		return Map.of("hostname", uiConfigService.getAgentHostname());
 	}
 
-	@Operation(summary = "Run an on-demand protocol health check (metricshub.host.up)")
+	@Operation(summary = "Run on-demand connectivity and authentication checks (metricshub.host.up)")
 	@PostMapping(
 		value = "/protocol-check",
 		consumes = MediaType.APPLICATION_JSON_VALUE,

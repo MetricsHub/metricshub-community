@@ -4,7 +4,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.metricshub.cli.service.PrettyPrinterService.ATTRIBUTES_HEADER;
 
-import java.io.IOException;
 import java.io.PrintWriter;
 import java.io.Writer;
 import java.util.HashSet;
@@ -50,7 +49,7 @@ class PrettyPrinterServiceTest {
 	private static final String HOST_ID_VALUE = "server-1.organization.com";
 
 	@Test
-	void testPrint() throws IOException {
+	void testPrint() {
 		// Create a new TelemetryManager to wrap all the monitors
 		final TelemetryManager telemetryManager = new TelemetryManager();
 
@@ -226,14 +225,13 @@ class PrettyPrinterServiceTest {
 	 * @param battery1  First battery monitor instance
 	 * @param battery2  Second battery monitor instance
 	 * @return String value
-	 * @throws IOException
 	 */
 	private String buildExpected(
 		final Monitor host,
 		final Monitor enclosure,
 		final Monitor battery1,
 		final Monitor battery2
-	) throws IOException {
+	) {
 		final StringBuilder builder = new StringBuilder();
 		// Instantiate a new StringBuilderWriter
 		final Writer writer = new StringBuilderWriter(builder);
@@ -327,7 +325,7 @@ class PrettyPrinterServiceTest {
 	}
 
 	@Test
-	void testMonitorDisplayNameOfSingleton() throws IOException {
+	void testMonitorDisplayNameOfSingleton() {
 		// The singleton of a simple mapping has no key attribute and here no name: its internal id is shown
 		final Monitor singleton = Monitor.builder().id("connector_settings").identifyingAttributeKeys(Set.of()).build();
 		final PrettyPrinterService prettyPrinterService = new PrettyPrinterService(
@@ -341,7 +339,7 @@ class PrettyPrinterServiceTest {
 	}
 
 	@Test
-	void testPrintSingletonsOfTheSameType() throws IOException {
+	void testPrintSingletonsOfTheSameType() {
 		// Two connectors each map the singleton of the memory type, both writing id: memory; each has a child naming it
 		final TelemetryManager telemetryManager = new TelemetryManager();
 		final Monitor host = Monitor.builder()
@@ -398,7 +396,7 @@ class PrettyPrinterServiceTest {
 	}
 
 	@Test
-	void testPrintMonitorsWithTheSameName() throws IOException {
+	void testPrintMonitorsWithTheSameName() {
 		// Two connectors each map the singleton of the memory type, both named Settings
 		final TelemetryManager telemetryManager = new TelemetryManager();
 		final Monitor host = Monitor.builder()

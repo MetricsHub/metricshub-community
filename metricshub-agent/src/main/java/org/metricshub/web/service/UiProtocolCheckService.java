@@ -53,7 +53,7 @@ public class UiProtocolCheckService {
 	 * Runs a protocol check using the inline configuration supplied by the UI configuration form.
 	 *
 	 * @param request hostname, protocol id, and protocol configuration map
-	 * @return host.up style result for display in the guided configuration UI
+	 * @return connectivity and authentication results for display in the guided configuration UI
 	 */
 	public HostUpCheckResponseDto checkHostUp(final ProtocolCheckRequestDto request) {
 		final ProtocolCheckResponse response = protocolHealthCheckService.checkWithInlineConfiguration(
@@ -109,8 +109,16 @@ public class UiProtocolCheckService {
 
 		return HostUpCheckResponseDto.builder()
 			.hostUp(response.isReachable() ? 1 : 0)
+			.authentication(toFlag(response.getAuthentication()))
 			.responseTimeMs(response.getResponseTime() > 0 ? response.getResponseTime() : null)
 			.build();
+	}
+
+	private static Integer toFlag(final Boolean value) {
+		if (value == null) {
+			return null;
+		}
+		return value ? 1 : 0;
 	}
 
 	private static boolean isTimeoutMessage(final String message) {

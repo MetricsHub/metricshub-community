@@ -72,6 +72,21 @@ export const runProtocolCheck = async ({
 			return { severity: "error", message: response.errorMessage };
 		}
 
+		if (response.hostUp === 1 && response.authentication === 0) {
+			return {
+				severity: "error",
+				message: "The service answers, but the credentials were refused.",
+			};
+		}
+
+		if (response.hostUp === 1 && response.authentication == null && protocol === "http") {
+			return {
+				severity: "success",
+				message:
+					"The service answers. HTTP credentials are verified by the connectors during detection.",
+			};
+		}
+
 		if (response.hostUp === 1) {
 			const suffix =
 				response.responseTimeMs != null ? ` (${Math.round(response.responseTimeMs)} ms)` : "";

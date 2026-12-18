@@ -71,6 +71,33 @@ class WmiRequestExecutorTest {
 	}
 
 	/**
+	 * A failed WMI connection as the executor reports it: wmi-java's {@link WmiComException} around the
+	 * {@link COMException} of ConnectServer, in a {@link ClientException}.
+	 */
+	private static ClientException comFailure(final int hResult) {
+		return new ClientException(
+			"WMI query failed on host.",
+			new WmiComException(new COMException("ConnectServer failed", new HRESULT(hResult)), "failed")
+		);
+	}
+
+	@Test
+	void testIsAuthenticationRefused() {
+		final WmiRequestExecutor requestExecutor = new WmiRequestExecutor();
+		// Logon failure, locked out, password expired, account disabled, access denied, namespace access denied
+		for (final int hResult : new int[] { 0x8007052E, 0x80070775, 0x80070532, 0x80070533, 0x80070005, 0x80041003 }) {
+			assertTrue(requestExecutor.isAuthenticationRefused(comFailure(hResult)), Integer.toHexString(hResult));
+		}
+
+		// A timeout, an unreachable RPC server, an acceptable WMI error, a message without HRESULT
+		assertFalse(requestExecutor.isAuthenticationRefused(comFailure(0x80041069)));
+		assertFalse(requestExecutor.isAuthenticationRefused(comFailure(0x800706BA)));
+		assertFalse(requestExecutor.isAuthenticationRefused(new WmiComException(WmiRequestExecutor.WBEM_E_INVALID_CLASS)));
+		assertFalse(requestExecutor.isAuthenticationRefused(new WmiComException("Access is denied. (0x80070005)")));
+		assertFalse(requestExecutor.isAuthenticationRefused(null));
+	}
+
+	/**
 	 * The counters of the "wmi" label, as completed, timeout and failed counts.
 	 */
 	private static List<Long> wmiCounts(final RequestStats requestStats) {

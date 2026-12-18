@@ -376,6 +376,12 @@ class OsCommandExtensionTest {
 			);
 		assertEquals(Optional.of(1765497601L), osCommandExtension.getHostTime(telemetryManager));
 
+		// Commands executed locally only: the host is not contacted over SSH
+		telemetryManager.getHostProperties().setOsCommandExecutesLocally(true);
+		assertEquals(Optional.empty(), osCommandExtension.getHostTime(telemetryManager));
+		telemetryManager.getHostProperties().setOsCommandExecutesRemotely(true);
+		assertEquals(Optional.of(1765497601L), osCommandExtension.getHostTime(telemetryManager));
+
 		// Not a time, or localhost: none
 		doReturn("'powershell' is not recognized").when(osCommandService)
 			.runSshCommand(anyString(), anyString(), any(SshConfiguration.class), anyLong(), any(), any(), any());
@@ -412,8 +418,41 @@ class OsCommandExtensionTest {
 		// Start the SSH Health Check strategy
 		result = osCommandExtension.checkProtocol(telemetryManager);
 
-		// Assert the result
-		assertFalse(result.get());
+		// No result is not a refusal of the credentials: no verdict
+		assertEquals(Optional.empty(), result);
+	}
+
+	@Test
+	void testCheckSshConnectivity() throws Exception {
+		final OsCommandService osCommandService = mock(OsCommandService.class);
+		final OsCommandExtension osCommandExtension = new OsCommandExtension(osCommandService);
+
+		// No SSH configuration: local commands keep their single series
+		assertEquals(Optional.empty(), osCommandExtension.checkConnectivity(createTelemetryManagerWithoutConfig()));
+
+		final TelemetryManager telemetryManager = createTelemetryManagerWithSshConfig();
+		telemetryManager.getHostProperties().setOsCommandExecutesRemotely(true);
+
+		// The SSH status does not have to be checked
+		telemetryManager.getHostProperties().setMustCheckSshStatus(false);
+		assertEquals(Optional.empty(), osCommandExtension.checkConnectivity(telemetryManager));
+
+		// Commands run locally only
+		telemetryManager.getHostProperties().setMustCheckSshStatus(true);
+		telemetryManager.getHostProperties().setOsCommandExecutesRemotely(false);
+		telemetryManager.getHostProperties().setOsCommandExecutesLocally(true);
+		assertEquals(Optional.empty(), osCommandExtension.checkConnectivity(telemetryManager));
+
+		verify(osCommandService, never()).checkSshConnection(anyString(), any(SshConfiguration.class), anyLong());
+
+		// Commands run remotely: the probe connects with the configured timeout
+		telemetryManager.getHostProperties().setOsCommandExecutesRemotely(true);
+		assertEquals(Optional.of(true), osCommandExtension.checkConnectivity(telemetryManager));
+		verify(osCommandService).checkSshConnection(eq(HOSTNAME), any(SshConfiguration.class), eq(60L));
+
+		doThrow(new ClientException("Connection refused")).when(osCommandService)
+			.checkSshConnection(anyString(), any(SshConfiguration.class), anyLong());
+		assertEquals(Optional.of(false), osCommandExtension.checkConnectivity(telemetryManager));
 	}
 
 	@Test
@@ -440,7 +479,7 @@ class OsCommandExtensionTest {
 		// Assert the result
 		assertTrue(result.get());
 
-		// Local commands not working
+		// Local commands not working: only the remote authentication is reported
 		doReturn(SUCCESS_RESPONSE).when(osCommandService)
 			.runSshCommand(anyString(), anyString(), any(SshConfiguration.class), anyLong(), any(), any(), any());
 		doReturn(null).when(osCommandService).runLocalCommand(anyString(), anyLong(), any());
@@ -449,10 +488,10 @@ class OsCommandExtensionTest {
 		result = osCommandExtension.checkProtocol(telemetryManager);
 
 		// Assert the result
-		assertFalse(result.get());
+		assertTrue(result.get());
 
-		// remote command not working
-		doReturn((String) null).when(osCommandService)
+		// The credentials are refused
+		doThrow(new SshAuthenticationException("refused")).when(osCommandService)
 			.runSshCommand(anyString(), anyString(), any(SshConfiguration.class), anyLong(), any(), any(), any());
 		doReturn(SUCCESS_RESPONSE).when(osCommandService).runLocalCommand(anyString(), anyLong(), any());
 
@@ -462,7 +501,7 @@ class OsCommandExtensionTest {
 		// Assert the result
 		assertFalse(result.get());
 
-		// Both local and remote commands not working, but not throwing exceptions
+		// Both local and remote commands not working, but not throwing exceptions: no verdict
 		doReturn((String) null).when(osCommandService)
 			.runSshCommand(anyString(), anyString(), any(SshConfiguration.class), anyLong(), any(), any(), any());
 		doReturn(null).when(osCommandService).runLocalCommand(anyString(), anyLong(), any());
@@ -470,7 +509,7 @@ class OsCommandExtensionTest {
 		result = osCommandExtension.checkProtocol(telemetryManager);
 
 		// Assert the result
-		assertFalse(result.get());
+		assertEquals(Optional.empty(), result);
 	}
 
 	@Test
@@ -562,10 +601,21 @@ class OsCommandExtensionTest {
 	@Test
 	void testGetIdentifierFollowsTheCheckedProtocol() {
 		// An SSH configuration means checkProtocol runs the SSH check
-		assertEquals(
-			OsCommandExtension.SSH_IDENTIFIER,
-			osCommandExtension.getIdentifier(createTelemetryManagerWithSshConfig())
-		);
+		final TelemetryManager sshTelemetryManager = createTelemetryManagerWithSshConfig();
+		assertEquals(OsCommandExtension.SSH_IDENTIFIER, osCommandExtension.getIdentifier(sshTelemetryManager));
+
+		// A connector running its commands over SSH
+		sshTelemetryManager.getHostProperties().setOsCommandExecutesRemotely(true);
+		assertEquals(OsCommandExtension.SSH_IDENTIFIER, osCommandExtension.getIdentifier(sshTelemetryManager));
+
+		// Commands both local and remote: checkProtocol reports the SSH test
+		sshTelemetryManager.getHostProperties().setOsCommandExecutesLocally(true);
+		assertEquals(OsCommandExtension.SSH_IDENTIFIER, osCommandExtension.getIdentifier(sshTelemetryManager));
+
+		// Commands only local (EMCuemcli, or a local resource): checkProtocol runs the local shell test, the host is not
+		// contacted over SSH
+		sshTelemetryManager.getHostProperties().setOsCommandExecutesRemotely(false);
+		assertEquals(OsCommandExtension.OS_COMMAND_IDENTIFIER, osCommandExtension.getIdentifier(sshTelemetryManager));
 
 		// Without it, checkProtocol runs the local OS command check
 		setup();
