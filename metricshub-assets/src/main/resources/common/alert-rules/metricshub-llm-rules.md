@@ -129,6 +129,7 @@ The number of requests refused in the last 5 minutes because a configured queue 
 
 #### When does it fire
 - At least one request was refused in the last 5 minutes.
+- It needs vLLM 0.32.0 or later. An older server does not count refused requests, so this alert never fires for it.
 
 #### This may indicate
 - A queue that reached its limit
