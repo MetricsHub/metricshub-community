@@ -21,7 +21,9 @@ package org.metricshub.web.service;
  * ╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱
  */
 
+import java.util.List;
 import java.util.Set;
+import org.metricshub.engine.common.exception.InvalidConfigurationException;
 import org.metricshub.engine.configuration.HostConfiguration;
 import org.metricshub.engine.connector.model.common.DeviceKind;
 import org.metricshub.web.dto.uiconfig.HostTypeDetectionResponseDto;
@@ -79,10 +81,13 @@ public class UiProtocolCheckService {
 			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "No valid protocol configuration was provided.");
 		}
 
-		final Set<DeviceKind> hostTypes = protocolHealthCheckService.detectHostTypes(
-			request.getHostname(),
-			request.getProtocolConfig()
-		);
+		final Set<DeviceKind> hostTypes;
+		try {
+			hostTypes = protocolHealthCheckService.detectHostTypes(request.getHostname(), request.getProtocolConfig());
+		} catch (InvalidConfigurationException e) {
+			// Missing credentials, for example: the probes would fail and the detection could not tell why
+			return HostTypeDetectionResponseDto.builder().hostTypes(List.of()).errorMessage(e.getMessage()).build();
+		}
 
 		// The engine's rule: one type, or one type and a management card, is the type of the host
 		final HostConfiguration detected = HostConfiguration.builder().build();

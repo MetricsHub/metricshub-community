@@ -155,6 +155,9 @@ export const runHostTypeDetection = async ({
 		if (signal?.aborted) {
 			return null;
 		}
+		if (response?.errorMessage) {
+			return { severity: "warning", message: response.errorMessage };
+		}
 
 		const hostTypes = response?.hostTypes || [];
 		if (response?.hostType) {

@@ -45,4 +45,9 @@ public class HostTypeDetectionResponseDto {
 	 * The type MetricsHub will consider the host to be, {@code null} when several types are left or none.
 	 */
 	private String hostType;
+
+	/**
+	 * Why the detection did not run, such as a protocol without credentials, {@code null} when it ran.
+	 */
+	private String errorMessage;
 }

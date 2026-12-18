@@ -24,6 +24,7 @@ package org.metricshub.web.service;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
+import org.metricshub.engine.common.exception.InvalidConfigurationException;
 import org.metricshub.engine.common.helpers.NetworkHelper;
 import org.metricshub.engine.common.helpers.NumberHelper;
 import org.metricshub.engine.configuration.HostConfiguration;
@@ -147,8 +148,10 @@ public class ProtocolHealthCheckService {
 	 * @param hostname       resource hostname, which back-fills the protocols that declare none
 	 * @param protocolConfig protocol blocks as written in YAML, keyed by protocol
 	 * @return the types the host may be, empty when the protocols cannot tell
+	 * @throws InvalidConfigurationException when a protocol is invalid, as for a resource of the agent (no credentials...)
 	 */
-	public Set<DeviceKind> detectHostTypes(final String hostname, final Map<String, IConfiguration> protocolConfig) {
+	public Set<DeviceKind> detectHostTypes(final String hostname, final Map<String, IConfiguration> protocolConfig)
+		throws InvalidConfigurationException {
 		final Map<Class<? extends IConfiguration>, IConfiguration> configurations = new HashMap<>();
 		for (final IConfiguration configuration : protocolConfig.values()) {
 			if (isBlank(configuration.getHostname())) {
@@ -160,6 +163,7 @@ public class ProtocolHealthCheckService {
 					DEFAULT_PROTOCOL_CHECK_TIMEOUT
 				).longValue()
 			);
+			configuration.validateConfiguration(hostname.trim());
 			configurations.put(configuration.getClass(), configuration);
 		}
 

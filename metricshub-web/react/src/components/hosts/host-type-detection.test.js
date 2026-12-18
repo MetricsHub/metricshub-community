@@ -69,6 +69,17 @@ describe("runHostTypeDetection", () => {
 		expect(result.message).toMatch(/^Could be: Linux, Network, Storage\./);
 	});
 
+	it("tells why the agent refuses a protocol", async () => {
+		uiConfigApi.detectHostType.mockResolvedValue({
+			hostTypes: [],
+			errorMessage: "No username configured for protocol SSH.",
+		});
+		expect(await detect()).toEqual({
+			severity: "warning",
+			message: "No username configured for protocol SSH.",
+		});
+	});
+
 	it("warns when the protocols cannot tell", async () => {
 		uiConfigApi.detectHostType.mockResolvedValue({ hostTypes: [], hostType: null });
 		expect((await detect()).severity).toBe("warning");

@@ -25,6 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -53,12 +54,11 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.metricshub.agent.context.AgentContext;
 import org.metricshub.engine.client.ClientsExecutor;
+import org.metricshub.engine.common.exception.InvalidConfigurationException;
 import org.metricshub.engine.configuration.HostConfiguration;
 import org.metricshub.engine.configuration.IConfiguration;
 import org.metricshub.engine.connector.model.common.DeviceKind;
 import org.metricshub.engine.extension.ExtensionManager;
-import org.metricshub.engine.telemetry.TelemetryManager;
-import org.mockito.ArgumentCaptor;
 import org.metricshub.engine.strategy.collect.ProtocolHealthCheckStrategy;
 import org.metricshub.engine.telemetry.HostProperties;
 import org.metricshub.engine.telemetry.Monitor;
@@ -73,6 +73,7 @@ import org.metricshub.extension.oscommand.SshConfiguration;
 import org.metricshub.web.AgentContextHolder;
 import org.metricshub.web.mcp.MCPConfigHelper;
 import org.metricshub.web.mcp.ProtocolCheckResponse;
+import org.mockito.ArgumentCaptor;
 import org.mockito.MockedConstruction;
 import org.mockito.MockedStatic;
 
@@ -496,7 +497,7 @@ class ProtocolHealthCheckServiceTest {
 	}
 
 	@Test
-	void testDetectHostTypes() {
+	void testDetectHostTypes() throws InvalidConfigurationException {
 		final ArgumentCaptor<TelemetryManager> captor = ArgumentCaptor.forClass(TelemetryManager.class);
 		doReturn(Set.of(DeviceKind.OOB)).when(httpExtension).detectHostTypes(captor.capture());
 
@@ -512,5 +513,19 @@ class ProtocolHealthCheckServiceTest {
 		assertEquals(120L, configuration.getTimeout());
 		// Nothing is stored
 		assertNull(telemetryManager.getHostConfiguration().getDetectedHostTypes());
+	}
+
+	@Test
+	void testDetectHostTypesWithInvalidConfiguration() {
+		// No credentials: the agent would not monitor this resource, and the probe would fail without telling why
+		final InvalidConfigurationException exception = assertThrows(
+			InvalidConfigurationException.class,
+			() -> service.detectHostTypes(
+				HOSTNAME,
+				Map.of("http", HttpConfiguration.builder().build(), "ssh", SshConfiguration.sshConfigurationBuilder().build())
+			)
+		);
+		assertTrue(exception.getMessage().contains("No username configured for protocol SSH"));
+		verify(httpExtension, never()).detectHostTypes(any());
 	}
 }
