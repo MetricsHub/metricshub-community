@@ -15,7 +15,7 @@ describe("agent settings explicit/implicit serialization", () => {
 	it("shows defaults for absent keys without writing them", () => {
 		const state = agentSettingsToState(SETTINGS);
 		expect(state.values.loggerLevel).toBe("error");
-		expect(state.values.jobTimeout).toBe("5m");
+		expect(state.values.jobTimeout).toBe("");
 		expect(state.values.enableSelfMonitoring).toBe(true);
 		expect(state.explicit.loggerLevel).toBeUndefined();
 		expect(agentStateToSettings(state)).toEqual(SETTINGS);
@@ -34,8 +34,23 @@ describe("agent settings explicit/implicit serialization", () => {
 		expect(defaults.collectPeriod).toBe("3m");
 		expect(defaults.enableSelfMonitoring).toBe(AGENT_DEFAULTS.enableSelfMonitoring);
 		const state = agentSettingsToState(SETTINGS, defaults);
-		expect(state.values.jobTimeout).toBe("10m");
+		expect(state.values.jobTimeout).toBe("");
+		expect(state.explicit.jobTimeout).toBeUndefined();
 		expect(agentStateToSettings(state)).toEqual(SETTINGS);
+	});
+
+	it("shows an implicit text setting as a placeholder, not as its value", () => {
+		const defaults = resolveAgentDefaults({ collectPeriod: 180, loggerLevel: "info" });
+		const state = agentSettingsToState({}, defaults);
+		// Text fields stay empty: the page shows the value in effect as their placeholder.
+		expect(state.values.collectPeriod).toBe("");
+		expect(state.values.problemTemplate).toBe("");
+		// Selects and switches show the value in effect as their selection.
+		expect(state.values.loggerLevel).toBe("info");
+		expect(state.values.enableSelfMonitoring).toBe(true);
+		const reset = resetAgentField(setAgentField(state, "jobTimeout", "1m"), "jobTimeout", defaults);
+		expect(reset.values.jobTimeout).toBe("");
+		expect(agentStateToSettings(reset)).toEqual({});
 	});
 
 	it("keeps existing values explicit", () => {
@@ -55,7 +70,7 @@ describe("agent settings explicit/implicit serialization", () => {
 		const cleared = setAgentField(agentSettingsToState(SETTINGS), "collectPeriod", "");
 		expect(agentStateToSettings(cleared)).not.toHaveProperty("collectPeriod");
 		const reset = resetAgentField(agentSettingsToState(SETTINGS), "collectPeriod");
-		expect(reset.values.collectPeriod).toBe(AGENT_DEFAULTS.collectPeriod);
+		expect(reset.values.collectPeriod).toBe("");
 		expect(agentStateToSettings(reset)).not.toHaveProperty("collectPeriod");
 	});
 

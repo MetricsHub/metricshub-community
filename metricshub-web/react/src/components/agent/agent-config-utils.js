@@ -88,6 +88,18 @@ const toYaml = (key, value) => {
 
 const isAbsent = (raw) => raw == null || raw === "";
 
+/** Settings edited with a select: the other non-boolean settings are text fields. */
+const SELECT_KEYS = new Set(["loggerLevel", "stateSetCompression", "enrichments"]);
+
+/**
+ * Form value of an implicit setting: a select or a switch shows the value in effect, a text
+ * field stays empty and shows it as its placeholder, as in the resource Advanced options.
+ */
+const implicitValue = (key, defaults) =>
+	SELECT_KEYS.has(key) || typeof AGENT_DEFAULTS[key] === "boolean"
+		? (defaults[key] ?? AGENT_DEFAULTS[key])
+		: "";
+
 /**
  * Value of each setting when metricshub-ui.yaml does not define it: what the other config
  * files set (then MetricsHub defaults; durations in seconds), else the built-in default.
@@ -124,7 +136,7 @@ export const agentSettingsToState = (settings = {}, defaults = AGENT_DEFAULTS) =
 	for (const key of Object.keys(AGENT_DEFAULTS)) {
 		const raw = rawValue(settings, key);
 		if (isAbsent(raw)) {
-			values[key] = defaults[key] ?? AGENT_DEFAULTS[key];
+			values[key] = implicitValue(key, defaults);
 		} else {
 			values[key] = toForm(key, raw);
 			explicit[key] = true;
@@ -161,7 +173,7 @@ export const setAgentField = (state, key, value) => {
 export const resetAgentField = (state, key, defaults = AGENT_DEFAULTS) => {
 	const explicit = { ...state.explicit };
 	delete explicit[key];
-	return { ...state, values: { ...state.values, [key]: defaults[key] ?? "" }, explicit };
+	return { ...state, values: { ...state.values, [key]: implicitValue(key, defaults) }, explicit };
 };
 
 /** YAML value of an explicit key: the loaded one while the field is untouched, else the form value. */
