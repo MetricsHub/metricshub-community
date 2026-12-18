@@ -14,7 +14,7 @@ class DetectionTest {
 	void testConstructorDefaults() {
 		final Detection detection = new Detection(
 			false,
-			"onLastResort",
+			Set.of("onLastResort"),
 			Collections.singleton(DeviceKind.WINDOWS),
 			null,
 			null,

@@ -31,6 +31,7 @@ import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import lombok.Builder;
@@ -38,7 +39,7 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 import lombok.NonNull;
 import org.metricshub.engine.connector.deserializer.custom.DeviceKindSetDeserializer;
-import org.metricshub.engine.connector.deserializer.custom.NonBlankDeserializer;
+import org.metricshub.engine.connector.deserializer.custom.NonBlankInLinkedHashSetDeserializer;
 import org.metricshub.engine.connector.deserializer.custom.SupersedesDeserializer;
 import org.metricshub.engine.connector.model.common.DeviceKind;
 import org.metricshub.engine.connector.model.identity.criterion.Criterion;
@@ -58,10 +59,12 @@ public class Detection implements Serializable {
 	private boolean disableAutoDetection;
 
 	/**
-	 * Specifies the behavior on the last resort.
+	 * The monitor types (enclosure, network...) for which this connector is a last resort: it is left out when another
+	 * connector discovers any of them. Empty when the connector is not a last resort.
 	 */
-	@JsonDeserialize(using = NonBlankDeserializer.class)
-	private String onLastResort;
+	@JsonDeserialize(using = NonBlankInLinkedHashSetDeserializer.class)
+	@JsonSetter(nulls = SKIP)
+	private Set<String> onLastResort = new LinkedHashSet<>();
 
 	/**
 	 * Set of device kinds to which the detection applies.
@@ -93,7 +96,8 @@ public class Detection implements Serializable {
 	 * Constructs a new instance of the {@code Detection} class using the provided parameters.
 	 *
 	 * @param disableAutoDetection  Flag indicating whether auto-detection is disabled for the connector.
-	 * @param onLastResort          Specifies the behavior on the last resort.
+	 * @param onLastResort          The monitor types for which the connector is a last resort. If null, defaults to an
+	 *                              empty set: not a last resort.
 	 * @param appliesTo             Set of device kinds to which the detection applies. Must not be null.
 	 * @param supersedes            Set of connectors superseded by this connector. If null, defaults to an empty set.
 	 * @param criteria              List of criteria defining the detection conditions. If null, defaults to an empty list.
@@ -103,14 +107,14 @@ public class Detection implements Serializable {
 	@JsonCreator
 	public Detection(
 		@JsonProperty("disableAutoDetection") boolean disableAutoDetection,
-		@JsonProperty("onLastResort") String onLastResort,
+		@JsonProperty("onLastResort") Set<String> onLastResort,
 		@JsonProperty(value = "appliesTo", required = true) @NonNull Set<DeviceKind> appliesTo,
 		@JsonProperty("supersedes") Set<String> supersedes,
 		@JsonProperty("criteria") List<Criterion> criteria,
 		@JsonProperty("tags") Set<String> tags
 	) {
 		this.disableAutoDetection = disableAutoDetection;
-		this.onLastResort = onLastResort;
+		this.onLastResort = onLastResort == null ? new LinkedHashSet<>() : onLastResort;
 		this.appliesTo = appliesTo;
 		this.supersedes = supersedes == null ? new HashSet<>() : supersedes;
 		this.criteria = criteria == null ? new ArrayList<>() : criteria;
