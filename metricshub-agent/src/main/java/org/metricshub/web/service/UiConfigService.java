@@ -21,6 +21,7 @@ package org.metricshub.web.service;
  * ╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱
  */
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -803,8 +804,8 @@ public class UiConfigService {
 	 * Validates the configuration tree, then writes it atomically to disk.
 	 *
 	 * @param root the UI configuration root node to persist
-	 * @throws org.springframework.web.server.ResponseStatusException with
-	 *         {@link HttpStatus#INTERNAL_SERVER_ERROR} if validation or write fails
+	 * @throws org.springframework.web.server.ResponseStatusException with {@link HttpStatus#BAD_REQUEST} if
+	 *         validation fails, or {@link HttpStatus#INTERNAL_SERVER_ERROR} if the write fails
 	 */
 	private void writeAndValidate(final ObjectNode root) {
 		try {
@@ -820,9 +821,9 @@ public class UiConfigService {
 	 * settings the schedulers reject, as the agent would no longer start.
 	 *
 	 * @param root the configuration root node to validate
-	 * @throws IOException if Jackson cannot map the tree to {@link AgentConfig}
-	 * @throws ResponseStatusException with {@link HttpStatus#BAD_REQUEST} for a collect period, job timeout,
-	 *         discovery cycle or job pool size below 1
+	 * @throws ResponseStatusException with {@link HttpStatus#BAD_REQUEST} if Jackson cannot map the tree to
+	 *         {@link AgentConfig}, or for a collect period, job timeout, discovery cycle or job pool size below 1
+	 * @throws IOException if the {@code ${env::...}} placeholders cannot be resolved
 	 */
 	private void validate(final ObjectNode root) throws IOException {
 		final var context = getAgentContext();
@@ -842,9 +843,20 @@ public class UiConfigService {
 		environment.process(agentSettings).properties().forEach(entry -> substituted.set(entry.getKey(), entry.getValue()));
 
 		// Strict: the monitors of a resource that break the strict content types are an error, not skipped
-		final AgentConfig config = mapper.readerFor(AgentConfig.class)
-			.withAttribute(MonitorJobsDeserializer.STRICT_CONTENT_TYPES, true)
-			.readValue(substituted);
+		final AgentConfig config;
+		try {
+			config = mapper.readerFor(AgentConfig.class)
+				.withAttribute(MonitorJobsDeserializer.STRICT_CONTENT_TYPES, true)
+				.readValue(substituted);
+		} catch (IOException e) {
+			// A value the user typed (e.g. a duration), reported as the YAML editor does. A tree has no location.
+			final String message = e instanceof JsonProcessingException json ? json.getOriginalMessage() : e.getMessage();
+			throw new ResponseStatusException(
+				HttpStatus.BAD_REQUEST,
+				"Invalid configuration: " + String.valueOf(message).replaceFirst("^line -1, column -1: ", ""),
+				e
+			);
+		}
 		final Map<String, Long> positive = Map.of(
 			"collect period",
 			config.getCollectPeriod(),

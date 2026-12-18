@@ -752,5 +752,18 @@ class UiConfigServiceTest {
 		// An environment-backed value is validated resolved, and written as is.
 		result = svc.updateAgentSettings(Map.of("enableSelfMonitoring", "${env::MH_UI_CONFIG_TEST_UNSET_VARIABLE:-true}"));
 		assertEquals("${env::MH_UI_CONFIG_TEST_UNSET_VARIABLE:-true}", result.getSettings().get("enableSelfMonitoring"));
+
+		// A typo in a duration is refused as the user's error, not reported as a failure to write the file.
+		final ResponseStatusException duration = assertThrows(
+			ResponseStatusException.class,
+			() -> svc.updateAgentSettings(Map.of("collectPeriod", "abc"))
+		);
+		assertEquals(400, duration.getStatusCode().value());
+		assertTrue(duration.getReason().contains("Not valid duration: abc"), duration.getReason());
+		assertEquals(
+			"${env::MH_UI_CONFIG_TEST_UNSET_VARIABLE:-true}",
+			svc.getAgentSettings().getSettings().get("enableSelfMonitoring"),
+			"Nothing written"
+		);
 	}
 }
