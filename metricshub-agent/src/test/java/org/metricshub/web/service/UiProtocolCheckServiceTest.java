@@ -24,23 +24,32 @@ package org.metricshub.web.service;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.metricshub.engine.common.exception.InvalidConfigurationException;
+import org.metricshub.engine.connector.model.common.DeviceKind;
 import org.metricshub.extension.oscommand.SshConfiguration;
+import org.metricshub.web.dto.uiconfig.HostTypeDetectionResponseDto;
 import org.metricshub.web.dto.uiconfig.HostUpCheckResponseDto;
 import org.metricshub.web.dto.uiconfig.ProtocolCheckRequestDto;
 import org.metricshub.web.mcp.ProtocolCheckResponse;
 import org.mockito.Mockito;
+import org.springframework.web.server.ResponseStatusException;
 
 class UiProtocolCheckServiceTest {
 
@@ -128,5 +137,62 @@ class UiProtocolCheckServiceTest {
 		assertTrue(result.isTimedOut());
 		assertNull(result.getHostUp());
 		assertEquals("Connection timed out.", result.getErrorMessage());
+	}
+
+	private HostTypeDetectionResponseDto detect(final Set<DeviceKind> hostTypes) throws InvalidConfigurationException {
+		when(protocolHealthCheckService.detectHostTypes(eq("server1"), any())).thenReturn(hostTypes);
+		final ProtocolCheckRequestDto request = new ProtocolCheckRequestDto();
+		request.setHostname("server1");
+		request.setProtocolConfig(Map.of("ssh", SshConfiguration.sshConfigurationBuilder().username("admin").build()));
+		return uiProtocolCheckService.detectHostTypes(request);
+	}
+
+	@Test
+	void testDetectHostTypes() throws InvalidConfigurationException {
+		// One type and a management card: the type of the host
+		HostTypeDetectionResponseDto result = detect(Set.of(DeviceKind.LINUX, DeviceKind.OOB));
+		assertEquals(List.of("linux", "oob"), result.getHostTypes());
+		assertEquals("linux", result.getHostType());
+
+		// Several candidates: no type yet
+		result = detect(Set.of(DeviceKind.LINUX, DeviceKind.NETWORK, DeviceKind.STORAGE));
+		assertEquals(List.of("linux", "network", "storage"), result.getHostTypes());
+		assertNull(result.getHostType());
+
+		// The protocols cannot tell
+		result = detect(Set.of());
+		assertEquals(List.of(), result.getHostTypes());
+		assertNull(result.getHostType());
+	}
+
+	@Test
+	void testDetectHostTypesWithInvalidConfiguration() throws InvalidConfigurationException {
+		when(protocolHealthCheckService.detectHostTypes(eq("server1"), any())).thenThrow(
+			new InvalidConfigurationException("No username configured for protocol SSH.")
+		);
+		final ProtocolCheckRequestDto request = new ProtocolCheckRequestDto();
+		request.setHostname("server1");
+		request.setProtocolConfig(Map.of("ssh", SshConfiguration.sshConfigurationBuilder().build()));
+		final HostTypeDetectionResponseDto result = uiProtocolCheckService.detectHostTypes(request);
+		assertEquals("No username configured for protocol SSH.", result.getErrorMessage());
+		assertEquals(List.of(), result.getHostTypes());
+		assertNull(result.getHostType());
+	}
+
+	@Test
+	void testDetectHostTypesWithoutHostname() {
+		final ProtocolCheckRequestDto request = new ProtocolCheckRequestDto();
+		request.setHostname(" ");
+		assertThrows(ResponseStatusException.class, () -> uiProtocolCheckService.detectHostTypes(request));
+	}
+
+	@Test
+	void testDetectHostTypesWithoutProtocol() throws InvalidConfigurationException {
+		// The protocols that cannot be built are dropped by the deserializer
+		final ProtocolCheckRequestDto request = new ProtocolCheckRequestDto();
+		request.setHostname("server1");
+		request.setProtocolConfig(Map.of());
+		assertThrows(ResponseStatusException.class, () -> uiProtocolCheckService.detectHostTypes(request));
+		verify(protocolHealthCheckService, never()).detectHostTypes(any(), any());
 	}
 }

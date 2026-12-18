@@ -41,6 +41,8 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import lombok.NonNull;
 import org.metricshub.engine.common.helpers.StringHelper;
+import org.metricshub.engine.configuration.HostConfiguration;
+import org.metricshub.engine.connector.model.common.DeviceKind;
 import org.metricshub.engine.telemetry.Monitor;
 import org.metricshub.engine.telemetry.TelemetryManager;
 import org.metricshub.engine.telemetry.metric.AbstractMetric;
@@ -212,7 +214,15 @@ public class ExplorerService {
 				}
 			}
 
-			return ResourceTelemetry.builder().name(resourceKey).attributes(attributes).metrics(metrics).build();
+			final ResourceTelemetry resourceNode = ResourceTelemetry.builder()
+				.name(resourceKey)
+				.attributes(attributes)
+				.metrics(metrics)
+				.build();
+			if (tm != null) {
+				setHostTypes(resourceNode, tm);
+			}
+			return resourceNode;
 		}).toList();
 	}
 
@@ -396,9 +406,34 @@ public class ExplorerService {
 			}
 		}
 
+		setHostTypes(resourceNode, tm);
+
 		// Build connectors with monitors and instances directly under the resource
 		resourceNode.getConnectors().addAll(buildConnectorsFull(tm));
 		return resourceNode;
+	}
+
+	/**
+	 * Sets the host type declared for the resource, or the host types MetricsHub detected when none is declared.
+	 *
+	 * @param resourceNode the resource node to fill
+	 * @param tm           telemetry manager backing this resource
+	 */
+	private static void setHostTypes(final ResourceTelemetry resourceNode, final TelemetryManager tm) {
+		final HostConfiguration hostConfiguration = tm.getHostConfiguration();
+		if (hostConfiguration == null) {
+			return;
+		}
+		if (hostConfiguration.getHostType() != null) {
+			resourceNode.setHostType(UiConnectorCompatibilityService.deviceKindKey(hostConfiguration.getHostType()));
+			return;
+		}
+		final Set<DeviceKind> detectedHostTypes = hostConfiguration.getDetectedHostTypes();
+		if (detectedHostTypes != null) {
+			resourceNode.setDetectedHostTypes(
+				detectedHostTypes.stream().map(UiConnectorCompatibilityService::deviceKindKey).sorted().toList()
+			);
+		}
 	}
 
 	/**

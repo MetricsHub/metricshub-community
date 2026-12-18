@@ -52,4 +52,9 @@ public class UiConfigSnapshotDto {
 	 */
 	@Builder.Default
 	private Map<String, Object> externalResourceGroups = new HashMap<>();
+
+	/**
+	 * The host.type attribute of the agent, inherited by the resources and resource groups that declare none.
+	 */
+	private String agentHostType;
 }

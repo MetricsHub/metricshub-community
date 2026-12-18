@@ -30,6 +30,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -516,8 +517,8 @@ public class UiConnectorCompatibilityService {
 	 * @param deviceKind device kind
 	 * @return lowercase key aligned with host.type values (linux, windows, …)
 	 */
-	private static String deviceKindKey(final DeviceKind deviceKind) {
-		return deviceKind.name().toLowerCase();
+	static String deviceKindKey(final DeviceKind deviceKind) {
+		return deviceKind.name().toLowerCase(Locale.ROOT);
 	}
 
 	/**

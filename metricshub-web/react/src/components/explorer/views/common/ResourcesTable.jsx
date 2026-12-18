@@ -4,6 +4,7 @@ import { DataGrid } from "@mui/x-data-grid";
 import NodeTypeIcons from "../../tree/icons/NodeTypeIcons";
 import { sectionTitleSx, dataGridSx } from "./table-styles";
 import TruncatedText from "./TruncatedText";
+import { formatResourceHostType } from "../../../hosts/protocol-definitions";
 
 const COLUMNS_BASE = [
 	{
@@ -28,7 +29,7 @@ const COLUMNS_BASE = [
 		field: "hostType",
 		headerName: "host.type",
 		flex: 1,
-		valueGetter: (value, row) => row.attributes?.["host.type"] ?? "",
+		valueGetter: (value, row) => formatResourceHostType(row),
 		renderCell: (params) => <TruncatedText text={params.value}>{params.value}</TruncatedText>,
 	},
 ];
