@@ -198,4 +198,13 @@ class SnmpConfigurationTest {
 		assertTrue(snmpConfiguration.isCorrespondingProtocol("snmp"));
 		assertTrue(snmpConfiguration.isCorrespondingProtocol("SnMp"));
 	}
+
+	@Test
+	void testGetPort() {
+		// The port of server.port, read through the configuration of the protocol
+		final IConfiguration defaultPort = SnmpConfiguration.builder().build();
+		assertEquals(161, defaultPort.getPort());
+		final IConfiguration configuredPort = SnmpConfiguration.builder().port(1161).build();
+		assertEquals(1161, configuredPort.getPort());
+	}
 }

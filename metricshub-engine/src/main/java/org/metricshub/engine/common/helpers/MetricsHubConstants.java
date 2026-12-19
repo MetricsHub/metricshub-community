@@ -291,6 +291,12 @@ public class MetricsHubConstants {
 	public static final String CONNECTOR_STATUS_METRIC_KEY = "metricshub.connector.status";
 
 	/**
+	 * The attribute of {@code metricshub.host.up} and {@code metricshub.connector.status} that tells the port of the
+	 * protocol, so that the resources of one host on different ports write different series
+	 */
+	public static final String SERVER_PORT_ATTRIBUTE = "server.port";
+
+	/**
 	 * StateSet Metric OK
 	 */
 	public static final String STATE_SET_METRIC_OK = "ok";
@@ -304,7 +310,9 @@ public class MetricsHubConstants {
 	 * Connector Status Metric Definition
 	 **/
 	public static final MetricDefinition CONNECTOR_STATUS_METRIC_DEFINITION = MetricDefinition.builder()
-		.description("Connector operational status.")
+		.description(
+			"Connector operational status. server.port is the port of the protocol the connector uses, when it uses one."
+		)
 		.type(StateSet.builder().set(Set.of(STATE_SET_METRIC_OK, STATE_SET_METRIC_FAILED)).build())
 		.build();
 

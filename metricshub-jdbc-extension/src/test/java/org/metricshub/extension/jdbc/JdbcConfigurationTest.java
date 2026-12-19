@@ -282,4 +282,15 @@ class JdbcConfigurationTest {
 		assertTrue(jdbcConfiguration.isCorrespondingProtocol("jdbc"));
 		assertTrue(jdbcConfiguration.isCorrespondingProtocol("JdBc"));
 	}
+
+	@Test
+	void testGetPort() throws InvalidConfigurationException {
+		// The port of server.port: the default of the database type, none for a URL alone
+		final IConfiguration typed = JdbcConfiguration.builder().type("postgresql").hostname("host").build();
+		typed.validateConfiguration("resource");
+		assertEquals(5432, typed.getPort());
+		final IConfiguration url = JdbcConfiguration.builder().url("jdbc:postgresql://host:5433/db".toCharArray()).build();
+		url.validateConfiguration("resource");
+		assertNull(url.getPort());
+	}
 }

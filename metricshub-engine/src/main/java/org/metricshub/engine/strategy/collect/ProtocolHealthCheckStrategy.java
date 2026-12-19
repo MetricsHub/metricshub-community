@@ -175,6 +175,8 @@ public class ProtocolHealthCheckStrategy extends AbstractStrategy {
 		// The protocol that was really checked: an extension handling several protocols
 		// reports the one it exercised for this host
 		final String identifier = protocolExtension.getIdentifier(telemetryManager);
+		// The resources of one host on different ports write different series
+		final Integer port = protocolPort(identifier);
 
 		final boolean answers = result.connectivity();
 		if (answers) {
@@ -185,11 +187,14 @@ public class ProtocolHealthCheckStrategy extends AbstractStrategy {
 				strategyTime
 			);
 		}
-		metricFactory.collectNumberMetric(
-			endpointHostMonitor,
-			UP_METRIC_FORMAT.formatted(identifier, CONNECTIVITY),
-			answers ? UP : DOWN,
-			strategyTime
+		setServerPort(
+			metricFactory.collectNumberMetric(
+				endpointHostMonitor,
+				UP_METRIC_FORMAT.formatted(identifier, CONNECTIVITY),
+				answers ? UP : DOWN,
+				strategyTime
+			),
+			port
 		);
 
 		final String authenticationKey = UP_METRIC_FORMAT.formatted(identifier, AUTHENTICATION);
@@ -198,11 +203,14 @@ public class ProtocolHealthCheckStrategy extends AbstractStrategy {
 			? hostLevelAuthentication(identifier)
 			: result.authentication();
 		if (authentication != null) {
-			metricFactory.collectNumberMetric(
-				endpointHostMonitor,
-				authenticationKey,
-				authentication ? UP : DOWN,
-				strategyTime
+			setServerPort(
+				metricFactory.collectNumberMetric(
+					endpointHostMonitor,
+					authenticationKey,
+					authentication ? UP : DOWN,
+					strategyTime
+				),
+				port
 			);
 		} else {
 			// No verdict this cycle: the verdict of a previous cycle must not be read as the current one

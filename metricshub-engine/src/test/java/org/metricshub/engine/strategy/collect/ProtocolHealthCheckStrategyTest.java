@@ -12,6 +12,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -466,6 +467,39 @@ class ProtocolHealthCheckStrategyTest {
 				),
 				NumberMetric.builder().value(verdict).build()
 			);
+	}
+
+	@Test
+	void testHostUpCarriesThePortOfTheProtocol() {
+		final TestConfiguration http = mock(TestConfiguration.class);
+		doReturn(true).when(http).isCorrespondingProtocol("http");
+		doReturn(8000).when(http).getPort();
+		final TelemetryManager telemetryManager = TelemetryManager.builder()
+			.monitors(monitors)
+			.hostConfiguration(
+				HostConfiguration.builder()
+					.hostId(HOSTNAME)
+					.hostname(HOSTNAME)
+					.configurations(Map.of(TestConfiguration.class, http))
+					.build()
+			)
+			.strategyTime(System.currentTimeMillis())
+			.build();
+		doReturn(true).when(protocolExtensionMock).isValidConfiguration(http);
+		doReturn("http").when(protocolExtensionMock).getIdentifier(any(TelemetryManager.class));
+		doReturn(Optional.of(false)).when(protocolExtensionMock).checkProtocol(any(TelemetryManager.class));
+
+		new ProtocolHealthCheckStrategy(
+			telemetryManager,
+			CURRENT_TIME_MILLIS,
+			clientsExecutorMock,
+			ExtensionManager.builder().withProtocolExtensions(List.of(protocolExtensionMock)).build()
+		).run();
+
+		assertEquals(
+			Map.of("protocol", "http", "check", ProtocolHealthCheckStrategy.CONNECTIVITY, "server.port", "8000"),
+			upMetric(telemetryManager, "http", ProtocolHealthCheckStrategy.CONNECTIVITY).getAttributes()
+		);
 	}
 
 	private static NumberMetric upMetric(

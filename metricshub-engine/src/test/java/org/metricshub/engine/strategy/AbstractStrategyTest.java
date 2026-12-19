@@ -46,6 +46,7 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Function;
 import java.util.function.LongFunction;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.Test;
@@ -58,6 +59,8 @@ import org.metricshub.engine.common.exception.SourceFailedException;
 import org.metricshub.engine.common.helpers.KnownMonitorType;
 import org.metricshub.engine.common.helpers.MetricsHubConstants;
 import org.metricshub.engine.configuration.HostConfiguration;
+import org.metricshub.engine.configuration.IConfiguration;
+import org.metricshub.engine.configuration.OsCommandTestConfiguration;
 import org.metricshub.engine.connector.model.Connector;
 import org.metricshub.engine.connector.model.ConnectorStore;
 import org.metricshub.engine.connector.model.common.ContentType;
@@ -72,6 +75,7 @@ import org.metricshub.engine.connector.model.monitor.MonitorJob;
 import org.metricshub.engine.connector.model.monitor.SimpleMonitorJob;
 import org.metricshub.engine.connector.model.monitor.task.Simple;
 import org.metricshub.engine.connector.model.common.ExecuteForEachEntryOf;
+import org.metricshub.engine.connector.model.monitor.task.source.CommandLineSource;
 import org.metricshub.engine.connector.model.monitor.task.source.CopySource;
 import org.metricshub.engine.connector.model.monitor.task.source.HttpSource;
 import org.metricshub.engine.connector.model.monitor.task.source.IpmiSelSource;
@@ -1535,6 +1539,62 @@ class AbstractStrategyTest {
 					.build()
 			)
 			.build();
+	}
+
+	@Test
+	void testConnectorStatusCarriesThePortOfTheProtocolOfTheConnector() {
+		final IConfiguration http = mock(TestConfiguration.class);
+		doReturn(8000).when(http).getPort();
+		final IConfiguration ssh = mock(OsCommandTestConfiguration.class);
+		doReturn(22).when(ssh).getPort();
+		final IProtocolExtension extension = mock(IProtocolExtension.class);
+		doReturn(Map.of(http.getClass(), Set.of(HttpSource.class), ssh.getClass(), Set.of(CommandLineSource.class))).when(
+			extension
+		).getConfigurationToSourceMapping();
+
+		final ConnectorStore connectorStore = new ConnectorStore();
+		for (final String connectorId : List.of("http", "ssh", "both")) {
+			final Connector connector = new Connector();
+			connector.setConnectorIdentity(ConnectorIdentity.builder().compiledFilename(connectorId).build());
+			connector.setSourceTypes(switch (connectorId) {
+				case "http" -> Set.of(HttpSource.class);
+				case "ssh" -> Set.of(CommandLineSource.class);
+				default -> Set.of(HttpSource.class, CommandLineSource.class);
+			});
+			connectorStore.getStore().put(connectorId, connector);
+		}
+		final TelemetryManager telemetryManager = TelemetryManager.builder()
+			.connectorStore(connectorStore)
+			.hostConfiguration(
+				HostConfiguration.builder()
+					.hostId(HOST_ID)
+					.hostname(HOST_NAME)
+					.configurations(Map.of(TestConfiguration.class, http, OsCommandTestConfiguration.class, ssh))
+					.build()
+			)
+			.build();
+		final SimpleStrategy strategy = SimpleStrategy.builder()
+			.strategyTime(STRATEGY_TIME)
+			.telemetryManager(telemetryManager)
+			.clientsExecutor(new ClientsExecutor(telemetryManager))
+			.extensionManager(ExtensionManager.builder().withProtocolExtensions(List.of(extension)).build())
+			.build();
+		final Function<String, String> port = connectorId -> {
+			final Monitor monitor = Monitor.builder().type(CONNECTOR).build();
+			strategy.collectConnectorStatus(true, connectorId, monitor);
+			return monitor.getMetric(CONNECTOR_STATUS_METRIC_KEY, StateSetMetric.class)
+				.getAttributes()
+				.get(MetricsHubConstants.SERVER_PORT_ATTRIBUTE);
+		};
+
+		assertEquals("8000", port.apply("http"));
+		assertEquals("22", port.apply("ssh"));
+		// Two ports: none tells the series of the connector
+		assertNull(port.apply("both"));
+		// The commands of localhost run locally, through no port
+		telemetryManager.getHostProperties().setLocalhost(true);
+		assertNull(port.apply("ssh"));
+		assertEquals("8000", port.apply("both"));
 	}
 
 	private void assertConnectorStatus(

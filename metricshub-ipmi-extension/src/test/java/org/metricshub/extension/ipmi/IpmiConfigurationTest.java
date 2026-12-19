@@ -116,4 +116,11 @@ class IpmiConfigurationTest {
 		assertTrue(ipmiConfiguration.isCorrespondingProtocol("ipmi"));
 		assertTrue(ipmiConfiguration.isCorrespondingProtocol("IpMi"));
 	}
+
+	@Test
+	void testGetPort() {
+		// IPMI has no port to configure: no server.port
+		final IConfiguration configuration = IpmiConfiguration.builder().build();
+		assertNull(configuration.getPort());
+	}
 }
