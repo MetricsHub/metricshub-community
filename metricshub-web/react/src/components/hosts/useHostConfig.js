@@ -672,10 +672,10 @@ export const useHostConfig = ({
 			}
 			if (patch.additionalConnectors !== undefined || patch.connectors !== undefined) {
 				next.compatibleVariableConnectorIdsStale = true;
+				// Additional connectors are added to what is detected: only directives select connectors manually
 				if (
 					next.connectorDetectionMode === "automatic" &&
-					((patch.connectors ?? next.connectors ?? []).length > 0 ||
-						Object.keys(patch.additionalConnectors ?? next.additionalConnectors ?? {}).length > 0)
+					(patch.connectors ?? next.connectors ?? []).length > 0
 				) {
 					next.connectorDetectionMode = "manual";
 				}
@@ -687,9 +687,6 @@ export const useHostConfig = ({
 				next.selectedVariableConnectorTemplates = templates;
 				next.configureVariableConnectors = templates.length > 0;
 				next.compatibleVariableConnectorIdsStale = true;
-				if (next.connectorDetectionMode === "automatic" && templates.length > 0) {
-					next.connectorDetectionMode = "manual";
-				}
 			}
 			return next;
 		});

@@ -54,14 +54,13 @@ import {
 	connectorMatchesCategoryTab,
 	connectorMatchesListFilters,
 	dedupeConnectorCatalogById,
-	filterDirectivesForAdditionalConnectorChips,
 	findCatalogConnectorById,
 	getConnectorDirectiveRowKey,
 	formatInlineConnectorsText,
 	getConnectorListDescription,
 	getAdditionalConnectorSelectionKind,
 	getConnectorSelectionKind,
-	shouldDisableConnectorExcludes,
+	hasSelectionOrForceDirectives,
 	parseConnectorDirective,
 	parseInlineConnectorsText,
 	reconcileExcludeDirectives,
@@ -906,18 +905,10 @@ const HostConfigConnectorsSection = ({
 				.sort((a, b) => compareLocale(a.instanceId, b.instanceId)),
 		[additionalConnectors],
 	);
-	const directivesForDisplay = React.useMemo(
-		() => filterDirectivesForAdditionalConnectorChips(selectedDirectives, additionalConnectors),
-		[additionalConnectors, selectedDirectives],
-	);
+	// Exclusions are redundant once a connector or a tag is selected; additional connectors select nothing
 	const excludeDisabled = React.useMemo(
-		() =>
-			shouldDisableConnectorExcludes({
-				directives: selectedDirectives,
-				additionalConnectors,
-				selectedVariableConnectorTemplates: [],
-			}),
-		[additionalConnectors, selectedDirectives],
+		() => hasSelectionOrForceDirectives(selectedDirectives),
+		[selectedDirectives],
 	);
 
 	React.useEffect(() => {
@@ -1360,7 +1351,7 @@ const HostConfigConnectorsSection = ({
 				<ActiveDirectivesPanel
 					panelTab={directivesPanelTab}
 					onPanelTabChange={handleDirectivesPanelTabChange}
-					directives={directivesForDisplay}
+					directives={selectedDirectives}
 					additionalConnectorChips={additionalConnectorChips}
 					codeText={codeText}
 					onCodeTextChange={handleCodeTextChange}

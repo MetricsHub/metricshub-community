@@ -147,7 +147,8 @@ public class DetectionStrategy extends AbstractStrategy {
 		// Stage connector identifiers
 		final StagedConnectorIdentifiers stagedConnectorIdentifiers = connectorStagingManager.stage(
 			telemetryManager.getConnectorStore(),
-			hostConfiguration.getConnectors()
+			hostConfiguration.getConnectors(),
+			hostConfiguration.getAdditionalConnectors()
 		);
 
 		// Initialize the connector test results

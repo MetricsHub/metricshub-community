@@ -24,7 +24,6 @@ package org.metricshub.cli.service;
 import java.io.PrintWriter;
 import java.util.Collection;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -339,23 +338,8 @@ public class MetricsHubCliService implements Callable<Integer> {
 		// This store will not contain connectors having variables
 		final ConnectorStore connectorStore = buildConnectorStore();
 
-		// resolve connectors with variables.
-		final AdditionalConnectorsParsingResult connectorsParsingResult = resolveConnectorVariables(connectorStore);
-
-		// Add the configured additional connectors with variables
-		connectorStore.addMany(connectorsParsingResult.getCustomConnectorsMap());
-
-		// Retrieve the set of connectors from the host
-		Set<String> hostConnectors = hostConfiguration.getConnectors();
-
-		// Create a new HashSet if the host connectors set is null
-		if (hostConfiguration.getConnectors() == null) {
-			hostConnectors = new HashSet<>();
-			hostConfiguration.setConnectors(hostConnectors);
-		}
-
-		// Add the connectors with variables connectors to the host.
-		hostConnectors.addAll(connectorsParsingResult.getResourceConnectors());
+		// Resolve connectors with variables
+		addAdditionalConnectors(connectorStore, hostConfiguration);
 
 		// Create the TelemetryManager using the connector store and the host configuration created above.
 		final TelemetryManager telemetryManager = TelemetryManager.builder()
@@ -602,6 +586,19 @@ public class MetricsHubCliService implements Callable<Integer> {
 			.withAdditionalConnectors(additionalConnectorsConfiguration)
 			.build()
 			.resolveConnectorStoreVariables(connectorStore);
+	}
+
+	/**
+	 * Adds the connectors with variables, resolved with the configured additional connectors, to the store, and the
+	 * additional connectors to the host configuration: they are added to what the connector directives select.
+	 *
+	 * @param connectorStore    the connector store, without the connectors having variables
+	 * @param hostConfiguration the configuration of the host
+	 */
+	void addAdditionalConnectors(final ConnectorStore connectorStore, final HostConfiguration hostConfiguration) {
+		final AdditionalConnectorsParsingResult connectorsParsingResult = resolveConnectorVariables(connectorStore);
+		connectorStore.addMany(connectorsParsingResult.getCustomConnectorsMap());
+		hostConfiguration.setAdditionalConnectors(connectorsParsingResult.getAdditionalConnectors());
 	}
 
 	/**

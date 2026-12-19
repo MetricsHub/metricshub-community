@@ -49,6 +49,7 @@ import org.metricshub.agent.service.TestHelper;
 import org.metricshub.engine.common.helpers.JsonHelper;
 import org.metricshub.engine.common.helpers.MetricsHubConstants;
 import org.metricshub.engine.common.helpers.ResourceHelper;
+import org.metricshub.engine.configuration.AdditionalConnector;
 import org.metricshub.engine.configuration.HostConfiguration;
 import org.metricshub.engine.connector.deserializer.ConnectorDeserializer;
 import org.metricshub.engine.connector.model.Connector;
@@ -62,6 +63,8 @@ import org.metricshub.engine.connector.parser.AdditionalConnectorsParsingResult;
 import org.metricshub.engine.connector.parser.ConnectorParser;
 import org.metricshub.engine.connector.parser.ConnectorStoreComposer;
 import org.metricshub.engine.extension.ExtensionManager;
+import org.metricshub.engine.strategy.detection.ConnectorStagingManager;
+import org.metricshub.engine.strategy.detection.ConnectorStagingManager.StagedConnectorIdentifiers;
 import org.metricshub.engine.telemetry.TelemetryManager;
 import org.metricshub.extension.snmp.SnmpExtension;
 import org.mockito.MockedStatic;
@@ -264,6 +267,38 @@ class ConfigHelperTest {
 			hostConfiguration.getConnectors(),
 			"Connectors should match"
 		);
+	}
+
+	@Test
+	void testAdditionalConnectorKeepsTheOtherConnectorsDetected() {
+		// A Linux resource without connectors, which reads log files through a forced additional connector
+		final ConnectorStore connectorStore = new ConnectorStore(Path.of("src", "test", "resources", "mcp", "tool"));
+		connectorStore.setConnectorsWithVariables(List.of("TestTemplateWithTool"));
+		final ResourceConfig resource = ResourceConfig.builder()
+			.attributes(new HashMap<>(Map.of(MetricsHubConstants.HOST_NAME, "babbage", "host.type", "linux")))
+			.build();
+		resource.getAdditionalConnectors()
+			.put("lfTest", AdditionalConnector.builder().uses("TestTemplateWithTool").build());
+		// A connector without variables: no instance is composed, the entry is ignored
+		resource.getAdditionalConnectors().put("TestConnectorWithTool", AdditionalConnector.builder().build());
+		final AgentConfig agentConfig = AgentConfig.builder().resources(new HashMap<>(Map.of("babbage", resource))).build();
+		ConfigHelper.normalizeAgentConfiguration(agentConfig);
+
+		final TelemetryManager babbage = ConfigHelper.buildTelemetryManagers(agentConfig, connectorStore)
+			.get(TOP_LEVEL_VIRTUAL_RESOURCE_GROUP_KEY)
+			.get("babbage");
+		final HostConfiguration hostConfiguration = babbage.getHostConfiguration();
+		assertEquals(Set.of("lfTest"), hostConfiguration.getAdditionalConnectors().keySet());
+		assertEquals(Set.of(), resource.getConnectors(), "The configuration of the resource is unchanged");
+
+		final StagedConnectorIdentifiers staged = new ConnectorStagingManager("babbage").stage(
+			babbage.getConnectorStore(),
+			hostConfiguration.getConnectors(),
+			hostConfiguration.getAdditionalConnectors()
+		);
+		assertEquals(Set.of("lfTest"), staged.getForcedConnectorIds());
+		// The other connectors are still detected, but not the connector lfTest replaces
+		assertEquals(Set.of("TestConnectorWithTool"), staged.getAutoDetectionConnectorIds());
 	}
 
 	@Test

@@ -163,6 +163,8 @@ public class MCPConfigHelper {
 		if (connectorId != null && !connectorId.isBlank()) {
 			hostConfiguration = hostConfiguration.copy();
 			hostConfiguration.setConnectors(new HashSet<>(Set.of("+" + connectorId)));
+			// That connector only: the additional connectors of the host would be forced too
+			hostConfiguration.setAdditionalConnectors(Map.of());
 		}
 
 		final TelemetryManager copy = TelemetryManager.builder()

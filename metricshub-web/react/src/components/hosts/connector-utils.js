@@ -165,29 +165,6 @@ export const hasManualConnectorConfiguration = (state) => {
 };
 
 /**
- * Exclude directives are redundant once a connector/tag is selected, forced, or configured.
- *
- * @param {object} options
- * @param {string[]} [options.directives]
- * @param {Record<string, unknown>} [options.additionalConnectors]
- * @param {string[]} [options.selectedVariableConnectorTemplates]
- * @returns {boolean}
- */
-export const shouldDisableConnectorExcludes = ({
-	directives = [],
-	additionalConnectors = {},
-	selectedVariableConnectorTemplates = [],
-} = {}) => {
-	if (hasSelectionOrForceDirectives(directives)) {
-		return true;
-	}
-	if (Object.keys(additionalConnectors || {}).length > 0) {
-		return true;
-	}
-	return (selectedVariableConnectorTemplates || []).length > 0;
-};
-
-/**
  * Splits connector directives into exclude entries and everything else.
  *
  * @param {string[]} directives
@@ -271,30 +248,6 @@ export const removeDirectivesForValue = (directives, value, kindsToRemove) => {
  */
 export const removeConnectorDirectiveByRaw = (directives, raw) =>
 	(directives || []).filter((directive) => String(directive) !== String(raw)).sort(compareLocale);
-
-/**
- * Hides force/select directives already represented as additionalConnectors instance chips.
- *
- * @param {string[]} directives
- * @param {Record<string, { uses?: string }>} [additionalConnectors]
- * @returns {string[]}
- */
-export const filterDirectivesForAdditionalConnectorChips = (
-	directives,
-	additionalConnectors = {},
-) => {
-	const instanceIds = new Set(Object.keys(additionalConnectors || {}));
-	if (instanceIds.size === 0) {
-		return [...(directives || [])];
-	}
-	return (directives || []).filter((directive) => {
-		const parsed = parseConnectorDirective(directive);
-		if ((parsed.kind === "force" || parsed.kind === "select") && instanceIds.has(parsed.value)) {
-			return false;
-		}
-		return true;
-	});
-};
 
 /**
  * @param {string[]} directives
@@ -957,7 +910,8 @@ export const suggestAdditionalConnectorInstanceId = (templateId, additionalConne
 };
 
 /**
- * Applies additionalConnectors edits and keeps force directives in sync for forced instances.
+ * Applies additionalConnectors edits. They are added to what the directives select: no directive is written for
+ * them, and those naming a deleted instance are removed.
  *
  * @param {object} state form state slice
  * @param {Record<string, { uses?: string; force?: boolean; variables?: Record<string, string> }>} nextAdditionalConnectors
@@ -974,16 +928,6 @@ export const applyAdditionalConnectorsChange = (state, nextAdditionalConnectors)
 		}
 	}
 
-	for (const [id, entry] of Object.entries(nextAdditionalConnectors || {})) {
-		if (entry?.force === false) {
-			connectors = removeDirectivesForValue(connectors, id, ["force"]);
-			connectors = upsertConnectorDirective(connectors, "select", id);
-		} else {
-			connectors = removeDirectivesForValue(connectors, id, ["select"]);
-			connectors = upsertConnectorDirective(connectors, "force", id);
-		}
-	}
-
 	/** @type {object} */
 	const patch = { additionalConnectors: nextAdditionalConnectors || {} };
 	const connectorsChanged =
@@ -991,12 +935,6 @@ export const applyAdditionalConnectorsChange = (state, nextAdditionalConnectors)
 		connectors.some((directive, index) => directive !== prevConnectors[index]);
 	if (connectorsChanged) {
 		patch.connectors = connectors;
-	}
-	if (
-		Object.keys(nextAdditionalConnectors || {}).length > 0 &&
-		state.connectorDetectionMode === "automatic"
-	) {
-		patch.connectorDetectionMode = "manual";
 	}
 	const templateIds = [
 		...new Set(

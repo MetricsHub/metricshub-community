@@ -34,6 +34,7 @@ import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
+import org.metricshub.engine.configuration.AdditionalConnector;
 import org.metricshub.engine.connector.model.Connector;
 import org.metricshub.engine.connector.model.ConnectorStore;
 
@@ -102,6 +103,25 @@ public class ConnectorStagingManager {
 		@NonNull final ConnectorStore connectorStore,
 		final Set<String> configuredConnectorDirectives
 	) {
+		return stage(connectorStore, configuredConnectorDirectives, Map.of());
+	}
+
+	/**
+	 * Stage connector identifiers based on configured directives, then adds the additional connectors of the host:
+	 * forced ones to the forced connectors, the others to the automatic detection, unless a directive forces them.
+	 * Without directives, the whole store is detected, except the connector an additional connector configured under
+	 * another identifier uses: that instance replaces its default one.
+	 *
+	 * @param connectorStore                The store containing connectors.
+	 * @param configuredConnectorDirectives Set of configured directives for connectors.
+	 * @param additionalConnectors          The additional connectors of the host, by identifier.
+	 * @return Staged connector identifiers for automatic detection and forced inclusion.
+	 */
+	public StagedConnectorIdentifiers stage(
+		@NonNull final ConnectorStore connectorStore,
+		final Set<String> configuredConnectorDirectives,
+		@NonNull final Map<String, AdditionalConnector> additionalConnectors
+	) {
 		final Map<String, Connector> store = connectorStore.getStore();
 		if (store == null || store.isEmpty()) {
 			logIfEnabled(
@@ -148,6 +168,26 @@ public class ConnectorStagingManager {
 
 		// Remove excluded connectors
 		autoDetectionConnectorIds.removeAll(excludedAutoDetectionConnectorIds);
+
+		// The additional connectors are added to what the directives select
+		additionalConnectors.forEach((connectorId, additionalConnector) -> {
+			if (additionalConnector.isForce()) {
+				addConnectorIdToSet(store, forcedConnectorIds, connectorId);
+				autoDetectionConnectorIds.remove(connectorId);
+			} else if (!forcedConnectorIds.contains(connectorId)) {
+				addConnectorIdToSet(store, autoDetectionConnectorIds, connectorId);
+			}
+		});
+
+		// The whole store: an instance configured under another identifier replaces the default instance of its connector
+		if (configuredConnectorDirectives == null || configuredConnectorDirectives.isEmpty()) {
+			additionalConnectors.forEach((connectorId, additionalConnector) -> {
+				final String uses = additionalConnector.getUses();
+				if (!connectorId.equalsIgnoreCase(uses) && !additionalConnectors.containsKey(uses)) {
+					autoDetectionConnectorIds.remove(uses);
+				}
+			});
+		}
 
 		return new StagedConnectorIdentifiers(autoDetectionConnectorIds, forcedConnectorIds);
 	}

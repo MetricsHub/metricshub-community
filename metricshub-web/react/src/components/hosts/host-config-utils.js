@@ -376,11 +376,10 @@ export const buildHostPayloadFromForm = (formState) => {
 			payload.connectors = connectors;
 		}
 	}
-	if (connectorDetectionMode === "manual" || connectorDetectionMode === "raw") {
-		const additional = buildAdditionalConnectorsPayload(additionalConnectors);
-		if (Object.keys(additional).length > 0) {
-			payload.additionalConnectors = additional;
-		}
+	// Added to what the connectors select, in every mode
+	const additional = buildAdditionalConnectorsPayload(additionalConnectors);
+	if (Object.keys(additional).length > 0) {
+		payload.additionalConnectors = additional;
 	}
 	return payload;
 };

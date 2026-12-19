@@ -10,7 +10,6 @@ import {
 	connectorMatchesListFilters,
 	dedupeConnectorCatalogById,
 	evaluateConnectorCompatibility,
-	filterDirectivesForAdditionalConnectorChips,
 	findCatalogConnectorById,
 	formatInlineConnectorsText,
 	getAdditionalConnectorSelectionKind,
@@ -24,7 +23,6 @@ import {
 	reconcileExcludeDirectives,
 	removeConnectorDirectiveByRaw,
 	removeDirectivesForValue,
-	shouldDisableConnectorExcludes,
 	upsertConnectorDirective,
 } from "./connector-utils";
 import { HOST_TYPES, formatHostTypeLabel } from "./protocol-definitions";
@@ -202,18 +200,6 @@ describe("connector directive removal", () => {
 		expect(upsertConnectorDirective(["+Linux"], "exclude", "Linux")).toEqual(["!Linux"]);
 		expect(upsertConnectorDirective(["+Linux"], "select", "Linux")).toEqual(["Linux"]);
 	});
-
-	it("hides force/select directives represented by additional connector instance chips", () => {
-		expect(
-			filterDirectivesForAdditionalConnectorChips(
-				["+PureStorageREST", "+PureStorageREST-1", "Linux"],
-				{
-					PureStorageREST: { uses: "PureStorageREST" },
-					"PureStorageREST-1": { uses: "PureStorageREST" },
-				},
-			),
-		).toEqual(["Linux"]);
-	});
 });
 
 describe("reconcileExcludeDirectives", () => {
@@ -254,38 +240,8 @@ describe("inline connector directives text", () => {
 	});
 });
 
-describe("shouldDisableConnectorExcludes", () => {
-	it("disables excludes when only exclude directives are present but an instance exists", () => {
-		expect(
-			shouldDisableConnectorExcludes({
-				directives: ["!Linux"],
-				additionalConnectors: {
-					MyPure: { uses: "PureStorageREST", force: false, variables: {} },
-				},
-			}),
-		).toBe(true);
-	});
-
-	it("disables excludes when a variable connector template is configured", () => {
-		expect(
-			shouldDisableConnectorExcludes({
-				directives: ["!Linux"],
-				selectedVariableConnectorTemplates: ["PureStorageREST"],
-			}),
-		).toBe(true);
-	});
-
-	it("keeps excludes enabled when only exclude directives are present", () => {
-		expect(
-			shouldDisableConnectorExcludes({
-				directives: ["!Linux", "!#Windows"],
-			}),
-		).toBe(false);
-	});
-});
-
 describe("applyAdditionalConnectorsChange", () => {
-	it("adds a forced instance and upserts a force directive", () => {
+	it("adds a forced instance without a directive, in automatic mode", () => {
 		const patch = applyAdditionalConnectorsChange(
 			{
 				connectors: [],
@@ -299,22 +255,40 @@ describe("applyAdditionalConnectorsChange", () => {
 		expect(patch.additionalConnectors).toEqual({
 			MyPure: { uses: "PureStorageREST", force: true, variables: { restQueryPath: "/api" } },
 		});
-		expect(patch.connectors).toEqual(["+MyPure"]);
-		expect(patch.connectorDetectionMode).toBe("manual");
+		expect(patch).not.toHaveProperty("connectors");
+		expect(patch).not.toHaveProperty("connectorDetectionMode");
 	});
 
-	it("adds a select directive when force is false", () => {
+	it("adds an instance that is not forced without a directive, and keeps existing ones", () => {
 		const patch = applyAdditionalConnectorsChange(
 			{
-				connectors: [],
-				additionalConnectors: {},
-				connectorDetectionMode: "automatic",
+				connectors: ["!Linux", "+OldInstance"],
+				additionalConnectors: {
+					OldInstance: { uses: "PureStorageREST", force: true, variables: {} },
+				},
+				connectorDetectionMode: "manual",
 			},
 			{
+				OldInstance: { uses: "PureStorageREST", force: true, variables: {} },
 				MyPure: { uses: "PureStorageREST", force: false, variables: {} },
 			},
 		);
-		expect(patch.connectors).toEqual(["MyPure"]);
+		expect(patch).not.toHaveProperty("connectors");
+	});
+
+	it("sends the additional connectors in automatic mode", () => {
+		const state = hostConfigToFormState("srv", {
+			attributes: { "host.name": "srv" },
+			protocols: { ssh: { username: "user" } },
+		});
+		const additionalConnectors = { lfTest: { uses: "LogFiles", force: true, variables: {} } };
+		const payload = buildHostPayloadFromForm({
+			...state,
+			connectorDetectionMode: "automatic",
+			additionalConnectors,
+		});
+		expect(payload).not.toHaveProperty("connectors");
+		expect(Object.keys(payload.additionalConnectors)).toEqual(["lfTest"]);
 	});
 
 	it("removes force directive when an instance is deleted", () => {

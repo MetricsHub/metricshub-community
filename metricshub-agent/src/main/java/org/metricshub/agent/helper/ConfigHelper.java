@@ -1017,8 +1017,8 @@ public class ConfigHelper {
 			// Overwrite resourceConnectorStore
 			resourceConnectorStore.addMany(additionalConnectorsParsingResult.getCustomConnectorsMap());
 
-			// Add custom connectors to the host configuration.
-			hostConfiguration.getConnectors().addAll(additionalConnectorsParsingResult.getResourceConnectors());
+			// The additional connectors, added to what the connector directives select
+			hostConfiguration.setAdditionalConnectors(additionalConnectorsParsingResult.getAdditionalConnectors());
 
 			resourceGroupTelemetryManagers.putIfAbsent(
 				resourceKey,

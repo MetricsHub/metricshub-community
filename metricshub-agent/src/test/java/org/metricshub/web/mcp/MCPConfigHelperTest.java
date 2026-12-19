@@ -18,8 +18,13 @@ import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.metricshub.agent.context.AgentContext;
 import org.metricshub.engine.common.exception.InvalidConfigurationException;
+import org.metricshub.engine.configuration.AdditionalConnector;
 import org.metricshub.engine.configuration.HostConfiguration;
 import org.metricshub.engine.configuration.IConfiguration;
+import org.metricshub.engine.connector.model.Connector;
+import org.metricshub.engine.connector.model.ConnectorStore;
+import org.metricshub.engine.strategy.detection.ConnectorStagingManager;
+import org.metricshub.engine.strategy.detection.ConnectorStagingManager.StagedConnectorIdentifiers;
 import org.metricshub.engine.telemetry.TelemetryManager;
 import org.metricshub.extension.http.HttpConfiguration;
 import org.metricshub.extension.oscommand.OsCommandExtension;
@@ -140,5 +145,32 @@ class MCPConfigHelperTest {
 
 		assertEquals(-120L, copy.getHostProperties().getClockOffset());
 		assertEquals(1000L, copy.getHostProperties().getClockOffsetMeasuredAt());
+	}
+
+	@Test
+	void testNewFromStagesTheConnectorOnly() {
+		final ConnectorStore connectorStore = new ConnectorStore();
+		connectorStore.setStore(Map.of("Connector", new Connector(), "lfTest", new Connector(), "Other", new Connector()));
+		final HostConfiguration hostConfiguration = HostConfiguration.builder()
+			.hostname("host")
+			.connectors(Set.of())
+			.build();
+		hostConfiguration.getAdditionalConnectors().put("lfTest", AdditionalConnector.builder().uses("LogFiles").build());
+		final TelemetryManager telemetryManager = TelemetryManager.builder()
+			.connectorStore(connectorStore)
+			.hostConfiguration(hostConfiguration)
+			.build();
+
+		final HostConfiguration copy = MCPConfigHelper.newFrom(telemetryManager, "Connector").getHostConfiguration();
+		final StagedConnectorIdentifiers staged = new ConnectorStagingManager().stage(
+			connectorStore,
+			copy.getConnectors(),
+			copy.getAdditionalConnectors()
+		);
+
+		assertEquals(Set.of("Connector"), staged.getForcedConnectorIds());
+		assertEquals(Set.of(), staged.getAutoDetectionConnectorIds());
+		// The host keeps its additional connectors
+		assertEquals(Set.of("lfTest"), hostConfiguration.getAdditionalConnectors().keySet());
 	}
 }

@@ -27,6 +27,7 @@ import static org.metricshub.engine.common.helpers.MetricsHubConstants.DEFAULT_J
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import lombok.AllArgsConstructor;
@@ -80,6 +81,14 @@ public class HostConfiguration {
 	private long clockOffsetPeriod = DEFAULT_CLOCK_OFFSET_PERIOD;
 
 	private Set<String> connectors;
+
+	/**
+	 * The additional connectors of the host that the connector store resolved, by identifier. They are added to what
+	 * the connector directives select.
+	 */
+	@Default
+	private Map<String, AdditionalConnector> additionalConnectors = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+
 	private boolean sequential;
 
 	@Default
@@ -217,6 +226,7 @@ public class HostConfiguration {
 			.resolveHostnameToFqdn(resolveHostnameToFqdn)
 			.strategyTimeout(strategyTimeout)
 			.connectors(connectors)
+			.additionalConnectors(additionalConnectors)
 			.sequential(sequential)
 			.enableSelfMonitoring(enableSelfMonitoring)
 			.logFileSourceDetails(logFileSourceDetails)
