@@ -33,7 +33,6 @@ import lombok.Data;
 import lombok.EqualsAndHashCode;
 import lombok.NoArgsConstructor;
 import org.metricshub.engine.connector.model.common.ContentType;
-import org.metricshub.engine.strategy.source.compute.IComputeProcessor;
 
 /**
  * Represents a Replace computation task for monitoring.
@@ -123,10 +122,5 @@ public class Replace extends Compute implements TextOrColumnCompute {
 	public void update(UnaryOperator<String> updater) {
 		existingValue = updater.apply(existingValue);
 		newValue = updater.apply(newValue);
-	}
-
-	@Override
-	public void accept(IComputeProcessor computeProcessor) {
-		computeProcessor.process(this);
 	}
 }

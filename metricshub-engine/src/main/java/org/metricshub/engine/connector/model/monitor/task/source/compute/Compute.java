@@ -30,7 +30,6 @@ import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 import org.metricshub.engine.connector.model.common.ContentType;
-import org.metricshub.engine.strategy.source.compute.IComputeProcessor;
 
 /**
  * The abstract base class for various compute operations used in MetricsHub engine's data processing tasks.
@@ -144,11 +143,4 @@ public abstract class Compute implements Serializable {
 	public String toString() {
 		return new StringBuilder("- type=").append(this.getClass().getSimpleName()).toString();
 	}
-
-	/**
-	 * Accepts a compute processor for further processing.
-	 *
-	 * @param computeProcessor The compute processor to accept.
-	 */
-	public abstract void accept(IComputeProcessor computeProcessor);
 }

@@ -1407,7 +1407,7 @@ class AbstractStrategyTest {
 			new ClientsExecutor(telemetryManager)
 		);
 		final Divide throwing = spy(Divide.builder().column(1).value("2").build());
-		doThrow(new IllegalStateException("bug")).when(throwing).accept(any());
+		doThrow(new IllegalStateException("bug")).when(throwing).copy();
 		final SnmpTableSource source = SnmpTableSource.builder()
 			.oid("1.3")
 			.selectColumns(List.of("1"))

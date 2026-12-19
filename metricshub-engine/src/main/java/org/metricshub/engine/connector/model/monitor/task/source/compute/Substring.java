@@ -36,7 +36,6 @@ import lombok.EqualsAndHashCode;
 import lombok.NoArgsConstructor;
 import lombok.NonNull;
 import org.metricshub.engine.connector.model.common.ContentType;
-import org.metricshub.engine.strategy.source.compute.IComputeProcessor;
 
 /**
  * Represents a Substring computation task for monitoring.
@@ -134,10 +133,5 @@ public class Substring extends Compute implements TextOrColumnCompute {
 	public void update(UnaryOperator<String> updater) {
 		start = updater.apply(start);
 		length = updater.apply(length);
-	}
-
-	@Override
-	public void accept(IComputeProcessor computeProcessor) {
-		computeProcessor.process(this);
 	}
 }

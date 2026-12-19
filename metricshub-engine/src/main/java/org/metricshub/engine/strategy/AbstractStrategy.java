@@ -383,7 +383,7 @@ public abstract class AbstractStrategy implements IStrategy {
 				// process the compute. A compute that throws fails like one that leaves a failed result: the exception never
 				// leaves the job, where a thread pool would drop it without a log
 				try {
-					compute.accept(computeUpdaterProcessor);
+					computeUpdaterProcessor.process(compute);
 				} catch (RuntimeException e) {
 					log.error(
 						"Hostname {} - Compute {} threw an exception - Connector {} - Monitor {}.",

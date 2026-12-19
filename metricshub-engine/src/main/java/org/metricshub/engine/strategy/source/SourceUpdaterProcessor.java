@@ -694,7 +694,7 @@ public class SourceUpdaterProcessor {
 
 		for (int index = 0; index < computes.size(); index++) {
 			computeProcessor.setIndex(index);
-			computes.get(index).accept(computeUpdaterProcessor);
+			computeUpdaterProcessor.process(computes.get(index));
 			final SourceResult computed = computeProcessor.getSourceResult();
 			log.debug(
 				"Hostname {} - End of compute [{} -> computes[{}]] for entry {} - Connector {}: {}.",

@@ -35,7 +35,6 @@ import lombok.Data;
 import lombok.EqualsAndHashCode;
 import lombok.NoArgsConstructor;
 import lombok.NonNull;
-import org.metricshub.engine.strategy.source.compute.IComputeProcessor;
 
 /**
  * Represents a DuplicateColumn computation task for monitoring.
@@ -89,10 +88,5 @@ public class DuplicateColumn extends Compute {
 	@Override
 	public void update(UnaryOperator<String> updater) {
 		// Not implemented because this class doesn't define any string member
-	}
-
-	@Override
-	public void accept(IComputeProcessor computeProcessor) {
-		computeProcessor.process(this);
 	}
 }
