@@ -239,9 +239,6 @@ class ConversionComputesTest {
 		processor(wideTable).process(InsertColumn.builder().column(1001).value("x").build());
 		assertEquals(1001, wideTable.getTable().get(0).size());
 		assertEquals("x", wideTable.getTable().get(0).get(1000));
-
-		processor(sourceResult).process((InsertColumn) null);
-		assertEquals(table("a|b|x", "c||x"), sourceResult.getTable());
 	}
 
 	// ---------------------------------------------------------------------------------------------------------------

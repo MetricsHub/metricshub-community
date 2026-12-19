@@ -2282,7 +2282,7 @@ class ComputeProcessorTest {
 
 		// KeepOnlyMatchingLines is not null, keepOnlyMatchingLines.getColumn() is not null,
 		// keepOnlyMatchingLines.getColumn() > 0,
-		// computeVisitor.getSourceResult() is null
+		// computeProcessor.getSourceResult() is null
 		keepOnlyMatchingLines.setColumn(1);
 		computeProcessor.setSourceResult(null);
 		computeProcessor.process(keepOnlyMatchingLines);
@@ -2290,23 +2290,23 @@ class ComputeProcessorTest {
 
 		// KeepOnlyMatchingLines is not null, keepOnlyMatchingLines.getColumn() is not null,
 		// keepOnlyMatchingLines.getColumn() > 0,
-		// computeVisitor.getSourceResult() is not null, computeVisitor.getSourceResult().getTable() is empty
+		// computeProcessor.getSourceResult() is not null, computeProcessor.getSourceResult().getTable() is empty
 		computeProcessor.setSourceResult(SourceResult.ofTable(null));
 		computeProcessor.process(keepOnlyMatchingLines);
 		assertEquals(List.of(), computeProcessor.getSourceResult().getTable());
 
 		// KeepOnlyMatchingLines is not null, keepOnlyMatchingLines.getColumn() is not null,
 		// keepOnlyMatchingLines.getColumn() > 0,
-		// computeVisitor.getSourceResult() is not null, computeVisitor.getSourceResult().getTable() is not null,
-		// computeVisitor.getSourceResult().getTable().isEmpty()
+		// computeProcessor.getSourceResult() is not null, computeProcessor.getSourceResult().getTable() is not null,
+		// computeProcessor.getSourceResult().getTable().isEmpty()
 		computeProcessor.setSourceResult(SourceResult.empty());
 		computeProcessor.process(keepOnlyMatchingLines);
 		assertTrue(computeProcessor.getSourceResult().getTable().isEmpty());
 
 		// KeepOnlyMatchingLines is not null, keepOnlyMatchingLines.getColumn() is not null,
 		// keepOnlyMatchingLines.getColumn() > 0,
-		// computeVisitor.getSourceResult() is not null, computeVisitor.getSourceResult().getTable() is not null,
-		// computeVisitor.getSourceResult().getTable() is not empty,
+		// computeProcessor.getSourceResult() is not null, computeProcessor.getSourceResult().getTable() is not null,
+		// computeProcessor.getSourceResult().getTable() is not empty,
 		// keepOnlyMatchingLines.getColumn() > sourceResult.getTable().get(0).size()
 		computeProcessor.setSourceResult(SourceResult.ofTable(Collections.singletonList(Collections.singletonList(FOO))));
 		keepOnlyMatchingLines.setColumn(2);
@@ -2906,9 +2906,6 @@ class ComputeProcessorTest {
 			"number_of_disks3",
 			"NUMBER_OF_DISKS3_resolved"
 		);
-
-		// test null source to visit
-		initializeSourceResult();
 
 		// test TranslationTable is null
 		initializeSourceResult();
