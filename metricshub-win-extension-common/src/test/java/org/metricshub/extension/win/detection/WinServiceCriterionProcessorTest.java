@@ -100,24 +100,20 @@ class WinServiceCriterionProcessorTest {
 
 		doReturn(wmiConfiguration).when(configurationRetrieverMock).apply(telemetryManager);
 
-		try (final MockedStatic<LocalOsHandler> mockedLocalOSHandler = mockStatic(LocalOsHandler.class)) {
-			mockedLocalOSHandler.when(LocalOsHandler::isWindows).thenReturn(true);
+		final ServiceCriterion serviceCriterion = new ServiceCriterion();
+		serviceCriterion.setName(SERVICE_NAME);
 
-			final ServiceCriterion serviceCriterion = new ServiceCriterion();
-			serviceCriterion.setName(SERVICE_NAME);
+		doReturn(CriterionTestResult.success(serviceCriterion, SERVICE_NAME + ";running")).when(wmiDetectionServiceMock)
+			.performDetectionTest(any(), any(), any(), any(), anyBoolean(), any(), any());
 
-			doReturn(CriterionTestResult.success(serviceCriterion, SERVICE_NAME + ";running")).when(wmiDetectionServiceMock)
-				.performDetectionTest(any(), any(), any(), any(), anyBoolean(), any(), any());
+		final CriterionTestResult criterionTestResult = winServiceCriterionProcessor.process(
+			serviceCriterion,
+			telemetryManager,
+			CONNECTOR_ID,
+			true
+		);
 
-			final CriterionTestResult criterionTestResult = winServiceCriterionProcessor.process(
-				serviceCriterion,
-				telemetryManager,
-				CONNECTOR_ID,
-				true
-			);
-
-			assertTrue(criterionTestResult.isSuccess());
-		}
+		assertTrue(criterionTestResult.isSuccess());
 	}
 
 	@Test
@@ -151,7 +147,7 @@ class WinServiceCriterionProcessorTest {
 	}
 
 	@Test
-	void testProcessServiceCheckOsNotWindows() {
+	void testProcessServiceRunsWhateverTheLocalOs() {
 		final WmiTestConfiguration wmiConfiguration = WmiTestConfiguration.builder()
 			.username(USERNAME)
 			.password(PASSWORD)
@@ -170,22 +166,19 @@ class WinServiceCriterionProcessorTest {
 
 		doReturn(wmiConfiguration).when(configurationRetrieverMock).apply(telemetryManager);
 
+		// WinRM and emulation query the services from any local system
 		try (final MockedStatic<LocalOsHandler> mockedLocalOSHandler = mockStatic(LocalOsHandler.class)) {
 			mockedLocalOSHandler.when(LocalOsHandler::isWindows).thenReturn(false);
 
 			final ServiceCriterion serviceCriterion = new ServiceCriterion();
 			serviceCriterion.setName(SERVICE_NAME);
 
-			final CriterionTestResult criterionTestResult = winServiceCriterionProcessor.process(
-				serviceCriterion,
-				telemetryManager,
-				CONNECTOR_ID,
-				true
-			);
+			doReturn(CriterionTestResult.success(serviceCriterion, SERVICE_NAME + ";running")).when(wmiDetectionServiceMock)
+				.performDetectionTest(any(), any(), any(), any(), anyBoolean(), any(), any());
 
-			assertNotNull(criterionTestResult);
-			assertFalse(criterionTestResult.isSuccess());
-			assertNull(criterionTestResult.getResult());
+			assertTrue(
+				winServiceCriterionProcessor.process(serviceCriterion, telemetryManager, CONNECTOR_ID, true).isSuccess()
+			);
 		}
 	}
 
@@ -209,23 +202,19 @@ class WinServiceCriterionProcessorTest {
 
 		doReturn(wmiConfiguration).when(configurationRetrieverMock).apply(telemetryManager);
 
-		try (final MockedStatic<LocalOsHandler> mockedLocalOSHandler = mockStatic(LocalOsHandler.class)) {
-			mockedLocalOSHandler.when(LocalOsHandler::isWindows).thenReturn(true);
+		final ServiceCriterion serviceCriterion = new ServiceCriterion();
+		serviceCriterion.setName("");
 
-			final ServiceCriterion serviceCriterion = new ServiceCriterion();
-			serviceCriterion.setName("");
+		final CriterionTestResult criterionTestResult = winServiceCriterionProcessor.process(
+			serviceCriterion,
+			telemetryManager,
+			CONNECTOR_ID,
+			true
+		);
 
-			final CriterionTestResult criterionTestResult = winServiceCriterionProcessor.process(
-				serviceCriterion,
-				telemetryManager,
-				CONNECTOR_ID,
-				true
-			);
-
-			assertNotNull(criterionTestResult);
-			assertTrue(criterionTestResult.isSuccess());
-			assertNotNull(criterionTestResult.getResult());
-		}
+		assertNotNull(criterionTestResult);
+		assertTrue(criterionTestResult.isSuccess());
+		assertNotNull(criterionTestResult.getResult());
 	}
 
 	@Test
@@ -248,26 +237,22 @@ class WinServiceCriterionProcessorTest {
 
 		doReturn(wmiConfiguration).when(configurationRetrieverMock).apply(telemetryManager);
 
-		try (final MockedStatic<LocalOsHandler> mockedLocalOSHandler = mockStatic(LocalOsHandler.class)) {
-			mockedLocalOSHandler.when(LocalOsHandler::isWindows).thenReturn(true);
+		final ServiceCriterion serviceCriterion = new ServiceCriterion();
+		serviceCriterion.setName(SERVICE_NAME);
 
-			final ServiceCriterion serviceCriterion = new ServiceCriterion();
-			serviceCriterion.setName(SERVICE_NAME);
+		doReturn(CriterionTestResult.success(serviceCriterion, SERVICE_NAME + ";running")).when(wmiDetectionServiceMock)
+			.performDetectionTest(any(), any(), any(), any(), anyBoolean(), any(), any());
 
-			doReturn(CriterionTestResult.success(serviceCriterion, SERVICE_NAME + ";running")).when(wmiDetectionServiceMock)
-				.performDetectionTest(any(), any(), any(), any(), anyBoolean(), any(), any());
+		final CriterionTestResult criterionTestResult = winServiceCriterionProcessor.process(
+			serviceCriterion,
+			telemetryManager,
+			CONNECTOR_ID,
+			true
+		);
 
-			final CriterionTestResult criterionTestResult = winServiceCriterionProcessor.process(
-				serviceCriterion,
-				telemetryManager,
-				CONNECTOR_ID,
-				true
-			);
-
-			assertNotNull(criterionTestResult);
-			assertTrue(criterionTestResult.isSuccess());
-			assertNotNull(criterionTestResult.getResult());
-		}
+		assertNotNull(criterionTestResult);
+		assertTrue(criterionTestResult.isSuccess());
+		assertNotNull(criterionTestResult.getResult());
 	}
 
 	@Test
@@ -290,26 +275,22 @@ class WinServiceCriterionProcessorTest {
 
 		doReturn(wmiConfiguration).when(configurationRetrieverMock).apply(telemetryManager);
 
-		try (final MockedStatic<LocalOsHandler> mockedLocalOSHandler = mockStatic(LocalOsHandler.class)) {
-			mockedLocalOSHandler.when(LocalOsHandler::isWindows).thenReturn(true);
+		final ServiceCriterion serviceCriterion = new ServiceCriterion();
+		serviceCriterion.setName(SERVICE_NAME);
 
-			final ServiceCriterion serviceCriterion = new ServiceCriterion();
-			serviceCriterion.setName(SERVICE_NAME);
+		doReturn(CriterionTestResult.success(serviceCriterion, SERVICE_NAME + ";down")).when(wmiDetectionServiceMock)
+			.performDetectionTest(any(), any(), any(), any(), anyBoolean(), any(), any());
 
-			doReturn(CriterionTestResult.success(serviceCriterion, SERVICE_NAME + ";down")).when(wmiDetectionServiceMock)
-				.performDetectionTest(any(), any(), any(), any(), anyBoolean(), any(), any());
+		final CriterionTestResult criterionTestResult = winServiceCriterionProcessor.process(
+			serviceCriterion,
+			telemetryManager,
+			CONNECTOR_ID,
+			true
+		);
 
-			final CriterionTestResult criterionTestResult = winServiceCriterionProcessor.process(
-				serviceCriterion,
-				telemetryManager,
-				CONNECTOR_ID,
-				true
-			);
-
-			assertNotNull(criterionTestResult);
-			assertFalse(criterionTestResult.isSuccess());
-			assertNotNull(criterionTestResult.getResult());
-		}
+		assertNotNull(criterionTestResult);
+		assertFalse(criterionTestResult.isSuccess());
+		assertNotNull(criterionTestResult.getResult());
 	}
 
 	@Test
@@ -332,26 +313,22 @@ class WinServiceCriterionProcessorTest {
 
 		doReturn(wmiConfiguration).when(configurationRetrieverMock).apply(telemetryManager);
 
-		try (final MockedStatic<LocalOsHandler> mockedLocalOSHandler = mockStatic(LocalOsHandler.class)) {
-			mockedLocalOSHandler.when(LocalOsHandler::isWindows).thenReturn(true);
+		final ServiceCriterion serviceCriterion = new ServiceCriterion();
+		serviceCriterion.setName(SERVICE_NAME);
 
-			final ServiceCriterion serviceCriterion = new ServiceCriterion();
-			serviceCriterion.setName(SERVICE_NAME);
+		doReturn(CriterionTestResult.success(serviceCriterion, null)).when(wmiDetectionServiceMock)
+			.performDetectionTest(any(), any(), any(), any(), anyBoolean(), any(), any());
 
-			doReturn(CriterionTestResult.success(serviceCriterion, null)).when(wmiDetectionServiceMock)
-				.performDetectionTest(any(), any(), any(), any(), anyBoolean(), any(), any());
+		final CriterionTestResult criterionTestResult = winServiceCriterionProcessor.process(
+			serviceCriterion,
+			telemetryManager,
+			CONNECTOR_ID,
+			true
+		);
 
-			final CriterionTestResult criterionTestResult = winServiceCriterionProcessor.process(
-				serviceCriterion,
-				telemetryManager,
-				CONNECTOR_ID,
-				true
-			);
-
-			assertNotNull(criterionTestResult);
-			assertFalse(criterionTestResult.isSuccess());
-			assertNotNull(criterionTestResult.getResult());
-		}
+		assertNotNull(criterionTestResult);
+		assertFalse(criterionTestResult.isSuccess());
+		assertNotNull(criterionTestResult.getResult());
 	}
 
 	@Test
@@ -374,25 +351,21 @@ class WinServiceCriterionProcessorTest {
 
 		doReturn(wmiConfiguration).when(configurationRetrieverMock).apply(telemetryManager);
 
-		try (final MockedStatic<LocalOsHandler> mockedLocalOSHandler = mockStatic(LocalOsHandler.class)) {
-			mockedLocalOSHandler.when(LocalOsHandler::isWindows).thenReturn(true);
+		final ServiceCriterion serviceCriterion = new ServiceCriterion();
+		serviceCriterion.setName(SERVICE_NAME);
 
-			final ServiceCriterion serviceCriterion = new ServiceCriterion();
-			serviceCriterion.setName(SERVICE_NAME);
+		doReturn(CriterionTestResult.error(serviceCriterion, "error")).when(wmiDetectionServiceMock)
+			.performDetectionTest(any(), any(), any(), any(), anyBoolean(), any(), any());
 
-			doReturn(CriterionTestResult.error(serviceCriterion, "error")).when(wmiDetectionServiceMock)
-				.performDetectionTest(any(), any(), any(), any(), anyBoolean(), any(), any());
+		final CriterionTestResult criterionTestResult = winServiceCriterionProcessor.process(
+			serviceCriterion,
+			telemetryManager,
+			CONNECTOR_ID,
+			true
+		);
 
-			final CriterionTestResult criterionTestResult = winServiceCriterionProcessor.process(
-				serviceCriterion,
-				telemetryManager,
-				CONNECTOR_ID,
-				true
-			);
-
-			assertNotNull(criterionTestResult);
-			assertFalse(criterionTestResult.isSuccess());
-			assertNull(criterionTestResult.getResult());
-		}
+		assertNotNull(criterionTestResult);
+		assertFalse(criterionTestResult.isSuccess());
+		assertNull(criterionTestResult.getResult());
 	}
 }

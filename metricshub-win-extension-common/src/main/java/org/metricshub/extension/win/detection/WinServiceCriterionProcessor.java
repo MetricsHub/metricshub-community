@@ -25,7 +25,6 @@ import java.util.List;
 import java.util.function.Function;
 import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
-import org.metricshub.engine.common.helpers.LocalOsHandler;
 import org.metricshub.engine.connector.model.identity.criterion.ServiceCriterion;
 import org.metricshub.engine.connector.model.identity.criterion.WmiCriterion;
 import org.metricshub.engine.strategy.detection.CriterionTestResult;
@@ -80,11 +79,6 @@ public class WinServiceCriterionProcessor {
 		// The host system must be Windows
 		if (!telemetryManager.getHostConfiguration().mayBeWindows()) {
 			return CriterionTestResult.error(serviceCriterion, "Host OS is not Windows. Skipping this test.");
-		}
-
-		// Our local system must be Windows
-		if (!LocalOsHandler.isWindows()) {
-			return CriterionTestResult.error(serviceCriterion, "Local OS is not Windows. Skipping this test.");
 		}
 
 		// Check the service name
