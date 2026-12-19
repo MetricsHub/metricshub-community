@@ -61,6 +61,7 @@ import org.metricshub.engine.common.helpers.MetricsHubConstants;
 import org.metricshub.engine.configuration.HostConfiguration;
 import org.metricshub.engine.configuration.IConfiguration;
 import org.metricshub.engine.configuration.OsCommandTestConfiguration;
+import org.metricshub.engine.configuration.SshTestConfiguration;
 import org.metricshub.engine.connector.model.Connector;
 import org.metricshub.engine.connector.model.ConnectorStore;
 import org.metricshub.engine.connector.model.common.ContentType;
@@ -85,6 +86,7 @@ import org.metricshub.engine.connector.model.monitor.task.source.SnmpTableSource
 import org.metricshub.engine.connector.model.monitor.task.source.Source;
 import org.metricshub.engine.connector.model.monitor.task.source.TableUnionSource;
 import org.metricshub.engine.connector.model.monitor.task.source.TextUnionSource;
+import org.metricshub.engine.connector.model.monitor.task.source.WmiSource;
 import org.metricshub.engine.connector.model.monitor.task.source.compute.Append;
 import org.metricshub.engine.connector.model.monitor.task.source.compute.Awk;
 import org.metricshub.engine.connector.model.monitor.task.source.compute.Divide;
@@ -725,8 +727,10 @@ class AbstractStrategyTest {
 			)
 			.build();
 		final TelemetryManager telemetryManager = newTelemetryManager(connector);
-		telemetryManager.getHostConfiguration()
-			.setConfigurations(Map.of(TestConfiguration.class, TestConfiguration.builder().build()));
+		final TestConfiguration http = spy(TestConfiguration.builder().build());
+		doAnswer(invocation -> "http".equals(invocation.getArgument(0))).when(http).isCorrespondingProtocol(anyString());
+		doReturn(8000).when(http).getPort();
+		telemetryManager.getHostConfiguration().setConfigurations(Map.of(TestConfiguration.class, http));
 		final Monitor hostMonitor = Monitor.builder().type(KnownMonitorType.HOST.getKey()).isEndpoint(true).build();
 		telemetryManager.getMonitors().put(HOST, new HashMap<>(Map.of(MONITOR_ID_ATTRIBUTE_VALUE, hostMonitor)));
 
@@ -748,6 +752,11 @@ class AbstractStrategyTest {
 		answer.set(CriterionTestResult.builder().success(true).authentication(true).build());
 		strategy.validateConnectorDetectionCriteria(connector, HOST_NAME, "collect");
 		assertEquals(1.0, hostMonitor.getMetric(key, NumberMetric.class).getValue());
+		// The port of the HTTP configuration
+		assertEquals(
+			"8000",
+			hostMonitor.getMetric(key, NumberMetric.class).getAttributes().get(MetricsHubConstants.SERVER_PORT_ATTRIBUTE)
+		);
 
 		// Interrupted: the verdict is left as it is
 		answer.set(CriterionTestResult.builder().success(false).build());
@@ -1547,10 +1556,21 @@ class AbstractStrategyTest {
 		doReturn(8000).when(http).getPort();
 		final IConfiguration ssh = mock(OsCommandTestConfiguration.class);
 		doReturn(22).when(ssh).getPort();
+		// A WinRM configuration, which runs the commands of a remote Windows host
+		final IConfiguration winrm = mock(SshTestConfiguration.class);
+		doReturn(5985).when(winrm).getPort();
+		doReturn(true).when(winrm).isCorrespondingProtocol("winrm");
 		final IProtocolExtension extension = mock(IProtocolExtension.class);
-		doReturn(Map.of(http.getClass(), Set.of(HttpSource.class), ssh.getClass(), Set.of(CommandLineSource.class))).when(
-			extension
-		).getConfigurationToSourceMapping();
+		doReturn(
+			Map.of(
+				http.getClass(),
+				Set.of(HttpSource.class),
+				ssh.getClass(),
+				Set.of(CommandLineSource.class),
+				winrm.getClass(),
+				Set.of(WmiSource.class)
+			)
+		).when(extension).getConfigurationToSourceMapping();
 
 		final ConnectorStore connectorStore = new ConnectorStore();
 		for (final String connectorId : List.of("http", "ssh", "both")) {
@@ -1569,7 +1589,16 @@ class AbstractStrategyTest {
 				HostConfiguration.builder()
 					.hostId(HOST_ID)
 					.hostname(HOST_NAME)
-					.configurations(Map.of(TestConfiguration.class, http, OsCommandTestConfiguration.class, ssh))
+					.configurations(
+						Map.of(
+							TestConfiguration.class,
+							http,
+							OsCommandTestConfiguration.class,
+							ssh,
+							SshTestConfiguration.class,
+							winrm
+						)
+					)
 					.build()
 			)
 			.build();
@@ -1579,8 +1608,9 @@ class AbstractStrategyTest {
 			.clientsExecutor(new ClientsExecutor(telemetryManager))
 			.extensionManager(ExtensionManager.builder().withProtocolExtensions(List.of(extension)).build())
 			.build();
+		// One monitor: a port collected before is removed when there is none
+		final Monitor monitor = Monitor.builder().type(CONNECTOR).build();
 		final Function<String, String> port = connectorId -> {
-			final Monitor monitor = Monitor.builder().type(CONNECTOR).build();
 			strategy.collectConnectorStatus(true, connectorId, monitor);
 			return monitor.getMetric(CONNECTOR_STATUS_METRIC_KEY, StateSetMetric.class)
 				.getAttributes()
@@ -1595,6 +1625,11 @@ class AbstractStrategyTest {
 		telemetryManager.getHostProperties().setLocalhost(true);
 		assertNull(port.apply("ssh"));
 		assertEquals("8000", port.apply("both"));
+		// The commands of a remote Windows host run through WinRM, not SSH
+		telemetryManager.getHostProperties().setLocalhost(false);
+		telemetryManager.getHostConfiguration().setHostType(DeviceKind.WINDOWS);
+		assertEquals("5985", port.apply("ssh"));
+		assertNull(port.apply("both"));
 	}
 
 	private void assertConnectorStatus(

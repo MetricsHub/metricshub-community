@@ -1188,7 +1188,7 @@ public abstract class AbstractStrategy implements IStrategy {
 	/**
 	 * The port of a connector: the port of the configurations of the host whose sources the connector uses, when they
 	 * have exactly one. The commands and the files of localhost are run and read by the collector itself, through no
-	 * port.
+	 * port. The commands of a remote Windows host run through WMI or WinRM, as {@link ExtensionManager} dispatches them.
 	 *
 	 * @param connectorId The compiled file name of the connector
 	 * @return the port, {@code null} when the connector uses no port, or several
@@ -1200,20 +1200,31 @@ public abstract class AbstractStrategy implements IStrategy {
 			return null;
 		}
 		final Set<Class<? extends Source>> sourceTypes = new HashSet<>(connector.getSourceTypes());
-		if (telemetryManager.getHostProperties().isLocalhost()) {
+		final boolean localhost = telemetryManager.getHostProperties().isLocalhost();
+		if (localhost) {
 			sourceTypes.removeAll(Set.of(CommandLineSource.class, ListFilesSource.class, ReadFileSource.class));
 		}
+		final boolean remoteWindows = !localhost && telemetryManager.getHostConfiguration().isWindows();
 		final Map<Class<? extends IConfiguration>, Set<Class<? extends Source>>> configurationSources = extensionManager
 			.findConfigurationToSourceMapping();
 		final List<Integer> ports = telemetryManager.getHostConfiguration()
 			.getConfigurations()
 			.values()
 			.stream()
-			.filter(
-				configuration -> configurationSources.getOrDefault(configuration.getClass(), Set.of())
-					.stream()
-					.anyMatch(sourceTypes::contains)
-			)
+			.filter(configuration -> {
+				final Set<Class<? extends Source>> served = new HashSet<>(
+					configurationSources.getOrDefault(configuration.getClass(), Set.of())
+				);
+				if (
+					remoteWindows &&
+						(configuration.isCorrespondingProtocol("wmi") || configuration.isCorrespondingProtocol("winrm"))
+				) {
+					served.add(CommandLineSource.class);
+				} else if (remoteWindows) {
+					served.remove(CommandLineSource.class);
+				}
+				return served.stream().anyMatch(sourceTypes::contains);
+			})
 			.map(IConfiguration::getPort)
 			.filter(Objects::nonNull)
 			.distinct()

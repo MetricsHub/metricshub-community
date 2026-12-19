@@ -282,7 +282,7 @@ class JdbcExtensionTest {
 		configuration.setUrl("jdbc:postgresql://db.example.com:65536/postgres".toCharArray());
 		configuration.setPort(65536);
 		assertFalse(JdbcExtension.hasConnectivityProbe(configuration));
-		// A URL-only configuration has no port to probe
+		// A URL without a port has no port to probe
 		configuration.setPort(null);
 		assertFalse(JdbcExtension.hasConnectivityProbe(configuration));
 	}

@@ -487,6 +487,8 @@ class ProtocolHealthCheckStrategyTest {
 			.build();
 		doReturn(true).when(protocolExtensionMock).isValidConfiguration(http);
 		doReturn("http").when(protocolExtensionMock).getIdentifier(any(TelemetryManager.class));
+		// The service answers and refuses the credentials: both series carry the port
+		doReturn(Optional.of(true)).when(protocolExtensionMock).checkConnectivity(any(TelemetryManager.class));
 		doReturn(Optional.of(false)).when(protocolExtensionMock).checkProtocol(any(TelemetryManager.class));
 
 		new ProtocolHealthCheckStrategy(
@@ -496,10 +498,15 @@ class ProtocolHealthCheckStrategyTest {
 			ExtensionManager.builder().withProtocolExtensions(List.of(protocolExtensionMock)).build()
 		).run();
 
-		assertEquals(
-			Map.of("protocol", "http", "check", ProtocolHealthCheckStrategy.CONNECTIVITY, "server.port", "8000"),
-			upMetric(telemetryManager, "http", ProtocolHealthCheckStrategy.CONNECTIVITY).getAttributes()
-		);
+		for (final String check : List.of(
+			ProtocolHealthCheckStrategy.CONNECTIVITY,
+			ProtocolHealthCheckStrategy.AUTHENTICATION
+		)) {
+			assertEquals(
+				Map.of("protocol", "http", "check", check, "server.port", "8000"),
+				upMetric(telemetryManager, "http", check).getAttributes()
+			);
+		}
 	}
 
 	private static NumberMetric upMetric(
