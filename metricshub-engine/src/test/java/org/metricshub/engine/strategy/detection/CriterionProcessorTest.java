@@ -69,7 +69,6 @@ import org.metricshub.engine.connector.model.identity.criterion.WmiCriterion;
 import org.metricshub.engine.extension.ExtensionManager;
 import org.metricshub.engine.extension.IProtocolExtension;
 import org.metricshub.engine.extension.TestConfiguration;
-import org.metricshub.engine.strategy.utils.CriterionProcessVisitor;
 import org.metricshub.engine.telemetry.HostProperties;
 import org.metricshub.engine.telemetry.TelemetryManager;
 import org.mockito.InjectMocks;
@@ -489,12 +488,10 @@ class CriterionProcessorTest {
 
 		try (
 			final MockedStatic<LocalOsHandler> mockedLocalOSHandler = mockStatic(LocalOsHandler.class);
-			final MockedStatic<CriterionProcessVisitor> mockedCriterionProcessVisitorImpl = mockStatic(
-				CriterionProcessVisitor.class
-			)
+			final MockedStatic<CriterionProcessor> mockedCriterionProcessor = mockStatic(CriterionProcessor.class)
 		) {
 			mockedLocalOSHandler.when(LocalOsHandler::getOS).thenReturn(Optional.of(LocalOsHandler.LINUX));
-			mockedCriterionProcessVisitorImpl.when(CriterionProcessVisitor::listAllLinuxProcesses)
+			mockedCriterionProcessor.when(CriterionProcessor::listAllLinuxProcesses)
 				.thenReturn(LIST_ALL_LINUX_PROCESSES_RESULT);
 
 			final CriterionTestResult criterionTestResult = criterionProcessor.test(process);
@@ -522,13 +519,10 @@ class CriterionProcessorTest {
 
 		try (
 			final MockedStatic<LocalOsHandler> mockedLocalOSHandler = mockStatic(LocalOsHandler.class);
-			final MockedStatic<CriterionProcessVisitor> mockedCriterionProcessVisitorImpl = mockStatic(
-				CriterionProcessVisitor.class
-			)
+			final MockedStatic<CriterionProcessor> mockedCriterionProcessor = mockStatic(CriterionProcessor.class)
 		) {
 			mockedLocalOSHandler.when(LocalOsHandler::getOS).thenReturn(Optional.of(LocalOsHandler.LINUX));
-			mockedCriterionProcessVisitorImpl.when(CriterionProcessVisitor::listAllLinuxProcesses)
-				.thenReturn(EXECUTE_WMI_RESULT);
+			mockedCriterionProcessor.when(CriterionProcessor::listAllLinuxProcesses).thenReturn(EXECUTE_WMI_RESULT);
 
 			final CriterionTestResult criterionTestResult = criterionProcessor.test(processCriterion);
 
