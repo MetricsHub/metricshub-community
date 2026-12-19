@@ -361,6 +361,12 @@
 				<type>pom</type>
 				<scope>import</scope>
 			</dependency>
+			<!-- grpc-bom 1.80.0 brings Guava 33.5.0-android: CVE-2026-102554 is fixed in 33.7.2 -->
+			<dependency>
+				<groupId>com.google.guava</groupId>
+				<artifactId>guava</artifactId>
+				<version>33.7.2-android</version>
+			</dependency>
 			<dependency>
 				<groupId>com.google.protobuf</groupId>
 				<artifactId>protobuf-java</artifactId>
