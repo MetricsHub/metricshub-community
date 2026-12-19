@@ -672,13 +672,6 @@ export const useHostConfig = ({
 			}
 			if (patch.additionalConnectors !== undefined || patch.connectors !== undefined) {
 				next.compatibleVariableConnectorIdsStale = true;
-				// Additional connectors are added to what is detected: only directives select connectors manually
-				if (
-					next.connectorDetectionMode === "automatic" &&
-					(patch.connectors ?? next.connectors ?? []).length > 0
-				) {
-					next.connectorDetectionMode = "manual";
-				}
 			}
 			if (patch.selectedVariableConnectorTemplates !== undefined) {
 				const templates = (next.selectedVariableConnectorTemplates || [])
@@ -744,15 +737,14 @@ export const useHostConfig = ({
 	);
 
 	const validateConnectorsStep = React.useCallback(() => {
-		if (state.connectorDetectionMode !== "manual" && state.connectorDetectionMode !== "raw") {
-			setErrors({});
-			return true;
-		}
 		/** @type {Record<string, string>} */
 		const next = {};
+		const isManual =
+			state.connectorDetectionMode === "manual" || state.connectorDetectionMode === "raw";
 		const hasDirectives = (state.connectors ?? []).length > 0;
 		const hasAdditionalConnectors = Object.keys(state.additionalConnectors || {}).length > 0;
-		if (!hasDirectives && !hasAdditionalConnectors) {
+		// Additional connectors are saved in every mode: their variables are checked in every mode
+		if (isManual && !hasDirectives && !hasAdditionalConnectors) {
 			next._connectors =
 				"Select at least one connector or tag directive, add a configuration, or switch to Automatic detection.";
 		}

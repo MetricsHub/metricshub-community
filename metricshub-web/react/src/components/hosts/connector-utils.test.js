@@ -27,6 +27,7 @@ import {
 } from "./connector-utils";
 import { HOST_TYPES, formatHostTypeLabel } from "./protocol-definitions";
 import { buildHostPayloadFromForm, hostConfigToFormState } from "./host-config-utils";
+import { normalizeHostFormState } from "./host-config-state";
 import { hostConfigToTableRow } from "./HostsResourceTable";
 
 const linuxSshConnector = {
@@ -289,6 +290,20 @@ describe("applyAdditionalConnectorsChange", () => {
 		});
 		expect(payload).not.toHaveProperty("connectors");
 		expect(Object.keys(payload.additionalConnectors)).toEqual(["lfTest"]);
+	});
+
+	it("loads a resource with additional connectors and no directive in automatic mode", () => {
+		const config = {
+			attributes: { "host.name": "srv" },
+			protocols: { ssh: { username: "user" } },
+			additionalConnectors: { lfTest: { uses: "LogFiles", variables: {} } },
+		};
+		const state = hostConfigToFormState("srv", config);
+		expect(state.connectorDetectionMode).toBe("automatic");
+		expect(normalizeHostFormState(state).connectorDetectionMode).toBe("automatic");
+		expect(
+			hostConfigToFormState("srv", { ...config, connectors: ["+lfTest"] }).connectorDetectionMode,
+		).toBe("manual");
 	});
 
 	it("removes force directive when an instance is deleted", () => {

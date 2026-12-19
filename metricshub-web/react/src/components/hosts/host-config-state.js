@@ -1,5 +1,4 @@
 import { compareLocale } from "../../utils/alphabetic-sort";
-import { hasManualConnectorConfiguration } from "./connector-utils";
 import {
 	PROTOCOL_DEFAULTS,
 	PROTOCOL_OPTIONS,
@@ -78,7 +77,8 @@ export const normalizeHostFormState = (state) => {
 		base.selectedProtocols = [];
 	}
 
-	if (hasManualConnectorConfiguration(base) && base.connectorDetectionMode === "automatic") {
+	// Only directives select connectors: additional connectors are added to the automatic detection
+	if (base.connectors.length > 0 && base.connectorDetectionMode === "automatic") {
 		base.connectorDetectionMode = "manual";
 	}
 

@@ -296,8 +296,7 @@ export const hostConfigToFormState = (hostId, hostConfig, resourceGroup) => {
 		configureVariableConnectors: selectedVariableConnectorTemplates.length > 0,
 		compatibleConnectorIds: parseForcedConnectorIdsFromConfig(hostConfig?.connectors),
 		connectorDetectionMode:
-			parseConnectorDirectivesFromConfig(hostConfig?.connectors).length > 0 ||
-			Object.keys(additionalConnectors).length > 0
+			parseConnectorDirectivesFromConfig(hostConfig?.connectors).length > 0
 				? "manual"
 				: "automatic",
 		furthestStep: 0,

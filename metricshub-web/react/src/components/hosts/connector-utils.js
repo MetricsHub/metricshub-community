@@ -152,19 +152,6 @@ export const hasSelectionOrForceDirectives = (directives) =>
 	});
 
 /**
- * Whether the form has any manual connector configuration (directives, instances, or templates).
- *
- * @param {object} state
- * @returns {boolean}
- */
-export const hasManualConnectorConfiguration = (state) => {
-	const directives = state?.connectors ?? [];
-	const additional = state?.additionalConnectors ?? {};
-	const templates = state?.selectedVariableConnectorTemplates ?? [];
-	return directives.length > 0 || Object.keys(additional).length > 0 || templates.length > 0;
-};
-
-/**
  * Splits connector directives into exclude entries and everything else.
  *
  * @param {string[]} directives
