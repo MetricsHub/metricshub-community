@@ -1636,6 +1636,14 @@ class AbstractStrategyTest {
 		assertEquals("5985", port.apply("ssh"));
 		assertNull(port.apply("both"));
 		assertNull(port.apply("local"));
+		// On localhost, WinRM with a username runs the commands when there is no OS command configuration
+		telemetryManager.getHostProperties().setLocalhost(true);
+		configurations.remove(OsCommandTestConfiguration.class);
+		doReturn("user").when(winrm).getProperty("username");
+		assertEquals("5985", port.apply("ssh"));
+		// Without a username, the OS command extension runs them on the collector
+		doReturn(null).when(winrm).getProperty("username");
+		assertNull(port.apply("ssh"));
 	}
 
 	/**

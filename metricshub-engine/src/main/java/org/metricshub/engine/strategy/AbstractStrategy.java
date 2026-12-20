@@ -77,8 +77,6 @@ import org.metricshub.engine.connector.model.monitor.SimpleMonitorJob;
 import org.metricshub.engine.connector.model.monitor.StandardMonitorJob;
 import org.metricshub.engine.connector.model.monitor.task.AbstractMonitorTask;
 import org.metricshub.engine.connector.model.monitor.task.source.CommandLineSource;
-import org.metricshub.engine.connector.model.monitor.task.source.ListFilesSource;
-import org.metricshub.engine.connector.model.monitor.task.source.ReadFileSource;
 import org.metricshub.engine.connector.model.monitor.task.source.Source;
 import org.metricshub.engine.connector.model.monitor.task.source.compute.Compute;
 import org.metricshub.engine.extension.ExtensionManager;
@@ -116,15 +114,6 @@ public abstract class AbstractStrategy implements IStrategy {
 	 * The protocol of the criteria that verify the credentials
 	 */
 	protected static final String HTTP_PROTOCOL = "http";
-
-	/**
-	 * The sources that the collector runs or reads itself on localhost, through no port.
-	 */
-	private static final Set<Class<? extends Source>> LOCAL_SOURCE_TYPES = Set.of(
-		CommandLineSource.class,
-		ListFilesSource.class,
-		ReadFileSource.class
-	);
 
 	public static final String HOST_CONFIGURED_METRIC_NAME = "metricshub.host.configured";
 	public static final String HOST_OBSERVED_METRIC_NAME = "metricshub.host.observed";
@@ -1200,8 +1189,9 @@ public abstract class AbstractStrategy implements IStrategy {
 	/**
 	 * The port of a connector: the port of the configurations of the extensions that run its sources, as
 	 * {@link ExtensionManager#findSourceExtension} selects them (WMI before WinRM on a remote Windows host), when they
-	 * have exactly one. The commands and the files of localhost, and the commands that the OS command extension runs
-	 * with {@code executeLocally}, are run and read by the collector itself, through no port.
+	 * have exactly one. The OS command extension runs the commands and reads the files of localhost, and the commands
+	 * with {@code executeLocally}, on the collector itself, through no port. The other extensions use their port, on
+	 * localhost too (WinRM with a username runs the commands of localhost).
 	 *
 	 * @param connectorId The compiled file name of the connector
 	 * @return the port, {@code null} when the connector uses no port, or several
@@ -1216,14 +1206,11 @@ public abstract class AbstractStrategy implements IStrategy {
 		final Collection<IConfiguration> configurations = telemetryManager.getHostConfiguration()
 			.getConfigurations()
 			.values();
-		final List<Integer> ports = sources(connector).filter(
-			source -> !localhost || !LOCAL_SOURCE_TYPES.contains(source.getClass())
+		final List<Integer> ports = sources(connector).map(
+			source -> extensionManager.findSourceExtension(source, telemetryManager)
+				.filter(extension -> !runsLocally(source, extension, localhost))
+				.orElse(null)
 		)
-			.map(
-				source -> extensionManager.findSourceExtension(source, telemetryManager)
-					.filter(extension -> !runsLocally(source, extension))
-					.orElse(null)
-			)
 			.filter(Objects::nonNull)
 			.distinct()
 			.flatMap(extension -> configurations.stream().filter(extension::isValidConfiguration))
@@ -1257,13 +1244,14 @@ public abstract class AbstractStrategy implements IStrategy {
 	/**
 	 * @param source    A source
 	 * @param extension The extension that runs it
-	 * @return whether it is a command that the OS command extension runs on the collector ({@code executeLocally}),
-	 *         an option that the Windows extensions ignore
+	 * @param localhost Whether the host is the collector itself
+	 * @return whether the OS command extension runs it on the collector: on localhost, or a command with
+	 *         {@code executeLocally}, an option that the Windows extensions ignore
 	 */
-	private static boolean runsLocally(final Source source, final IProtocolExtension extension) {
-		return (source instanceof CommandLineSource commandLine &&
-			Boolean.TRUE.equals(commandLine.getExecuteLocally()) &&
-			extension.isSupportedConfigurationType("oscommand"));
+	private static boolean runsLocally(final Source source, final IProtocolExtension extension, final boolean localhost) {
+		return (extension.isSupportedConfigurationType("oscommand") &&
+			(localhost ||
+				source instanceof CommandLineSource commandLine && Boolean.TRUE.equals(commandLine.getExecuteLocally())));
 	}
 
 	/**
