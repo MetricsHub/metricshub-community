@@ -277,6 +277,21 @@ describe("applyAdditionalConnectorsChange", () => {
 		expect(patch).not.toHaveProperty("connectors");
 	});
 
+	it("removes the +id directive of an instance changed from Force to Select", () => {
+		const patch = applyAdditionalConnectorsChange(
+			{
+				connectors: ["!Linux", "+MyPure", "+Other"],
+				additionalConnectors: {
+					MyPure: { uses: "PureStorageREST", force: true, variables: {} },
+				},
+			},
+			{
+				MyPure: { uses: "PureStorageREST", force: false, variables: {} },
+			},
+		);
+		expect(patch.connectors).toEqual(["!Linux", "+Other"]);
+	});
+
 	it("sends the additional connectors in automatic mode", () => {
 		const state = hostConfigToFormState("srv", {
 			attributes: { "host.name": "srv" },

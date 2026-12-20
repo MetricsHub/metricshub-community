@@ -898,7 +898,8 @@ export const suggestAdditionalConnectorInstanceId = (templateId, additionalConne
 
 /**
  * Applies additionalConnectors edits. They are added to what the directives select: no directive is written for
- * them, and those naming a deleted instance are removed.
+ * them, those naming a deleted instance are removed, and so is the +id directive (written by earlier versions) of an
+ * instance changed from Force to Select, which would otherwise keep it forced.
  *
  * @param {object} state form state slice
  * @param {Record<string, { uses?: string; force?: boolean; variables?: Record<string, string> }>} nextAdditionalConnectors
@@ -912,6 +913,11 @@ export const applyAdditionalConnectorsChange = (state, nextAdditionalConnectors)
 	for (const id of Object.keys(prevAdditional)) {
 		if (!(id in (nextAdditionalConnectors || {}))) {
 			connectors = removeDirectivesForValue(connectors, id, ["force", "exclude", "select"]);
+		}
+	}
+	for (const [id, entry] of Object.entries(nextAdditionalConnectors || {})) {
+		if (id in prevAdditional && prevAdditional[id]?.force !== false && entry?.force === false) {
+			connectors = removeDirectivesForValue(connectors, id, ["force"]);
 		}
 	}
 
