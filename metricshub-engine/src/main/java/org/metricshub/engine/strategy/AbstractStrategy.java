@@ -32,7 +32,7 @@ import static org.metricshub.engine.common.helpers.MetricsHubConstants.THREAD_TI
 
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashSet;
+import java.util.Collection;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -48,6 +48,7 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import lombok.AccessLevel;
 import lombok.AllArgsConstructor;
 import lombok.Data;
@@ -74,12 +75,14 @@ import org.metricshub.engine.connector.model.identity.criterion.Criterion;
 import org.metricshub.engine.connector.model.identity.criterion.HttpCriterion;
 import org.metricshub.engine.connector.model.monitor.SimpleMonitorJob;
 import org.metricshub.engine.connector.model.monitor.StandardMonitorJob;
+import org.metricshub.engine.connector.model.monitor.task.AbstractMonitorTask;
 import org.metricshub.engine.connector.model.monitor.task.source.CommandLineSource;
 import org.metricshub.engine.connector.model.monitor.task.source.ListFilesSource;
 import org.metricshub.engine.connector.model.monitor.task.source.ReadFileSource;
 import org.metricshub.engine.connector.model.monitor.task.source.Source;
 import org.metricshub.engine.connector.model.monitor.task.source.compute.Compute;
 import org.metricshub.engine.extension.ExtensionManager;
+import org.metricshub.engine.extension.IProtocolExtension;
 import org.metricshub.engine.strategy.collect.ProtocolHealthCheckStrategy;
 import org.metricshub.engine.strategy.detection.ConnectorSelection;
 import org.metricshub.engine.strategy.detection.ConnectorTestResult;
@@ -113,6 +116,15 @@ public abstract class AbstractStrategy implements IStrategy {
 	 * The protocol of the criteria that verify the credentials
 	 */
 	protected static final String HTTP_PROTOCOL = "http";
+
+	/**
+	 * The sources that the collector runs or reads itself on localhost, through no port.
+	 */
+	private static final Set<Class<? extends Source>> LOCAL_SOURCE_TYPES = Set.of(
+		CommandLineSource.class,
+		ListFilesSource.class,
+		ReadFileSource.class
+	);
 
 	public static final String HOST_CONFIGURED_METRIC_NAME = "metricshub.host.configured";
 	public static final String HOST_OBSERVED_METRIC_NAME = "metricshub.host.observed";
@@ -1186,9 +1198,10 @@ public abstract class AbstractStrategy implements IStrategy {
 	}
 
 	/**
-	 * The port of a connector: the port of the configurations of the host whose sources the connector uses, when they
-	 * have exactly one. The commands and the files of localhost are run and read by the collector itself, through no
-	 * port. The commands of a remote Windows host run through WMI or WinRM, as {@link ExtensionManager} dispatches them.
+	 * The port of a connector: the port of the configurations of the extensions that run its sources, as
+	 * {@link ExtensionManager#findSourceExtension} selects them (WMI before WinRM on a remote Windows host), when they
+	 * have exactly one. The commands and the files of localhost, and the commands that the OS command extension runs
+	 * with {@code executeLocally}, are run and read by the collector itself, through no port.
 	 *
 	 * @param connectorId The compiled file name of the connector
 	 * @return the port, {@code null} when the connector uses no port, or several
@@ -1196,40 +1209,61 @@ public abstract class AbstractStrategy implements IStrategy {
 	Integer connectorPort(final String connectorId) {
 		final ConnectorStore connectorStore = telemetryManager.getConnectorStore();
 		final Connector connector = connectorStore == null ? null : connectorStore.getStore().get(connectorId);
-		if (connector == null || connector.getSourceTypes() == null) {
+		if (connector == null) {
 			return null;
 		}
-		final Set<Class<? extends Source>> sourceTypes = new HashSet<>(connector.getSourceTypes());
 		final boolean localhost = telemetryManager.getHostProperties().isLocalhost();
-		if (localhost) {
-			sourceTypes.removeAll(Set.of(CommandLineSource.class, ListFilesSource.class, ReadFileSource.class));
-		}
-		final boolean remoteWindows = !localhost && telemetryManager.getHostConfiguration().isWindows();
-		final Map<Class<? extends IConfiguration>, Set<Class<? extends Source>>> configurationSources = extensionManager
-			.findConfigurationToSourceMapping();
-		final List<Integer> ports = telemetryManager.getHostConfiguration()
+		final Collection<IConfiguration> configurations = telemetryManager.getHostConfiguration()
 			.getConfigurations()
-			.values()
-			.stream()
-			.filter(configuration -> {
-				final Set<Class<? extends Source>> served = new HashSet<>(
-					configurationSources.getOrDefault(configuration.getClass(), Set.of())
-				);
-				if (
-					remoteWindows &&
-						(configuration.isCorrespondingProtocol("wmi") || configuration.isCorrespondingProtocol("winrm"))
-				) {
-					served.add(CommandLineSource.class);
-				} else if (remoteWindows) {
-					served.remove(CommandLineSource.class);
-				}
-				return served.stream().anyMatch(sourceTypes::contains);
-			})
+			.values();
+		final List<Integer> ports = sources(connector).filter(
+			source -> !localhost || !LOCAL_SOURCE_TYPES.contains(source.getClass())
+		)
+			.map(
+				source -> extensionManager.findSourceExtension(source, telemetryManager)
+					.filter(extension -> !runsLocally(source, extension))
+					.orElse(null)
+			)
+			.filter(Objects::nonNull)
+			.distinct()
+			.flatMap(extension -> configurations.stream().filter(extension::isValidConfiguration))
 			.map(IConfiguration::getPort)
 			.filter(Objects::nonNull)
 			.distinct()
 			.toList();
 		return ports.size() == 1 ? ports.get(0) : null;
+	}
+
+	/**
+	 * @param connector A connector
+	 * @return the sources of its monitor jobs, of its beforeAll and of its afterAll
+	 */
+	private static Stream<Source> sources(final Connector connector) {
+		final Stream<Map<String, Source>> jobSources = connector.getMonitors()
+			.values()
+			.stream()
+			.flatMap(job -> switch (job) {
+				case StandardMonitorJob standard -> Stream.of(standard.getDiscovery(), standard.getCollect());
+				case SimpleMonitorJob simple -> Stream.of(simple.getSimple());
+				default -> Stream.<AbstractMonitorTask>empty();
+			})
+			.filter(Objects::nonNull)
+			.map(AbstractMonitorTask::getSources);
+		return Stream.concat(jobSources, Stream.of(connector.getBeforeAll(), connector.getAfterAll()))
+			.filter(Objects::nonNull)
+			.flatMap(sources -> sources.values().stream());
+	}
+
+	/**
+	 * @param source    A source
+	 * @param extension The extension that runs it
+	 * @return whether it is a command that the OS command extension runs on the collector ({@code executeLocally}),
+	 *         an option that the Windows extensions ignore
+	 */
+	private static boolean runsLocally(final Source source, final IProtocolExtension extension) {
+		return (source instanceof CommandLineSource commandLine &&
+			Boolean.TRUE.equals(commandLine.getExecuteLocally()) &&
+			extension.isSupportedConfigurationType("oscommand"));
 	}
 
 	/**
