@@ -24,17 +24,20 @@ package org.metricshub.engine.strategy;
 import static org.metricshub.engine.common.helpers.MetricsHubConstants.CONNECTOR_STATUS_METRIC_KEY;
 import static org.metricshub.engine.common.helpers.MetricsHubConstants.LOG_COMPUTE_KEY_SUFFIX_TEMPLATE;
 import static org.metricshub.engine.common.helpers.MetricsHubConstants.MAX_CONSECUTIVE_DETECTION_FAILURES;
+import static org.metricshub.engine.common.helpers.MetricsHubConstants.SERVER_PORT_ATTRIBUTE;
 import static org.metricshub.engine.common.helpers.MetricsHubConstants.SOURCE_REF_PATTERN;
 import static org.metricshub.engine.common.helpers.MetricsHubConstants.STATE_SET_METRIC_FAILED;
 import static org.metricshub.engine.common.helpers.MetricsHubConstants.STATE_SET_METRIC_OK;
 import static org.metricshub.engine.common.helpers.MetricsHubConstants.THREAD_TIMEOUT;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -45,6 +48,7 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import lombok.AccessLevel;
 import lombok.AllArgsConstructor;
 import lombok.Data;
@@ -62,16 +66,21 @@ import org.metricshub.engine.common.helpers.KnownMonitorType;
 import org.metricshub.engine.common.helpers.TextTableHelper;
 import org.metricshub.engine.common.helpers.ThreadHelper;
 import org.metricshub.engine.configuration.HostConfiguration;
+import org.metricshub.engine.configuration.IConfiguration;
 import org.metricshub.engine.connector.model.Connector;
+import org.metricshub.engine.connector.model.ConnectorStore;
 import org.metricshub.engine.connector.model.common.ContentType;
 import org.metricshub.engine.connector.model.identity.ConnectorIdentity;
 import org.metricshub.engine.connector.model.identity.criterion.Criterion;
 import org.metricshub.engine.connector.model.identity.criterion.HttpCriterion;
 import org.metricshub.engine.connector.model.monitor.SimpleMonitorJob;
 import org.metricshub.engine.connector.model.monitor.StandardMonitorJob;
+import org.metricshub.engine.connector.model.monitor.task.AbstractMonitorTask;
+import org.metricshub.engine.connector.model.monitor.task.source.CommandLineSource;
 import org.metricshub.engine.connector.model.monitor.task.source.Source;
 import org.metricshub.engine.connector.model.monitor.task.source.compute.Compute;
 import org.metricshub.engine.extension.ExtensionManager;
+import org.metricshub.engine.extension.IProtocolExtension;
 import org.metricshub.engine.strategy.collect.ProtocolHealthCheckStrategy;
 import org.metricshub.engine.strategy.detection.ConnectorSelection;
 import org.metricshub.engine.strategy.detection.ConnectorTestResult;
@@ -88,6 +97,8 @@ import org.metricshub.engine.telemetry.MetricFactory;
 import org.metricshub.engine.telemetry.Monitor;
 import org.metricshub.engine.telemetry.RequestOutcome;
 import org.metricshub.engine.telemetry.TelemetryManager;
+import org.metricshub.engine.telemetry.metric.AbstractMetric;
+import org.metricshub.engine.telemetry.metric.StateSetMetric;
 import org.slf4j.event.Level;
 
 /**
@@ -1146,15 +1157,118 @@ public abstract class AbstractStrategy implements IStrategy {
 		final String connectorId = connectorTestResult.getConnector().getCompiledFilename();
 		connectorTestResult.getAuthenticationVerdict()
 			.ifPresentOrElse(
-				accepted -> new MetricFactory(telemetryManager.getHostname(), telemetryManager.getConnectorStore())
-					.collectNumberMetric(
+				accepted -> setServerPort(
+					new MetricFactory(telemetryManager.getHostname(), telemetryManager.getConnectorStore()).collectNumberMetric(
 						endpointHostMonitor,
 						authenticationVerdictKey(connectorId),
 						accepted ? ProtocolHealthCheckStrategy.UP : ProtocolHealthCheckStrategy.DOWN,
 						telemetryManager.getStrategyTime()
 					),
+					protocolPort(HTTP_PROTOCOL)
+				),
 				() -> removeAuthenticationVerdict(connectorId)
 			);
+	}
+
+	/**
+	 * @param protocol A protocol, as {@code metricshub.host.up} names it
+	 * @return the port of the configuration of this protocol on the host, {@code null} when it has none
+	 */
+	protected Integer protocolPort(final String protocol) {
+		return telemetryManager.getHostConfiguration()
+			.getConfigurations()
+			.values()
+			.stream()
+			.filter(configuration -> configuration.isCorrespondingProtocol(protocol))
+			.map(IConfiguration::getPort)
+			.filter(Objects::nonNull)
+			.findFirst()
+			.orElse(null);
+	}
+
+	/**
+	 * The port of a connector: the port of the configurations of the extensions that run its sources, as
+	 * {@link ExtensionManager#findSourceExtension} selects them (WMI before WinRM on a remote Windows host), when they
+	 * have exactly one. The OS command extension runs the commands and reads the files of localhost, and the commands
+	 * with {@code executeLocally}, on the collector itself, through no port. The other extensions use their port, on
+	 * localhost too (WinRM with a username runs the commands of localhost).
+	 *
+	 * @param connectorId The compiled file name of the connector
+	 * @return the port, {@code null} when the connector uses no port, or several
+	 */
+	Integer connectorPort(final String connectorId) {
+		final ConnectorStore connectorStore = telemetryManager.getConnectorStore();
+		final Connector connector = connectorStore == null ? null : connectorStore.getStore().get(connectorId);
+		if (connector == null) {
+			return null;
+		}
+		final boolean localhost = telemetryManager.getHostProperties().isLocalhost();
+		final Collection<IConfiguration> configurations = telemetryManager.getHostConfiguration()
+			.getConfigurations()
+			.values();
+		final List<Integer> ports = sources(connector).map(
+			source -> extensionManager.findSourceExtension(source, telemetryManager)
+				.filter(extension -> !runsLocally(source, extension, localhost))
+				.orElse(null)
+		)
+			.filter(Objects::nonNull)
+			.distinct()
+			.flatMap(extension -> configurations.stream().filter(extension::isValidConfiguration))
+			.map(IConfiguration::getPort)
+			.filter(Objects::nonNull)
+			.distinct()
+			.toList();
+		return ports.size() == 1 ? ports.get(0) : null;
+	}
+
+	/**
+	 * @param connector A connector
+	 * @return the sources of its monitor jobs, of its beforeAll and of its afterAll
+	 */
+	private static Stream<Source> sources(final Connector connector) {
+		final Stream<Map<String, Source>> jobSources = connector.getMonitors()
+			.values()
+			.stream()
+			.flatMap(job -> switch (job) {
+				case StandardMonitorJob standard -> Stream.of(standard.getDiscovery(), standard.getCollect());
+				case SimpleMonitorJob simple -> Stream.of(simple.getSimple());
+				default -> Stream.<AbstractMonitorTask>empty();
+			})
+			.filter(Objects::nonNull)
+			.map(AbstractMonitorTask::getSources);
+		return Stream.concat(jobSources, Stream.of(connector.getBeforeAll(), connector.getAfterAll()))
+			.filter(Objects::nonNull)
+			.flatMap(sources -> sources.values().stream());
+	}
+
+	/**
+	 * @param source    A source
+	 * @param extension The extension that runs it
+	 * @param localhost Whether the host is the collector itself
+	 * @return whether the OS command extension runs it on the collector: on localhost, or a command with
+	 *         {@code executeLocally}, an option that the Windows extensions ignore
+	 */
+	private static boolean runsLocally(final Source source, final IProtocolExtension extension, final boolean localhost) {
+		return (extension.isSupportedConfigurationType("oscommand") &&
+			(localhost ||
+				source instanceof CommandLineSource commandLine && Boolean.TRUE.equals(commandLine.getExecuteLocally())));
+	}
+
+	/**
+	 * Sets the {@code server.port} attribute of a metric, or removes it when there is no port.
+	 *
+	 * @param metric The metric, {@code null} when it was not collected
+	 * @param port   The port
+	 */
+	protected static void setServerPort(final AbstractMetric metric, final Integer port) {
+		if (metric == null) {
+			return;
+		}
+		if (port == null) {
+			metric.getAttributes().remove(SERVER_PORT_ATTRIBUTE);
+		} else {
+			metric.getAttributes().put(SERVER_PORT_ATTRIBUTE, port.toString());
+		}
 	}
 
 	/**
@@ -1362,13 +1476,14 @@ public abstract class AbstractStrategy implements IStrategy {
 			.getConnectorNamespace(connectorId);
 
 		// Collect the metric
-		metricFactory.collectStateSetMetric(
+		final StateSetMetric statusMetric = metricFactory.collectStateSetMetric(
 			monitor,
 			CONNECTOR_STATUS_METRIC_KEY,
 			isSuccessCriteria ? STATE_SET_METRIC_OK : STATE_SET_METRIC_FAILED,
 			new String[] { STATE_SET_METRIC_OK, STATE_SET_METRIC_FAILED },
 			strategyTime
 		);
+		setServerPort(statusMetric, connectorPort(connectorId));
 
 		// Set isStatusOk to true in ConnectorNamespace
 		connectorNamespace.setStatusOk(isSuccessCriteria);

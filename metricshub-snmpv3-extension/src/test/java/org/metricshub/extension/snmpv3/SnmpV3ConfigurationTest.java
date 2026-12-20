@@ -320,4 +320,13 @@ class SnmpV3ConfigurationTest {
 			.hostConfiguration(HostConfiguration.builder().configurations(configurations).build())
 			.build();
 	}
+
+	@Test
+	void testGetPort() {
+		// The port of server.port, read through the configuration of the protocol
+		final IConfiguration defaultPort = SnmpV3Configuration.builder().build();
+		assertEquals(161, defaultPort.getPort());
+		final IConfiguration configuredPort = SnmpV3Configuration.builder().port(1161).build();
+		assertEquals(1161, configuredPort.getPort());
+	}
 }

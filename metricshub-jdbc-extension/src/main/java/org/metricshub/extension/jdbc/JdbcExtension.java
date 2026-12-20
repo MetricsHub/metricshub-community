@@ -183,7 +183,7 @@ public class JdbcExtension implements IProtocolExtension {
 
 	/**
 	 * Opens a TCP connection to the database port, without logging in. Empty when the URL does not connect to the
-	 * configured hostname and port (a URL-only configuration, a URL to another host or port), and for MySQL and
+	 * configured hostname and port (a URL without a port, a URL to another host or port), and for MySQL and
 	 * MariaDB, whose server counts a bare connection toward {@code max_connect_errors} and then blocks the host:
 	 * {@link #checkProtocol} reports their connectivity.
 	 *

@@ -111,4 +111,13 @@ class HttpConfigurationTest {
 		assertTrue(httpConfiguration.isCorrespondingProtocol("http"));
 		assertTrue(httpConfiguration.isCorrespondingProtocol("HtTp"));
 	}
+
+	@Test
+	void testGetPort() {
+		// The port of server.port, read through the configuration of the protocol
+		final IConfiguration defaultPort = HttpConfiguration.builder().build();
+		assertEquals(443, defaultPort.getPort());
+		final IConfiguration configuredPort = HttpConfiguration.builder().port(8000).build();
+		assertEquals(8000, configuredPort.getPort());
+	}
 }

@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.metricshub.engine.common.exception.InvalidConfigurationException;
+import org.metricshub.engine.configuration.IConfiguration;
 import org.metricshub.engine.configuration.TransportProtocols;
 import org.metricshub.winrm.service.client.auth.AuthenticationEnum;
 
@@ -145,5 +146,14 @@ class WinRmConfigurationTest {
 				.build()
 				.validateConfiguration("resourceKey")
 		);
+	}
+
+	@Test
+	void testGetPort() {
+		// The port of server.port, read through the configuration of the protocol
+		final IConfiguration defaultPort = WinRmConfiguration.builder().build();
+		assertEquals(5985, defaultPort.getPort());
+		final IConfiguration configuredPort = WinRmConfiguration.builder().port(5986).build();
+		assertEquals(5986, configuredPort.getPort());
 	}
 }

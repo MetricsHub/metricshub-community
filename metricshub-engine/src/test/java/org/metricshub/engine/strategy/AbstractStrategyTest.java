@@ -38,6 +38,7 @@ import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -46,6 +47,7 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Function;
 import java.util.function.LongFunction;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.Test;
@@ -58,6 +60,9 @@ import org.metricshub.engine.common.exception.SourceFailedException;
 import org.metricshub.engine.common.helpers.KnownMonitorType;
 import org.metricshub.engine.common.helpers.MetricsHubConstants;
 import org.metricshub.engine.configuration.HostConfiguration;
+import org.metricshub.engine.configuration.IConfiguration;
+import org.metricshub.engine.configuration.OsCommandTestConfiguration;
+import org.metricshub.engine.configuration.SshTestConfiguration;
 import org.metricshub.engine.connector.model.Connector;
 import org.metricshub.engine.connector.model.ConnectorStore;
 import org.metricshub.engine.connector.model.common.ContentType;
@@ -72,6 +77,7 @@ import org.metricshub.engine.connector.model.monitor.MonitorJob;
 import org.metricshub.engine.connector.model.monitor.SimpleMonitorJob;
 import org.metricshub.engine.connector.model.monitor.task.Simple;
 import org.metricshub.engine.connector.model.common.ExecuteForEachEntryOf;
+import org.metricshub.engine.connector.model.monitor.task.source.CommandLineSource;
 import org.metricshub.engine.connector.model.monitor.task.source.CopySource;
 import org.metricshub.engine.connector.model.monitor.task.source.HttpSource;
 import org.metricshub.engine.connector.model.monitor.task.source.IpmiSelSource;
@@ -721,8 +727,10 @@ class AbstractStrategyTest {
 			)
 			.build();
 		final TelemetryManager telemetryManager = newTelemetryManager(connector);
-		telemetryManager.getHostConfiguration()
-			.setConfigurations(Map.of(TestConfiguration.class, TestConfiguration.builder().build()));
+		final TestConfiguration http = spy(TestConfiguration.builder().build());
+		doAnswer(invocation -> "http".equals(invocation.getArgument(0))).when(http).isCorrespondingProtocol(anyString());
+		doReturn(8000).when(http).getPort();
+		telemetryManager.getHostConfiguration().setConfigurations(Map.of(TestConfiguration.class, http));
 		final Monitor hostMonitor = Monitor.builder().type(KnownMonitorType.HOST.getKey()).isEndpoint(true).build();
 		telemetryManager.getMonitors().put(HOST, new HashMap<>(Map.of(MONITOR_ID_ATTRIBUTE_VALUE, hostMonitor)));
 
@@ -744,6 +752,11 @@ class AbstractStrategyTest {
 		answer.set(CriterionTestResult.builder().success(true).authentication(true).build());
 		strategy.validateConnectorDetectionCriteria(connector, HOST_NAME, "collect");
 		assertEquals(1.0, hostMonitor.getMetric(key, NumberMetric.class).getValue());
+		// The port of the HTTP configuration
+		assertEquals(
+			"8000",
+			hostMonitor.getMetric(key, NumberMetric.class).getAttributes().get(MetricsHubConstants.SERVER_PORT_ATTRIBUTE)
+		);
 
 		// Interrupted: the verdict is left as it is
 		answer.set(CriterionTestResult.builder().success(false).build());
@@ -1535,6 +1548,120 @@ class AbstractStrategyTest {
 					.build()
 			)
 			.build();
+	}
+
+	@Test
+	void testConnectorStatusCarriesThePortOfTheProtocolOfTheConnector() {
+		final IConfiguration http = mock(TestConfiguration.class);
+		doReturn(8000).when(http).getPort();
+		final IConfiguration ssh = mock(OsCommandTestConfiguration.class);
+		doReturn(22).when(ssh).getPort();
+		// WMI has no port; WinRM runs the commands of a remote Windows host only when WMI is not configured
+		final IConfiguration wmi = mock(IConfiguration.class);
+		doReturn(null).when(wmi).getPort();
+		final IConfiguration winrm = mock(SshTestConfiguration.class);
+		doReturn(5985).when(winrm).getPort();
+		// WinRM listed before WMI: the extension manager still selects WMI first
+		final List<IProtocolExtension> extensions = List.of(
+			extensionOf(http, Set.of(HttpSource.class), "http"),
+			extensionOf(winrm, Set.of(CommandLineSource.class), "winrm"),
+			extensionOf(wmi, Set.of(CommandLineSource.class), "wmi"),
+			extensionOf(ssh, Set.of(CommandLineSource.class), "oscommand")
+		);
+
+		final Source httpSource = HttpSource.builder().url("/x").build();
+		final Source command = CommandLineSource.builder().commandLine("x").build();
+		final Source localCommand = CommandLineSource.builder().commandLine("x").executeLocally(true).build();
+		final ConnectorStore connectorStore = new ConnectorStore();
+		for (final String connectorId : List.of("http", "ssh", "both", "local")) {
+			final Connector connector = new Connector();
+			connector.setConnectorIdentity(ConnectorIdentity.builder().compiledFilename(connectorId).build());
+			final Map<String, Source> sources = new LinkedHashMap<>();
+			if (!"ssh".equals(connectorId)) {
+				sources.put("http", httpSource);
+			}
+			if ("local".equals(connectorId)) {
+				sources.put("command", localCommand);
+			}
+			connector.getMonitors()
+				.put("monitor", SimpleMonitorJob.simpleBuilder().simple(new Simple(sources, null, null)).build());
+			if ("ssh".equals(connectorId) || "both".equals(connectorId)) {
+				// The sources of beforeAll count too
+				connector.getBeforeAll().put("command", command);
+			}
+			connectorStore.getStore().put(connectorId, connector);
+		}
+		final Map<Class<? extends IConfiguration>, IConfiguration> configurations = new HashMap<>(
+			Map.of(TestConfiguration.class, http, OsCommandTestConfiguration.class, ssh, SshTestConfiguration.class, winrm)
+		);
+		configurations.put(IConfiguration.class, wmi);
+		final TelemetryManager telemetryManager = TelemetryManager.builder()
+			.connectorStore(connectorStore)
+			.hostConfiguration(
+				HostConfiguration.builder().hostId(HOST_ID).hostname(HOST_NAME).configurations(configurations).build()
+			)
+			.build();
+		final SimpleStrategy strategy = SimpleStrategy.builder()
+			.strategyTime(STRATEGY_TIME)
+			.telemetryManager(telemetryManager)
+			.clientsExecutor(new ClientsExecutor(telemetryManager))
+			.extensionManager(ExtensionManager.builder().withProtocolExtensions(extensions).build())
+			.build();
+		// One monitor: a port collected before is removed when there is none
+		final Monitor monitor = Monitor.builder().type(CONNECTOR).build();
+		final Function<String, String> port = connectorId -> {
+			strategy.collectConnectorStatus(true, connectorId, monitor);
+			return monitor.getMetric(CONNECTOR_STATUS_METRIC_KEY, StateSetMetric.class)
+				.getAttributes()
+				.get(MetricsHubConstants.SERVER_PORT_ATTRIBUTE);
+		};
+
+		assertEquals("8000", port.apply("http"));
+		assertEquals("22", port.apply("ssh"));
+		// Two ports: none tells the series of the connector
+		assertNull(port.apply("both"));
+		// A command with executeLocally runs on the collector, through no port
+		assertEquals("8000", port.apply("local"));
+		// The commands of localhost run locally, through no port
+		telemetryManager.getHostProperties().setLocalhost(true);
+		assertNull(port.apply("ssh"));
+		assertEquals("8000", port.apply("both"));
+		// The commands of a remote Windows host run through WMI, which has no port, before WinRM
+		telemetryManager.getHostProperties().setLocalhost(false);
+		telemetryManager.getHostConfiguration().setHostType(DeviceKind.WINDOWS);
+		assertNull(port.apply("ssh"));
+		assertEquals("8000", port.apply("both"));
+		// Without WMI, through WinRM, which ignores executeLocally
+		configurations.remove(IConfiguration.class);
+		assertEquals("5985", port.apply("ssh"));
+		assertNull(port.apply("both"));
+		assertNull(port.apply("local"));
+		// On localhost, WinRM with a username runs the commands when there is no OS command configuration
+		telemetryManager.getHostProperties().setLocalhost(true);
+		configurations.remove(OsCommandTestConfiguration.class);
+		doReturn("user").when(winrm).getProperty("username");
+		assertEquals("5985", port.apply("ssh"));
+		// Without a username, the OS command extension runs them on the collector
+		doReturn(null).when(winrm).getProperty("username");
+		assertNull(port.apply("ssh"));
+	}
+
+	/**
+	 * @param configuration The only configuration the extension accepts
+	 * @param sources       The sources it runs
+	 * @param type          Its configuration type
+	 * @return a protocol extension
+	 */
+	private static IProtocolExtension extensionOf(
+		final IConfiguration configuration,
+		final Set<Class<? extends Source>> sources,
+		final String type
+	) {
+		final IProtocolExtension extension = mock(IProtocolExtension.class);
+		doReturn(sources).when(extension).getSupportedSources();
+		doAnswer(invocation -> invocation.getArgument(0) == configuration).when(extension).isValidConfiguration(any());
+		doReturn(true).when(extension).isSupportedConfigurationType(type);
+		return extension;
 	}
 
 	private void assertConnectorStatus(

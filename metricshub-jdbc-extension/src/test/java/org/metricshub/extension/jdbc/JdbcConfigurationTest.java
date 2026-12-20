@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.metricshub.engine.common.exception.InvalidConfigurationException;
 import org.metricshub.engine.configuration.IConfiguration;
@@ -281,5 +282,42 @@ class JdbcConfigurationTest {
 		assertTrue(jdbcConfiguration.isCorrespondingProtocol("JDBC"));
 		assertTrue(jdbcConfiguration.isCorrespondingProtocol("jdbc"));
 		assertTrue(jdbcConfiguration.isCorrespondingProtocol("JdBc"));
+	}
+
+	@Test
+	void testGetPort() throws InvalidConfigurationException {
+		// The port of server.port: the default of the database type, or the port of the URL
+		final IConfiguration typed = JdbcConfiguration.builder().type("postgresql").hostname("host").build();
+		typed.validateConfiguration("resource");
+		assertEquals(5432, typed.getPort());
+		for (final Map.Entry<String, Integer> url : Map.of(
+			"jdbc:postgresql://host:5433/db",
+			5433,
+			"jdbc:mysql://user:1234@host:3307",
+			3307,
+			"jdbc:sqlserver://host:1434;databaseName=db",
+			1434,
+			"jdbc:oracle:thin:@host:1522:SID",
+			1522,
+			"jdbc:oracle:thin:@//host:1523/service",
+			1523,
+			"jdbc:postgresql://[::1]:5434/db",
+			5434
+		).entrySet()) {
+			final IConfiguration configuration = JdbcConfiguration.builder().url(url.getKey().toCharArray()).build();
+			configuration.validateConfiguration("resource");
+			assertEquals(url.getValue(), configuration.getPort(), url.getKey());
+		}
+		// No port in the URL: none
+		final IConfiguration noPort = JdbcConfiguration.builder().url("jdbc:h2:mem:db".toCharArray()).build();
+		noPort.validateConfiguration("resource");
+		assertNull(noPort.getPort());
+		// A configured port is kept
+		final IConfiguration configured = JdbcConfiguration.builder()
+			.url("jdbc:postgresql://host:5433/db".toCharArray())
+			.port(6000)
+			.build();
+		configured.validateConfiguration("resource");
+		assertEquals(6000, configured.getPort());
 	}
 }
