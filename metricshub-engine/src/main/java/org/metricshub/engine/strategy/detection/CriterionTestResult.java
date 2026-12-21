@@ -59,6 +59,12 @@ public class CriterionTestResult {
 	private Boolean authentication;
 
 	/**
+	 * The protocol whose credentials the verdict is about, as <code>metricshub.host.up</code> names it: the one of the
+	 * criterion that gave it ({@code http}, or {@code oscommand} for a command run on the collector).
+	 */
+	private String authenticationProtocol;
+
+	/**
 	 * Whether the server refused the credentials of a criterion that verifies them (HTTP 401 or 403), as opposed to
 	 * any other failure: only such a refusal gives the host-level authentication 0 of automatic detection.
 	 */

@@ -886,11 +886,20 @@ class DetectionStrategyTest {
 		runIncompleteDetection(telemetryManager, extension, List.of());
 		assertTrue(telemetryManager.getHostProperties().isHttpCredentialsRefused());
 
-		// An acceptance clears it
+		// An acceptance clears it (the result as the criteria of the connector give it, with the protocol of the
+		// criterion), but not the one of a command run on the collector
 		final CriterionTestResult acceptedButFailed = CriterionTestResult.builder()
 			.success(false)
 			.authentication(true)
+			.authenticationProtocol("oscommand")
 			.build();
+		runIncompleteDetection(
+			telemetryManager,
+			extension,
+			List.of(candidateResult(telemetryManager, "api", acceptedButFailed))
+		);
+		assertTrue(telemetryManager.getHostProperties().isHttpCredentialsRefused());
+		acceptedButFailed.setAuthenticationProtocol("http");
 		runIncompleteDetection(
 			telemetryManager,
 			extension,

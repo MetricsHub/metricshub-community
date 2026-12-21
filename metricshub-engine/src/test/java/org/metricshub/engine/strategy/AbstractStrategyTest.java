@@ -863,6 +863,77 @@ class AbstractStrategyTest {
 	}
 
 	/**
+	 * A connector whose health checks verify the credentials of both protocols keeps the verdict of the first criterion
+	 * that gave one, named after the protocol of that criterion.
+	 */
+	@Test
+	void testValidationNamesTheVerdictAfterTheCriterionThatGaveIt() {
+		final CommandLineCriterion uemcli = CommandLineCriterion.builder()
+			.type("commandLine")
+			.commandLine("uemcli -u ${USERNAME} -p ${PASSWORD} /sys/general show")
+			.expectedResult("Model")
+			.executeLocally(true)
+			.authenticationCheck(true)
+			.build();
+		final HttpCriterion session = HttpCriterion.builder()
+			.type("http")
+			.url("/session")
+			.authenticationCheck(true)
+			.build();
+		final Connector connector = Connector.builder()
+			.connectorIdentity(
+				ConnectorIdentity.builder()
+					.compiledFilename(TEST_CONNECTOR_ID)
+					.detection(
+						Detection.builder()
+							.appliesTo(Set.of(DeviceKind.LINUX))
+							.criteria(
+								List.of(DeviceTypeCriterion.builder().type("deviceType").keep(Set.of(DeviceKind.LINUX)).build())
+							)
+							.build()
+					)
+					.healthChecks(List.of(uemcli, session))
+					.build()
+			)
+			.build();
+		final TelemetryManager telemetryManager = newTelemetryManager(connector);
+		telemetryManager.getHostConfiguration()
+			.setConfigurations(Map.of(TestConfiguration.class, TestConfiguration.builder().build()));
+		final Monitor hostMonitor = Monitor.builder().type(KnownMonitorType.HOST.getKey()).isEndpoint(true).build();
+		telemetryManager.getMonitors().put(HOST, new HashMap<>(Map.of(MONITOR_ID_ATTRIBUTE_VALUE, hostMonitor)));
+
+		final IProtocolExtension extension = mock(IProtocolExtension.class);
+		doReturn(true).when(extension).isValidConfiguration(any());
+		doReturn(Set.of(CommandLineCriterion.class, HttpCriterion.class)).when(extension).getSupportedCriteria();
+		final Map<Class<?>, CriterionTestResult> answers = new HashMap<>();
+		doAnswer(invocation -> answers.get(invocation.getArgument(0).getClass())).when(extension)
+			.processCriterion(any(), anyString(), any(), anyBoolean());
+		final CollectStrategy strategy = CollectStrategy.builder()
+			.telemetryManager(telemetryManager)
+			.strategyTime(STRATEGY_TIME)
+			.clientsExecutor(new ClientsExecutor(telemetryManager))
+			.extensionManager(ExtensionManager.builder().withProtocolExtensions(List.of(extension)).build())
+			.build();
+		final String oscommandKey = "metricshub.host.up{protocol=\"oscommand\", check=\"authentication\", connector_id=\"" +
+			TEST_CONNECTOR_ID +
+			"\"}";
+		final String httpKey = oscommandKey.replace("oscommand", "http");
+
+		answers.put(CommandLineCriterion.class, CriterionTestResult.builder().success(true).authentication(true).build());
+		answers.put(HttpCriterion.class, CriterionTestResult.builder().success(true).authentication(true).build());
+		strategy.validateConnectorDetectionCriteria(connector, HOST_NAME, "collect");
+		assertEquals(1.0, hostMonitor.getMetric(oscommandKey, NumberMetric.class).getValue());
+		assertNull(hostMonitor.getMetric(httpKey));
+
+		// The command does not answer, the server refuses the credentials: the refusal is the HTTP one
+		answers.put(CommandLineCriterion.class, CriterionTestResult.builder().success(false).build());
+		answers.put(HttpCriterion.class, CriterionTestResult.builder().success(false).authentication(false).build());
+		strategy.validateConnectorDetectionCriteria(connector, HOST_NAME, "collect");
+		assertEquals(0.0, hostMonitor.getMetric(httpKey, NumberMetric.class).getValue());
+		assertNull(hostMonitor.getMetric(oscommandKey));
+	}
+
+	/**
 	 * The caller that removes a verdict does not know the criteria: the verdict is removed whatever its protocol.
 	 */
 	@Test

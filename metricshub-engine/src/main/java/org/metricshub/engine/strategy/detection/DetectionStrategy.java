@@ -279,9 +279,7 @@ public class DetectionStrategy extends AbstractStrategy {
 		final Set<String> forcedConnectorIds
 	) {
 		if (
-			candidateResults.stream()
-				.filter(this::verifiesHttpCredentials)
-				.anyMatch(ConnectorTestResult::isCredentialsAccepted) ||
+			candidateResults.stream().anyMatch(result -> result.isCredentialsAccepted(HTTP_PROTOCOL)) ||
 				hasConnectorUsingHttp(forcedConnectorIds)
 		) {
 			return false;
@@ -298,16 +296,6 @@ public class DetectionStrategy extends AbstractStrategy {
 	private boolean hasConnectorMonitor(final String connectorId) {
 		final String monitorId = String.format(CONNECTOR_ID_FORMAT, KnownMonitorType.CONNECTOR.getKey(), connectorId);
 		return telemetryManager.findMonitorByTypeAndId(KnownMonitorType.CONNECTOR.getKey(), monitorId) != null;
-	}
-
-	/**
-	 * @param result The criteria results of a candidate of automatic detection
-	 * @return whether its detection criteria verify the HTTP credentials: the verdict of a command run on the collector
-	 *         proves nothing about them
-	 */
-	private boolean verifiesHttpCredentials(final ConnectorTestResult result) {
-		final Detection detection = result.getConnector().getConnectorIdentity().getDetection();
-		return HTTP_PROTOCOL.equals(verifiedProtocol(detection == null ? null : detection.getCriteria()));
 	}
 
 	/**

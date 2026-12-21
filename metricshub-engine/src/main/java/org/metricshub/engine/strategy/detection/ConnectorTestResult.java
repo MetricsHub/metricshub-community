@@ -23,7 +23,6 @@ package org.metricshub.engine.strategy.detection;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
 import java.util.Optional;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -69,10 +68,14 @@ public class ConnectorTestResult {
 	 *         criterion that verifies them or without an answer
 	 */
 	public Optional<Boolean> getAuthenticationVerdict() {
-		return criterionTestResults.stream()
-			.map(CriterionTestResult::getAuthentication)
-			.filter(Objects::nonNull)
-			.findFirst();
+		return getAuthenticationResult().map(CriterionTestResult::getAuthentication);
+	}
+
+	/**
+	 * @return the result of the first criterion that gave an authentication verdict, which names its protocol
+	 */
+	public Optional<CriterionTestResult> getAuthenticationResult() {
+		return criterionTestResults.stream().filter(result -> result.getAuthentication() != null).findFirst();
 	}
 
 	/**
@@ -83,9 +86,14 @@ public class ConnectorTestResult {
 	}
 
 	/**
-	 * @return whether one of the criteria accepted the credentials, even after another one gave a verdict
+	 * @param protocol The protocol of the credentials, as <code>metricshub.host.up</code> names it
+	 * @return whether one of the criteria accepted the credentials of this protocol, even after another one gave a
+	 *         verdict
 	 */
-	public boolean isCredentialsAccepted() {
-		return criterionTestResults.stream().map(CriterionTestResult::getAuthentication).anyMatch(Boolean.TRUE::equals);
+	public boolean isCredentialsAccepted(final String protocol) {
+		return criterionTestResults.stream()
+			.anyMatch(
+				result -> Boolean.TRUE.equals(result.getAuthentication()) && protocol.equals(result.getAuthenticationProtocol())
+			);
 	}
 }

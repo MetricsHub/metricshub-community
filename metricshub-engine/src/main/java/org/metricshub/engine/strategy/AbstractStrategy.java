@@ -38,6 +38,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -1158,25 +1159,34 @@ public abstract class AbstractStrategy implements IStrategy {
 		final List<Criterion> criteria
 	) {
 		final Monitor endpointHostMonitor = telemetryManager.getEndpointHostMonitor();
-		final String protocol = verifiedProtocol(criteria);
-		if (endpointHostMonitor == null || protocol == null) {
+		if (
+			endpointHostMonitor == null ||
+				criteria == null ||
+				criteria.stream().noneMatch(criterion -> verifiedProtocol(criterion) != null)
+		) {
 			return;
 		}
 		final String connectorId = connectorTestResult.getConnector().getCompiledFilename();
-		connectorTestResult.getAuthenticationVerdict()
-			.ifPresentOrElse(
-				accepted -> setServerPort(
-					new MetricFactory(telemetryManager.getHostname(), telemetryManager.getConnectorStore()).collectNumberMetric(
-						endpointHostMonitor,
-						authenticationVerdictKey(protocol, connectorId),
-						accepted ? ProtocolHealthCheckStrategy.UP : ProtocolHealthCheckStrategy.DOWN,
-						telemetryManager.getStrategyTime()
-					),
-					// A command run on the collector goes through no port of the host
-					HTTP_PROTOCOL.equals(protocol) ? protocolPort(HTTP_PROTOCOL) : null
+		// The protocol is the one of the criterion that gave the verdict: the verdict of the other protocol, from a
+		// previous run, is removed, the connector keeping a single verdict
+		final Optional<CriterionTestResult> authenticationResult = connectorTestResult.getAuthenticationResult()
+			.filter(result -> result.getAuthenticationProtocol() != null);
+		final String protocol = authenticationResult.map(CriterionTestResult::getAuthenticationProtocol).orElse(null);
+		Stream.of(HTTP_PROTOCOL, OSCOMMAND_PROTOCOL)
+			.filter(other -> !other.equals(protocol))
+			.forEach(other -> endpointHostMonitor.getMetrics().remove(authenticationVerdictKey(other, connectorId)));
+		authenticationResult.ifPresent(
+			result -> setServerPort(
+				new MetricFactory(telemetryManager.getHostname(), telemetryManager.getConnectorStore()).collectNumberMetric(
+					endpointHostMonitor,
+					authenticationVerdictKey(result.getAuthenticationProtocol(), connectorId),
+					result.getAuthentication() ? ProtocolHealthCheckStrategy.UP : ProtocolHealthCheckStrategy.DOWN,
+					telemetryManager.getStrategyTime()
 				),
-				() -> removeAuthenticationVerdict(connectorId)
-			);
+				// A command run on the collector goes through no port of the host
+				HTTP_PROTOCOL.equals(result.getAuthenticationProtocol()) ? protocolPort(HTTP_PROTOCOL) : null
+			)
+		);
 	}
 
 	/**
@@ -1309,26 +1319,21 @@ public abstract class AbstractStrategy implements IStrategy {
 	}
 
 	/**
-	 * @param criteria The criteria of a connector, {@code null} when it has none
-	 * @return the protocol whose credentials the first criterion that verifies them proves: {@code http} for an HTTP
-	 *         criterion, {@code oscommand} for a command run on the collector (a remote command runs over SSH, whose
-	 *         protocol check gives the verdict); {@code null} when no criterion verifies them
+	 * @param criterion A criterion of a connector
+	 * @return the protocol whose credentials it verifies: {@code http} for a flagged HTTP criterion, {@code oscommand}
+	 *         for a flagged command run on the collector (a remote command runs over SSH, whose protocol check gives
+	 *         the verdict); {@code null} when it verifies none
 	 */
-	protected static String verifiedProtocol(final List<Criterion> criteria) {
-		if (criteria == null) {
-			return null;
+	public static String verifiedProtocol(final Criterion criterion) {
+		if (criterion instanceof HttpCriterion httpCriterion && httpCriterion.isAuthenticationCheck()) {
+			return HTTP_PROTOCOL;
 		}
-		for (final Criterion criterion : criteria) {
-			if (criterion instanceof HttpCriterion httpCriterion && httpCriterion.isAuthenticationCheck()) {
-				return HTTP_PROTOCOL;
-			}
-			if (
-				criterion instanceof CommandLineCriterion commandLineCriterion &&
-					commandLineCriterion.isAuthenticationCheck() &&
-					Boolean.TRUE.equals(commandLineCriterion.getExecuteLocally())
-			) {
-				return OSCOMMAND_PROTOCOL;
-			}
+		if (
+			criterion instanceof CommandLineCriterion commandLineCriterion &&
+				commandLineCriterion.isAuthenticationCheck() &&
+				Boolean.TRUE.equals(commandLineCriterion.getExecuteLocally())
+		) {
+			return OSCOMMAND_PROTOCOL;
 		}
 		return null;
 	}
