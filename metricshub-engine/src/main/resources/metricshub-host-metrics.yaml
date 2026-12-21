@@ -29,7 +29,7 @@ metrics:
     type: UpDownCounter
 
   metricshub.host.up:
-    description: 'Whether the protocol passes the check: the service answers (check="connectivity") or accepts the credentials (check="authentication").'
+    description: 'Whether the protocol answers (check="connectivity") or accepts the configured credentials (check="authentication"): 1 (yes) or 0 (no).'
     type: UpDownCounter
 
   hw.status:
