@@ -69,6 +69,7 @@ import org.metricshub.engine.connector.model.common.ContentType;
 import org.metricshub.engine.connector.model.common.DeviceKind;
 import org.metricshub.engine.connector.model.identity.ConnectorIdentity;
 import org.metricshub.engine.connector.model.identity.Detection;
+import org.metricshub.engine.connector.model.identity.criterion.CommandLineCriterion;
 import org.metricshub.engine.connector.model.identity.criterion.Criterion;
 import org.metricshub.engine.connector.model.identity.criterion.DeviceTypeCriterion;
 import org.metricshub.engine.connector.model.identity.criterion.HttpCriterion;
@@ -783,6 +784,101 @@ class AbstractStrategyTest {
 		// No answer (timeout, refused connection): the verdict of the previous validation is not the current one
 		answer.set(CriterionTestResult.builder().success(false).build());
 		strategy.validateConnectorDetectionCriteria(connector, HOST_NAME, "collect");
+		assertNull(hostMonitor.getMetric(key));
+	}
+
+	/**
+	 * A command run on the collector that sends the credentials (EMCuemcli) gives the verdict of the oscommand
+	 * protocol, without a port. A remote command gives none: its SSH protocol check does.
+	 */
+	@Test
+	void testValidationCollectsTheAuthenticationVerdictOfALocalCommand() {
+		final CommandLineCriterion uemcli = CommandLineCriterion.builder()
+			.type("commandLine")
+			.commandLine("uemcli -u ${USERNAME} -p ${PASSWORD} /sys/general show")
+			.expectedResult("Model")
+			.executeLocally(true)
+			.authenticationCheck(true)
+			.build();
+		final Connector connector = Connector.builder()
+			.connectorIdentity(
+				ConnectorIdentity.builder()
+					.compiledFilename(TEST_CONNECTOR_ID)
+					.detection(
+						Detection.builder()
+							.appliesTo(Set.of(DeviceKind.LINUX))
+							.criteria(
+								List.of(DeviceTypeCriterion.builder().type("deviceType").keep(Set.of(DeviceKind.LINUX)).build())
+							)
+							.build()
+					)
+					.healthChecks(List.of(uemcli))
+					.build()
+			)
+			.build();
+		final TelemetryManager telemetryManager = newTelemetryManager(connector);
+		final TestConfiguration oscommand = spy(TestConfiguration.builder().build());
+		doReturn(8000).when(oscommand).getPort();
+		telemetryManager.getHostConfiguration().setConfigurations(Map.of(TestConfiguration.class, oscommand));
+		final Monitor hostMonitor = Monitor.builder().type(KnownMonitorType.HOST.getKey()).isEndpoint(true).build();
+		telemetryManager.getMonitors().put(HOST, new HashMap<>(Map.of(MONITOR_ID_ATTRIBUTE_VALUE, hostMonitor)));
+
+		final IProtocolExtension extension = mock(IProtocolExtension.class);
+		doReturn(true).when(extension).isValidConfiguration(any());
+		doReturn(Set.of(CommandLineCriterion.class)).when(extension).getSupportedCriteria();
+		final AtomicReference<CriterionTestResult> answer = new AtomicReference<>();
+		doAnswer(invocation -> answer.get()).when(extension).processCriterion(any(), anyString(), any(), anyBoolean());
+		final CollectStrategy strategy = CollectStrategy.builder()
+			.telemetryManager(telemetryManager)
+			.strategyTime(STRATEGY_TIME)
+			.clientsExecutor(new ClientsExecutor(telemetryManager))
+			.extensionManager(ExtensionManager.builder().withProtocolExtensions(List.of(extension)).build())
+			.build();
+		final String key = "metricshub.host.up{protocol=\"oscommand\", check=\"authentication\", connector_id=\"" +
+			TEST_CONNECTOR_ID +
+			"\"}";
+
+		answer.set(CriterionTestResult.builder().success(false).authentication(false).build());
+		strategy.validateConnectorDetectionCriteria(connector, HOST_NAME, "collect");
+		assertEquals(0.0, hostMonitor.getMetric(key, NumberMetric.class).getValue());
+		assertNull(
+			hostMonitor.getMetric(key, NumberMetric.class).getAttributes().get(MetricsHubConstants.SERVER_PORT_ATTRIBUTE)
+		);
+		assertNull(hostMonitor.getMetric(key.replace("oscommand", "http")));
+
+		answer.set(CriterionTestResult.builder().success(true).authentication(true).build());
+		strategy.validateConnectorDetectionCriteria(connector, HOST_NAME, "collect");
+		assertEquals(1.0, hostMonitor.getMetric(key, NumberMetric.class).getValue());
+
+		// The command did not answer: the verdict of the previous validation is not the current one
+		answer.set(CriterionTestResult.builder().success(false).build());
+		strategy.validateConnectorDetectionCriteria(connector, HOST_NAME, "collect");
+		assertNull(hostMonitor.getMetric(key));
+
+		// A remote command verifies no credentials of its own
+		uemcli.setExecuteLocally(false);
+		answer.set(CriterionTestResult.builder().success(true).authentication(true).build());
+		strategy.validateConnectorDetectionCriteria(connector, HOST_NAME, "collect");
+		assertNull(hostMonitor.getMetric(key));
+	}
+
+	/**
+	 * The caller that removes a verdict does not know the criteria: the verdict is removed whatever its protocol.
+	 */
+	@Test
+	void testRemoveAuthenticationVerdictOfAnyProtocol() {
+		final TelemetryManager telemetryManager = newTelemetryManager(Connector.builder().build());
+		final Monitor hostMonitor = Monitor.builder().type(KnownMonitorType.HOST.getKey()).isEndpoint(true).build();
+		telemetryManager.getMonitors().put(HOST, new HashMap<>(Map.of(MONITOR_ID_ATTRIBUTE_VALUE, hostMonitor)));
+		final String key = "metricshub.host.up{protocol=\"oscommand\", check=\"authentication\", connector_id=\"" +
+			TEST_CONNECTOR_ID +
+			"\"}";
+		hostMonitor.getMetrics().put(key, NumberMetric.builder().name(key).value(1.0).build());
+
+		newValidationStrategy(telemetryManager, new ClientsExecutor(telemetryManager)).removeAuthenticationVerdict(
+			TEST_CONNECTOR_ID
+		);
+
 		assertNull(hostMonitor.getMetric(key));
 	}
 

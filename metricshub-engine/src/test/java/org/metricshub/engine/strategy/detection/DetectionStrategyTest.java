@@ -996,6 +996,51 @@ class DetectionStrategyTest {
 	 * @param resultsByUrl The result of the criterion of each connector, by its URL, read at each call
 	 * @return an extension that gives these results
 	 */
+	/**
+	 * A command run on the collector that sends the credentials (EMCuemcli) gives the verdict of the oscommand protocol:
+	 * its acceptance proves nothing about the HTTP credentials that another candidate had refused.
+	 */
+	@Test
+	void testLocalCommandVerdictLeavesTheHttpRefusal() {
+		final TelemetryManager telemetryManager = newAuthenticationTelemetryManager(null);
+		final Connector uemcli = newAuthenticationConnector(
+			"uemcli",
+			List.of(
+				CommandLineCriterion.builder()
+					.type("commandLine")
+					.commandLine("uemcli -u ${USERNAME} -p ${PASSWORD} /sys/general show")
+					.expectedResult("Model")
+					.executeLocally(true)
+					.authenticationCheck(true)
+					.build()
+			)
+		);
+		uemcli.setSourceTypes(new HashSet<>(Set.of(CommandLineSource.class)));
+		telemetryManager.getConnectorStore()
+			.setStore(Map.of("web", newAuthenticationConnector("web", "/web"), "uemcli", uemcli));
+		final IProtocolExtension extension = newAuthenticationExtension();
+		when(extension.getSupportedCriteria()).thenReturn(Set.of(HttpCriterion.class, CommandLineCriterion.class));
+		when(extension.getConfigurationToSourceMapping()).thenReturn(
+			Map.of(TestConfiguration.class, Set.of(HttpSource.class, CommandLineSource.class))
+		);
+		doAnswer(invocation -> invocation.getArgument(0) instanceof HttpCriterion ? refused() : accepted()).when(extension)
+			.processCriterion(any(), anyString(), any(), anyBoolean());
+
+		runDetection(telemetryManager, extension);
+
+		assertEquals(
+			1.0,
+			telemetryManager.getEndpointHostMonitor()
+				.getMetric(
+					"metricshub.host.up{protocol=\"oscommand\", check=\"authentication\", connector_id=\"uemcli\"}",
+					NumberMetric.class
+				)
+				.getValue()
+		);
+		assertNull(authenticationVerdict(telemetryManager, "uemcli"));
+		assertTrue(telemetryManager.getHostProperties().isHttpCredentialsRefused());
+	}
+
 	private static IProtocolExtension newVerdictExtension(final Map<String, CriterionTestResult> resultsByUrl) {
 		final IProtocolExtension extension = newAuthenticationExtension();
 		doAnswer(invocation -> resultsByUrl.get(invocation.<HttpCriterion>getArgument(0).getUrl())).when(extension)

@@ -81,6 +81,13 @@ public class CommandLineCriterion extends Criterion {
 	private Long timeout;
 
 	/**
+	 * Whether this command, run on the collector ({@code executeLocally}), sends the configured credentials to the
+	 * device: its outcome is the authentication verdict of the connector
+	 * (<code>metricshub.host.up{protocol="oscommand", check="authentication", connector_id}</code>).
+	 */
+	private boolean authenticationCheck;
+
+	/**
 	 * Builder for constructing instances of {@link CommandLineCriterion}.
 	 *
 	 * @param type                Type of the criterion.
@@ -90,6 +97,7 @@ public class CommandLineCriterion extends Criterion {
 	 * @param expectedResult      The expected result of the command.
 	 * @param executeLocally      Indicates whether to execute the command locally.
 	 * @param timeout             The timeout for command execution.
+	 * @param authenticationCheck Whether the command verifies the configured credentials.
 	 */
 	@Builder
 	@JsonCreator
@@ -100,7 +108,8 @@ public class CommandLineCriterion extends Criterion {
 		@JsonProperty("errorMessage") String errorMessage,
 		@JsonProperty("expectedResult") String expectedResult,
 		@JsonProperty("executeLocally") Boolean executeLocally,
-		@JsonProperty("timeout") Long timeout
+		@JsonProperty("timeout") Long timeout,
+		@JsonProperty("authenticationCheck") boolean authenticationCheck
 	) {
 		super(type, forceSerialization);
 		this.commandLine = commandLine;
@@ -108,6 +117,7 @@ public class CommandLineCriterion extends Criterion {
 		this.expectedResult = expectedResult;
 		this.executeLocally = executeLocally != null && executeLocally;
 		this.timeout = timeout;
+		this.authenticationCheck = authenticationCheck;
 	}
 
 	@Override
@@ -126,6 +136,10 @@ public class CommandLineCriterion extends Criterion {
 
 		if (timeout != null) {
 			stringJoiner.add(new StringBuilder("- Timeout: ").append(timeout));
+		}
+
+		if (authenticationCheck) {
+			stringJoiner.add("- AuthenticationCheck: true");
 		}
 
 		return stringJoiner.toString();

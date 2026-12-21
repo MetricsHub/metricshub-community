@@ -71,6 +71,7 @@ import org.metricshub.engine.connector.model.Connector;
 import org.metricshub.engine.connector.model.ConnectorStore;
 import org.metricshub.engine.connector.model.common.ContentType;
 import org.metricshub.engine.connector.model.identity.ConnectorIdentity;
+import org.metricshub.engine.connector.model.identity.criterion.CommandLineCriterion;
 import org.metricshub.engine.connector.model.identity.criterion.Criterion;
 import org.metricshub.engine.connector.model.identity.criterion.HttpCriterion;
 import org.metricshub.engine.connector.model.monitor.SimpleMonitorJob;
@@ -111,9 +112,14 @@ import org.slf4j.event.Level;
 public abstract class AbstractStrategy implements IStrategy {
 
 	/**
-	 * The protocol of the criteria that verify the credentials
+	 * The protocol of the HTTP criteria that verify the credentials
 	 */
 	protected static final String HTTP_PROTOCOL = "http";
+
+	/**
+	 * The protocol of the commands run on the collector that verify the credentials
+	 */
+	private static final String OSCOMMAND_PROTOCOL = "oscommand";
 
 	public static final String HOST_CONFIGURED_METRIC_NAME = "metricshub.host.configured";
 	public static final String HOST_OBSERVED_METRIC_NAME = "metricshub.host.observed";
@@ -1138,10 +1144,11 @@ public abstract class AbstractStrategy implements IStrategy {
 
 	/**
 	 * Collects the authentication verdict of a connector whose criteria verify the credentials, as
-	 * <code>metricshub.host.up{protocol="http", check="authentication", connector_id}</code>: 1 when they are accepted,
-	 * 0 when they are refused. When the criteria that ran verify the credentials but gave no verdict this time (no
-	 * answer, an earlier criterion failed), the verdict of a previous run is removed, so that it is not read as the
-	 * current one. Criteria that do not verify them (health checks without the flag) leave it as it is.
+	 * <code>metricshub.host.up{protocol, check="authentication", connector_id}</code>, the protocol being the one of the
+	 * criterion that verifies them ({@code http}, or {@code oscommand} for a command run on the collector): 1 when they
+	 * are accepted, 0 when they are refused. When the criteria that ran verify the credentials but gave no verdict this
+	 * time (no answer, an earlier criterion failed), the verdict of a previous run is removed, so that it is not read as
+	 * the current one. Criteria that do not verify them (health checks without the flag) leave it as it is.
 	 *
 	 * @param connectorTestResult The criteria results of the connector
 	 * @param criteria            The criteria that ran
@@ -1151,7 +1158,8 @@ public abstract class AbstractStrategy implements IStrategy {
 		final List<Criterion> criteria
 	) {
 		final Monitor endpointHostMonitor = telemetryManager.getEndpointHostMonitor();
-		if (endpointHostMonitor == null || criteria == null || criteria.stream().noneMatch(this::verifiesCredentials)) {
+		final String protocol = verifiedProtocol(criteria);
+		if (endpointHostMonitor == null || protocol == null) {
 			return;
 		}
 		final String connectorId = connectorTestResult.getConnector().getCompiledFilename();
@@ -1160,11 +1168,12 @@ public abstract class AbstractStrategy implements IStrategy {
 				accepted -> setServerPort(
 					new MetricFactory(telemetryManager.getHostname(), telemetryManager.getConnectorStore()).collectNumberMetric(
 						endpointHostMonitor,
-						authenticationVerdictKey(connectorId),
+						authenticationVerdictKey(protocol, connectorId),
 						accepted ? ProtocolHealthCheckStrategy.UP : ProtocolHealthCheckStrategy.DOWN,
 						telemetryManager.getStrategyTime()
 					),
-					protocolPort(HTTP_PROTOCOL)
+					// A command run on the collector goes through no port of the host
+					HTTP_PROTOCOL.equals(protocol) ? protocolPort(HTTP_PROTOCOL) : null
 				),
 				() -> removeAuthenticationVerdict(connectorId)
 			);
@@ -1280,28 +1289,48 @@ public abstract class AbstractStrategy implements IStrategy {
 	protected void removeAuthenticationVerdict(final String connectorId) {
 		final Monitor endpointHostMonitor = telemetryManager.getEndpointHostMonitor();
 		if (endpointHostMonitor != null) {
-			endpointHostMonitor.getMetrics().remove(authenticationVerdictKey(connectorId));
+			// The verdict is named after the protocol of the criterion that gave it, which this caller may not know
+			Stream.of(HTTP_PROTOCOL, OSCOMMAND_PROTOCOL)
+				.forEach(protocol -> endpointHostMonitor.getMetrics().remove(authenticationVerdictKey(protocol, connectorId)));
 		}
 	}
 
 	/**
+	 * @param protocol    The protocol of the criterion that verifies the credentials
 	 * @param connectorId The compiled file name of the connector
-	 * @return the name of its authentication verdict: only an HTTP criterion verifies the credentials
+	 * @return the name of its authentication verdict
 	 */
-	private static String authenticationVerdictKey(final String connectorId) {
+	private static String authenticationVerdictKey(final String protocol, final String connectorId) {
 		return ProtocolHealthCheckStrategy.CONNECTOR_UP_METRIC_FORMAT.formatted(
-			HTTP_PROTOCOL,
+			protocol,
 			ProtocolHealthCheckStrategy.AUTHENTICATION,
 			connectorId
 		);
 	}
 
 	/**
-	 * @param criterion A criterion of a connector
-	 * @return whether it verifies the credentials
+	 * @param criteria The criteria of a connector, {@code null} when it has none
+	 * @return the protocol whose credentials the first criterion that verifies them proves: {@code http} for an HTTP
+	 *         criterion, {@code oscommand} for a command run on the collector (a remote command runs over SSH, whose
+	 *         protocol check gives the verdict); {@code null} when no criterion verifies them
 	 */
-	private boolean verifiesCredentials(final Criterion criterion) {
-		return criterion instanceof HttpCriterion httpCriterion && httpCriterion.isAuthenticationCheck();
+	protected static String verifiedProtocol(final List<Criterion> criteria) {
+		if (criteria == null) {
+			return null;
+		}
+		for (final Criterion criterion : criteria) {
+			if (criterion instanceof HttpCriterion httpCriterion && httpCriterion.isAuthenticationCheck()) {
+				return HTTP_PROTOCOL;
+			}
+			if (
+				criterion instanceof CommandLineCriterion commandLineCriterion &&
+					commandLineCriterion.isAuthenticationCheck() &&
+					Boolean.TRUE.equals(commandLineCriterion.getExecuteLocally())
+			) {
+				return OSCOMMAND_PROTOCOL;
+			}
+		}
+		return null;
 	}
 
 	/**
