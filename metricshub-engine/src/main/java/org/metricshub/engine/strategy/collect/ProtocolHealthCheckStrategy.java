@@ -231,14 +231,16 @@ public class ProtocolHealthCheckStrategy extends AbstractStrategy {
 	}
 
 	/**
-	 * HTTP has no host-level verdict of its own: automatic detection gives the 0 when it had the credentials refused
-	 * and no connector of the host uses HTTP, at every collect up to the next detection.
+	 * A protocol whose check gives no verdict of its own (HTTP) gets one from automatic detection: the 0 when it had
+	 * the credentials refused and no connector of the host uses the protocol, at every collect up to the next
+	 * detection.
 	 *
 	 * @param identifier The protocol, which answers and has no verdict of its own
-	 * @return {@code false} for HTTP while automatic detection has its credentials refused, {@code null} otherwise
+	 * @return {@code false} while automatic detection has the credentials of this protocol refused, {@code null}
+	 *         otherwise
 	 */
 	private Boolean hostLevelAuthentication(final String identifier) {
-		return HTTP_PROTOCOL.equals(identifier) && telemetryManager.getHostProperties().isHttpCredentialsRefused()
+		return telemetryManager.getHostProperties().getCredentialsRefusedProtocols().contains(identifier)
 			? Boolean.FALSE
 			: null;
 	}

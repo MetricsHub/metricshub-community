@@ -23,7 +23,10 @@ package org.metricshub.engine.strategy.detection;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Builder.Default;
@@ -79,10 +82,23 @@ public class ConnectorTestResult {
 	}
 
 	/**
-	 * @return whether the server refused the credentials of one of the criteria (HTTP 401 or 403)
+	 * @param protocol The protocol of the credentials, as <code>metricshub.host.up</code> names it
+	 * @return whether the device refused the credentials of this protocol in one of the criteria
 	 */
-	public boolean isCredentialsRefused() {
-		return criterionTestResults.stream().anyMatch(CriterionTestResult::isCredentialsRefused);
+	public boolean isCredentialsRefused(final String protocol) {
+		return criterionTestResults.stream()
+			.anyMatch(result -> result.isCredentialsRefused() && protocol.equals(result.getAuthenticationProtocol()));
+	}
+
+	/**
+	 * @return the protocols whose credentials the device refused in one of the criteria
+	 */
+	public Set<String> getRefusedProtocols() {
+		return criterionTestResults.stream()
+			.filter(CriterionTestResult::isCredentialsRefused)
+			.map(CriterionTestResult::getAuthenticationProtocol)
+			.filter(Objects::nonNull)
+			.collect(Collectors.toSet());
 	}
 
 	/**

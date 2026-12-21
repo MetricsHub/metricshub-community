@@ -110,11 +110,6 @@ import org.slf4j.event.Level;
 @Slf4j
 public abstract class AbstractStrategy implements IStrategy {
 
-	/**
-	 * The protocol of the HTTP criteria that verify the credentials
-	 */
-	protected static final String HTTP_PROTOCOL = "http";
-
 	public static final String HOST_CONFIGURED_METRIC_NAME = "metricshub.host.configured";
 	public static final String HOST_OBSERVED_METRIC_NAME = "metricshub.host.observed";
 
@@ -1138,9 +1133,8 @@ public abstract class AbstractStrategy implements IStrategy {
 
 	/**
 	 * Collects the authentication verdict of a connector whose criteria verify the credentials, as
-	 * <code>metricshub.host.up{protocol, check="authentication", connector_id}</code>, the protocol being the one of the
-	 * criterion that verifies them ({@code http}, or {@code oscommand} for a command run on the collector): 1 when they
-	 * are accepted, 0 when they are refused. When the criteria that ran verify the credentials but gave no verdict this
+	 * <code>metricshub.host.up{protocol, check="authentication", connector_id}</code>, the protocol being the one that
+	 * the extension which processed the criterion gave the verdict: 1 when they are accepted, 0 when they are refused. When the criteria that ran verify the credentials but gave no verdict this
 	 * time (no answer, an earlier criterion failed), the verdict of a previous run is removed, so that it is not read as
 	 * the current one. Criteria that do not verify them (health checks without the flag) leave it as it is.
 	 *
@@ -1153,9 +1147,7 @@ public abstract class AbstractStrategy implements IStrategy {
 	) {
 		final Monitor endpointHostMonitor = telemetryManager.getEndpointHostMonitor();
 		if (
-			endpointHostMonitor == null ||
-				criteria == null ||
-				criteria.stream().noneMatch(criterion -> criterion.verifiedProtocol() != null)
+			endpointHostMonitor == null || criteria == null || criteria.stream().noneMatch(Criterion::isAuthenticationCheck)
 		) {
 			return;
 		}

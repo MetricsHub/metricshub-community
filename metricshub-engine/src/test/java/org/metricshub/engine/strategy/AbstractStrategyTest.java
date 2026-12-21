@@ -750,7 +750,7 @@ class AbstractStrategyTest {
 			TEST_CONNECTOR_ID +
 			"\"}";
 
-		answer.set(CriterionTestResult.builder().success(true).authentication(true).build());
+		answer.set(CriterionTestResult.builder().success(true).authentication(true).authenticationProtocol("http").build());
 		strategy.validateConnectorDetectionCriteria(connector, HOST_NAME, "collect");
 		assertEquals(1.0, hostMonitor.getMetric(key, NumberMetric.class).getValue());
 		// The port of the HTTP configuration
@@ -769,7 +769,9 @@ class AbstractStrategyTest {
 		}
 		assertEquals(1.0, hostMonitor.getMetric(key, NumberMetric.class).getValue());
 
-		answer.set(CriterionTestResult.builder().success(false).authentication(false).build());
+		answer.set(
+			CriterionTestResult.builder().success(false).authentication(false).authenticationProtocol("http").build()
+		);
 		strategy.validateConnectorDetectionCriteria(connector, HOST_NAME, "collect");
 		assertEquals(0.0, hostMonitor.getMetric(key, NumberMetric.class).getValue());
 
@@ -788,8 +790,8 @@ class AbstractStrategyTest {
 	}
 
 	/**
-	 * A command run on the collector that sends the credentials (EMCuemcli) gives the verdict of the oscommand
-	 * protocol, without a port. A remote command gives none: its SSH protocol check does.
+	 * The verdict of a command run on the collector (EMCuemcli) is named after the protocol that the extension gives
+	 * it, and has no port: the configurations of local commands have none.
 	 */
 	@Test
 	void testValidationCollectsTheAuthenticationVerdictOfALocalCommand() {
@@ -838,7 +840,9 @@ class AbstractStrategyTest {
 			TEST_CONNECTOR_ID +
 			"\"}";
 
-		answer.set(CriterionTestResult.builder().success(false).authentication(false).build());
+		answer.set(
+			CriterionTestResult.builder().success(false).authentication(false).authenticationProtocol("oscommand").build()
+		);
 		strategy.validateConnectorDetectionCriteria(connector, HOST_NAME, "collect");
 		assertEquals(0.0, hostMonitor.getMetric(key, NumberMetric.class).getValue());
 		assertNull(
@@ -846,18 +850,14 @@ class AbstractStrategyTest {
 		);
 		assertNull(hostMonitor.getMetric(key.replace("oscommand", "http")));
 
-		answer.set(CriterionTestResult.builder().success(true).authentication(true).build());
+		answer.set(
+			CriterionTestResult.builder().success(true).authentication(true).authenticationProtocol("oscommand").build()
+		);
 		strategy.validateConnectorDetectionCriteria(connector, HOST_NAME, "collect");
 		assertEquals(1.0, hostMonitor.getMetric(key, NumberMetric.class).getValue());
 
 		// The command did not answer: the verdict of the previous validation is not the current one
 		answer.set(CriterionTestResult.builder().success(false).build());
-		strategy.validateConnectorDetectionCriteria(connector, HOST_NAME, "collect");
-		assertNull(hostMonitor.getMetric(key));
-
-		// A remote command verifies no credentials of its own
-		uemcli.setExecuteLocally(false);
-		answer.set(CriterionTestResult.builder().success(true).authentication(true).build());
 		strategy.validateConnectorDetectionCriteria(connector, HOST_NAME, "collect");
 		assertNull(hostMonitor.getMetric(key));
 	}
@@ -919,15 +919,24 @@ class AbstractStrategyTest {
 			"\"}";
 		final String httpKey = oscommandKey.replace("oscommand", "http");
 
-		answers.put(CommandLineCriterion.class, CriterionTestResult.builder().success(true).authentication(true).build());
-		answers.put(HttpCriterion.class, CriterionTestResult.builder().success(true).authentication(true).build());
+		answers.put(
+			CommandLineCriterion.class,
+			CriterionTestResult.builder().success(true).authentication(true).authenticationProtocol("oscommand").build()
+		);
+		answers.put(
+			HttpCriterion.class,
+			CriterionTestResult.builder().success(true).authentication(true).authenticationProtocol("http").build()
+		);
 		strategy.validateConnectorDetectionCriteria(connector, HOST_NAME, "collect");
 		assertEquals(1.0, hostMonitor.getMetric(oscommandKey, NumberMetric.class).getValue());
 		assertNull(hostMonitor.getMetric(httpKey));
 
 		// The command does not answer, the server refuses the credentials: the refusal is the HTTP one
 		answers.put(CommandLineCriterion.class, CriterionTestResult.builder().success(false).build());
-		answers.put(HttpCriterion.class, CriterionTestResult.builder().success(false).authentication(false).build());
+		answers.put(
+			HttpCriterion.class,
+			CriterionTestResult.builder().success(false).authentication(false).authenticationProtocol("http").build()
+		);
 		strategy.validateConnectorDetectionCriteria(connector, HOST_NAME, "collect");
 		assertEquals(0.0, hostMonitor.getMetric(httpKey, NumberMetric.class).getValue());
 		assertNull(hostMonitor.getMetric(oscommandKey));

@@ -475,9 +475,6 @@ public abstract class AbstractConnectorProcessor {
 			}
 
 			final CriterionTestResult criterionTestResult = processCriterion(criterion, connector);
-			if (criterionTestResult.getAuthentication() != null) {
-				criterionTestResult.setAuthenticationProtocol(criterion.verifiedProtocol());
-			}
 			connectorTestResult.getCriterionTestResults().add(criterionTestResult);
 			if (!criterionTestResult.isSuccess()) {
 				log.debug(

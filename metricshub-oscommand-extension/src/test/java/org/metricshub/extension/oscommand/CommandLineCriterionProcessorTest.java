@@ -66,6 +66,27 @@ class CommandLineCriterionProcessorTest {
 	}
 
 	@Test
+	void flaggedLocalCommandNamesItsProtocol() throws Exception {
+		final OsCommandService osCommandService = mock(OsCommandService.class);
+		doReturn(new OsCommandResult("Model: Unity 300", "uemcli -p ********")).when(osCommandService)
+			.runOsCommand(any(), any(), any(), anyBoolean(), anyBoolean(), any());
+
+		final CriterionTestResult result = new CommandLineCriterionProcessor(CONNECTOR_ID, osCommandService).process(
+			CommandLineCriterion.builder()
+				.commandLine("uemcli -p secret")
+				.expectedResult("Model")
+				.executeLocally(true)
+				.authenticationCheck(true)
+				.build(),
+			newTelemetryManager()
+		);
+
+		assertEquals("oscommand", result.getAuthenticationProtocol());
+		// A command has no refusal of its own: no host-level 0 after automatic detection
+		assertFalse(result.isCredentialsRefused());
+	}
+
+	@Test
 	void flaggedLocalCommandGivesTheAuthenticationVerdict() throws Exception {
 		assertEquals(Boolean.TRUE, authentication("Model: Unity 300", true, true));
 		// The command answered and the criterion fails: every failure is a refusal, as for HTTP

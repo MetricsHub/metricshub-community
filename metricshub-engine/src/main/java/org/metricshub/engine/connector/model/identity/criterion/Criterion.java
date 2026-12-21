@@ -65,13 +65,12 @@ public abstract class Criterion implements Serializable {
 	protected boolean forceSerialization;
 
 	/**
-	 * A criterion that verifies the credentials (flagged with {@code authenticationCheck}) gives the authentication
-	 * verdict of its connector, named after this protocol.
+	 * Whether this criterion is flagged as the one that verifies the configured credentials. The extension that
+	 * processes it decides whether its outcome is a verdict, and of which protocol: the engine only records it.
 	 *
-	 * @return the protocol whose credentials this criterion verifies, as <code>metricshub.host.up</code> names it,
-	 *         {@code null} when it verifies none
+	 * @return {@code false} for the criteria that cannot carry the flag
 	 */
-	public String verifiedProtocol() {
-		return null;
+	public boolean isAuthenticationCheck() {
+		return false;
 	}
 }
