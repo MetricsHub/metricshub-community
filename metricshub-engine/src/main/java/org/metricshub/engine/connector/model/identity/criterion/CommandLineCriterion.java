@@ -120,6 +120,15 @@ public class CommandLineCriterion extends Criterion {
 		this.authenticationCheck = authenticationCheck;
 	}
 
+	/**
+	 * Only a command run on the collector verifies credentials of its own: a remote command runs over SSH, whose
+	 * protocol check gives the verdict.
+	 */
+	@Override
+	public String verifiedProtocol() {
+		return authenticationCheck && Boolean.TRUE.equals(executeLocally) ? "oscommand" : null;
+	}
+
 	@Override
 	public String toString() {
 		final StringJoiner stringJoiner = new StringJoiner(NEW_LINE);

@@ -72,9 +72,7 @@ import org.metricshub.engine.connector.model.Connector;
 import org.metricshub.engine.connector.model.ConnectorStore;
 import org.metricshub.engine.connector.model.common.ContentType;
 import org.metricshub.engine.connector.model.identity.ConnectorIdentity;
-import org.metricshub.engine.connector.model.identity.criterion.CommandLineCriterion;
 import org.metricshub.engine.connector.model.identity.criterion.Criterion;
-import org.metricshub.engine.connector.model.identity.criterion.HttpCriterion;
 import org.metricshub.engine.connector.model.monitor.SimpleMonitorJob;
 import org.metricshub.engine.connector.model.monitor.StandardMonitorJob;
 import org.metricshub.engine.connector.model.monitor.task.AbstractMonitorTask;
@@ -116,11 +114,6 @@ public abstract class AbstractStrategy implements IStrategy {
 	 * The protocol of the HTTP criteria that verify the credentials
 	 */
 	protected static final String HTTP_PROTOCOL = "http";
-
-	/**
-	 * The protocol of the commands run on the collector that verify the credentials
-	 */
-	private static final String OSCOMMAND_PROTOCOL = "oscommand";
 
 	public static final String HOST_CONFIGURED_METRIC_NAME = "metricshub.host.configured";
 	public static final String HOST_OBSERVED_METRIC_NAME = "metricshub.host.observed";
@@ -1162,29 +1155,29 @@ public abstract class AbstractStrategy implements IStrategy {
 		if (
 			endpointHostMonitor == null ||
 				criteria == null ||
-				criteria.stream().noneMatch(criterion -> verifiedProtocol(criterion) != null)
+				criteria.stream().noneMatch(criterion -> criterion.verifiedProtocol() != null)
 		) {
 			return;
 		}
 		final String connectorId = connectorTestResult.getConnector().getCompiledFilename();
-		// The protocol is the one of the criterion that gave the verdict: the verdict of the other protocol, from a
+		// The verdict is named after the protocol of the criterion that gave it: a verdict of another protocol, from a
 		// previous run, is removed, the connector keeping a single verdict
 		final Optional<CriterionTestResult> authenticationResult = connectorTestResult.getAuthenticationResult()
 			.filter(result -> result.getAuthenticationProtocol() != null);
-		final String protocol = authenticationResult.map(CriterionTestResult::getAuthenticationProtocol).orElse(null);
-		Stream.of(HTTP_PROTOCOL, OSCOMMAND_PROTOCOL)
-			.filter(other -> !other.equals(protocol))
-			.forEach(other -> endpointHostMonitor.getMetrics().remove(authenticationVerdictKey(other, connectorId)));
+		final String verdictKey = authenticationResult.map(
+			result -> authenticationVerdictKey(result.getAuthenticationProtocol(), connectorId)
+		).orElse(null);
+		removeAuthenticationVerdicts(endpointHostMonitor, connectorId, verdictKey);
 		authenticationResult.ifPresent(
 			result -> setServerPort(
 				new MetricFactory(telemetryManager.getHostname(), telemetryManager.getConnectorStore()).collectNumberMetric(
 					endpointHostMonitor,
-					authenticationVerdictKey(result.getAuthenticationProtocol(), connectorId),
+					verdictKey,
 					result.getAuthentication() ? ProtocolHealthCheckStrategy.UP : ProtocolHealthCheckStrategy.DOWN,
 					telemetryManager.getStrategyTime()
 				),
-				// A command run on the collector goes through no port of the host
-				HTTP_PROTOCOL.equals(result.getAuthenticationProtocol()) ? protocolPort(HTTP_PROTOCOL) : null
+				// None for a command run on the collector: the configurations of local commands have no port
+				protocolPort(result.getAuthenticationProtocol())
 			)
 		);
 	}
@@ -1299,10 +1292,28 @@ public abstract class AbstractStrategy implements IStrategy {
 	protected void removeAuthenticationVerdict(final String connectorId) {
 		final Monitor endpointHostMonitor = telemetryManager.getEndpointHostMonitor();
 		if (endpointHostMonitor != null) {
-			// The verdict is named after the protocol of the criterion that gave it, which this caller may not know
-			Stream.of(HTTP_PROTOCOL, OSCOMMAND_PROTOCOL)
-				.forEach(protocol -> endpointHostMonitor.getMetrics().remove(authenticationVerdictKey(protocol, connectorId)));
+			removeAuthenticationVerdicts(endpointHostMonitor, connectorId, null);
 		}
+	}
+
+	/**
+	 * Removes the authentication verdicts of a connector whatever their protocol, the one of the criterion that gave
+	 * them, which the caller may not know.
+	 *
+	 * @param endpointHostMonitor The monitor of the host
+	 * @param connectorId         The compiled file name of the connector
+	 * @param keptKey             The name of the verdict to keep, {@code null} to remove them all
+	 */
+	private static void removeAuthenticationVerdicts(
+		final Monitor endpointHostMonitor,
+		final String connectorId,
+		final String keptKey
+	) {
+		// The name of a verdict of this connector, split around its protocol
+		final String[] parts = authenticationVerdictKey("", connectorId).split("\"\"", 2);
+		endpointHostMonitor.getMetrics()
+			.keySet()
+			.removeIf(key -> key.startsWith(parts[0]) && key.endsWith(parts[1]) && !key.equals(keptKey));
 	}
 
 	/**
@@ -1316,26 +1327,6 @@ public abstract class AbstractStrategy implements IStrategy {
 			ProtocolHealthCheckStrategy.AUTHENTICATION,
 			connectorId
 		);
-	}
-
-	/**
-	 * @param criterion A criterion of a connector
-	 * @return the protocol whose credentials it verifies: {@code http} for a flagged HTTP criterion, {@code oscommand}
-	 *         for a flagged command run on the collector (a remote command runs over SSH, whose protocol check gives
-	 *         the verdict); {@code null} when it verifies none
-	 */
-	public static String verifiedProtocol(final Criterion criterion) {
-		if (criterion instanceof HttpCriterion httpCriterion && httpCriterion.isAuthenticationCheck()) {
-			return HTTP_PROTOCOL;
-		}
-		if (
-			criterion instanceof CommandLineCriterion commandLineCriterion &&
-				commandLineCriterion.isAuthenticationCheck() &&
-				Boolean.TRUE.equals(commandLineCriterion.getExecuteLocally())
-		) {
-			return OSCOMMAND_PROTOCOL;
-		}
-		return null;
 	}
 
 	/**

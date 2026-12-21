@@ -51,7 +51,6 @@ import org.metricshub.engine.connector.model.monitor.MonitorJob;
 import org.metricshub.engine.connector.model.monitor.SimpleMonitorJob;
 import org.metricshub.engine.connector.model.monitor.StandardMonitorJob;
 import org.metricshub.engine.extension.ExtensionManager;
-import org.metricshub.engine.strategy.AbstractStrategy;
 import org.metricshub.engine.strategy.utils.ForceSerializationHelper;
 import org.metricshub.engine.telemetry.TelemetryManager;
 
@@ -477,7 +476,7 @@ public abstract class AbstractConnectorProcessor {
 
 			final CriterionTestResult criterionTestResult = processCriterion(criterion, connector);
 			if (criterionTestResult.getAuthentication() != null) {
-				criterionTestResult.setAuthenticationProtocol(AbstractStrategy.verifiedProtocol(criterion));
+				criterionTestResult.setAuthenticationProtocol(criterion.verifiedProtocol());
 			}
 			connectorTestResult.getCriterionTestResults().add(criterionTestResult);
 			if (!criterionTestResult.isSuccess()) {

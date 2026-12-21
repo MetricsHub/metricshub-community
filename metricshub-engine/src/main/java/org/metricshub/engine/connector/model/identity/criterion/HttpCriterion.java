@@ -145,6 +145,11 @@ public class HttpCriterion extends Criterion {
 	}
 
 	@Override
+	public String verifiedProtocol() {
+		return authenticationCheck ? "http" : null;
+	}
+
+	@Override
 	public String toString() {
 		final StringJoiner stringJoiner = new StringJoiner(NEW_LINE);
 		if (method != null) {

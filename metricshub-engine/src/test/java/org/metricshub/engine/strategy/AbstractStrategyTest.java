@@ -934,23 +934,30 @@ class AbstractStrategyTest {
 	}
 
 	/**
-	 * The caller that removes a verdict does not know the criteria: the verdict is removed whatever its protocol.
+	 * The caller that removes a verdict does not know the criteria: the verdict is removed whatever its protocol, one
+	 * that no code names included. The verdicts of other connectors and the host-level verdict stay.
 	 */
 	@Test
 	void testRemoveAuthenticationVerdictOfAnyProtocol() {
 		final TelemetryManager telemetryManager = newTelemetryManager(Connector.builder().build());
 		final Monitor hostMonitor = Monitor.builder().type(KnownMonitorType.HOST.getKey()).isEndpoint(true).build();
 		telemetryManager.getMonitors().put(HOST, new HashMap<>(Map.of(MONITOR_ID_ATTRIBUTE_VALUE, hostMonitor)));
-		final String key = "metricshub.host.up{protocol=\"oscommand\", check=\"authentication\", connector_id=\"" +
+		final String key = "metricshub.host.up{protocol=\"wbem\", check=\"authentication\", connector_id=\"" +
 			TEST_CONNECTOR_ID +
 			"\"}";
-		hostMonitor.getMetrics().put(key, NumberMetric.builder().name(key).value(1.0).build());
+		final String otherConnectorKey = key.replace("connector_id=\"", "connector_id=\"other");
+		final String hostLevelKey = "metricshub.host.up{protocol=\"wbem\", check=\"authentication\"}";
+		for (final String name : List.of(key, otherConnectorKey, hostLevelKey)) {
+			hostMonitor.getMetrics().put(name, NumberMetric.builder().name(name).value(1.0).build());
+		}
 
 		newValidationStrategy(telemetryManager, new ClientsExecutor(telemetryManager)).removeAuthenticationVerdict(
 			TEST_CONNECTOR_ID
 		);
 
 		assertNull(hostMonitor.getMetric(key));
+		assertNotNull(hostMonitor.getMetric(otherConnectorKey));
+		assertNotNull(hostMonitor.getMetric(hostLevelKey));
 	}
 
 	private CollectStrategy newValidationStrategy(final Connector connector) {
