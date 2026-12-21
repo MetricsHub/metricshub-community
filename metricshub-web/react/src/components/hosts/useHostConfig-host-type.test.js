@@ -8,6 +8,7 @@ import {
 	getFormSectionFingerprint,
 } from "./host-config-state";
 import { hostConfigToFormState } from "./host-config-utils";
+import { buildFormSections } from "./host-config-sections";
 
 vi.mock("../../api/ui-config", () => ({
 	uiConfigApi: {
@@ -35,6 +36,49 @@ describe("applyProtocolConfigs", () => {
 		});
 		expect(next.selectedProtocols).toEqual(expect.arrayContaining(["wmi", "ssh"]));
 		expect(Object.keys(next.protocols)).toEqual(expect.arrayContaining(["wmi", "ssh"]));
+	});
+});
+
+describe("buildFormSections", () => {
+	const lastStep = (selectedProtocols) => buildFormSections({ selectedProtocols }).at(-1);
+
+	it("ends with Host Type and Connectors", () => {
+		expect(lastStep(["ssh", "ping"])).toMatchObject({
+			label: "Host Type and Connectors",
+			hostTypeOnly: false,
+		});
+	});
+
+	it("keeps the host type of a Ping-only resource, without connectors", () => {
+		expect(lastStep(["ping"])).toMatchObject({
+			type: "connectors",
+			label: "Host Type",
+			hostTypeOnly: true,
+		});
+	});
+
+	it("has no such step before a protocol is selected", () => {
+		expect(lastStep([]).type).toBe("basics");
+	});
+});
+
+describe("Ping-only resource", () => {
+	it("does not check a connector selection it does not show", () => {
+		const { result } = renderHook(() => useHostConfig({ mode: "create" }));
+		act(() =>
+			result.current.patchState({
+				hostName: "srv",
+				hostId: "srv",
+				selectedProtocols: ["ping"],
+				connectorDetectionMode: "manual",
+			}),
+		);
+		const index = result.current.steps.findIndex((step) => step.type === "connectors");
+		let valid;
+		act(() => {
+			valid = result.current.validateStepIndex(index);
+		});
+		expect(valid).toBe(true);
 	});
 });
 

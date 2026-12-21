@@ -88,6 +88,9 @@ const areAllFormSectionsValid = (state, steps) => {
 				break;
 			}
 			case "connectors": {
+				if (step.hostTypeOnly) {
+					break;
+				}
 				if (state.connectorDetectionMode === "manual" || state.connectorDetectionMode === "raw") {
 					const hasDirectives = (state.connectors ?? []).length > 0;
 					const hasAdditionalConnectors = Object.keys(state.additionalConnectors || {}).length > 0;
@@ -789,7 +792,8 @@ export const useHostConfig = ({
 				case "protocol":
 					return validateProtocolStep(stepIndex);
 				case "connectors":
-					return validateConnectorsStep();
+					// Ping alone: no connector selection to check
+					return step.hostTypeOnly || validateConnectorsStep();
 				default:
 					return true;
 			}
