@@ -38,6 +38,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -72,7 +73,6 @@ import org.metricshub.engine.connector.model.ConnectorStore;
 import org.metricshub.engine.connector.model.common.ContentType;
 import org.metricshub.engine.connector.model.identity.ConnectorIdentity;
 import org.metricshub.engine.connector.model.identity.criterion.Criterion;
-import org.metricshub.engine.connector.model.identity.criterion.HttpCriterion;
 import org.metricshub.engine.connector.model.monitor.SimpleMonitorJob;
 import org.metricshub.engine.connector.model.monitor.StandardMonitorJob;
 import org.metricshub.engine.connector.model.monitor.task.AbstractMonitorTask;
@@ -109,11 +109,6 @@ import org.slf4j.event.Level;
 @NoArgsConstructor
 @Slf4j
 public abstract class AbstractStrategy implements IStrategy {
-
-	/**
-	 * The protocol of the criteria that verify the credentials
-	 */
-	protected static final String HTTP_PROTOCOL = "http";
 
 	public static final String HOST_CONFIGURED_METRIC_NAME = "metricshub.host.configured";
 	public static final String HOST_OBSERVED_METRIC_NAME = "metricshub.host.observed";
@@ -1138,10 +1133,10 @@ public abstract class AbstractStrategy implements IStrategy {
 
 	/**
 	 * Collects the authentication verdict of a connector whose criteria verify the credentials, as
-	 * <code>metricshub.host.up{protocol="http", check="authentication", connector_id}</code>: 1 when they are accepted,
-	 * 0 when they are refused. When the criteria that ran verify the credentials but gave no verdict this time (no
-	 * answer, an earlier criterion failed), the verdict of a previous run is removed, so that it is not read as the
-	 * current one. Criteria that do not verify them (health checks without the flag) leave it as it is.
+	 * <code>metricshub.host.up{protocol, check="authentication", connector_id}</code>, the protocol being the one that
+	 * the extension which processed the criterion gave the verdict: 1 when they are accepted, 0 when they are refused. When the criteria that ran verify the credentials but gave no verdict this
+	 * time (no answer, an earlier criterion failed), the verdict of a previous run is removed, so that it is not read as
+	 * the current one. Criteria that do not verify them (health checks without the flag) leave it as it is.
 	 *
 	 * @param connectorTestResult The criteria results of the connector
 	 * @param criteria            The criteria that ran
@@ -1151,23 +1146,32 @@ public abstract class AbstractStrategy implements IStrategy {
 		final List<Criterion> criteria
 	) {
 		final Monitor endpointHostMonitor = telemetryManager.getEndpointHostMonitor();
-		if (endpointHostMonitor == null || criteria == null || criteria.stream().noneMatch(this::verifiesCredentials)) {
+		if (
+			endpointHostMonitor == null || criteria == null || criteria.stream().noneMatch(Criterion::isAuthenticationCheck)
+		) {
 			return;
 		}
 		final String connectorId = connectorTestResult.getConnector().getCompiledFilename();
-		connectorTestResult.getAuthenticationVerdict()
-			.ifPresentOrElse(
-				accepted -> setServerPort(
-					new MetricFactory(telemetryManager.getHostname(), telemetryManager.getConnectorStore()).collectNumberMetric(
-						endpointHostMonitor,
-						authenticationVerdictKey(connectorId),
-						accepted ? ProtocolHealthCheckStrategy.UP : ProtocolHealthCheckStrategy.DOWN,
-						telemetryManager.getStrategyTime()
-					),
-					protocolPort(HTTP_PROTOCOL)
+		// The verdict is named after the protocol of the criterion that gave it: a verdict of another protocol, from a
+		// previous run, is removed, the connector keeping a single verdict
+		final Optional<CriterionTestResult> authenticationResult = connectorTestResult.getAuthenticationResult()
+			.filter(result -> result.getAuthenticationProtocol() != null);
+		final String verdictKey = authenticationResult.map(
+			result -> authenticationVerdictKey(result.getAuthenticationProtocol(), connectorId)
+		).orElse(null);
+		removeAuthenticationVerdicts(endpointHostMonitor, connectorId, verdictKey);
+		authenticationResult.ifPresent(
+			result -> setServerPort(
+				new MetricFactory(telemetryManager.getHostname(), telemetryManager.getConnectorStore()).collectNumberMetric(
+					endpointHostMonitor,
+					verdictKey,
+					result.getAuthentication() ? ProtocolHealthCheckStrategy.UP : ProtocolHealthCheckStrategy.DOWN,
+					telemetryManager.getStrategyTime()
 				),
-				() -> removeAuthenticationVerdict(connectorId)
-			);
+				// None for a command run on the collector: the configurations of local commands have no port
+				protocolPort(result.getAuthenticationProtocol())
+			)
+		);
 	}
 
 	/**
@@ -1280,28 +1284,41 @@ public abstract class AbstractStrategy implements IStrategy {
 	protected void removeAuthenticationVerdict(final String connectorId) {
 		final Monitor endpointHostMonitor = telemetryManager.getEndpointHostMonitor();
 		if (endpointHostMonitor != null) {
-			endpointHostMonitor.getMetrics().remove(authenticationVerdictKey(connectorId));
+			removeAuthenticationVerdicts(endpointHostMonitor, connectorId, null);
 		}
 	}
 
 	/**
-	 * @param connectorId The compiled file name of the connector
-	 * @return the name of its authentication verdict: only an HTTP criterion verifies the credentials
+	 * Removes the authentication verdicts of a connector whatever their protocol, the one of the criterion that gave
+	 * them, which the caller may not know.
+	 *
+	 * @param endpointHostMonitor The monitor of the host
+	 * @param connectorId         The compiled file name of the connector
+	 * @param keptKey             The name of the verdict to keep, {@code null} to remove them all
 	 */
-	private static String authenticationVerdictKey(final String connectorId) {
-		return ProtocolHealthCheckStrategy.CONNECTOR_UP_METRIC_FORMAT.formatted(
-			HTTP_PROTOCOL,
-			ProtocolHealthCheckStrategy.AUTHENTICATION,
-			connectorId
-		);
+	private static void removeAuthenticationVerdicts(
+		final Monitor endpointHostMonitor,
+		final String connectorId,
+		final String keptKey
+	) {
+		// The name of a verdict of this connector, split around its protocol
+		final String[] parts = authenticationVerdictKey("", connectorId).split("\"\"", 2);
+		endpointHostMonitor.getMetrics()
+			.keySet()
+			.removeIf(key -> key.startsWith(parts[0]) && key.endsWith(parts[1]) && !key.equals(keptKey));
 	}
 
 	/**
-	 * @param criterion A criterion of a connector
-	 * @return whether it verifies the credentials
+	 * @param protocol    The protocol of the criterion that verifies the credentials
+	 * @param connectorId The compiled file name of the connector
+	 * @return the name of its authentication verdict
 	 */
-	private boolean verifiesCredentials(final Criterion criterion) {
-		return criterion instanceof HttpCriterion httpCriterion && httpCriterion.isAuthenticationCheck();
+	private static String authenticationVerdictKey(final String protocol, final String connectorId) {
+		return ProtocolHealthCheckStrategy.CONNECTOR_UP_METRIC_FORMAT.formatted(
+			protocol,
+			ProtocolHealthCheckStrategy.AUTHENTICATION,
+			connectorId
+		);
 	}
 
 	/**

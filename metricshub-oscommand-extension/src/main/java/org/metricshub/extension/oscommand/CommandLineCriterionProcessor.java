@@ -91,9 +91,22 @@ public class CommandLineCriterionProcessor {
 				Pattern.CASE_INSENSITIVE | Pattern.MULTILINE
 			).matcher(osCommandResult.getResult());
 
-			return matcher.find()
+			final CriterionTestResult criterionTestResult = matcher.find()
 				? CriterionTestResult.success(osCommandNoPassword, osCommandResult.getResult())
 				: CriterionTestResult.failure(osCommandNoPassword, osCommandResult.getResult());
+
+			// A command run on the collector that sends the credentials and answers gives the oscommand authentication
+			// verdict: accepted when the criterion passes, refused otherwise. A command that prints nothing did not
+			// answer. A remote command gives none: it runs over SSH, whose protocol check gives the verdict.
+			if (
+				commandLineCriterion.isAuthenticationCheck() &&
+					Boolean.TRUE.equals(commandLineCriterion.getExecuteLocally()) &&
+					!osCommandResult.getResult().isBlank()
+			) {
+				criterionTestResult.setAuthentication(criterionTestResult.isSuccess());
+				criterionTestResult.setAuthenticationProtocol(OsCommandExtension.OS_COMMAND_IDENTIFIER);
+			}
+			return criterionTestResult;
 		} catch (NoCredentialProvidedException noCredentialProvidedException) {
 			return CriterionTestResult.error(commandLineCriterion, noCredentialProvidedException.getMessage());
 		} catch (Exception exception) {

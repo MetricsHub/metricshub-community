@@ -63,4 +63,14 @@ public abstract class Criterion implements Serializable {
 	 * Flag indicating whether serialization should be forced.
 	 */
 	protected boolean forceSerialization;
+
+	/**
+	 * Whether this criterion is flagged as the one that verifies the configured credentials. The extension that
+	 * processes it decides whether its outcome is a verdict, and of which protocol: the engine only records it.
+	 *
+	 * @return {@code false} for the criteria that cannot carry the flag
+	 */
+	public boolean isAuthenticationCheck() {
+		return false;
+	}
 }

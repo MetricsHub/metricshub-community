@@ -172,6 +172,7 @@ public class HttpCriterionProcessor {
 			if (response != null) {
 				criterionTestResult.setCredentialsRefused(isRefused(response));
 				criterionTestResult.setAuthentication(isAuthenticated(response, criterionTestResult));
+				criterionTestResult.setAuthenticationProtocol(HttpExtension.IDENTIFIER);
 			}
 			return criterionTestResult;
 		} catch (Exception e) {

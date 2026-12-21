@@ -21,6 +21,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -380,7 +381,7 @@ class ProtocolHealthCheckStrategyTest {
 	@Test
 	void testHttpHostLevelAuthenticationWhileTheCredentialsAreRefused() {
 		final TelemetryManager telemetryManager = createTelemetryManagerWithTestConfig();
-		telemetryManager.getHostProperties().setHttpCredentialsRefused(true);
+		telemetryManager.getHostProperties().setCredentialsRefusedProtocols(Set.of("http"));
 
 		// At every collect up to the next detection
 		for (int collect = 0; collect < 2; collect++) {
@@ -408,16 +409,16 @@ class ProtocolHealthCheckStrategyTest {
 		// The next detection clears the flag: the 0 is removed
 		runHttpCheck(telemetryManager, true);
 		assertEquals(ProtocolHealthCheckStrategy.DOWN, upMetric(telemetryManager, "http", "authentication").getValue());
-		telemetryManager.getHostProperties().setHttpCredentialsRefused(false);
+		telemetryManager.getHostProperties().setCredentialsRefusedProtocols(Set.of());
 		runHttpCheck(telemetryManager, true);
 		assertNull(upMetric(telemetryManager, "http", "authentication"));
 		assertEquals(ProtocolHealthCheckStrategy.UP, observed(telemetryManager));
 	}
 
 	@Test
-	void testHttpCredentialsRefusedConcernsHttpOnly() {
+	void testCredentialsRefusedConcernTheirProtocolOnly() {
 		final TelemetryManager telemetryManager = createTelemetryManagerWithTestConfig();
-		telemetryManager.getHostProperties().setHttpCredentialsRefused(true);
+		telemetryManager.getHostProperties().setCredentialsRefusedProtocols(Set.of("http"));
 		runCheck(telemetryManager, Optional.of(true), Optional.empty());
 		assertNull(upMetric(telemetryManager, "wbem", "authentication"));
 		assertEquals(ProtocolHealthCheckStrategy.UP, observed(telemetryManager));

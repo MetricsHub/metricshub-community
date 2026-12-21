@@ -42,7 +42,16 @@ class CommandLineCriterionDeserializerTest extends DeserializerTest {
 		final Long timeout = 1234L;
 
 		expected.add(
-			new CommandLineCriterion("commandLine", true, commandLine, errorMessage, expectedResult, executeLocally, timeout)
+			new CommandLineCriterion(
+				"commandLine",
+				true,
+				commandLine,
+				errorMessage,
+				expectedResult,
+				executeLocally,
+				timeout,
+				true
+			)
 		);
 
 		assertNotNull(commandLineConnector);
