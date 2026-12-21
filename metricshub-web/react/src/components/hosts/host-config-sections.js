@@ -49,7 +49,7 @@ export const buildFormSections = (state) => {
 
 	const hasConnectorRelevantProtocol = orderedProtocols.some((protocolId) => protocolId !== "ping");
 	if (hasConnectorRelevantProtocol) {
-		steps.push({ id: "connectors", label: "Connectors", type: "connectors" });
+		steps.push({ id: "connectors", label: "Host Type and Connectors", type: "connectors" });
 	}
 
 	return steps;
@@ -95,7 +95,7 @@ export const getFormSectionDescription = (step) => {
 		case "protocol":
 			return `Configure ${protocolLabel(step.protocolId)} settings`;
 		case "connectors":
-			return "Select one or more connectors";
+			return "Confirm the host type and select the connectors";
 		default:
 			return null;
 	}
@@ -117,7 +117,7 @@ export const getFormSectionPageSubtitle = (step) => {
 		case "protocol":
 			return `Configure how MetricsHub connects via ${protocolLabel(step.protocolId)}`;
 		case "connectors":
-			return "Choose the connectors that match this resource";
+			return "Confirm the host type and choose the connectors that match this resource";
 		default:
 			return "";
 	}

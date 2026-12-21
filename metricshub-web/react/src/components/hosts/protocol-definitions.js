@@ -160,7 +160,7 @@ export const HOST_TYPE_UI = {
 		"The resource group or the agent attributes set the type, so MetricsHub does not detect it. Choose a type to override it.",
 };
 
-/** Protocol ids offered only when host.type is windows. */
+/** Protocol ids that only a Windows host answers. */
 export const WINDOWS_ONLY_PROTOCOL_IDS = ["wmi", "winrm"];
 
 /** Protocol ids whose probe may name another system than Windows, when host.type is not declared. */
@@ -315,16 +315,6 @@ export const isProtocolAvailableForHostType = (protocolId, hostType = "") => {
  */
 export const getProtocolOptionsForHostType = (hostType = "") =>
 	PROTOCOL_OPTIONS.filter((p) => isProtocolAvailableForHostType(p.id, hostType));
-
-/**
- * @param {string[]} [protocolIds]
- * @param {string} [hostType]
- * @returns {string[]}
- */
-export const filterSelectedProtocolsForHostType = (protocolIds = [], hostType = "") => {
-	const allowed = new Set(protocolIds.filter((id) => isProtocolAvailableForHostType(id, hostType)));
-	return PROTOCOL_OPTIONS.filter((p) => allowed.has(p.id)).map((p) => p.id);
-};
 
 /** @type {Record<string, Record<string, unknown>>} */
 export const PROTOCOL_DEFAULTS = {
