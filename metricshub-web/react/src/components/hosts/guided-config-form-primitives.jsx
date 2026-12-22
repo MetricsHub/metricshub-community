@@ -201,6 +201,7 @@ export const LabeledTextField = ({
  * @param {React.ReactNode} [props.helperText]
  * @param {string} [props.attributeName] MetricsHub attribute name shown in a help tooltip
  * @param {import("@mui/material").SelectProps} props.selectProps
+ * @param {React.ReactNode} [props.action] shown to the right of the select (below it on small screens)
  * @param {React.ReactNode} props.children
  */
 export const LabeledSelect = ({
@@ -211,6 +212,7 @@ export const LabeledSelect = ({
 	helperText,
 	attributeName,
 	selectProps = {},
+	action,
 	children,
 }) => (
 	<Box>
@@ -226,15 +228,23 @@ export const LabeledSelect = ({
 			{attributeName ? <FieldHelpTooltip title={`MetricsHub attribute: ${attributeName}`} /> : null}
 		</Stack>
 		<FormControl fullWidth size="small" error={error} required={required}>
-			<Select
-				id={id}
-				labelId={`${id}-label`}
-				displayEmpty
-				sx={filledInputNoLabelSx}
-				{...selectProps}
+			<Stack
+				direction={{ xs: "column", sm: "row" }}
+				spacing={1.5}
+				sx={{ alignItems: { sm: "center" } }}
 			>
-				{children}
-			</Select>
+				<Select
+					id={id}
+					labelId={`${id}-label`}
+					displayEmpty
+					fullWidth
+					sx={filledInputNoLabelSx}
+					{...selectProps}
+				>
+					{children}
+				</Select>
+				{action}
+			</Stack>
 			{helperText ? <FormHelperText>{helperText}</FormHelperText> : null}
 		</FormControl>
 	</Box>

@@ -1,7 +1,8 @@
 import * as React from "react";
-import { Box, MenuItem, Stack } from "@mui/material";
+import { Alert, Box, MenuItem, Stack } from "@mui/material";
 import HostTypeIcon from "./HostTypeIcon";
 import HostTypeDetectButton from "./HostTypeDetectButton";
+import { COMPACT_ALERT_SX } from "./ProtocolTestButton";
 import { LabeledSelect, filledInputNoLabelSx } from "./guided-config-form-primitives";
 import {
 	formatHostTypeLabel,
@@ -15,6 +16,8 @@ const HOST_TYPE_FIELD_ICON_SIZE = 36;
 
 const hostTypeSelectSx = {
 	...filledInputNoLabelSx,
+	width: { xs: "100%", sm: "50%" },
+	flexShrink: 0,
 	"& .MuiFilledInput-input": {
 		...filledInputNoLabelSx["& .MuiFilledInput-input"],
 		paddingTop: "16px",
@@ -53,39 +56,62 @@ const HostTypeOption = ({ hostType, inheritedHostType = "" }) => {
  * @param {string} [props.inheritedHostType] host.type inherited from the resource group or the agent
  * @param {(patch: object) => void} props.onChange
  */
-const HostTypeField = ({ values, inheritedHostType = "", onChange }) => (
-	<Box sx={{ maxWidth: { md: "50%" } }}>
-		<LabeledSelect
-			id="host-config-host-type"
-			label={HOST_TYPE_UI.fieldLabel}
-			attributeName={HOST_TYPE_UI.attributeName}
-			helperText={inheritedHostType ? HOST_TYPE_UI.inheritedFieldHelper : HOST_TYPE_UI.fieldHelper}
-			selectProps={{
-				value: values.hostType || HOST_TYPE_UNSELECTED,
-				sx: hostTypeSelectSx,
-				onChange: (e) => onChange({ hostType: e.target.value }),
-				renderValue: (selected) => (
-					<HostTypeOption hostType={String(selected ?? "")} inheritedHostType={inheritedHostType} />
-				),
-			}}
-		>
-			{[HOST_TYPE_UNSELECTED, ...HOST_TYPES].map((t) => (
-				<MenuItem key={t} value={t} sx={{ py: 1.5 }}>
-					<HostTypeOption hostType={t} inheritedHostType={inheritedHostType} />
-				</MenuItem>
-			))}
-		</LabeledSelect>
-		{/* MetricsHub detects the type only when none is declared or inherited */}
-		{!values.hostType && !inheritedHostType ? (
-			<Box sx={{ mt: 1 }}>
-				<HostTypeDetectButton
-					hostName={values.hostName}
-					selectedProtocols={values.selectedProtocols}
-					protocols={values.protocols}
-				/>
-			</Box>
-		) : null}
-	</Box>
-);
+const HostTypeField = ({ values, inheritedHostType = "", onChange }) => {
+	const [detection, setDetection] = React.useState(null);
+	// MetricsHub detects the type only when none is declared or inherited
+	const detectable = !values.hostType && !inheritedHostType;
+
+	return (
+		<Box>
+			<LabeledSelect
+				id="host-config-host-type"
+				label={HOST_TYPE_UI.fieldLabel}
+				attributeName={HOST_TYPE_UI.attributeName}
+				helperText={
+					inheritedHostType ? HOST_TYPE_UI.inheritedFieldHelper : HOST_TYPE_UI.fieldHelper
+				}
+				selectProps={{
+					value: values.hostType || HOST_TYPE_UNSELECTED,
+					sx: hostTypeSelectSx,
+					onChange: (e) => {
+						setDetection(null);
+						onChange({ hostType: e.target.value });
+					},
+					renderValue: (selected) => (
+						<HostTypeOption
+							hostType={String(selected ?? "")}
+							inheritedHostType={inheritedHostType}
+						/>
+					),
+				}}
+				action={
+					detectable ? (
+						<HostTypeDetectButton
+							hostName={values.hostName}
+							selectedProtocols={values.selectedProtocols}
+							protocols={values.protocols}
+							onResult={setDetection}
+						/>
+					) : null
+				}
+			>
+				{[HOST_TYPE_UNSELECTED, ...HOST_TYPES].map((t) => (
+					<MenuItem key={t} value={t} sx={{ py: 1.5 }}>
+						<HostTypeOption hostType={t} inheritedHostType={inheritedHostType} />
+					</MenuItem>
+				))}
+			</LabeledSelect>
+			{detectable && detection ? (
+				<Alert
+					severity={detection.severity}
+					sx={{ ...COMPACT_ALERT_SX, mt: 1 }}
+					onClose={() => setDetection(null)}
+				>
+					{detection.message}
+				</Alert>
+			) : null}
+		</Box>
+	);
+};
 
 export default HostTypeField;
