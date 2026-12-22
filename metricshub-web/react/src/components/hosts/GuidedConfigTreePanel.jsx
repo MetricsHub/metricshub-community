@@ -3,6 +3,8 @@ import { Box, Stack } from "@mui/material";
 import GuidedConfigSearch from "./GuidedConfigSearch";
 import GuidedConfigTreeActions from "./GuidedConfigTreeActions";
 import HostsResourcesTree from "./HostsResourcesTree";
+import { useExplorerHierarchyRefresh } from "../../hooks/use-explorer-hierarchy-refresh";
+import { useResourceHostType } from "../../hooks/use-resource-host-type";
 
 /**
  * Left sidebar for guided configuration — same outer spacing/padding as YAML editor tree panel.
@@ -29,6 +31,11 @@ const GuidedConfigTreePanel = ({
 	onCreateGroup,
 	onCreateHost,
 }) => {
+	const getMonitoredHostType = useResourceHostType();
+
+	// The configuration does not hold the detected host types: the Explorer hierarchy does
+	useExplorerHierarchyRefresh();
+
 	return (
 		<Stack
 			spacing={1.5}
@@ -57,6 +64,7 @@ const GuidedConfigTreePanel = ({
 					filterSearch=""
 					filterProtocol=""
 					filterSortBy="name-asc"
+					getMonitoredHostType={getMonitoredHostType}
 				/>
 			</Box>
 		</Stack>

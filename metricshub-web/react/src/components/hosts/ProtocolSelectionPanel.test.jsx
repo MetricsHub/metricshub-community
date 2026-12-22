@@ -1,0 +1,39 @@
+import { describe, expect, it, vi } from "vitest";
+import { render, screen } from "@testing-library/react";
+import ProtocolSelectionPanel from "./ProtocolSelectionPanel";
+
+const renderPanel = (props) =>
+	render(<ProtocolSelectionPanel onChange={vi.fn()} agentOsType="windows" {...props} />);
+
+const offered = (label) => screen.queryByRole("checkbox", { name: new RegExp(`^${label}\\.`) });
+
+describe("ProtocolSelectionPanel", () => {
+	it.each([
+		["local", ["OS Command", "WMI", "Ping \\(ICMP\\)"], ["SSH", "WinRM", "IPMI"]],
+		["remote", ["SSH", "WinRM", "IPMI", "WMI"], ["OS Command"]],
+		["", ["OS Command", "SSH", "WinRM", "IPMI", "WMI"], []],
+	])(
+		"offers the protocols that apply to a host with location %j",
+		(hostLocation, shown, hidden) => {
+			renderPanel({ hostLocation });
+			shown.forEach((label) => expect(offered(label)).toBeInTheDocument());
+			hidden.forEach((label) => expect(offered(label)).not.toBeInTheDocument());
+		},
+	);
+
+	it("keeps a selected protocol that does not apply, and says why", () => {
+		renderPanel({ hostLocation: "local", value: ["ssh"] });
+		expect(offered("SSH")).toBeChecked();
+		expect(screen.getByText("Not needed for the agent's own host")).toBeInTheDocument();
+	});
+
+	it("does not warn about a selected protocol that has its own hostname", () => {
+		renderPanel({
+			hostLocation: "local",
+			value: ["ipmi"],
+			protocolConfigs: { ipmi: { hostname: "server1-bmc" } },
+		});
+		expect(offered("IPMI")).toBeChecked();
+		expect(screen.queryByText("Not needed for the agent's own host")).not.toBeInTheDocument();
+	});
+});

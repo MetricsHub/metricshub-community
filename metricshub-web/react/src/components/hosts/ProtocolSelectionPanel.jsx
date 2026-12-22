@@ -2,7 +2,11 @@ import * as React from "react";
 import CheckCircleIcon from "@mui/icons-material/CheckCircle";
 import RadioButtonUncheckedIcon from "@mui/icons-material/RadioButtonUnchecked";
 import { alpha, Box, Chip, FormControl, FormHelperText, Stack, Typography } from "@mui/material";
-import { isProtocolAvailableOnAgentOs, PROTOCOL_OPTIONS } from "./protocol-definitions";
+import {
+	isProtocolAvailableForHostLocation,
+	isProtocolAvailableOnAgentOs,
+	PROTOCOL_OPTIONS,
+} from "./protocol-definitions";
 import { getProtocolPickerMetadata } from "./protocol-picker-metadata";
 import { guidedConfigRowHoverBg } from "./guided-config-ui-tokens";
 import { guidedConfigFieldLabelSx } from "./guided-config-form-primitives";
@@ -73,6 +77,8 @@ const protocolIconBoxSx = (selected) => (theme) => ({
  * @param {boolean} [props.error]
  * @param {string} [props.helperText]
  * @param {string} [props.agentOsType] os.type of the agent host; gates agent-OS-bound protocols (WMI)
+ * @param {Record<string, { hostname?: string | string[] }>} [props.protocolConfigs] settings of the protocols; one with its own hostname is not judged on the resource's
+ * @param {"local" | "remote" | ""} [props.hostLocation] whether the resource is the agent's own host; gates OS Command, SSH, WinRM and IPMI
  */
 const ProtocolSelectionPanel = ({
 	value = [],
@@ -80,18 +86,22 @@ const ProtocolSelectionPanel = ({
 	error = false,
 	helperText,
 	agentOsType = "",
+	hostLocation = "",
+	protocolConfigs = {},
 }) => {
 	const selectedSet = React.useMemo(() => new Set(value || []), [value]);
-	// Protocols the agent OS cannot run (WMI on a non-Windows agent) are not offered at
-	// all; one already selected in an existing configuration stays visible so the user
-	// can deselect it.
+	// Protocols the agent OS cannot run (WMI on a non-Windows agent) and those that do not
+	// apply to the host (SSH on the agent's own host) are not offered at all; one already
+	// selected stays visible so the user can deselect it.
 	const protocolOptions = React.useMemo(
 		() =>
 			PROTOCOL_OPTIONS.filter(
 				(protocol) =>
-					isProtocolAvailableOnAgentOs(protocol.id, agentOsType) || selectedSet.has(protocol.id),
+					(isProtocolAvailableOnAgentOs(protocol.id, agentOsType) &&
+						isProtocolAvailableForHostLocation(protocol.id, hostLocation)) ||
+					selectedSet.has(protocol.id),
 			),
-		[agentOsType, selectedSet],
+		[agentOsType, hostLocation, selectedSet],
 	);
 
 	const toggle = (protocolId) => {
@@ -145,17 +155,23 @@ const ProtocolSelectionPanel = ({
 					aria-label="Protocols"
 					sx={{
 						display: "grid",
-						gridTemplateColumns: {
-							xs: "1fr",
-							sm: "repeat(2, minmax(0, 1fr))",
-							lg: "repeat(3, minmax(0, 1fr))",
-						},
+						// As many columns as the panel has room for
+						gridTemplateColumns: "repeat(auto-fill, minmax(min(210px, 100%), 1fr))",
 						gap: 1.25,
 					}}
 				>
 					{protocolOptions.map((protocol) => {
 						const selected = selectedSet.has(protocol.id);
-						const { Icon, summary } = getProtocolPickerMetadata(protocol.id);
+						const metadata = getProtocolPickerMetadata(protocol.id);
+						const { Icon } = metadata;
+						const applicable =
+							isProtocolAvailableForHostLocation(protocol.id, hostLocation) ||
+							[].concat(protocolConfigs[protocol.id]?.hostname).some(Boolean);
+						const notApplicable =
+							hostLocation === "local"
+								? "Not needed for the agent's own host"
+								: "Runs commands on the agent, not on this host";
+						const summary = applicable ? metadata.summary : notApplicable;
 						return (
 							<Box
 								key={protocol.id}
@@ -188,7 +204,12 @@ const ProtocolSelectionPanel = ({
 									</Stack>
 									<Typography
 										variant="caption"
-										sx={{ color: "text.secondary", display: "block", mt: 0.5, lineHeight: 1.35 }}
+										sx={{
+											color: applicable ? "text.secondary" : "warning.main",
+											display: "block",
+											mt: 0.5,
+											lineHeight: 1.35,
+										}}
 									>
 										{summary}
 									</Typography>

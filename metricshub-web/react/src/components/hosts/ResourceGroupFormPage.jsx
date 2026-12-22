@@ -9,7 +9,8 @@ import { useHostsProtocolHealth } from "../../hooks/use-hosts-protocol-health";
 import {
 	HOST_CONFIG_CREATE_FORM_CONTENT_PR,
 	HOST_CONFIG_CREATE_FORM_STEPPER_GAP,
-	HOST_CONFIG_STEP_RAIL_WIDTH,
+	HOST_CONFIG_FORM_GRID_SX,
+	HOST_CONFIG_STEP_RAIL_SX,
 	hostConfigSectionId,
 } from "./host-config-form-layout";
 import {
@@ -496,10 +497,7 @@ const ResourceGroupFormPage = ({
 				height: "100%",
 				width: "100%",
 				display: "grid",
-				gridTemplateColumns: {
-					xs: "minmax(0, 1fr)",
-					md: `minmax(0, 1fr) ${HOST_CONFIG_STEP_RAIL_WIDTH}px`,
-				},
+				...HOST_CONFIG_FORM_GRID_SX,
 				gridTemplateRows: "auto minmax(0, 1fr)",
 				columnGap: { xs: 2.5, md: HOST_CONFIG_CREATE_FORM_STEPPER_GAP },
 				rowGap: 2.5,
@@ -732,9 +730,7 @@ const ResourceGroupFormPage = ({
 
 			<Box
 				sx={(t) => ({
-					gridColumn: { xs: 1, md: 2 },
-					gridRow: { xs: "auto", md: 2 },
-					display: { xs: "none", md: "flex" },
+					...HOST_CONFIG_STEP_RAIL_SX,
 					flexDirection: "column",
 					gap: 2,
 					minHeight: 0,

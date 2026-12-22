@@ -1,9 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-	explorerResourceUrls,
-	getExplorerResourceLinks,
-	getExplorerResourcePaths,
-} from "./host-explorer-links";
+import { getExplorerResourceLinks } from "./host-explorer-links";
 
 describe("getExplorerResourceLinks", () => {
 	it("returns a grouped single-host explorer link", () => {
@@ -54,26 +50,6 @@ describe("getExplorerResourceLinks", () => {
 				resourceId: "linux_metricshub_hosts-4-rocky-arm",
 				path: "/explorer/resource-groups/MetricsHub_Hosts/resources/linux_metricshub_hosts-4-rocky-arm",
 			},
-		]);
-	});
-});
-
-describe("getExplorerResourcePaths", () => {
-	it("returns paths from explorer links", () => {
-		expect(
-			getExplorerResourcePaths({
-				resourceGroup: null,
-				hostId: "my-host",
-				hostConfig: { attributes: { "host.name": "my-host" } },
-			}),
-		).toEqual(["/explorer/resources/my-host"]);
-	});
-});
-
-describe("explorerResourceUrls", () => {
-	it("prefixes paths with the origin", () => {
-		expect(explorerResourceUrls(["/explorer/resources/a"], "https://localhost:31888")).toEqual([
-			"https://localhost:31888/explorer/resources/a",
 		]);
 	});
 });

@@ -40,7 +40,8 @@ import {
 	HOST_CONFIG_CREATE_FORM_CONTENT_PR,
 	HOST_CONFIG_CREATE_FORM_STEPPER_GAP,
 	HOST_CONFIG_FORM_CONTENT_MAX_WIDTH,
-	HOST_CONFIG_STEP_RAIL_WIDTH,
+	HOST_CONFIG_FORM_GRID_SX,
+	HOST_CONFIG_STEP_RAIL_SX,
 	hostConfigSectionId,
 } from "../components/hosts/host-config-form-layout";
 import {
@@ -370,6 +371,7 @@ const AgentConfigPage = () => {
 	return (
 		<Box
 			sx={{
+				containerType: "inline-size",
 				height: "calc(100vh - 76px)",
 				display: "flex",
 				flexDirection: "column",
@@ -396,10 +398,7 @@ const AgentConfigPage = () => {
 						flex: 1,
 						minHeight: 0,
 						display: "grid",
-						gridTemplateColumns: {
-							xs: "minmax(0, 1fr)",
-							md: `minmax(0, 1fr) ${HOST_CONFIG_STEP_RAIL_WIDTH}px`,
-						},
+						...HOST_CONFIG_FORM_GRID_SX,
 						gridTemplateRows: "auto minmax(0, 1fr)",
 						columnGap: { xs: 2.5, md: HOST_CONFIG_CREATE_FORM_STEPPER_GAP },
 						rowGap: 2.5,
@@ -486,9 +485,7 @@ const AgentConfigPage = () => {
 
 					<Box
 						sx={(t) => ({
-							gridColumn: { xs: 1, md: 2 },
-							gridRow: { xs: "auto", md: 2 },
-							display: { xs: "none", md: "flex" },
+							...HOST_CONFIG_STEP_RAIL_SX,
 							flexDirection: "column",
 							minHeight: 0,
 							overflowY: "auto",

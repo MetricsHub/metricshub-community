@@ -102,6 +102,7 @@ export const Right = ({ children, disableScroll = false, sx = [], ...rest }) => 
 	<Box
 		{...rest}
 		sx={[
+			{ containerType: "inline-size" },
 			disableScroll
 				? {
 						overflow: "hidden",

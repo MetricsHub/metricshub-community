@@ -4,14 +4,9 @@ import { useNavigate, useParams, useLocation } from "react-router-dom";
 import PlayArrowIcon from "@mui/icons-material/PlayArrow";
 import PauseIcon from "@mui/icons-material/Pause";
 import { useAppDispatch, useAppSelector } from "../hooks/store";
-import {
-	setLastVisitedPath,
-	selectExplorerHierarchy,
-	selectExplorerLoading,
-	selectExplorerError,
-} from "../store/slices/explorer-slice";
+import { setLastVisitedPath, selectExplorerHierarchy } from "../store/slices/explorer-slice";
 import { fetchApplicationStatus } from "../store/thunks/application-status-thunks";
-import { fetchExplorerHierarchy } from "../store/thunks/explorer-thunks";
+import { useExplorerHierarchyRefresh } from "../hooks/use-explorer-hierarchy-refresh";
 import { SplitScreen, Left, Right } from "../components/split-screen/SplitScreen";
 import ExplorerTree from "../components/explorer/tree/ExplorerTree";
 import ExplorerSearch from "../components/explorer/tree/ExplorerSearch";
@@ -77,16 +72,10 @@ const ExplorerPage = () => {
 	const location = useLocation();
 	const dispatch = useAppDispatch();
 	const hierarchyRaw = useAppSelector(selectExplorerHierarchy);
-	const loading = useAppSelector(selectExplorerLoading);
-	const error = useAppSelector(selectExplorerError);
 	const [isPaused, setIsPaused] = React.useState(false);
 
-	// Fetch hierarchy on mount (needed for small screens where tree is hidden)
-	React.useEffect(() => {
-		if (!hierarchyRaw && !loading && !error) {
-			dispatch(fetchExplorerHierarchy());
-		}
-	}, [hierarchyRaw, loading, error, dispatch]);
+	// In the page rather than in the tree, which small screens do not show
+	useExplorerHierarchyRefresh();
 
 	// Fetch status on mount
 	React.useEffect(() => {

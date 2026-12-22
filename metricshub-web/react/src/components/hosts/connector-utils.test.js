@@ -27,7 +27,12 @@ import {
 	shouldDisableConnectorExcludes,
 	upsertConnectorDirective,
 } from "./connector-utils";
-import { HOST_TYPES, formatHostTypeLabel, formatResourceHostType } from "./protocol-definitions";
+import {
+	HOST_TYPES,
+	formatHostTypeLabel,
+	formatResourceHostType,
+	getResourceHostType,
+} from "./protocol-definitions";
 import { buildHostPayloadFromForm, hostConfigToFormState } from "./host-config-utils";
 import { hostConfigToTableRow } from "./HostsResourceTable";
 
@@ -439,13 +444,18 @@ describe("automatic host.type detection (no host.type)", () => {
 		expect(formatHostTypeLabel("")).toBe("Automatic");
 	});
 
-	it("shows the declared, detected or automatic host type of a monitored resource", () => {
-		expect(formatResourceHostType({ hostType: "windows" })).toBe("windows");
-		expect(formatResourceHostType({ detectedHostTypes: ["linux", "oob"] })).toBe(
-			"linux, oob (detected)",
-		);
-		expect(formatResourceHostType({ detectedHostTypes: [] })).toBe("Automatic");
-		expect(formatResourceHostType({})).toBe("Automatic");
+	it.each([
+		[{ hostType: "windows" }, "windows", "Windows"],
+		[{ hostType: "oob" }, "oob", "Management Card"],
+		[{ detectedHostTypes: ["linux", "oob"] }, "linux", "Linux"],
+		[{ detectedHostTypes: ["oob"] }, "oob", "Management Card"],
+		[{ detectedHostTypes: ["network", "oob", "storage"] }, "", "Network or Storage"],
+		[{ detectedHostTypes: ["network", "other", "storage"] }, "", "Network, Storage, or Other"],
+		[{ detectedHostTypes: [] }, "", ""],
+		[undefined, "", ""],
+	])("gives the host type of the monitored resource %j", (resource, hostType, label) => {
+		expect(getResourceHostType(resource)).toBe(hostType);
+		expect(formatResourceHostType(resource)).toBe(label);
 	});
 
 	it("offers vms and tru64, accepted by the engine", () => {

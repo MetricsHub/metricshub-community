@@ -22,8 +22,12 @@ package org.metricshub.web.service;
  */
 
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import org.metricshub.engine.common.exception.InvalidConfigurationException;
+import org.metricshub.engine.common.helpers.NetworkHelper;
 import org.metricshub.engine.configuration.HostConfiguration;
 import org.metricshub.engine.connector.model.common.DeviceKind;
 import org.metricshub.web.dto.uiconfig.HostTypeDetectionResponseDto;
@@ -98,6 +102,20 @@ public class UiProtocolCheckService {
 			.hostTypes(hostTypes.stream().map(UiConnectorCompatibilityService::deviceKindKey).sorted().toList())
 			.hostType(hostType == null ? null : UiConnectorCompatibilityService.deviceKindKey(hostType))
 			.build();
+	}
+
+	/**
+	 * Tells which hostnames are the agent's own host, as the engine decides when it monitors them.
+	 *
+	 * @param hostnames hostnames of the UI configuration form
+	 * @return whether each hostname is the agent's own host, blank ones left out
+	 */
+	public Map<String, Boolean> checkLocalhost(final List<String> hostnames) {
+		// In parallel: a name that the DNS does not know may take seconds
+		return hostnames.parallelStream()
+			.filter(hostname -> hostname != null && !hostname.isBlank())
+			.distinct()
+			.collect(Collectors.toMap(Function.identity(), hostname -> NetworkHelper.isLocalhost(hostname.trim())));
 	}
 
 	private static HostUpCheckResponseDto toHostUpResponse(final ProtocolCheckResponse response) {
