@@ -759,7 +759,7 @@ const ProtocolConfigForm = ({
 							px: 0,
 							minWidth: 0,
 							justifyContent: "flex-start",
-							fontSize: "1rem",
+							fontSize: "0.875rem",
 							fontWeight: 700,
 							color: "text.primary",
 							"&:hover": {

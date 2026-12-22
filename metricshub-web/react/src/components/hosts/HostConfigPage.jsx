@@ -29,11 +29,7 @@ import { getHostNames } from "./host-config-utils";
 import HostConfigFormBody from "./HostConfigFormBody";
 import HostConfigSectionNav from "./HostConfigSectionNav";
 import AboutConnectorsCard from "./AboutConnectorsCard";
-import {
-	guidedConfigDeleteButtonSx,
-	guidedConfigSaveButtonSx,
-	guidedConfigSectionFlashSx,
-} from "./guided-config-form-primitives";
+import { guidedConfigSectionFlashSx } from "./guided-config-form-primitives";
 import {
 	HOST_CONFIG_CREATE_FORM_CONTENT_PR,
 	HOST_CONFIG_CREATE_FORM_STEPPER_GAP,
@@ -500,7 +496,7 @@ const HostConfigPage = ({
 										onDelete();
 									}}
 									disabled={busy}
-									sx={guidedConfigDeleteButtonSx}
+									color="error"
 								>
 									Delete
 								</Button>
@@ -544,7 +540,6 @@ const HostConfigPage = ({
 								startIcon={<SaveIcon />}
 								onClick={() => void handleSubmit()}
 								disabled={busy || !canSave}
-								sx={guidedConfigSaveButtonSx}
 							>
 								{busy ? "Saving..." : submitLabel}
 							</Button>
@@ -737,16 +732,11 @@ const HostConfigPage = ({
 							startIcon={<SaveIcon />}
 							onClick={() => void handleGuardSave()}
 							disabled={busy}
-							sx={guidedConfigSaveButtonSx}
 						>
 							{busy ? "Saving..." : "Save"}
 						</Button>
 					) : (
-						<Button
-							variant="contained"
-							onClick={handleGuardSaveDraft}
-							sx={guidedConfigSaveButtonSx}
-						>
+						<Button variant="contained" onClick={handleGuardSaveDraft}>
 							Save as draft
 						</Button>
 					)}

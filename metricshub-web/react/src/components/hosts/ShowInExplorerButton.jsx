@@ -12,7 +12,6 @@ import ArrowDropDownIcon from "@mui/icons-material/ArrowDropDown";
 import OpenInNewIcon from "@mui/icons-material/OpenInNew";
 import { openExplorerResourcePath } from "./host-explorer-links";
 import { useExplorerResourceReadiness } from "../../hooks/use-explorer-resource-readiness";
-import { guidedConfigOutlinedPrimaryHoverSx } from "./guided-config-ui-tokens";
 
 /**
  * Opens the guided-config resource in MetricsHub Explorer (new tab).
@@ -81,7 +80,7 @@ const ShowInExplorerButton = ({ resourceGroup, hostId, hostConfig, disabled = fa
 						endIcon={multiHost ? <ArrowDropDownIcon /> : undefined}
 						disabled={disabled}
 						onClick={multiHost ? (event) => setMenuAnchor(event.currentTarget) : handleSingleOpen}
-						sx={{ flexShrink: 0, ...guidedConfigOutlinedPrimaryHoverSx }}
+						sx={{ flexShrink: 0 }}
 					>
 						Show in explorer
 					</Button>

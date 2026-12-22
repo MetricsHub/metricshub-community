@@ -17,7 +17,7 @@ import {
 	readInstanceVariableValues,
 	suggestAdditionalConnectorInstanceId,
 } from "./connector-utils";
-import { guidedConfigDeleteButtonSx, LabeledTextField } from "./guided-config-form-primitives";
+import { LabeledTextField } from "./guided-config-form-primitives";
 
 /**
  * @param {object | null | undefined} template
@@ -195,7 +195,7 @@ const ConnectorConfigurationDialog = ({
 							color="error"
 							startIcon={<DeleteOutlineIcon />}
 							onClick={handleDelete}
-							sx={guidedConfigDeleteButtonSx}
+							variant="contained"
 						>
 							Delete
 						</Button>

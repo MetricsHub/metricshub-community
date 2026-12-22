@@ -304,7 +304,7 @@ function ChatPage() {
 						sx={{
 							"& .MuiInputBase-root": {
 								padding: 0,
-								fontSize: "0.9375rem",
+								fontSize: "0.875rem",
 								"&::before": {
 									display: "none",
 								},

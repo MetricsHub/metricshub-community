@@ -1,17 +1,6 @@
 /* This file is to force certain global behaviors when switching themes */
 
-@font-face {
-	font-family: "Poppins";
-	src:
-		url("./assets/fonts/Poppins-ExtraBold.woff2") format("woff2"),
-		url("./assets/fonts/Poppins-ExtraBold.woff") format("woff"),
-		url("./assets/fonts/Poppins-ExtraBold.ttf") format("truetype"),
-		local("Helvetica");
-	font-weight: 800;
-	font-style: normal;
-	font-display: swap;
-}
-
+/* Headings only: the body font (Open Sans) is imported in main.jsx */
 @font-face {
 	font-family: "Poppins";
 	src:

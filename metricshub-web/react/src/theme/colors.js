@@ -42,7 +42,7 @@ export const success = withAlphas({
 	main: "#45ce52",
 	dark: "#167c4cff",
 	darkest: "#0A3622",
-	contrastText: "#FFFFFF",
+	contrastText: "#000000",
 });
 
 // Info cyan color palette
@@ -68,7 +68,7 @@ export const warning = withAlphas({
 // Error red color palette
 export const error = withAlphas({
 	lightest: "#F8D7DA",
-	light: "#d87680",
+	light: "#F1AEB5",
 	main: "#E50031",
 	dark: "#b30012",
 	darkest: "#5a0009",
