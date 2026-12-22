@@ -29,6 +29,8 @@ This will record the HTTP requests and responses to the RedFish API under the `h
 
 When recording is enabled, MetricsHub writes protocol-specific folders under its default output directory (Linux: `/opt/metricshub/logs` / Windows: `C:\Program Files\MetricsHub\logs`), for example `http`, `wbem`, `command`, `jdbc`, `ipmi`, `jmx`, `wmi`, each containing an `image.yaml` index plus response files.
 
+Each response file is named after its request, with a number that keeps every response to the same request: for example `usysfault-1.txt` for a command, `api-rest-filesystems-1.txt` for an HTTP request, `win32_diskdrive-1.csv` for a WMI query. The names leave out the arguments, query strings, identifiers and credentials. The replay reads the file name from `image.yaml`, so a file can be renamed as long as its entry is updated.
+
 ## 3) Emulation mode
 
 Use one or more emulation flags to replay recorded data:

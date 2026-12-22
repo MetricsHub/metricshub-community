@@ -48,6 +48,7 @@ class IpmiRecorderTest {
 			IMAGE_TYPE
 		);
 		final String responseFileName = image.get("image").get(0).get("response");
+		assertEquals("ipmidetection-1.txt", responseFileName);
 		final String responseContent = Files.readString(ipmiDir.resolve(responseFileName), StandardCharsets.UTF_8);
 		assertEquals("System power state is up.", responseContent);
 	}
