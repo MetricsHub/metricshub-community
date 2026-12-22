@@ -2,10 +2,7 @@ import * as React from "react";
 import CheckCircleIcon from "@mui/icons-material/CheckCircle";
 import RadioButtonUncheckedIcon from "@mui/icons-material/RadioButtonUnchecked";
 import { alpha, Box, Chip, FormControl, FormHelperText, Stack, Typography } from "@mui/material";
-import {
-	getProtocolOptionsForHostType,
-	isProtocolAvailableOnAgentOs,
-} from "./protocol-definitions";
+import { isProtocolAvailableOnAgentOs, PROTOCOL_OPTIONS } from "./protocol-definitions";
 import { getProtocolPickerMetadata } from "./protocol-picker-metadata";
 import { guidedConfigRowHoverBg } from "./guided-config-ui-tokens";
 import { guidedConfigFieldLabelSx } from "./guided-config-form-primitives";
@@ -75,7 +72,6 @@ const protocolIconBoxSx = (selected) => (theme) => ({
  * @param {(ids: string[]) => void} props.onChange
  * @param {boolean} [props.error]
  * @param {string} [props.helperText]
- * @param {string} [props.hostType]
  * @param {string} [props.agentOsType] os.type of the agent host; gates agent-OS-bound protocols (WMI)
  */
 const ProtocolSelectionPanel = ({
@@ -83,7 +79,6 @@ const ProtocolSelectionPanel = ({
 	onChange,
 	error = false,
 	helperText,
-	hostType = "",
 	agentOsType = "",
 }) => {
 	const selectedSet = React.useMemo(() => new Set(value || []), [value]);
@@ -92,11 +87,11 @@ const ProtocolSelectionPanel = ({
 	// can deselect it.
 	const protocolOptions = React.useMemo(
 		() =>
-			getProtocolOptionsForHostType(hostType).filter(
+			PROTOCOL_OPTIONS.filter(
 				(protocol) =>
 					isProtocolAvailableOnAgentOs(protocol.id, agentOsType) || selectedSet.has(protocol.id),
 			),
-		[hostType, agentOsType, selectedSet],
+		[agentOsType, selectedSet],
 	);
 
 	const toggle = (protocolId) => {

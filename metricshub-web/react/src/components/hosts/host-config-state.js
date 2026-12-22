@@ -1,11 +1,6 @@
 import { compareLocale } from "../../utils/alphabetic-sort";
 import { hasManualConnectorConfiguration } from "./connector-utils";
-import {
-	PROTOCOL_DEFAULTS,
-	PROTOCOL_OPTIONS,
-	filterSelectedProtocolsForHostType,
-	protocolConfigToForm,
-} from "./protocol-definitions";
+import { PROTOCOL_DEFAULTS, PROTOCOL_OPTIONS, protocolConfigToForm } from "./protocol-definitions";
 import { createEmptyResourceAdvancedState } from "./resource-config-fields";
 import { getOrderedSelectedProtocols } from "./host-config-sections";
 
@@ -115,19 +110,14 @@ export const applySelectedProtocols = (state, selectedProtocols) => ({
 });
 
 /**
- * Keeps the selected protocols the effective host type allows (no WMI on Linux) and gives
- * each selected protocol a configuration.
+ * Orders the selected protocols and gives each one a configuration. The host type does not
+ * limit them: it is chosen after the protocols, and the connectors tell which ones match.
  *
  * @param {object} state
- * @param {string} [inheritedHostType] host.type inherited from the resource group or the agent
  * @returns {object}
  */
-export const applyProtocolsForHostType = (state, inheritedHostType = "") => {
-	const hostType = String(state.hostType ?? "").trim() || inheritedHostType;
-	const next = applySelectedProtocols(
-		state,
-		filterSelectedProtocolsForHostType(state.selectedProtocols, hostType),
-	);
+export const applyProtocolConfigs = (state) => {
+	const next = applySelectedProtocols(state, state.selectedProtocols);
 	const protocols = { ...(next.protocols || {}) };
 	for (const protocolId of next.selectedProtocols) {
 		if (!protocols[protocolId]) {
@@ -199,7 +189,6 @@ export const getFormSectionFingerprint = (state, step) => {
 				hostId: String(state.hostId ?? "").trim(),
 				hostName: hostNameFingerprint(state.hostName),
 				originalHostName: state.originalHostName ?? null,
-				hostType: state.hostType ?? "",
 				targetType: state.targetType ?? "standalone",
 				resourceGroup: state.resourceGroup ?? "",
 				selectedProtocols: [...getOrderedSelectedProtocols(state.selectedProtocols)],
@@ -209,6 +198,7 @@ export const getFormSectionFingerprint = (state, step) => {
 			return JSON.stringify(sortObjectKeys(state.protocols?.[step.protocolId] ?? {}));
 		case "connectors":
 			return JSON.stringify({
+				hostType: state.hostType ?? "",
 				connectors: [...(state.connectors ?? [])].map(String).sort(compareLocale),
 				connectorDetectionMode: state.connectorDetectionMode ?? "automatic",
 				additionalConnectors: sortObjectKeys(state.additionalConnectors || {}),

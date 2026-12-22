@@ -224,6 +224,7 @@ public class UiConfigService {
 			.resourceGroups(uiResourceGroups)
 			.externalResources(externalResources)
 			.externalResourceGroups(externalResourceGroups)
+			.agentHostType(mergedConfig == null ? null : mergedConfig.path("attributes").path("host.type").textValue())
 			.build();
 	}
 

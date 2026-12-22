@@ -7,7 +7,7 @@ import { PROTOCOL_OPTIONS } from "./protocol-definitions";
 import { runProtocolCheck } from "./protocol-test";
 import ProtocolTestHostnameDialog from "./ProtocolTestHostnameDialog";
 
-const COMPACT_ALERT_SX = {
+export const COMPACT_ALERT_SX = {
 	py: 0,
 	width: "fit-content",
 	maxWidth: "100%",

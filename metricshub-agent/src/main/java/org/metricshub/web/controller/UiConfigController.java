@@ -28,6 +28,7 @@ import java.util.List;
 import java.util.Map;
 import org.metricshub.web.dto.uiconfig.AddHostRequestDto;
 import org.metricshub.web.dto.uiconfig.CreateResourceGroupRequestDto;
+import org.metricshub.web.dto.uiconfig.HostTypeDetectionResponseDto;
 import org.metricshub.web.dto.uiconfig.HostUpCheckResponseDto;
 import org.metricshub.web.dto.uiconfig.ProtocolCheckRequestDto;
 import org.metricshub.web.dto.uiconfig.UiAgentSettingsDto;
@@ -89,6 +90,16 @@ public class UiConfigController {
 	)
 	public HostUpCheckResponseDto checkProtocol(@Valid @RequestBody final ProtocolCheckRequestDto request) {
 		return uiProtocolCheckService.checkHostUp(request);
+	}
+
+	@Operation(summary = "Detect the type of a host with the protocols of the resource form, as the detection does")
+	@PostMapping(
+		value = "/host-type-detection",
+		consumes = MediaType.APPLICATION_JSON_VALUE,
+		produces = MediaType.APPLICATION_JSON_VALUE
+	)
+	public HostTypeDetectionResponseDto detectHostType(@RequestBody final ProtocolCheckRequestDto request) {
+		return uiProtocolCheckService.detectHostTypes(request);
 	}
 
 	@Operation(summary = "Static connector catalog for the resource configuration form (metadata only)")

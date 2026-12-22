@@ -1,7 +1,9 @@
 import * as React from "react";
+import { Stack } from "@mui/material";
 import HostConfigBasicsSection from "./HostConfigBasicsSection";
 import HostConfigConnectorsSection from "./HostConfigConnectorsSection";
 import HostProtocolConfigStep from "./HostProtocolConfigStep";
+import HostTypeField from "./HostTypeField";
 
 /**
  * Renders a single form step panel (basics, protocol, or connectors).
@@ -32,7 +34,6 @@ const HostConfigSectionContent = ({
 			return (
 				<HostConfigBasicsSection
 					values={form.state}
-					inheritedHostType={form.inheritedHostType}
 					inheritedDefaults={form.resourceDefaults}
 					onResolveHostname={form.fetchAgentHostname}
 					resolvingHostname={form.agentHostnameLoading}
@@ -61,31 +62,40 @@ const HostConfigSectionContent = ({
 			);
 		case "connectors":
 			return (
-				<HostConfigConnectorsSection
-					selectedDirectives={form.state.connectors}
-					onChange={(connectors) => form.patchState({ connectors })}
-					detectionMode={form.state.connectorDetectionMode}
-					onDetectionModeChange={(connectorDetectionMode) =>
-						form.patchState({ connectorDetectionMode })
-					}
-					onScrollToConnectorsStep={onScrollToConnectorsStep}
-					connectorError={form.errors._connectors || form.errors._connectorVariables}
-					hostType={form.effectiveHostType}
-					protocols={form.orderedProtocols}
-					catalog={form.connectorCatalog}
-					annotatedCatalog={form.annotatedConnectorCatalog}
-					catalogLoading={form.connectorCatalogLoading}
-					catalogError={form.connectorCatalogError}
-					additionalConnectors={form.state.additionalConnectors}
-					onConnectorsStatePatch={(patch) => form.patchState(patch)}
-					onAdditionalConnectorsChange={(patch) =>
-						form.patchState(form.applyAdditionalConnectorsPatch(patch))
-					}
-					configurationValidationAttempt={form.connectorVariablesValidationAttempt}
-					configurationDialogErrors={form.errors}
-					highlightConfigurationId={form.highlightConnectorInstanceId}
-					onHighlightConfigurationIdConsumed={form.clearHighlightConnectorInstance}
-				/>
+				<Stack spacing={3}>
+					<HostTypeField
+						values={form.state}
+						inheritedHostType={form.inheritedHostType}
+						onChange={form.patchState}
+					/>
+					{step.hostTypeOnly ? null : (
+						<HostConfigConnectorsSection
+							selectedDirectives={form.state.connectors}
+							onChange={(connectors) => form.patchState({ connectors })}
+							detectionMode={form.state.connectorDetectionMode}
+							onDetectionModeChange={(connectorDetectionMode) =>
+								form.patchState({ connectorDetectionMode })
+							}
+							onScrollToConnectorsStep={onScrollToConnectorsStep}
+							connectorError={form.errors._connectors || form.errors._connectorVariables}
+							hostType={form.effectiveHostType}
+							protocols={form.orderedProtocols}
+							catalog={form.connectorCatalog}
+							annotatedCatalog={form.annotatedConnectorCatalog}
+							catalogLoading={form.connectorCatalogLoading}
+							catalogError={form.connectorCatalogError}
+							additionalConnectors={form.state.additionalConnectors}
+							onConnectorsStatePatch={(patch) => form.patchState(patch)}
+							onAdditionalConnectorsChange={(patch) =>
+								form.patchState(form.applyAdditionalConnectorsPatch(patch))
+							}
+							configurationValidationAttempt={form.connectorVariablesValidationAttempt}
+							configurationDialogErrors={form.errors}
+							highlightConfigurationId={form.highlightConnectorInstanceId}
+							onHighlightConfigurationIdConsumed={form.clearHighlightConnectorInstance}
+						/>
+					)}
+				</Stack>
 			);
 		default:
 			return null;
