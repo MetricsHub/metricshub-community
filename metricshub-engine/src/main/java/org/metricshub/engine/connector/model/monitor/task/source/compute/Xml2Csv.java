@@ -38,7 +38,6 @@ import lombok.Data;
 import lombok.EqualsAndHashCode;
 import lombok.NoArgsConstructor;
 import org.metricshub.engine.connector.model.common.ContentType;
-import org.metricshub.engine.strategy.source.compute.IComputeProcessor;
 
 /**
  * Represents an Xml2Csv computation task for monitoring.
@@ -118,10 +117,5 @@ public class Xml2Csv extends Compute {
 		if (properties != null) {
 			properties.replaceAll(updater);
 		}
-	}
-
-	@Override
-	public void accept(IComputeProcessor computeProcessor) {
-		computeProcessor.process(this);
 	}
 }

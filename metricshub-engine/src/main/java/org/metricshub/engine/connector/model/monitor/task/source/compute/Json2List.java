@@ -29,7 +29,6 @@ import lombok.Data;
 import lombok.EqualsAndHashCode;
 import lombok.NoArgsConstructor;
 import org.metricshub.engine.connector.model.common.ContentType;
-import org.metricshub.engine.strategy.source.compute.IComputeProcessor;
 
 /**
  * Turns a JSON document into a table of two columns, the path of each leaf value in the JFlat syntax that the
@@ -77,10 +76,5 @@ public class Json2List extends Compute {
 	@Override
 	public void update(UnaryOperator<String> updater) {
 		// Nothing to update
-	}
-
-	@Override
-	public void accept(IComputeProcessor computeProcessor) {
-		computeProcessor.process(this);
 	}
 }

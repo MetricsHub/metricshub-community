@@ -45,7 +45,6 @@ import lombok.NoArgsConstructor;
 import lombok.NonNull;
 import org.metricshub.engine.connector.deserializer.custom.AwkVariablesDeserializer;
 import org.metricshub.engine.connector.model.common.ContentType;
-import org.metricshub.engine.strategy.source.compute.IComputeProcessor;
 
 /**
  * Represents an Awk computation task for monitoring.
@@ -233,10 +232,5 @@ public class Awk extends Compute {
 		// is replaced in it. A script receives a value (${param::days}, ${attribute::id}, a source) through its
 		// variables, which are deliberately not updated here: every reference they hold, source references included,
 		// is resolved in one pass by AwkVariableHelper just before the script runs
-	}
-
-	@Override
-	public void accept(IComputeProcessor computeProcessor) {
-		computeProcessor.process(this);
 	}
 }

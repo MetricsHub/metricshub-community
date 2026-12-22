@@ -271,14 +271,13 @@ class SourceResultReadRulesTest {
 			ExcludeMatchingLines.builder().column(1).regExp("a").build()
 		)) {
 			final SourceResult sourceResult = SourceResult.ofText("text");
-			compute.accept(
-				ComputeUpdaterProcessor.builder()
-					.computeProcessor(computeProcessor(sourceResult))
-					.telemetryManager(telemetryManager())
-					.connectorId(MY_CONNECTOR_1_NAME)
-					.attributes(Map.of())
-					.build()
-			);
+			ComputeUpdaterProcessor.builder()
+				.computeProcessor(computeProcessor(sourceResult))
+				.telemetryManager(telemetryManager())
+				.connectorId(MY_CONNECTOR_1_NAME)
+				.attributes(Map.of())
+				.build()
+				.process(compute);
 			assertEquals(SourceResult.empty(), sourceResult, compute.toString());
 		}
 	}
@@ -291,14 +290,13 @@ class SourceResultReadRulesTest {
 	 * Runs the compute as a source does, through the updater, on the given result.
 	 */
 	private static SourceResult run(final Compute compute, final SourceResult sourceResult) {
-		compute.accept(
-			ComputeUpdaterProcessor.builder()
-				.computeProcessor(computeProcessor(sourceResult))
-				.telemetryManager(telemetryManager())
-				.connectorId(MY_CONNECTOR_1_NAME)
-				.attributes(Map.of())
-				.build()
-		);
+		ComputeUpdaterProcessor.builder()
+			.computeProcessor(computeProcessor(sourceResult))
+			.telemetryManager(telemetryManager())
+			.connectorId(MY_CONNECTOR_1_NAME)
+			.attributes(Map.of())
+			.build()
+			.process(compute);
 		return sourceResult;
 	}
 
@@ -401,7 +399,7 @@ class SourceResultReadRulesTest {
 			assertEquals(SourceResult.ofText("ab"), onText(compute, "ab"), compute.toString());
 
 			final SourceResult sourceResult = SourceResult.ofText("ab");
-			compute.accept(computeProcessor(sourceResult));
+			computeProcessor(sourceResult).process(compute);
 			assertEquals(SourceResult.ofText("ab"), sourceResult, compute.toString());
 		}
 	}

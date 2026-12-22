@@ -38,7 +38,6 @@ import lombok.NoArgsConstructor;
 import lombok.NonNull;
 import org.metricshub.engine.connector.deserializer.custom.TranslationTableDeserializer;
 import org.metricshub.engine.connector.model.common.ITranslationTable;
-import org.metricshub.engine.strategy.source.compute.IComputeProcessor;
 
 /**
  * Represents an ArrayTranslate computation task for monitoring.
@@ -129,10 +128,5 @@ public class ArrayTranslate extends Compute {
 		arraySeparator = updater.apply(arraySeparator);
 		resultSeparator = updater.apply(resultSeparator);
 		translationTable.update(updater);
-	}
-
-	@Override
-	public void accept(IComputeProcessor computeProcessor) {
-		computeProcessor.process(this);
 	}
 }

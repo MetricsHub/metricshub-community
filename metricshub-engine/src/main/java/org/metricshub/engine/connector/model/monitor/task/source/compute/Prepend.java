@@ -28,7 +28,6 @@ import lombok.Data;
 import lombok.EqualsAndHashCode;
 import lombok.NoArgsConstructor;
 import lombok.NonNull;
-import org.metricshub.engine.strategy.source.compute.IComputeProcessor;
 
 /**
  * Represents a Prepend computation task for monitoring.
@@ -65,10 +64,5 @@ public class Prepend extends AbstractConcat {
 	@Override
 	public Prepend copy() {
 		return Prepend.builder().type(type).column(column).value(value).build();
-	}
-
-	@Override
-	public void accept(IComputeProcessor computeProcessor) {
-		computeProcessor.process(this);
 	}
 }

@@ -35,7 +35,6 @@ import lombok.Data;
 import lombok.EqualsAndHashCode;
 import lombok.NoArgsConstructor;
 import lombok.NonNull;
-import org.metricshub.engine.strategy.source.compute.IComputeProcessor;
 
 /**
  * Represents an Encode computation task for monitoring.
@@ -100,9 +99,4 @@ public class Encode extends Compute {
 
 	@Override
 	public void update(UnaryOperator<String> updater) {}
-
-	@Override
-	public void accept(IComputeProcessor computeProcessor) {
-		computeProcessor.process(this);
-	}
 }

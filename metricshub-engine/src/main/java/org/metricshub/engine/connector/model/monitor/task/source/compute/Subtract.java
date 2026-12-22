@@ -35,7 +35,6 @@ import lombok.Data;
 import lombok.EqualsAndHashCode;
 import lombok.NoArgsConstructor;
 import lombok.NonNull;
-import org.metricshub.engine.strategy.source.compute.IComputeProcessor;
 
 /**
  * Represents a Subtract computation task for monitoring.
@@ -100,10 +99,5 @@ public class Subtract extends Compute {
 	@Override
 	public void update(UnaryOperator<String> updater) {
 		value = updater.apply(value);
-	}
-
-	@Override
-	public void accept(IComputeProcessor computeProcessor) {
-		computeProcessor.process(this);
 	}
 }

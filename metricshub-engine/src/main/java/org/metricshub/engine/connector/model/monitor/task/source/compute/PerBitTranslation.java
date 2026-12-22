@@ -40,7 +40,6 @@ import lombok.NoArgsConstructor;
 import lombok.NonNull;
 import org.metricshub.engine.connector.deserializer.custom.TranslationTableDeserializer;
 import org.metricshub.engine.connector.model.common.ITranslationTable;
-import org.metricshub.engine.strategy.source.compute.IComputeProcessor;
 
 /**
  * Represents a PerBitTranslation computation task for monitoring.
@@ -122,10 +121,5 @@ public class PerBitTranslation extends Compute {
 	@Override
 	public void update(UnaryOperator<String> updater) {
 		translationTable.update(updater);
-	}
-
-	@Override
-	public void accept(IComputeProcessor computeProcessor) {
-		computeProcessor.process(this);
 	}
 }

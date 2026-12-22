@@ -141,20 +141,15 @@ class AwkComputeStructuredIoTest {
 	 * @param sourceResult The source table it changes
 	 */
 	private static void runThroughUpdater(final String yaml, final SourceResult sourceResult) throws Exception {
-		JsonHelper.buildYamlMapper()
-			.readValue("type: awk\n" + yaml, Compute.class)
-			.accept(
-				ComputeUpdaterProcessor.builder()
-					.computeProcessor(processor(sourceResult))
-					.telemetryManager(
-						TelemetryManager.builder()
-							.hostConfiguration(HostConfiguration.builder().hostname(LOCALHOST).build())
-							.build()
-					)
-					.connectorId("MyConnector")
-					.attributes(Map.of())
-					.build()
-			);
+		ComputeUpdaterProcessor.builder()
+			.computeProcessor(processor(sourceResult))
+			.telemetryManager(
+				TelemetryManager.builder().hostConfiguration(HostConfiguration.builder().hostname(LOCALHOST).build()).build()
+			)
+			.connectorId("MyConnector")
+			.attributes(Map.of())
+			.build()
+			.process(JsonHelper.buildYamlMapper().readValue("type: awk\n" + yaml, Compute.class));
 	}
 
 	/**

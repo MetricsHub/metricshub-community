@@ -311,9 +311,6 @@ class ComputeProcessorTest {
 
 		sourceResult.setTable(table);
 
-		computeProcessor.process((Add) null);
-		assertEquals(table, sourceResult.getTable());
-
 		Add addition = Add.builder().column(-1).value(EMPTY).build();
 		computeProcessor.process(addition);
 		assertEquals(table, sourceResult.getTable());
@@ -379,9 +376,6 @@ class ComputeProcessorTest {
 		);
 
 		sourceResult.setTable(table);
-
-		computeProcessor.process((Divide) null);
-		assertEquals(table, sourceResult.getTable());
 
 		Divide divide = Divide.builder().column(-1).value(EMPTY).build();
 		computeProcessor.process(divide);
@@ -473,9 +467,6 @@ class ComputeProcessorTest {
 
 		sourceResult.setTable(table);
 
-		computeProcessor.process((Multiply) null);
-		assertEquals(table, sourceResult.getTable());
-
 		Multiply multiply = Multiply.builder().column(-1).value(EMPTY).build();
 		computeProcessor.process(multiply);
 		assertEquals(table, sourceResult.getTable());
@@ -538,9 +529,6 @@ class ComputeProcessorTest {
 		);
 
 		sourceResult.setTable(table);
-
-		computeProcessor.process((Subtract) null);
-		assertEquals(table, sourceResult.getTable());
 
 		Subtract substract = Subtract.builder().column(-1).value(EMPTY).build();
 		computeProcessor.process(substract);
@@ -693,10 +681,6 @@ class ComputeProcessorTest {
 		);
 
 		sourceResult.setTable(table);
-
-		// test null source to process
-		computeProcessor.process((And) null);
-		assertEquals(tableResult, sourceResult.getTable());
 
 		// test TranslationTable is null
 		final And and = And.builder().column(0).value(ONE).build(); // and : 0000 0001
@@ -1186,12 +1170,7 @@ class ComputeProcessorTest {
 	@Test
 	void testProcessAppendNoOperation() {
 		initializeSourceResult();
-
-		// Append is null
 		computeProcessor.setSourceResult(SourceResult.empty());
-		computeProcessor.process((Append) null);
-		assertNotNull(computeProcessor.getSourceResult().getTable());
-		assertTrue(computeProcessor.getSourceResult().getTable().isEmpty());
 
 		// Append is not null, Append.getColumn() is not null, Append.getValue() is not null,
 		// Append.getColumn() <= 0
@@ -1329,13 +1308,8 @@ class ComputeProcessorTest {
 		// Set the extracted rawData in the source table
 		sourceResult.setText(rawData);
 
-		// Check the case of a null {@link Json2Csv} instance
-		Json2Csv jsonToCsv = null;
-		computeProcessor.process(jsonToCsv);
-		assertEquals(SourceResult.ofText(rawData), sourceResult);
-
 		// Check the case of an empty {@link Json2Csv} instance: no properties, no rows, a table as for xml2Csv
-		jsonToCsv = Json2Csv.builder().build();
+		Json2Csv jsonToCsv = Json2Csv.builder().build();
 		computeProcessor.process(jsonToCsv);
 		assertEquals(SourceResult.empty(), sourceResult);
 		sourceResult.setText(rawData);
@@ -1448,8 +1422,6 @@ class ComputeProcessorTest {
 		);
 
 		sourceResult.setTable(table);
-		computeProcessor.process((Substring) null);
-		assertEquals(table, sourceResult.getTable());
 
 		computeProcessor.process(Substring.builder().column(-1).start("-1").length("-1").build());
 		assertEquals(table, sourceResult.getTable());
@@ -1651,10 +1623,6 @@ class ComputeProcessorTest {
 
 		sourceResult.setTable(table);
 
-		// ArrayTranslate is null
-		computeProcessor.process((ArrayTranslate) null);
-		assertEquals(table, sourceResult.getTable());
-
 		// ArrayTranslate is not null, translationTable is null
 		ArrayTranslate arrayTranslate = new ArrayTranslate();
 		computeProcessor.process(arrayTranslate);
@@ -1812,10 +1780,6 @@ class ComputeProcessorTest {
 
 		sourceResult.setTable(table);
 
-		// Extract is null
-		computeProcessor.process((Extract) null);
-		assertEquals(table, sourceResult.getTable());
-
 		// Extract is not null, column is not valid, subColumn is not valid
 		Extract extract = Extract.builder().column(-1).subColumn(-1).build();
 		computeProcessor.process(extract);
@@ -1915,17 +1879,6 @@ class ComputeProcessorTest {
 		sourceResult.getTable().add(new ArrayList<>(Arrays.asList("ID1", "val1", "1value1")));
 		sourceResult.getTable().add(new ArrayList<>(Arrays.asList("ID2", "val2", "1value11")));
 		sourceResult.getTable().add(new ArrayList<>(Arrays.asList("ID3", "val3", "va1lue12")));
-
-		// Check the case of a null {@link Replace} object
-		computeProcessor.process((Replace) null);
-		assertEquals(
-			Arrays.asList(
-				Arrays.asList("ID1", "val1", "1value1"),
-				Arrays.asList("ID2", "val2", "1value11"),
-				Arrays.asList("ID3", "val3", "va1lue12")
-			),
-			sourceResult.getTable()
-		);
 
 		// // Check the case of an invalid column index
 		final Replace replace = Replace.builder().column(-1).build();
@@ -2065,9 +2018,6 @@ class ComputeProcessorTest {
 		);
 
 		final String recordTag = "/configResolveClass";
-
-		computeProcessor.process((Xml2Csv) null);
-		assertEquals(SourceResult.ofText(xml), sourceResult);
 
 		// Nothing parsed: an empty table
 		computeProcessor.process(Xml2Csv.builder().build());
@@ -2318,12 +2268,7 @@ class ComputeProcessorTest {
 
 	@Test
 	void testKeepOnlyMatchingLinesNoOperation() {
-		// KeepOnlyMatchingLines is null
 		computeProcessor.setSourceResult(SourceResult.empty());
-		computeProcessor.process((KeepOnlyMatchingLines) null);
-		assertNotNull(computeProcessor.getSourceResult().getTable());
-		assertTrue(computeProcessor.getSourceResult().getTable().isEmpty());
-
 		// KeepOnlyMatchingLines is not null, keepOnlyMatchingLines.getColumn() is null
 		KeepOnlyMatchingLines keepOnlyMatchingLines = KeepOnlyMatchingLines.builder().column(-1).build();
 		computeProcessor.process(keepOnlyMatchingLines);
@@ -2337,7 +2282,7 @@ class ComputeProcessorTest {
 
 		// KeepOnlyMatchingLines is not null, keepOnlyMatchingLines.getColumn() is not null,
 		// keepOnlyMatchingLines.getColumn() > 0,
-		// computeVisitor.getSourceResult() is null
+		// computeProcessor.getSourceResult() is null
 		keepOnlyMatchingLines.setColumn(1);
 		computeProcessor.setSourceResult(null);
 		computeProcessor.process(keepOnlyMatchingLines);
@@ -2345,23 +2290,23 @@ class ComputeProcessorTest {
 
 		// KeepOnlyMatchingLines is not null, keepOnlyMatchingLines.getColumn() is not null,
 		// keepOnlyMatchingLines.getColumn() > 0,
-		// computeVisitor.getSourceResult() is not null, computeVisitor.getSourceResult().getTable() is empty
+		// computeProcessor.getSourceResult() is not null, computeProcessor.getSourceResult().getTable() is empty
 		computeProcessor.setSourceResult(SourceResult.ofTable(null));
 		computeProcessor.process(keepOnlyMatchingLines);
 		assertEquals(List.of(), computeProcessor.getSourceResult().getTable());
 
 		// KeepOnlyMatchingLines is not null, keepOnlyMatchingLines.getColumn() is not null,
 		// keepOnlyMatchingLines.getColumn() > 0,
-		// computeVisitor.getSourceResult() is not null, computeVisitor.getSourceResult().getTable() is not null,
-		// computeVisitor.getSourceResult().getTable().isEmpty()
+		// computeProcessor.getSourceResult() is not null, computeProcessor.getSourceResult().getTable() is not null,
+		// computeProcessor.getSourceResult().getTable().isEmpty()
 		computeProcessor.setSourceResult(SourceResult.empty());
 		computeProcessor.process(keepOnlyMatchingLines);
 		assertTrue(computeProcessor.getSourceResult().getTable().isEmpty());
 
 		// KeepOnlyMatchingLines is not null, keepOnlyMatchingLines.getColumn() is not null,
 		// keepOnlyMatchingLines.getColumn() > 0,
-		// computeVisitor.getSourceResult() is not null, computeVisitor.getSourceResult().getTable() is not null,
-		// computeVisitor.getSourceResult().getTable() is not empty,
+		// computeProcessor.getSourceResult() is not null, computeProcessor.getSourceResult().getTable() is not null,
+		// computeProcessor.getSourceResult().getTable() is not empty,
 		// keepOnlyMatchingLines.getColumn() > sourceResult.getTable().get(0).size()
 		computeProcessor.setSourceResult(SourceResult.ofTable(Collections.singletonList(Collections.singletonList(FOO))));
 		keepOnlyMatchingLines.setColumn(2);
@@ -2587,10 +2532,6 @@ class ComputeProcessorTest {
 		List<List<String>> table = Arrays.asList(LINE_1, LINE_2, LINE_3);
 
 		sourceResult.setTable(table);
-		Awk awkNull = null;
-		computeProcessor.process(awkNull);
-		assertEquals(table, sourceResult.getTable());
-
 		// A text source: the script reads the text (a table would be read structured)
 		sourceResult.setText(EMPTY);
 
@@ -2761,10 +2702,6 @@ class ComputeProcessorTest {
 
 		sourceResult.setTable(table);
 
-		// KeepColumns is null
-		computeProcessor.process((KeepColumns) null);
-		assertEquals(table, sourceResult.getTable());
-
 		// KeepColumns is null, keepColumns.getColumnNumbers() is invalid
 		KeepColumns keepColumns = KeepColumns.builder().columnNumbers(List.of(-1)).build();
 		computeProcessor.process(keepColumns);
@@ -2811,12 +2748,6 @@ class ComputeProcessorTest {
 	@Test
 	void testDuplicateColumn() {
 		sourceResult.getTable().add(new ArrayList<>(LINE_1));
-		// test null arg
-		computeProcessor.process((DuplicateColumn) null);
-		assertEquals(
-			Collections.singletonList(Arrays.asList("ID1", "NAME1", "MANUFACTURER1", "NUMBER_OF_DISKS1")),
-			sourceResult.getTable()
-		);
 
 		// test out of bounds
 		DuplicateColumn duplicateColumn = new DuplicateColumn("1", 0);
@@ -2974,18 +2905,6 @@ class ComputeProcessorTest {
 			"NUMBER_OF_DISKS2_resolved",
 			"number_of_disks3",
 			"NUMBER_OF_DISKS3_resolved"
-		);
-
-		// test null source to visit
-		initializeSourceResult();
-		computeProcessor.process((Translate) null);
-		assertEquals(
-			Arrays.asList(
-				Arrays.asList("ID1", "NAME1", "MANUFACTURER1", "NUMBER_OF_DISKS1"),
-				Arrays.asList("ID2", "NAME2", "MANUFACTURER2", "NUMBER_OF_DISKS2"),
-				Arrays.asList("ID3", "NAME3", "MANUFACTURER3", "NUMBER_OF_DISKS3")
-			),
-			sourceResult.getTable()
 		);
 
 		// test TranslationTable is null
@@ -3199,11 +3118,10 @@ class ComputeProcessorTest {
 		final List<List<String>> table = Arrays.asList(LINE_WBEM_PATH_1, LINE_WBEM_PATH_2, LINE_WBEM_PATH_3);
 
 		sourceResult.setTable(table);
-		ExtractPropertyFromWbemPath extractPropertyFromWbemPath = null;
-		computeProcessor.process(extractPropertyFromWbemPath);
-		assertEquals(table, sourceResult.getTable());
-
-		extractPropertyFromWbemPath = ExtractPropertyFromWbemPath.builder().property("name").column(4).build();
+		ExtractPropertyFromWbemPath extractPropertyFromWbemPath = ExtractPropertyFromWbemPath.builder()
+			.property("name")
+			.column(4)
+			.build();
 		final List<List<String>> tableResult = Arrays.asList(
 			LINE_WBEM_PATH_1_RESULT,
 			LINE_WBEM_PATH_2_RESULT,
@@ -3245,10 +3163,6 @@ class ComputeProcessorTest {
 		);
 
 		sourceResult.setTable(table);
-
-		// test null source to visit
-		computeProcessor.process((PerBitTranslation) null);
-		assertEquals(table, sourceResult.getTable());
 
 		final PerBitTranslation translate = PerBitTranslation.builder()
 			.column(0)
@@ -3455,8 +3369,6 @@ class ComputeProcessorTest {
 		computeProcessor.process(Head.builder().lines("${param::lines}").build());
 		assertEquals(table, sourceResult.getTable());
 		computeProcessor.process(Tail.builder().lines("-1").build());
-		assertEquals(table, sourceResult.getTable());
-		computeProcessor.process((Head) null);
 		assertEquals(table, sourceResult.getTable());
 	}
 
