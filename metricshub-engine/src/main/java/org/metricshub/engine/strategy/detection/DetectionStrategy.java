@@ -211,6 +211,11 @@ public class DetectionStrategy extends AbstractStrategy {
 			// one) has no verdict, unless an earlier detection established it: its connector monitor stays, and so does
 			// its verdict, the one of this detection (0 after a password rotation)
 			connectorTestResults.forEach(result -> automaticCandidates.remove(result.getConnector().getCompiledFilename()));
+			// A candidate that a matching connector supersedes, detected earlier: the other connector reports its
+			// entities, its monitors would report them twice. Its verdict goes below, with its connector monitor
+			if (complete) {
+				removeSupersededConnectors(candidateResults, automaticCandidates);
+			}
 			final Map<String, ConnectorTestResult> droppedResults = candidateResults.stream()
 				.filter(result -> automaticCandidates.contains(result.getConnector().getCompiledFilename()))
 				.collect(Collectors.toMap(result -> result.getConnector().getCompiledFilename(), Function.identity()));
@@ -291,6 +296,41 @@ public class DetectionStrategy extends AbstractStrategy {
 			protocol -> candidateResults.stream().noneMatch(result -> result.isCredentialsAccepted(protocol)) &&
 				!hasConnectorUsing(protocol, forcedConnectorIds)
 		).collect(Collectors.toUnmodifiableSet());
+	}
+
+	/**
+	 * Removes the monitors of the dropped candidates that a matching candidate supersedes, their connector monitor
+	 * included. A candidate dropped for another reason (a failed criterion, refused credentials) keeps them.
+	 *
+	 * @param candidateResults  The criteria results of all the candidates of automatic detection
+	 * @param droppedCandidates The candidates that automatic detection did not keep
+	 */
+	private void removeSupersededConnectors(
+		final List<ConnectorTestResult> candidateResults,
+		final Set<String> droppedCandidates
+	) {
+		final Set<String> superseded = candidateResults.stream()
+			.filter(ConnectorTestResult::isSuccess)
+			.map(result -> result.getConnector().getConnectorIdentity().getDetection())
+			.filter(Objects::nonNull)
+			.map(Detection::getSupersedes)
+			.filter(Objects::nonNull)
+			.flatMap(Set::stream)
+			.map(String::toLowerCase)
+			.collect(Collectors.toSet());
+		droppedCandidates.stream()
+			.filter(connectorId -> superseded.contains(connectorId.toLowerCase()))
+			.forEach(connectorId -> {
+				final int removed = telemetryManager.removeConnectorMonitors(connectorId);
+				if (removed > 0) {
+					log.info(
+						"Hostname {} - Connector {} is superseded by a matching connector: removed its {} monitor(s).",
+						telemetryManager.getHostname(),
+						connectorId,
+						removed
+					);
+				}
+			});
 	}
 
 	/**

@@ -769,6 +769,64 @@ class DetectionStrategyTest {
 	}
 
 	/**
+	 * A connector detected earlier that a matching connector supersedes now loses its connector monitor, its monitors
+	 * and its verdict: both would report the same entities. A candidate dropped because a criterion failed keeps them.
+	 */
+	@Test
+	void testSupersededConnectorRemovedAtRediscovery() {
+		final TelemetryManager telemetryManager = newAuthenticationTelemetryManager(null);
+		final Connector boss = newAuthenticationConnector("boss", "/boss");
+		boss.getConnectorIdentity()
+			.getDetection()
+			.setCriteria(List.of(HttpCriterion.builder().type("http").url("/boss").build()));
+		boss.getConnectorIdentity().getDetection().setSupersedes(Set.of("API"));
+		telemetryManager.getConnectorStore()
+			.setStore(
+				Map.of(
+					"web",
+					newAuthenticationConnector("web", "/web"),
+					"api",
+					newAuthenticationConnector("api", "/api"),
+					"boss",
+					boss
+				)
+			);
+		final Map<String, CriterionTestResult> results = new HashMap<>(
+			Map.of("/web", notFound(), "/api", accepted(), "/boss", CriterionTestResult.builder().success(false).build())
+		);
+		final IProtocolExtension extension = newVerdictExtension(results);
+		final String apiMonitorId = String.format(CONNECTOR_ID_FORMAT, KnownMonitorType.CONNECTOR.getKey(), "api");
+
+		// "boss" does not answer: "api" is detected and discovers a port
+		runDetection(telemetryManager, extension);
+		assertNotNull(telemetryManager.findMonitorByTypeAndId(KnownMonitorType.CONNECTOR.getKey(), apiMonitorId));
+		final Monitor port = Monitor.builder().type("network").build();
+		port.addAttribute(MONITOR_ATTRIBUTE_CONNECTOR_ID, "api");
+		telemetryManager.addNewMonitor(port, "network", "api_network_eno1");
+
+		// The credentials of "api" are refused: dropped, not superseded, it keeps its monitors and its 0
+		results.put("/api", refused());
+		runDetection(telemetryManager, extension);
+		assertNotNull(telemetryManager.findMonitorByTypeAndId(KnownMonitorType.CONNECTOR.getKey(), apiMonitorId));
+		assertEquals(1, telemetryManager.findMonitorsByType("network").size());
+		assertEquals(0.0, authenticationVerdict(telemetryManager, "api"));
+
+		// "boss" matches and supersedes "api", which matches too: "api" and its port are removed
+		results.put("/api", accepted());
+		results.put("/boss", CriterionTestResult.builder().success(true).build());
+		runDetection(telemetryManager, extension);
+		assertNotNull(
+			telemetryManager.findMonitorByTypeAndId(
+				KnownMonitorType.CONNECTOR.getKey(),
+				String.format(CONNECTOR_ID_FORMAT, KnownMonitorType.CONNECTOR.getKey(), "boss")
+			)
+		);
+		assertNull(telemetryManager.findMonitorByTypeAndId(KnownMonitorType.CONNECTOR.getKey(), apiMonitorId));
+		assertTrue(telemetryManager.findMonitorsByType("network").isEmpty());
+		assertNull(authenticationVerdict(telemetryManager, "api"));
+	}
+
+	/**
 	 * A connector of the host that uses HTTP, forced or detected by an earlier detection, has its own verdict or tells
 	 * nothing about the credentials: no host-level 0, also after a password rotation.
 	 */
