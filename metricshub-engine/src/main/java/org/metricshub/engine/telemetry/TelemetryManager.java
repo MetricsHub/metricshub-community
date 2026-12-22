@@ -268,10 +268,41 @@ public class TelemetryManager {
 		@NonNull final String connectorId,
 		final long discoveryTime
 	) {
+		return removeMonitors(
+			monitorType,
+			connectorId,
+			monitor -> monitor.getDiscoveryTime() != null && monitor.getDiscoveryTime() < discoveryTime
+		);
+	}
+
+	/**
+	 * Removes all the monitors of the given connector, its connector monitor included.
+	 *
+	 * @param connectorId The identifier of the connector
+	 * @return the number of removed monitors
+	 */
+	public int removeConnectorMonitors(@NonNull final String connectorId) {
+		synchronized (monitors) {
+			return List.copyOf(monitors.keySet())
+				.stream()
+				.mapToInt(monitorType -> removeMonitors(monitorType, connectorId, monitor -> true))
+				.sum();
+		}
+	}
+
+	/**
+	 * Removes the monitors of the given type and connector that match the given condition.
+	 * Copy-on-write: lock-free readers keep iterating the previous map, kept monitors stay the same instances.
+	 *
+	 * @param monitorType The type of the monitors to examine
+	 * @param connectorId The identifier of the connector that produced the monitors
+	 * @param condition   The condition a monitor of the connector meets to be removed
+	 * @return the number of removed monitors
+	 */
+	private int removeMonitors(final String monitorType, final String connectorId, final Predicate<Monitor> condition) {
 		final Predicate<Monitor> stale = monitor -> !monitor.isEndpoint() &&
 			connectorId.equals(monitor.getAttribute(MetricsHubConstants.MONITOR_ATTRIBUTE_CONNECTOR_ID)) &&
-			monitor.getDiscoveryTime() != null &&
-			monitor.getDiscoveryTime() < discoveryTime;
+			condition.test(monitor);
 
 		synchronized (monitors) {
 			final Map<String, Monitor> current = monitors.get(monitorType);

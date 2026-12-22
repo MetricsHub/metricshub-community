@@ -169,6 +169,7 @@ public class DetectionStrategy extends AbstractStrategy {
 		final Set<String> automaticCandidates = new HashSet<>();
 		final List<ConnectorTestResult> automaticDetectionResults = new ArrayList<>();
 		final List<ConnectorTestResult> candidateResults = new ArrayList<>();
+		final Set<String> supersededCandidates = new HashSet<>();
 		boolean candidatesComplete = true;
 		if (stagedConnectorIdentifiers.isAutoDetectionStaged() && configuredConnectorId == null) {
 			// By the identifiers of the connectors: a directive may name one in another case
@@ -188,6 +189,7 @@ public class DetectionStrategy extends AbstractStrategy {
 			automaticDetectionResults.addAll(automaticDetection.run());
 			connectorTestResults.addAll(automaticDetectionResults);
 			candidateResults.addAll(automaticDetection.getCandidateResults());
+			supersededCandidates.addAll(automaticDetection.getSupersededConnectorIds());
 			candidatesComplete = automaticDetection.isComplete();
 		}
 		// A candidate without a result (the timeout of the threads pool, a failure) proves nothing
@@ -211,6 +213,11 @@ public class DetectionStrategy extends AbstractStrategy {
 			// one) has no verdict, unless an earlier detection established it: its connector monitor stays, and so does
 			// its verdict, the one of this detection (0 after a password rotation)
 			connectorTestResults.forEach(result -> automaticCandidates.remove(result.getConnector().getCompiledFilename()));
+			// A candidate that a matching connector supersedes, detected earlier: the other connector reports its
+			// entities, its monitors would report them twice. Its verdict goes below, with its connector monitor
+			if (complete) {
+				removeSupersededConnectors(supersededCandidates, automaticCandidates);
+			}
 			final Map<String, ConnectorTestResult> droppedResults = candidateResults.stream()
 				.filter(result -> automaticCandidates.contains(result.getConnector().getCompiledFilename()))
 				.collect(Collectors.toMap(result -> result.getConnector().getCompiledFilename(), Function.identity()));
@@ -291,6 +298,30 @@ public class DetectionStrategy extends AbstractStrategy {
 			protocol -> candidateResults.stream().noneMatch(result -> result.isCredentialsAccepted(protocol)) &&
 				!hasConnectorUsing(protocol, forcedConnectorIds)
 		).collect(Collectors.toUnmodifiableSet());
+	}
+
+	/**
+	 * Removes the monitors of the dropped candidates that a matching candidate supersedes, their connector monitor
+	 * included. A candidate dropped for another reason (a failed criterion, refused credentials) keeps them.
+	 *
+	 * @param superseded        The connectors that the matching candidates supersede, in lower case, as automatic
+	 *                          detection applied it: a last resort connector that a regular one replaces supersedes nothing
+	 * @param droppedCandidates The candidates that automatic detection did not keep
+	 */
+	private void removeSupersededConnectors(final Set<String> superseded, final Set<String> droppedCandidates) {
+		droppedCandidates.stream()
+			.filter(connectorId -> superseded.contains(connectorId.toLowerCase()))
+			.forEach(connectorId -> {
+				final int removed = telemetryManager.removeConnectorMonitors(connectorId);
+				if (removed > 0) {
+					log.info(
+						"Hostname {} - Connector {} is superseded by a matching connector: removed its {} monitor(s).",
+						telemetryManager.getHostname(),
+						connectorId,
+						removed
+					);
+				}
+			});
 	}
 
 	/**

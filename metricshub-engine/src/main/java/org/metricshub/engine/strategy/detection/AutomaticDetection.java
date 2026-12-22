@@ -80,6 +80,13 @@ public class AutomaticDetection extends AbstractConnectorProcessor {
 	private boolean complete = true;
 
 	/**
+	 * The connectors that the matching connectors of the last {@link #run()} supersede, in lower case. A last resort
+	 * connector that a regular connector replaces supersedes nothing.
+	 */
+	@Getter
+	private Set<String> supersededConnectorIds = Set.of();
+
+	/**
 	 * Constructs a new {@code AutomaticDetection} instance using the provided telemetry manager and clients executor.
 	 *
 	 * @param telemetryManager The telemetry manager responsible for managing telemetry-related operations.
@@ -175,6 +182,7 @@ public class AutomaticDetection extends AbstractConnectorProcessor {
 		// Filter Superseded connectors
 		final List<ConnectorTestResult> connectorTestResults = removeSuperseded(matchingConnectorTestResults, hostname);
 		final Set<String> supersedes = supersedesOf(matchingConnectorTestResults);
+		supersededConnectorIds = Set.copyOf(supersedes);
 
 		// The deferred last resort connectors whose monitor types no regular connector reports
 		final List<Connector> neededLastResortConnectors = deferredConnectors.stream()
