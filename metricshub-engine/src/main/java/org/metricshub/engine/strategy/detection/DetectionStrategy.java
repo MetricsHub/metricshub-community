@@ -169,6 +169,7 @@ public class DetectionStrategy extends AbstractStrategy {
 		final Set<String> automaticCandidates = new HashSet<>();
 		final List<ConnectorTestResult> automaticDetectionResults = new ArrayList<>();
 		final List<ConnectorTestResult> candidateResults = new ArrayList<>();
+		final Set<String> supersededCandidates = new HashSet<>();
 		boolean candidatesComplete = true;
 		if (stagedConnectorIdentifiers.isAutoDetectionStaged() && configuredConnectorId == null) {
 			// By the identifiers of the connectors: a directive may name one in another case
@@ -188,6 +189,7 @@ public class DetectionStrategy extends AbstractStrategy {
 			automaticDetectionResults.addAll(automaticDetection.run());
 			connectorTestResults.addAll(automaticDetectionResults);
 			candidateResults.addAll(automaticDetection.getCandidateResults());
+			supersededCandidates.addAll(automaticDetection.getSupersededConnectorIds());
 			candidatesComplete = automaticDetection.isComplete();
 		}
 		// A candidate without a result (the timeout of the threads pool, a failure) proves nothing
@@ -214,7 +216,7 @@ public class DetectionStrategy extends AbstractStrategy {
 			// A candidate that a matching connector supersedes, detected earlier: the other connector reports its
 			// entities, its monitors would report them twice. Its verdict goes below, with its connector monitor
 			if (complete) {
-				removeSupersededConnectors(candidateResults, automaticCandidates);
+				removeSupersededConnectors(supersededCandidates, automaticCandidates);
 			}
 			final Map<String, ConnectorTestResult> droppedResults = candidateResults.stream()
 				.filter(result -> automaticCandidates.contains(result.getConnector().getCompiledFilename()))
@@ -302,22 +304,11 @@ public class DetectionStrategy extends AbstractStrategy {
 	 * Removes the monitors of the dropped candidates that a matching candidate supersedes, their connector monitor
 	 * included. A candidate dropped for another reason (a failed criterion, refused credentials) keeps them.
 	 *
-	 * @param candidateResults  The criteria results of all the candidates of automatic detection
+	 * @param superseded        The connectors that the matching candidates supersede, in lower case, as automatic
+	 *                          detection applied it: a last resort connector that a regular one replaces supersedes nothing
 	 * @param droppedCandidates The candidates that automatic detection did not keep
 	 */
-	private void removeSupersededConnectors(
-		final List<ConnectorTestResult> candidateResults,
-		final Set<String> droppedCandidates
-	) {
-		final Set<String> superseded = candidateResults.stream()
-			.filter(ConnectorTestResult::isSuccess)
-			.map(result -> result.getConnector().getConnectorIdentity().getDetection())
-			.filter(Objects::nonNull)
-			.map(Detection::getSupersedes)
-			.filter(Objects::nonNull)
-			.flatMap(Set::stream)
-			.map(String::toLowerCase)
-			.collect(Collectors.toSet());
+	private void removeSupersededConnectors(final Set<String> superseded, final Set<String> droppedCandidates) {
 		droppedCandidates.stream()
 			.filter(connectorId -> superseded.contains(connectorId.toLowerCase()))
 			.forEach(connectorId -> {

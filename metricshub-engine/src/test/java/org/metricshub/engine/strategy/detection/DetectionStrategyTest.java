@@ -70,6 +70,10 @@ import org.metricshub.engine.connector.model.identity.criterion.HttpCriterion;
 import org.metricshub.engine.connector.model.monitor.task.source.HttpSource;
 import org.metricshub.engine.connector.model.metric.MetricDefinition;
 import org.metricshub.engine.connector.model.metric.MetricType;
+import org.metricshub.engine.connector.model.monitor.MonitorJob;
+import org.metricshub.engine.connector.model.monitor.StandardMonitorJob;
+import org.metricshub.engine.connector.model.monitor.task.Discovery;
+import org.metricshub.engine.connector.model.monitor.task.Mapping;
 import org.metricshub.engine.connector.model.monitor.task.source.CommandLineSource;
 import org.metricshub.engine.connector.model.monitor.task.source.SnmpSource;
 import org.metricshub.engine.extension.ExtensionManager;
@@ -824,6 +828,71 @@ class DetectionStrategyTest {
 		assertNull(telemetryManager.findMonitorByTypeAndId(KnownMonitorType.CONNECTOR.getKey(), apiMonitorId));
 		assertTrue(telemetryManager.findMonitorsByType("network").isEmpty());
 		assertNull(authenticationVerdict(telemetryManager, "api"));
+	}
+
+	/**
+	 * A last resort connector that a regular connector replaces supersedes nothing: the connector it lists keeps its
+	 * monitors when it fails.
+	 */
+	@Test
+	void testReplacedLastResortConnectorRemovesNothing() {
+		final String network = KnownMonitorType.NETWORK.getKey();
+		final String enclosure = KnownMonitorType.ENCLOSURE.getKey();
+		final TelemetryManager telemetryManager = newAuthenticationTelemetryManager(null);
+		// A last resort for the ports and the enclosure, which supersedes the generic ports
+		final Connector genericSwitch = newAuthenticationConnector("genericSwitch", "/switch");
+		genericSwitch.getConnectorIdentity().getDetection().setOnLastResort(Set.of(network, enclosure));
+		genericSwitch.getConnectorIdentity().getDetection().setSupersedes(Set.of("genericPorts"));
+		genericSwitch.setMonitors(discovers(network));
+		final Connector genericPorts = newAuthenticationConnector("genericPorts", "/ports");
+		genericPorts.setMonitors(discovers(network));
+		final Connector device = newAuthenticationConnector("device", "/device");
+		device.setMonitors(discovers(enclosure));
+		telemetryManager.getConnectorStore()
+			.setStore(Map.of("genericSwitch", genericSwitch, "genericPorts", genericPorts, "device", device));
+		final CriterionTestResult noAnswer = CriterionTestResult.builder().success(false).build();
+		final Map<String, CriterionTestResult> results = new HashMap<>(
+			Map.of("/switch", noAnswer, "/ports", accepted(), "/device", noAnswer)
+		);
+		final IProtocolExtension extension = newVerdictExtension(results);
+		final String portsMonitorId = String.format(
+			CONNECTOR_ID_FORMAT,
+			KnownMonitorType.CONNECTOR.getKey(),
+			"genericPorts"
+		);
+
+		// The generic ports are detected and discover a port
+		runDetection(telemetryManager, extension);
+		assertNotNull(telemetryManager.findMonitorByTypeAndId(KnownMonitorType.CONNECTOR.getKey(), portsMonitorId));
+		final Monitor port = Monitor.builder().type(network).build();
+		port.addAttribute(MONITOR_ATTRIBUTE_CONNECTOR_ID, "genericPorts");
+		telemetryManager.addNewMonitor(port, network, "genericPorts_network_1");
+
+		// The generic ports fail; the generic switch matches but the device replaces it (it reports the enclosure)
+		results.put("/ports", noAnswer);
+		results.put("/switch", CriterionTestResult.builder().success(true).build());
+		results.put("/device", CriterionTestResult.builder().success(true).build());
+		runDetection(telemetryManager, extension);
+		assertNull(
+			telemetryManager.findMonitorByTypeAndId(
+				KnownMonitorType.CONNECTOR.getKey(),
+				String.format(CONNECTOR_ID_FORMAT, KnownMonitorType.CONNECTOR.getKey(), "genericSwitch")
+			)
+		);
+		assertNotNull(telemetryManager.findMonitorByTypeAndId(KnownMonitorType.CONNECTOR.getKey(), portsMonitorId));
+		assertEquals(1, telemetryManager.findMonitorsByType(network).size());
+	}
+
+	/**
+	 * A discovery job, with a mapping, for the given monitor type.
+	 */
+	private static Map<String, MonitorJob> discovers(final String monitorType) {
+		return Map.of(
+			monitorType,
+			StandardMonitorJob.standardBuilder()
+				.discovery(Discovery.builder().mapping(Mapping.builder().build()).build())
+				.build()
+		);
 	}
 
 	/**
