@@ -24,12 +24,19 @@ package org.metricshub.engine.extension.recorder;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.stream.Stream;
 import org.metricshub.engine.common.helpers.JsonHelper;
 
 /**
@@ -53,6 +60,7 @@ public abstract class AbstractRecorder<R> {
 	private final Path indexFile;
 	private final ObjectMapper yamlMapper;
 	private List<Map<String, Object>> entries;
+	private Set<String> fileNames;
 
 	/**
 	 * Creates a recorder base for a protocol-specific output directory.
@@ -128,6 +136,61 @@ public abstract class AbstractRecorder<R> {
 			entries = loadExistingEntries();
 		}
 		return entries;
+	}
+
+	/**
+	 * Writes a response to a new file named {@code <label>-<number><extension>}. An existing file is never overwritten,
+	 * even when its name differs only in case: the recording may be copied to a case-insensitive file system.
+	 *
+	 * @param outputDir protocol-specific output directory
+	 * @param label     label of the request, from {@link RecordFileLabel}
+	 * @param extension extension of the file, with its dot
+	 * @param content   content of the response, {@code null} for an empty one
+	 * @return name of the file
+	 * @throws IOException if the file cannot be written
+	 */
+	protected synchronized String writeResponseFile(
+		final Path outputDir,
+		final String label,
+		final String extension,
+		final String content
+	) throws IOException {
+		if (fileNames == null) {
+			fileNames = listFileNames(outputDir);
+		}
+		int number = 1;
+		while (true) {
+			final String fileName = label + "-" + number++ + extension;
+			if (fileNames.add(fileName.toLowerCase(Locale.ROOT))) {
+				try {
+					Files.writeString(
+						outputDir.resolve(fileName),
+						content != null ? content : "",
+						StandardCharsets.UTF_8,
+						StandardOpenOption.CREATE_NEW,
+						StandardOpenOption.WRITE
+					);
+					return fileName;
+				} catch (FileAlreadyExistsException e) {
+					// Another process records to the same directory: take the next number
+				}
+			}
+		}
+	}
+
+	/**
+	 * Lists the names of the files of a directory, in lowercase.
+	 *
+	 * @param directory the directory
+	 * @return mutable set of names
+	 * @throws IOException if the directory cannot be read
+	 */
+	private static Set<String> listFileNames(final Path directory) throws IOException {
+		final Set<String> names = new HashSet<>();
+		try (Stream<Path> files = Files.list(directory)) {
+			files.forEach(file -> names.add(file.getFileName().toString().toLowerCase(Locale.ROOT)));
+		}
+		return names;
 	}
 
 	/**

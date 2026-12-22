@@ -22,16 +22,14 @@ package org.metricshub.extension.win;
  */
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import lombok.extern.slf4j.Slf4j;
 import org.metricshub.engine.extension.recorder.AbstractRecorder;
+import org.metricshub.engine.extension.recorder.RecordFileLabel;
 import org.metricshub.engine.strategy.source.SourceResult;
 
 /**
@@ -42,9 +40,9 @@ import org.metricshub.engine.strategy.source.SourceResult;
  * <pre>
  * image:
  * - request:
- *     wql: SELECT ...
+ *     wql: SELECT ... FROM Win32_DiskDrive
  *     namespace: root\cimv2
- *   response: uuid-random.csv
+ *   response: win32_diskdrive-1.csv
  * </pre>
  */
 @Slf4j
@@ -133,13 +131,12 @@ public class WmiRecorder extends AbstractRecorder<WmiRecorder.WmiRecordRequest> 
 	 */
 	@Override
 	protected String writeResponsePayload(final WmiRecordRequest request, final Path outputDir) throws IOException {
-		final String responseFileName = UUID.randomUUID() + ".csv";
-		Files.writeString(
-			outputDir.resolve(responseFileName),
-			SourceResult.tableToCsv(request.responseTable(), CSV_SEPARATOR, true),
-			StandardCharsets.UTF_8
+		return writeResponseFile(
+			outputDir,
+			RecordFileLabel.ofQuery(request.wql()),
+			".csv",
+			SourceResult.tableToCsv(request.responseTable(), CSV_SEPARATOR, true)
 		);
-		return responseFileName;
 	}
 
 	/**

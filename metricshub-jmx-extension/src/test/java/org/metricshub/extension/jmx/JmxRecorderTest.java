@@ -49,7 +49,7 @@ class JmxRecorderTest {
 		assertEquals(0, request.get("keyProperties").size());
 
 		final String responseFile = entries.get(0).get("response").asText();
-		assertNotNull(responseFile);
+		assertEquals("memory-1.txt", responseFile);
 		assertTrue(Files.isRegularFile(jmxDir.resolve(responseFile)));
 	}
 

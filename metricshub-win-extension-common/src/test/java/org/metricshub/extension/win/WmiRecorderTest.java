@@ -48,7 +48,7 @@ class WmiRecorderTest {
 		assertEquals("root\\cimv2", entry.get("request").get("namespace").asText());
 
 		final String responseFileName = entry.get("response").asText();
-		assertTrue(responseFileName.endsWith(".csv"));
+		assertEquals("win32_computersystem-1.csv", responseFileName);
 
 		final String responseContent = Files.readString(wmiDir.resolve(responseFileName), StandardCharsets.UTF_8);
 		assertTrue(responseContent.contains("MyComputer"));

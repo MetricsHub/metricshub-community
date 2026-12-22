@@ -22,16 +22,14 @@ package org.metricshub.extension.jmx;
  */
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import lombok.extern.slf4j.Slf4j;
 import org.metricshub.engine.extension.recorder.AbstractRecorder;
+import org.metricshub.engine.extension.recorder.RecordFileLabel;
 
 /**
  * Records JMX query exchanges to an emulation image ({@code image.yaml})
@@ -46,7 +44,7 @@ import org.metricshub.engine.extension.recorder.AbstractRecorder;
  *       - Attribute1
  *     keyProperties:
  *       - scope
- *   response: uuid-random.txt
+ *   response: example-1.txt
  * </pre>
  *
  * <p>Thread-safe: all writes are synchronized per recorder instance, and one
@@ -127,13 +125,12 @@ public class JmxRecorder extends AbstractRecorder<JmxRecorder.JmxRecordRequest> 
 	 */
 	@Override
 	protected String writeResponsePayload(final JmxRecordRequest request, final Path outputDir) throws IOException {
-		final String responseFileName = UUID.randomUUID() + ".txt";
-		Files.writeString(
-			outputDir.resolve(responseFileName),
-			request.csvResponse() != null ? request.csvResponse() : "",
-			StandardCharsets.UTF_8
+		return writeResponseFile(
+			outputDir,
+			RecordFileLabel.ofObjectName(request.objectName()),
+			".txt",
+			request.csvResponse()
 		);
-		return responseFileName;
 	}
 
 	/**

@@ -22,15 +22,13 @@ package org.metricshub.extension.ipmi;
  */
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import lombok.extern.slf4j.Slf4j;
 import org.metricshub.engine.extension.recorder.AbstractRecorder;
+import org.metricshub.engine.extension.recorder.RecordFileLabel;
 
 /**
  * Records IPMI over-LAN exchanges to an emulation image ({@code image.yaml})
@@ -40,14 +38,14 @@ import org.metricshub.engine.extension.recorder.AbstractRecorder;
  * <pre>
  * image:
  * - request: IpmiDetection
- *   response: uuid-random.txt
+ *   response: ipmidetection-1.txt
  * - request: GetSensors
- *   response: uuid-random.txt
+ *   response: getsensors-1.txt
  * - request: GetSel
- *   response: uuid-random.txt
+ *   response: getsel-1.txt
  * - request: Raw
  *   query: 06 01
- *   response: uuid-random.txt
+ *   response: raw-06-01-1.txt
  * </pre>
  *
  * <p>Thread-safe: all writes are synchronized per recorder instance, and one
@@ -152,13 +150,12 @@ public class IpmiRecorder extends AbstractRecorder<IpmiRecorder.IpmiRecordReques
 	 */
 	@Override
 	protected String writeResponsePayload(final IpmiRecordRequest request, final Path outputDir) throws IOException {
-		final String responseFileName = UUID.randomUUID() + ".txt";
-		Files.writeString(
-			outputDir.resolve(responseFileName),
-			request.response() != null ? request.response() : "",
-			StandardCharsets.UTF_8
+		return writeResponseFile(
+			outputDir,
+			RecordFileLabel.ofIpmiRequest(request.requestType(), request.query()),
+			".txt",
+			request.response()
 		);
-		return responseFileName;
 	}
 
 	/**

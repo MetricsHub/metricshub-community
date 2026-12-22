@@ -22,16 +22,14 @@ package org.metricshub.extension.jdbc;
  */
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import lombok.extern.slf4j.Slf4j;
 import org.metricshub.engine.extension.recorder.AbstractRecorder;
+import org.metricshub.engine.extension.recorder.RecordFileLabel;
 import org.metricshub.engine.strategy.source.SourceResult;
 
 /**
@@ -41,8 +39,8 @@ import org.metricshub.engine.strategy.source.SourceResult;
  * <p>The image format is:
  * <pre>
  * image:
- * - query: SELECT ...
- *   response: uuid-random.csv
+ * - query: SELECT ... FROM pg_database
+ *   response: pg_database-1.csv
  * </pre>
  *
  * <p>Thread-safe: all writes are synchronized per recorder instance, and one
@@ -122,13 +120,12 @@ public class JdbcRecorder extends AbstractRecorder<JdbcRecorder.JdbcRecordReques
 	 */
 	@Override
 	protected String writeResponsePayload(final JdbcRecordRequest request, final Path outputDir) throws IOException {
-		final String responseFileName = UUID.randomUUID() + ".csv";
-		Files.writeString(
-			outputDir.resolve(responseFileName),
-			SourceResult.tableToCsv(request.responseTable(), CSV_SEPARATOR, true),
-			StandardCharsets.UTF_8
+		return writeResponseFile(
+			outputDir,
+			RecordFileLabel.ofQuery(request.sqlQuery()),
+			".csv",
+			SourceResult.tableToCsv(request.responseTable(), CSV_SEPARATOR, true)
 		);
-		return responseFileName;
 	}
 
 	/**

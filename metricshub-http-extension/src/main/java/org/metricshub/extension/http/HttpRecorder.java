@@ -23,19 +23,18 @@ package org.metricshub.extension.http;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import lombok.extern.slf4j.Slf4j;
 import org.metricshub.engine.common.helpers.JsonHelper;
 import org.metricshub.engine.connector.model.common.ResultContent;
 import org.metricshub.engine.extension.recorder.AbstractRecorder;
+import org.metricshub.engine.extension.recorder.RecordFileLabel;
 
 /**
  * Records HTTP request-response pairs to an emulation image ({@code image.yaml})
@@ -155,13 +154,12 @@ public class HttpRecorder extends AbstractRecorder<HttpRecorder.HttpRecordReques
 	 */
 	@Override
 	protected String writeResponsePayload(final HttpRecordRequest request, final Path outputDir) throws IOException {
-		final String responseFileName = UUID.randomUUID() + ".txt";
-		Files.writeString(
-			outputDir.resolve(responseFileName),
-			request.responseContent() != null ? request.responseContent() : "",
-			StandardCharsets.UTF_8
+		return writeResponseFile(
+			outputDir,
+			RecordFileLabel.ofHttpRequest(request.path(), request.url()),
+			".txt",
+			request.responseContent()
 		);
-		return responseFileName;
 	}
 
 	/**
