@@ -33,7 +33,7 @@ import {
 	pruneFormConnectorsForHostContext,
 } from "./connector-utils";
 import {
-	applyProtocolsForHostType,
+	applyProtocolConfigs,
 	createEmptyHostFormState,
 	getHostFormCommittedFingerprint,
 	isHostFormDirty,
@@ -88,6 +88,9 @@ const areAllFormSectionsValid = (state, steps) => {
 				break;
 			}
 			case "connectors": {
+				if (step.hostTypeOnly) {
+					break;
+				}
 				if (state.connectorDetectionMode === "manual" || state.connectorDetectionMode === "raw") {
 					const hasDirectives = (state.connectors ?? []).length > 0;
 					const hasAdditionalConnectors = Object.keys(state.additionalConnectors || {}).length > 0;
@@ -371,19 +374,6 @@ export const useHostConfig = ({
 	const resourceDefaults = useResourceDefaults(state.targetType, state.resourceGroup);
 	const inheritedHostType = resourceDefaults?.hostType || "";
 	const effectiveHostType = String(state.hostType ?? "").trim() || inheritedHostType;
-	const inheritedHostTypeRef = React.useRef(inheritedHostType);
-	inheritedHostTypeRef.current = inheritedHostType;
-	const placementChangedRef = React.useRef(false);
-
-	// The user moved the resource: drop the protocols the type it now inherits excludes
-	// (WMI under a Linux group). The type a loaded resource inherits changes nothing.
-	React.useEffect(() => {
-		if (!placementChangedRef.current) {
-			return;
-		}
-		placementChangedRef.current = false;
-		setState((prev) => applyProtocolsForHostType(prev, inheritedHostType));
-	}, [inheritedHostType]);
 
 	const annotatedConnectorCatalog = React.useMemo(() => {
 		if (!selectedProtocolsKey || fullConnectorCatalog.length === 0) {
@@ -633,9 +623,6 @@ export const useHostConfig = ({
 	const showSaveHostChanges = isDirty;
 
 	const patchState = React.useCallback((patch) => {
-		if (patch.targetType !== undefined || patch.resourceGroup !== undefined) {
-			placementChangedRef.current = true;
-		}
 		setState((prev) => {
 			let next = { ...prev, ...patch };
 			if (patch.hostName !== undefined) {
@@ -667,8 +654,8 @@ export const useHostConfig = ({
 					next = { ...next, protocols };
 				}
 			}
-			if (patch.hostType !== undefined || patch.selectedProtocols !== undefined) {
-				next = applyProtocolsForHostType(next, inheritedHostTypeRef.current);
+			if (patch.selectedProtocols !== undefined) {
+				next = applyProtocolConfigs(next);
 			}
 			if (patch.additionalConnectors !== undefined || patch.connectors !== undefined) {
 				next.compatibleVariableConnectorIdsStale = true;
@@ -794,7 +781,8 @@ export const useHostConfig = ({
 				case "protocol":
 					return validateProtocolStep(stepIndex);
 				case "connectors":
-					return validateConnectorsStep();
+					// Ping alone: no connector selection to check
+					return step.hostTypeOnly || validateConnectorsStep();
 				default:
 					return true;
 			}

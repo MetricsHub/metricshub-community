@@ -39,7 +39,6 @@ import lombok.Data;
 import lombok.EqualsAndHashCode;
 import lombok.NoArgsConstructor;
 import org.metricshub.engine.connector.model.common.ContentType;
-import org.metricshub.engine.strategy.source.compute.IComputeProcessor;
 
 /**
  * The <code>json2Table</code> compute: one row per element of the entry key, one cell per property. The type
@@ -162,10 +161,5 @@ public class Json2Csv extends Compute {
 		if (properties != null) {
 			properties.replaceAll(updater);
 		}
-	}
-
-	@Override
-	public void accept(IComputeProcessor computeProcessor) {
-		computeProcessor.process(this);
 	}
 }

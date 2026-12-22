@@ -10,3 +10,4 @@ connector:
         executeLocally: true
         errorMessage: Not a Navisphere system
         timeout: 1234
+        authenticationCheck: true

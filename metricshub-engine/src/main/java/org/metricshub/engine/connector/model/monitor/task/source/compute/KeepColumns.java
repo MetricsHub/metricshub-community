@@ -37,7 +37,6 @@ import lombok.Data;
 import lombok.EqualsAndHashCode;
 import lombok.NoArgsConstructor;
 import lombok.NonNull;
-import org.metricshub.engine.strategy.source.compute.IComputeProcessor;
 
 /**
  * Represents a KeepColumns computation task for monitoring.
@@ -91,10 +90,5 @@ public class KeepColumns extends Compute {
 	@Override
 	public void update(UnaryOperator<String> updater) {
 		// Column numbers hold no text to update
-	}
-
-	@Override
-	public void accept(IComputeProcessor computeProcessor) {
-		computeProcessor.process(this);
 	}
 }

@@ -148,4 +148,13 @@ class WbemConfigurationTest {
 		assertTrue(wbemConfiguration.isCorrespondingProtocol("WBEM"));
 		assertTrue(wbemConfiguration.isCorrespondingProtocol("WbEm"));
 	}
+
+	@Test
+	void testGetPort() {
+		// The port of server.port, read through the configuration of the protocol
+		final IConfiguration defaultPort = WbemConfiguration.builder().build();
+		assertEquals(5989, defaultPort.getPort());
+		final IConfiguration configuredPort = WbemConfiguration.builder().port(5988).build();
+		assertEquals(5988, configuredPort.getPort());
+	}
 }

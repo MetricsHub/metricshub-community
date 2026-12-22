@@ -35,7 +35,6 @@ import lombok.Data;
 import lombok.EqualsAndHashCode;
 import lombok.NoArgsConstructor;
 import lombok.NonNull;
-import org.metricshub.engine.strategy.source.compute.IComputeProcessor;
 
 /**
  * Represents an ExtractPropertyFromWbemPath computation task for monitoring.
@@ -100,10 +99,5 @@ public class ExtractPropertyFromWbemPath extends Compute {
 	@Override
 	public void update(UnaryOperator<String> updater) {
 		property = updater.apply(property);
-	}
-
-	@Override
-	public void accept(IComputeProcessor computeProcessor) {
-		computeProcessor.process(this);
 	}
 }

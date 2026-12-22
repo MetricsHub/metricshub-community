@@ -90,6 +90,34 @@ tests:
         alertname: MetricsHub-Authentication-Failed-Critical
         exp_alerts: []
 
+  # Two resources with the same host name on different ports: only the one that fails raises its alerts, with its port.
+  - name: Resources of one host on different ports
+    interval: 1m
+    input_series:
+      - series: 'metricshub_connector_status{host_name="h5", server_port="8000", connector_id="vLLM", name="vLLM", state="failed"}'
+        values: '1x15'
+      - series: 'metricshub_connector_status{host_name="h5", server_port="8001", connector_id="vLLM", name="vLLM", state="failed"}'
+        values: '0x15'
+      - series: 'metricshub_host_up{host_name="h5", server_port="8000", protocol="http", check="connectivity"}'
+        values: '1x15'
+      - series: 'metricshub_host_up{host_name="h5", server_port="8001", protocol="http", check="connectivity"}'
+        values: '0x15'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: MetricsHub-Connector-Failed-Critical
+        exp_alerts:
+          - exp_labels: {severity: critical, host_name: h5, server_port: "8000", connector_id: vLLM, name: vLLM, state: failed}
+            exp_annotations:
+              summary: "h5:8000 — Connector vLLM has failed\n"
+              description: "The connector vLLM on host h5 has been in a failed state for at least 5 minutes.\nConsequence: This connector is no longer reporting its expected metrics.\nRecommended Action: Check the status of the protocol used by the connector, review the logs.\n"
+      - eval_time: 10m
+        alertname: MetricsHub-Protocol-Down-Critical
+        exp_alerts:
+          - exp_labels: {severity: critical, host_name: h5, server_port: "8001", protocol: http, check: connectivity}
+            exp_annotations:
+              summary: "h5:8001 — Protocol http does not answer\n"
+              description: "The http connectivity check on host h5 has failed for at least 5 minutes: the service does not answer or, for a protocol that can only be checked with credentials, the credentials are refused.\nConsequence: No metrics are collected through this protocol.\nRecommended Action: Verify that the service is running and that the port and timeout in the configuration are correct. Check firewall or network routes. If the protocol can only be checked with credentials, also verify the credentials.\n"
+
   # A protocol that answers with accepted credentials raises nothing.
   - name: All up
     interval: 1m

@@ -21,6 +21,7 @@ package org.metricshub.engine.strategy.detection;
  * ╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱
  */
 
+import static org.metricshub.engine.common.helpers.MetricsHubConstants.NEW_LINE;
 import static org.metricshub.engine.common.helpers.MetricsHubConstants.SUCCESSFUL_OS_DETECTION_MESSAGE;
 
 import io.opentelemetry.instrumentation.annotations.SpanAttribute;
@@ -37,38 +38,17 @@ import org.metricshub.engine.common.helpers.LocalOsHandler;
 import org.metricshub.engine.common.helpers.VersionHelper;
 import org.metricshub.engine.configuration.HostConfiguration;
 import org.metricshub.engine.connector.model.common.DeviceKind;
-import org.metricshub.engine.connector.model.identity.criterion.CommandLineCriterion;
 import org.metricshub.engine.connector.model.identity.criterion.Criterion;
 import org.metricshub.engine.connector.model.identity.criterion.DeviceTypeCriterion;
-import org.metricshub.engine.connector.model.identity.criterion.HttpCriterion;
-import org.metricshub.engine.connector.model.identity.criterion.IpmiCriterion;
-import org.metricshub.engine.connector.model.identity.criterion.JmxCriterion;
 import org.metricshub.engine.connector.model.identity.criterion.ProcessCriterion;
 import org.metricshub.engine.connector.model.identity.criterion.ProductRequirementsCriterion;
-import org.metricshub.engine.connector.model.identity.criterion.ServiceCriterion;
-import org.metricshub.engine.connector.model.identity.criterion.SnmpGetCriterion;
-import org.metricshub.engine.connector.model.identity.criterion.SnmpGetNextCriterion;
-import org.metricshub.engine.connector.model.identity.criterion.SqlCriterion;
-import org.metricshub.engine.connector.model.identity.criterion.WbemCriterion;
-import org.metricshub.engine.connector.model.identity.criterion.WmiCriterion;
 import org.metricshub.engine.extension.ExtensionManager;
 import org.metricshub.engine.extension.IProtocolExtension;
-import org.metricshub.engine.strategy.utils.CriterionProcessVisitor;
 import org.metricshub.engine.telemetry.TelemetryManager;
 
 /**
- * The `CriterionProcessor` class is responsible for processing various criteria,
- * facilitating detection operations related to different aspects such as IPMI, HTTP, SNMP, etc.
- * <p>
- * This class integrates with ClientsExecutor and TelemetryManager to execute criterion-specific
- * tests and log relevant information. It also utilizes a WqlDetectionHelper for Windows Management
- * Instrumentation (WMI) queries.
- * </p>
- * <p>
- * The class includes methods for processing different types of criteria, such as IpmiCriterion, HttpCriterion,
- * DeviceTypeCriterion.
- * </p>
- *
+ * Tests a detection criterion: the engine tests its own criteria (deviceType, process, productRequirements), and the
+ * extensions test the others.
  */
 @Slf4j
 @Data
@@ -77,6 +57,7 @@ public class CriterionProcessor {
 
 	private static final String CONFIGURE_OS_TYPE_MESSAGE = "Configured OS type : ";
 	private static final String DETECTED_OS_TYPE_MESSAGE = "Detected OS type : ";
+	private static final String PROCESS_CRITERION_LOG_MESSAGE = "Hostname {} - Process Criterion, {}";
 
 	private ClientsExecutor clientsExecutor;
 
@@ -117,17 +98,7 @@ public class CriterionProcessor {
 	 * @param deviceTypeCriterion The DeviceTypeCriterion to process.
 	 * @return New {@link CriterionTestResult} instance.
 	 */
-	@WithSpan("Criterion DeviceType Exec")
-	public CriterionTestResult process(@SpanAttribute("criterion.definition") DeviceTypeCriterion deviceTypeCriterion) {
-		if (deviceTypeCriterion == null) {
-			log.error(
-				"Hostname {} - Malformed DeviceType criterion {}. Cannot process DeviceType criterion detection.",
-				telemetryManager.getHostname(),
-				deviceTypeCriterion
-			);
-			return CriterionTestResult.empty();
-		}
-
+	private CriterionTestResult processDeviceType(final DeviceTypeCriterion deviceTypeCriterion) {
 		final HostConfiguration hostConfiguration = telemetryManager.getHostConfiguration();
 
 		// The declared type, or the types the host may be: the criterion passes when one of them passes it
@@ -180,56 +151,13 @@ public class CriterionProcessor {
 	}
 
 	/**
-	 * Process the given {@link HttpCriterion} through Client and return the {@link CriterionTestResult}
-	 *
-	 * @param httpCriterion The HTTP criterion to process.
-	 * @return New {@link CriterionTestResult} instance.
-	 */
-	@WithSpan("Criterion HTTP Exec")
-	public CriterionTestResult process(@SpanAttribute("criterion.definition") HttpCriterion httpCriterion) {
-		return processCriterionThroughExtension(httpCriterion);
-	}
-
-	/**
-	 * Process the given {@link IpmiCriterion} through Client and return the {@link CriterionTestResult}
-	 *
-	 * @param ipmiCriterion The IPMI criterion to process.
-	 * @return CriterionTestResult instance.
-	 */
-	@WithSpan("Criterion IPMI Exec")
-	public CriterionTestResult process(@SpanAttribute("criterion.definition") IpmiCriterion ipmiCriterion) {
-		return processCriterionThroughExtension(ipmiCriterion);
-	}
-
-	/**
-	 * Process the given {@link CommandLineCriterion} through Client and return the {@link CriterionTestResult}
-	 *
-	 * @param commandLineCriterion The {@link CommandLineCriterion} to process.
-	 * @return {@link CriterionTestResult} instance.
-	 */
-	@WithSpan("Criterion OS Command Exec")
-	public CriterionTestResult process(@SpanAttribute("criterion.definition") CommandLineCriterion commandLineCriterion) {
-		return processCriterionThroughExtension(commandLineCriterion);
-	}
-
-	/**
 	 * Process the given {@link ProcessCriterion} through Client and return the {@link CriterionTestResult}
 	 *
 	 * @param processCriterion The {@link ProcessCriterion} to process.
 	 * @return {@link CriterionTestResult} instance.
 	 */
-	@WithSpan("Criterion Process Exec")
-	public CriterionTestResult process(@SpanAttribute("criterion.definition") ProcessCriterion processCriterion) {
+	private CriterionTestResult processProcess(final ProcessCriterion processCriterion) {
 		final String hostname = telemetryManager.getHostname();
-
-		if (processCriterion == null) {
-			log.error(
-				"Hostname {} - Malformed process criterion {}. Cannot process process detection.",
-				hostname,
-				processCriterion
-			);
-			return CriterionTestResult.empty();
-		}
 
 		if (processCriterion.getCommandLine().isEmpty()) {
 			log.debug("Hostname {} - Process Criterion, Process Command Line is empty.", hostname);
@@ -262,17 +190,15 @@ public class CriterionProcessor {
 				.build();
 		}
 
-		final CriterionProcessVisitor localOSVisitor = new CriterionProcessVisitor(
-			extensionManager,
-			processCriterion,
-			hostname,
-			telemetryManager,
-			connectorId,
-			logMode
-		);
-
-		maybeLocalOS.get().accept(localOSVisitor);
-		final CriterionTestResult result = localOSVisitor.getCriterionTestResult();
+		final LocalOsHandler.ILocalOs localOs = maybeLocalOS.get();
+		final CriterionTestResult result = switch (localOs) {
+			case LocalOsHandler.Windows _ -> processLocalWindowsProcess(processCriterion);
+			case LocalOsHandler.Linux _ -> processLocalProcesses(processCriterion, listAllLinuxProcesses());
+			default ->
+				processSuccess(
+					String.format("Process presence check: No tests will be performed for OS: %s.", localOs.getOsTag())
+				);
+		};
 
 		if (result != null) {
 			result.setCriterion(processCriterion);
@@ -286,19 +212,104 @@ public class CriterionProcessor {
 	}
 
 	/**
+	 * Tests a process criterion on the local Windows host, through the WMI extension.
+	 *
+	 * @param processCriterion The process criterion
+	 * @return the result of the WMI extension, <code>null</code> when there is no WMI extension
+	 */
+	private CriterionTestResult processLocalWindowsProcess(final ProcessCriterion processCriterion) {
+		if (extensionManager == null) {
+			throw new IllegalStateException("The ExtensionManager cannot be null for Local Windows Process criterion check.");
+		}
+		return extensionManager.findExtensionByType("wmi")
+			.map(extension -> extension.processCriterion(processCriterion, connectorId, telemetryManager, logMode))
+			.orElse(null);
+	}
+
+	/**
+	 * List all Linux processes.
+	 *
+	 * @return A list containing details of all Linux processes.
+	 */
+	static List<List<String>> listAllLinuxProcesses() {
+		return ProcessHandle.allProcesses().map(CriterionProcessor::getProcessDetails).collect(Collectors.toList()); //NOSONAR
+	}
+
+	/**
+	 * Get the "ps Command" output useful information: pid;comm;ruser;ppid;args
+	 *
+	 * @param processHandle The process
+	 * @return the details of the process
+	 */
+	private static List<String> getProcessDetails(final ProcessHandle processHandle) {
+		return List.of(
+			String.valueOf(processHandle.pid()),
+			processHandle.info().command().orElse(""),
+			processHandle.info().user().orElse(""),
+			processHandle.parent().map(ProcessHandle::pid).map(String::valueOf).orElse(""),
+			processHandle.info().commandLine().orElse("")
+		);
+	}
+
+	/**
+	 * Tests a process criterion against the list of the running processes.
+	 *
+	 * @param processCriterion The process criterion
+	 * @param processes        The running processes: pid;comm;ruser;ppid;args
+	 * @return a success when a process matches the command line of the criterion, a failure otherwise
+	 */
+	private CriterionTestResult processLocalProcesses(
+		final ProcessCriterion processCriterion,
+		final List<List<String>> processes
+	) {
+		if (processes.stream().anyMatch(line -> line.get(1).matches(processCriterion.getCommandLine()))) {
+			return processSuccess(
+				String.format(
+					"One or more currently running processes match the following regular expression:\n- " +
+						"Regexp (should match with the command-line): %s",
+					processCriterion.getCommandLine()
+				)
+			);
+		}
+
+		final String message = String.format(
+			"""
+				No currently running processes match the following regular expression:
+				- Regexp (should match with the command-line): %s
+				- Currently running process list:
+				%s""",
+			processCriterion.getCommandLine(),
+			processes.stream()
+				.map(line -> String.join(CriterionTestResult.RESULT_SEPARATOR, line))
+				.collect(Collectors.joining(NEW_LINE))
+		);
+		log.error(PROCESS_CRITERION_LOG_MESSAGE, telemetryManager.getHostname(), message);
+		return CriterionTestResult.builder().message(message).build();
+	}
+
+	/**
+	 * Creates a successful result of a process criterion.
+	 *
+	 * @param message The message of the result
+	 * @return the successful result
+	 */
+	private CriterionTestResult processSuccess(final String message) {
+		log.debug(PROCESS_CRITERION_LOG_MESSAGE, telemetryManager.getHostname(), message);
+		return CriterionTestResult.builder().success(true).message(message).build();
+	}
+
+	/**
 	 * Process the given {@link ProductRequirementsCriterion} and return the {@link CriterionTestResult}.
 	 *
 	 * @param productRequirementsCriterion The {@link ProductRequirementsCriterion} to process.
 	 * @return {@link CriterionTestResult} instance.
 	 */
-	@WithSpan("Criterion ProductRequirements Exec")
-	public CriterionTestResult process(
-		@SpanAttribute("criterion.definition") ProductRequirementsCriterion productRequirementsCriterion
+	private CriterionTestResult processProductRequirements(
+		final ProductRequirementsCriterion productRequirementsCriterion
 	) {
 		// If there is no requirement, then no check is needed
 		if (
-			productRequirementsCriterion == null ||
-				productRequirementsCriterion.getEngineVersion() == null ||
+			productRequirementsCriterion.getEngineVersion() == null ||
 				productRequirementsCriterion.getEngineVersion().isBlank()
 		) {
 			return CriterionTestResult.builder().success(true).criterion(productRequirementsCriterion).build();
@@ -316,28 +327,6 @@ public class CriterionProcessor {
 	}
 
 	/**
-	 * Process the given {@link ServiceCriterion} through Client and return the {@link CriterionTestResult}
-	 *
-	 * @param serviceCriterion The {@link ServiceCriterion} to process.
-	 * @return {@link CriterionTestResult} instance.
-	 */
-	@WithSpan("Criterion Service Exec")
-	public CriterionTestResult process(@SpanAttribute("criterion.definition") ServiceCriterion serviceCriterion) {
-		return processCriterionThroughExtension(serviceCriterion);
-	}
-
-	/**
-	 * Process the given {@link SnmpGetCriterion} through Client and return the {@link CriterionTestResult}
-	 *
-	 * @param snmpGetCriterion The SNMP Get criterion to process.
-	 * @return The result of the criterion test.
-	 */
-	@WithSpan("Criterion SNMP Get Exec")
-	public CriterionTestResult process(@SpanAttribute("criterion.definition") SnmpGetCriterion snmpGetCriterion) {
-		return processCriterionThroughExtension(snmpGetCriterion);
-	}
-
-	/**
 	 * Processes the given {@link Criterion} by attempting to find a suitable {@link IProtocolExtension} via the
 	 * {@link ExtensionManager}. If an extension is found, it processes the criterion accordingly; otherwise,
 	 * it returns an empty {@link CriterionTestResult}.
@@ -346,7 +335,7 @@ public class CriterionProcessor {
 	 * @return A {@link CriterionTestResult} containing the outcome of the criterion processing, or an empty result if no suitable extension is found.
 	 */
 	@WithSpan("Criterion Exec Through Extension")
-	public CriterionTestResult processCriterionThroughExtension(
+	private CriterionTestResult processCriterionThroughExtension(
 		@SpanAttribute("criterion.definition") Criterion criterion
 	) {
 		final Optional<IProtocolExtension> maybeExtension = extensionManager.findCriterionExtension(
@@ -363,67 +352,34 @@ public class CriterionProcessor {
 	}
 
 	/**
-	 * Process the given {@link SnmpGetNextCriterion} through Client and return the {@link CriterionTestResult}
-	 *
-	 * @param snmpGetNextCriterion The SNMP GetNext criterion to process.
-	 * @return The result of the criterion test.
-	 */
-	@WithSpan("Criterion SNMP GetNext Exec")
-	public CriterionTestResult process(@SpanAttribute("criterion.definition") SnmpGetNextCriterion snmpGetNextCriterion) {
-		return processCriterionThroughExtension(snmpGetNextCriterion);
-	}
-
-	/**
-	 * Process the given {@link WmiCriterion} through Client and return the {@link CriterionTestResult}
-	 *
-	 * @param wmiCriterion The WMI criterion to process.
-	 * @return The result of the criterion test processing.
-	 */
-	@WithSpan("Criterion WMI Exec")
-	public CriterionTestResult process(@SpanAttribute("criterion.definition") WmiCriterion wmiCriterion) {
-		return processCriterionThroughExtension(wmiCriterion);
-	}
-
-	/**
-	 * Process the given {@link WbemCriterion} through Client and return the {@link CriterionTestResult}
-	 *
-	 * @param wbemCriterion The WBEM criterion to process.
-	 * @return The result of the criterion test processing.
-	 */
-	@WithSpan("Criterion WBEM Exec")
-	public CriterionTestResult process(@SpanAttribute("criterion.definition") WbemCriterion wbemCriterion) {
-		return processCriterionThroughExtension(wbemCriterion);
-	}
-
-	/**
-	 * Process the given {@link SqlCriterion} through Client and return the {@link CriterionTestResult}
-	 *
-	 * @param sqlCriterion The SQL criterion to process.
-	 * @return The result of the criterion test processing.
-	 */
-	@WithSpan("Criterion SQL Exec")
-	public CriterionTestResult process(@SpanAttribute("criterion.definition") SqlCriterion sqlCriterion) {
-		return processCriterionThroughExtension(sqlCriterion);
-	}
-
-	/**
-	 * Process the given {@link JmxCriterion} through Client and return the {@link CriterionTestResult}
-	 *
-	 * @param jmxCriterion The JMX criterion to process.
-	 * @return The result of the criterion test processing.
-	 */
-	@WithSpan("Criterion JMX Exec")
-	public CriterionTestResult process(@SpanAttribute("criterion.definition") JmxCriterion jmxCriterion) {
-		return processCriterionThroughExtension(jmxCriterion);
-	}
-
-	/**
-	 * Test the given criterion and return the result.
+	 * Tests a criterion: the engine tests its own criteria (deviceType, process, productRequirements), the extension
+	 * that supports the criterion tests the others.
 	 *
 	 * @param criterion The criterion to test.
-	 * @return The result of the criterion test.
+	 * @return The result of the criterion test, empty when no extension tests it.
 	 */
 	public CriterionTestResult test(final Criterion criterion) {
-		return CriterionProcessorRegistry.getProcessor(criterion).apply(criterion, this);
+		return test(criterion.getClass().getSimpleName(), criterion);
+	}
+
+	/**
+	 * Tests a criterion in the span of a criterion execution.
+	 *
+	 * @param type      The type of the criterion, an attribute of the span
+	 * @param criterion The criterion
+	 * @return The result of the criterion test.
+	 */
+	@WithSpan("Criterion Exec")
+	private CriterionTestResult test(
+		@SpanAttribute("criterion.type") final String type,
+		@SpanAttribute("criterion.definition") final Criterion criterion
+	) {
+		return switch (criterion) {
+			case DeviceTypeCriterion deviceTypeCriterion -> processDeviceType(deviceTypeCriterion);
+			case ProcessCriterion processCriterion -> processProcess(processCriterion);
+			case ProductRequirementsCriterion productRequirementsCriterion ->
+				processProductRequirements(productRequirementsCriterion);
+			default -> processCriterionThroughExtension(criterion);
+		};
 	}
 }

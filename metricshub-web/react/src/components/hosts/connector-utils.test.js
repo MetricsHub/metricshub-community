@@ -25,7 +25,7 @@ import {
 	removeDirectivesForValue,
 	upsertConnectorDirective,
 } from "./connector-utils";
-import { HOST_TYPES, formatHostTypeLabel } from "./protocol-definitions";
+import { HOST_TYPES, formatHostTypeLabel, formatResourceHostType } from "./protocol-definitions";
 import { buildHostPayloadFromForm, hostConfigToFormState } from "./host-config-utils";
 import { normalizeHostFormState } from "./host-config-state";
 import { hostConfigToTableRow } from "./HostsResourceTable";
@@ -441,6 +441,15 @@ const windowsWmiConnector = {
 describe("automatic host.type detection (no host.type)", () => {
 	it("labels an empty host.type as Automatic", () => {
 		expect(formatHostTypeLabel("")).toBe("Automatic");
+	});
+
+	it("shows the declared, detected or automatic host type of a monitored resource", () => {
+		expect(formatResourceHostType({ hostType: "windows" })).toBe("windows");
+		expect(formatResourceHostType({ detectedHostTypes: ["linux", "oob"] })).toBe(
+			"linux, oob (detected)",
+		);
+		expect(formatResourceHostType({ detectedHostTypes: [] })).toBe("Automatic");
+		expect(formatResourceHostType({})).toBe("Automatic");
 	});
 
 	it("offers vms and tru64, accepted by the engine", () => {

@@ -11,6 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 import org.metricshub.engine.common.exception.InvalidConfigurationException;
+import org.metricshub.engine.configuration.IConfiguration;
 
 class JmxConfigurationTest {
 
@@ -153,5 +154,14 @@ class JmxConfigurationTest {
 		assertTrue(jmxConfiguration.isCorrespondingProtocol("JMX"));
 		assertTrue(jmxConfiguration.isCorrespondingProtocol("jmx"));
 		assertTrue(jmxConfiguration.isCorrespondingProtocol("JmX"));
+	}
+
+	@Test
+	void testGetPort() {
+		// The port of server.port, read through the configuration of the protocol
+		final IConfiguration defaultPort = JmxConfiguration.builder().build();
+		assertEquals(1099, defaultPort.getPort());
+		final IConfiguration configuredPort = JmxConfiguration.builder().port(9999).build();
+		assertEquals(9999, configuredPort.getPort());
 	}
 }

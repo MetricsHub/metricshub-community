@@ -69,7 +69,6 @@ import org.metricshub.engine.connector.model.identity.criterion.WmiCriterion;
 import org.metricshub.engine.extension.ExtensionManager;
 import org.metricshub.engine.extension.IProtocolExtension;
 import org.metricshub.engine.extension.TestConfiguration;
-import org.metricshub.engine.strategy.utils.CriterionProcessVisitor;
 import org.metricshub.engine.telemetry.HostProperties;
 import org.metricshub.engine.telemetry.TelemetryManager;
 import org.mockito.InjectMocks;
@@ -178,7 +177,7 @@ class CriterionProcessorTest {
 			extensionManager,
 			true
 		);
-		assertEquals(expected, criterionProcessor.process(snmpGetCriterion));
+		assertEquals(expected, criterionProcessor.test(snmpGetCriterion));
 	}
 
 	@Test
@@ -213,7 +212,7 @@ class CriterionProcessorTest {
 			extensionManager,
 			true
 		);
-		assertEquals(expected, criterionProcessor.process(wmiCriterion));
+		assertEquals(expected, criterionProcessor.test(wmiCriterion));
 	}
 
 	@Test
@@ -248,7 +247,7 @@ class CriterionProcessorTest {
 			extensionManager,
 			true
 		);
-		assertEquals(expected, criterionProcessor.process(wbemCriterion));
+		assertEquals(expected, criterionProcessor.test(wbemCriterion));
 	}
 
 	@Test
@@ -280,7 +279,7 @@ class CriterionProcessorTest {
 			extensionManager,
 			true
 		);
-		assertEquals(expected, criterionProcessor.process(serviceCriterion));
+		assertEquals(expected, criterionProcessor.test(serviceCriterion));
 	}
 
 	@Test
@@ -312,7 +311,7 @@ class CriterionProcessorTest {
 			extensionManager,
 			true
 		);
-		assertEquals(expected, criterionProcessor.process(ipmiCriterion));
+		assertEquals(expected, criterionProcessor.test(ipmiCriterion));
 	}
 
 	@Test
@@ -344,7 +343,7 @@ class CriterionProcessorTest {
 			extensionManager,
 			true
 		);
-		assertEquals(expected, criterionProcessor.process(commandLineCriterion));
+		assertEquals(expected, criterionProcessor.test(commandLineCriterion));
 	}
 
 	@Test
@@ -378,7 +377,7 @@ class CriterionProcessorTest {
 				extensionManager,
 				true
 			);
-			assertEquals(expected, criterionProcessor.process(processCriterion));
+			assertEquals(expected, criterionProcessor.test(processCriterion));
 		}
 	}
 
@@ -412,14 +411,7 @@ class CriterionProcessorTest {
 			extensionManager,
 			true
 		);
-		assertEquals(expected, criterionProcessor.process(snmpGetNextCriterion));
-	}
-
-	@Test
-	void testProcessProcessProcessNull() {
-		final ProcessCriterion processCriterion = null;
-
-		assertEquals(CriterionTestResult.empty(), criterionProcessor.process(processCriterion));
+		assertEquals(expected, criterionProcessor.test(snmpGetNextCriterion));
 	}
 
 	@Test
@@ -427,7 +419,7 @@ class CriterionProcessorTest {
 		final ProcessCriterion processCriterion = new ProcessCriterion();
 		processCriterion.setCommandLine("");
 
-		final CriterionTestResult criterionTestResult = criterionProcessor.process(processCriterion);
+		final CriterionTestResult criterionTestResult = criterionProcessor.test(processCriterion);
 
 		assertNotNull(criterionTestResult);
 		assertTrue(criterionTestResult.isSuccess());
@@ -447,7 +439,7 @@ class CriterionProcessorTest {
 			.build();
 		doReturn(telemetryManager.getHostProperties()).when(telemetryManagerMock).getHostProperties();
 
-		final CriterionTestResult criterionTestResult = criterionProcessor.process(processCriterion);
+		final CriterionTestResult criterionTestResult = criterionProcessor.test(processCriterion);
 
 		assertNotNull(criterionTestResult);
 		assertTrue(criterionTestResult.isSuccess());
@@ -471,7 +463,7 @@ class CriterionProcessorTest {
 		try (final MockedStatic<LocalOsHandler> mockedLocalOSHandler = mockStatic(LocalOsHandler.class)) {
 			mockedLocalOSHandler.when(LocalOsHandler::getOS).thenReturn(Optional.empty());
 
-			final CriterionTestResult criterionTestResult = criterionProcessor.process(processCriterion);
+			final CriterionTestResult criterionTestResult = criterionProcessor.test(processCriterion);
 
 			assertNotNull(criterionTestResult);
 			assertTrue(criterionTestResult.isSuccess());
@@ -496,15 +488,13 @@ class CriterionProcessorTest {
 
 		try (
 			final MockedStatic<LocalOsHandler> mockedLocalOSHandler = mockStatic(LocalOsHandler.class);
-			final MockedStatic<CriterionProcessVisitor> mockedCriterionProcessVisitorImpl = mockStatic(
-				CriterionProcessVisitor.class
-			)
+			final MockedStatic<CriterionProcessor> mockedCriterionProcessor = mockStatic(CriterionProcessor.class)
 		) {
 			mockedLocalOSHandler.when(LocalOsHandler::getOS).thenReturn(Optional.of(LocalOsHandler.LINUX));
-			mockedCriterionProcessVisitorImpl.when(CriterionProcessVisitor::listAllLinuxProcesses)
+			mockedCriterionProcessor.when(CriterionProcessor::listAllLinuxProcesses)
 				.thenReturn(LIST_ALL_LINUX_PROCESSES_RESULT);
 
-			final CriterionTestResult criterionTestResult = criterionProcessor.process(process);
+			final CriterionTestResult criterionTestResult = criterionProcessor.test(process);
 
 			assertNotNull(criterionTestResult);
 			assertFalse(criterionTestResult.isSuccess());
@@ -529,15 +519,12 @@ class CriterionProcessorTest {
 
 		try (
 			final MockedStatic<LocalOsHandler> mockedLocalOSHandler = mockStatic(LocalOsHandler.class);
-			final MockedStatic<CriterionProcessVisitor> mockedCriterionProcessVisitorImpl = mockStatic(
-				CriterionProcessVisitor.class
-			)
+			final MockedStatic<CriterionProcessor> mockedCriterionProcessor = mockStatic(CriterionProcessor.class)
 		) {
 			mockedLocalOSHandler.when(LocalOsHandler::getOS).thenReturn(Optional.of(LocalOsHandler.LINUX));
-			mockedCriterionProcessVisitorImpl.when(CriterionProcessVisitor::listAllLinuxProcesses)
-				.thenReturn(EXECUTE_WMI_RESULT);
+			mockedCriterionProcessor.when(CriterionProcessor::listAllLinuxProcesses).thenReturn(EXECUTE_WMI_RESULT);
 
-			final CriterionTestResult criterionTestResult = criterionProcessor.process(processCriterion);
+			final CriterionTestResult criterionTestResult = criterionProcessor.test(processCriterion);
 
 			assertNotNull(criterionTestResult);
 			assertTrue(criterionTestResult.isSuccess());
@@ -563,7 +550,7 @@ class CriterionProcessorTest {
 		try (final MockedStatic<LocalOsHandler> mockedLocalOSHandler = mockStatic(LocalOsHandler.class)) {
 			mockedLocalOSHandler.when(LocalOsHandler::getOS).thenReturn(Optional.of(LocalOsHandler.AIX));
 
-			final CriterionTestResult criterionTestResult = criterionProcessor.process(processCriterion);
+			final CriterionTestResult criterionTestResult = criterionProcessor.test(processCriterion);
 
 			assertNotNull(criterionTestResult);
 			assertTrue(criterionTestResult.isSuccess());
@@ -600,38 +587,38 @@ class CriterionProcessorTest {
 
 		// Test configured NETWORK OS
 
-		assertEquals(successfulTestResult, criterionProcessor.process(deviceTypeCriterion));
+		assertEquals(successfulTestResult, criterionProcessor.test(deviceTypeCriterion));
 
 		// Include NETWORK OS
 
 		deviceTypeCriterion.setKeep(Set.of(DeviceKind.NETWORK));
 		doReturn(telemetryManager.getHostConfiguration()).when(telemetryManagerMock).getHostConfiguration();
-		assertEquals(successfulTestResult, criterionProcessor.process(deviceTypeCriterion));
+		assertEquals(successfulTestResult, criterionProcessor.test(deviceTypeCriterion));
 
 		deviceTypeCriterion.setKeep(Collections.emptySet());
 		deviceTypeCriterion.setExclude(Set.of(DeviceKind.NETWORK));
 		doReturn(telemetryManager.getHostConfiguration()).when(telemetryManagerMock).getHostConfiguration();
-		assertEquals(failedTestResult, criterionProcessor.process(deviceTypeCriterion));
+		assertEquals(failedTestResult, criterionProcessor.test(deviceTypeCriterion));
 
 		// Test Linux OS
 
 		// Exclude only Linux OS with empty keep set
 		deviceTypeCriterion.setExclude(Set.of(DeviceKind.LINUX));
 		doReturn(telemetryManager.getHostConfiguration()).when(telemetryManagerMock).getHostConfiguration();
-		assertEquals(successfulTestResult, criterionProcessor.process(deviceTypeCriterion));
+		assertEquals(successfulTestResult, criterionProcessor.test(deviceTypeCriterion));
 
 		// Include only Linux OS with empty keep set
 		deviceTypeCriterion.setKeep(Set.of(DeviceKind.LINUX));
 		deviceTypeCriterion.setExclude(Collections.emptySet());
 		doReturn(telemetryManager.getHostConfiguration()).when(telemetryManagerMock).getHostConfiguration();
-		criterionProcessor.process(deviceTypeCriterion);
-		assertEquals(failedTestResult, criterionProcessor.process(deviceTypeCriterion));
+		criterionProcessor.test(deviceTypeCriterion);
+		assertEquals(failedTestResult, criterionProcessor.test(deviceTypeCriterion));
 
 		// Exclude only Linux with empty keep set
 		deviceTypeCriterion.setKeep(Collections.emptySet());
 		deviceTypeCriterion.setExclude(Set.of(DeviceKind.LINUX));
 		doReturn(telemetryManager.getHostConfiguration()).when(telemetryManagerMock).getHostConfiguration();
-		assertEquals(successfulTestResult, criterionProcessor.process(deviceTypeCriterion));
+		assertEquals(successfulTestResult, criterionProcessor.test(deviceTypeCriterion));
 
 		// TEST SOLARIS OS
 
@@ -646,13 +633,13 @@ class CriterionProcessorTest {
 		deviceTypeCriterion.setKeep(Collections.emptySet());
 		deviceTypeCriterion.setExclude(Set.of(DeviceKind.SOLARIS));
 		doReturn(telemetryManager.getHostConfiguration()).when(telemetryManagerMock).getHostConfiguration();
-		assertEquals(failedTestResult, criterionProcessor.process(deviceTypeCriterion));
+		assertEquals(failedTestResult, criterionProcessor.test(deviceTypeCriterion));
 
 		// Include only SOLARIS OS
 		deviceTypeCriterion.setKeep(Set.of(DeviceKind.SOLARIS));
 		deviceTypeCriterion.setExclude(Collections.emptySet());
 		doReturn(telemetryManager.getHostConfiguration()).when(telemetryManagerMock).getHostConfiguration();
-		assertEquals(successfulTestResult, criterionProcessor.process(deviceTypeCriterion));
+		assertEquals(successfulTestResult, criterionProcessor.test(deviceTypeCriterion));
 	}
 
 	@Test
@@ -661,7 +648,7 @@ class CriterionProcessorTest {
 			HostConfiguration.builder().hostname(LOCALHOST).hostType(DeviceKind.LINUX).detectedHostTypes(Set.of()).build()
 		).when(telemetryManagerMock).getHostConfiguration();
 
-		final CriterionTestResult result = criterionProcessor.process(
+		final CriterionTestResult result = criterionProcessor.test(
 			DeviceTypeCriterion.builder().keep(Set.of(DeviceKind.STORAGE)).build()
 		);
 
@@ -679,17 +666,17 @@ class CriterionProcessorTest {
 		).when(telemetryManagerMock).getHostConfiguration();
 
 		// Linux is excluded, but the host may be a storage system
-		final CriterionTestResult excludeLinux = criterionProcessor.process(
+		final CriterionTestResult excludeLinux = criterionProcessor.test(
 			DeviceTypeCriterion.builder().exclude(Set.of(DeviceKind.LINUX)).build()
 		);
 		assertTrue(excludeLinux.isSuccess());
 		assertEquals("Detected OS type : LINUX, STORAGE", excludeLinux.getResult());
 
 		assertTrue(
-			criterionProcessor.process(DeviceTypeCriterion.builder().keep(Set.of(DeviceKind.LINUX)).build()).isSuccess()
+			criterionProcessor.test(DeviceTypeCriterion.builder().keep(Set.of(DeviceKind.LINUX)).build()).isSuccess()
 		);
 		assertFalse(
-			criterionProcessor.process(DeviceTypeCriterion.builder().keep(Set.of(DeviceKind.WINDOWS)).build()).isSuccess()
+			criterionProcessor.test(DeviceTypeCriterion.builder().keep(Set.of(DeviceKind.WINDOWS)).build()).isSuccess()
 		);
 	}
 
@@ -765,7 +752,7 @@ class CriterionProcessorTest {
 			true
 		);
 
-		final CriterionTestResult criterionTestResult = criterionProcessor.process(httpCriterion);
+		final CriterionTestResult criterionTestResult = criterionProcessor.test(httpCriterion);
 
 		assertEquals(RESULT, criterionTestResult.getResult());
 		assertTrue(criterionTestResult.isSuccess());
@@ -824,7 +811,7 @@ class CriterionProcessorTest {
 				.success(true)
 				.criterion(ipmiCriterion)
 				.build(),
-			criterionProcessor.process(new IpmiCriterion())
+			criterionProcessor.test(new IpmiCriterion())
 		);
 	}
 
@@ -855,7 +842,7 @@ class CriterionProcessorTest {
 			extensionManager,
 			true
 		);
-		assertEquals(CriterionTestResult.empty(), criterionProcessor.process(new IpmiCriterion()));
+		assertEquals(CriterionTestResult.empty(), criterionProcessor.test(new IpmiCriterion()));
 	}
 
 	@Test
@@ -879,23 +866,16 @@ class CriterionProcessorTest {
 			true
 		);
 
-		final CriterionTestResult criterionTestResult = criterionProcessor.process(commandLineCriterion);
+		final CriterionTestResult criterionTestResult = criterionProcessor.test(commandLineCriterion);
 
 		assertNotNull(criterionTestResult);
-	}
-
-	@Test
-	void testProductRequirementsCriterionProcessCriterionNull() {
-		final ProductRequirementsCriterion productRequirementsCriterion = null;
-
-		assertTrue(new CriterionProcessor().process(productRequirementsCriterion).isSuccess());
 	}
 
 	@Test
 	void testProductRequirementsCriterionProcessCriterionNullVersion() {
 		final ProductRequirementsCriterion productRequirementsCriterion = ProductRequirementsCriterion.builder().build();
 
-		assertTrue(new CriterionProcessor().process(productRequirementsCriterion).isSuccess());
+		assertTrue(new CriterionProcessor().test(productRequirementsCriterion).isSuccess());
 	}
 
 	@Test
@@ -904,7 +884,7 @@ class CriterionProcessorTest {
 			.engineVersion("")
 			.build();
 
-		assertTrue(new CriterionProcessor().process(productRequirementsCriterion).isSuccess());
+		assertTrue(new CriterionProcessor().test(productRequirementsCriterion).isSuccess());
 	}
 
 	@Test
@@ -912,7 +892,7 @@ class CriterionProcessorTest {
 		final ProductRequirementsCriterion productRequirementsCriterion = ProductRequirementsCriterion.builder()
 			.engineVersion(LOW_VERSION_NUMBER)
 			.build();
-		assertTrue(new CriterionProcessor().process(productRequirementsCriterion).isSuccess());
+		assertTrue(new CriterionProcessor().test(productRequirementsCriterion).isSuccess());
 	}
 
 	@Test
@@ -921,6 +901,6 @@ class CriterionProcessorTest {
 			.engineVersion(HIGH_VERSION_NUMBER) // We will need to update the test once we reach metricshub-engine version 1000
 			.build();
 
-		assertFalse(new CriterionProcessor().process(productRequirementsCriterion).isSuccess());
+		assertFalse(new CriterionProcessor().test(productRequirementsCriterion).isSuccess());
 	}
 }

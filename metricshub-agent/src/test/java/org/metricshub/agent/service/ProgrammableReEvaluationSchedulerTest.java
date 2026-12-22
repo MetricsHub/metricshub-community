@@ -32,8 +32,10 @@ import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.metricshub.agent.config.AgentConfig;
 import org.metricshub.agent.context.AgentContext;
 import org.metricshub.agent.service.ProgrammableReEvaluationScheduler.ReEvaluationOutcome;
 import org.metricshub.agent.service.ReloadService.ReloadResult;
@@ -770,11 +772,16 @@ class ProgrammableReEvaluationSchedulerTest {
 		// A reload from another path starts meanwhile.
 		final CountDownLatch otherReloadStarted = new CountDownLatch(1);
 		final AgentContext running = mock(AgentContext.class);
+		// Compared with itself, the configuration has not changed: the reload ends without touching anything.
+		when(running.getAgentConfig()).thenReturn(new AgentConfig());
+		final AtomicReference<ReloadResult> otherReloadResult = new AtomicReference<>();
 		final Thread otherReload = new Thread(
-			() -> ConfigurationReloadService.builder().withRunningAgentContext(running).withComparisonContextSupplier(() -> {
-				otherReloadStarted.countDown();
-				return running;
-			}).withRestartContextSupplier(() -> running).withRestartRequester(supplier -> true).build().reload()
+			() -> otherReloadResult.set(
+				ConfigurationReloadService.builder().withRunningAgentContext(running).withComparisonContextSupplier(() -> {
+					otherReloadStarted.countDown();
+					return running;
+				}).withRestartContextSupplier(() -> running).withRestartRequester(supplier -> true).build().reload()
+			)
 		);
 		otherReload.start();
 
@@ -790,6 +797,7 @@ class ProgrammableReEvaluationSchedulerTest {
 		otherReload.join(5000);
 		assertFalse(reEvaluation.isAlive(), "The re-evaluation must have completed");
 		assertFalse(otherReload.isAlive(), "The other reload must have completed");
+		assertEquals(ReloadResult.NO_CHANGE, otherReloadResult.get(), "The other reload must have ended normally");
 	}
 
 	/**

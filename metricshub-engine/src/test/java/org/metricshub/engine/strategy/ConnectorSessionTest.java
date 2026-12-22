@@ -11,6 +11,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.metricshub.engine.common.helpers.MetricsHubConstants.DEFAULT_KEYS;
 import static org.metricshub.engine.common.helpers.MetricsHubConstants.MONITOR_ATTRIBUTE_ID;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
@@ -863,7 +865,7 @@ class ConnectorSessionTest {
 	void testDeferredConnectorWhoseJobsEndInTimeIsNotHeldBackByAnEarlierOne() throws InterruptedException {
 		final CountDownLatch never = new CountDownLatch(1);
 		final Map<String, AtomicInteger> logouts = Map.of(A, new AtomicInteger(), B, new AtomicInteger());
-		final TelemetryManager telemetryManager = newTelemetryManager(false, 4, (connectorId, key) -> {
+		final TelemetryManager telemetryManager = newTelemetryManager(false, LONG_TIMEOUT, (connectorId, key) -> {
 			if (FAN_DISCOVERY.equals(key)) {
 				if (A.equals(connectorId)) {
 					// The jobs of A never end before the deadline
@@ -886,11 +888,20 @@ class ConnectorSessionTest {
 		}, A, B);
 		final DiscoveryStrategy strategy = spy(discovery(telemetryManager));
 		doReturn(1L).when(strategy).getThreadTimeout();
-		// ContextExecutor interrupts the strategy thread at its timeout
+		final CountDownLatch bEnded = new CountDownLatch(1);
+		doAnswer(invocation -> {
+			invocation.callRealMethod();
+			if (B.equals(invocation.<Connector>getArgument(0).getCompiledFilename())) {
+				bEnded.countDown();
+			}
+			return null;
+		}).when(strategy).runAfterAll(any(), anyBoolean(), anyLong());
+		// ContextExecutor interrupts the strategy thread at its timeout, while the strategy waits for the jobs of A: once
+		// B ended, or after 10 s if B is held back. The strategy deadline is far away, so only this interrupt cuts A.
 		final Thread strategyThread = Thread.currentThread();
 		final Thread timeout = Thread.ofVirtual().start(() -> {
 			try {
-				Thread.sleep(4000);
+				bEnded.await(10, TimeUnit.SECONDS);
 			} catch (InterruptedException e) {
 				return;
 			}

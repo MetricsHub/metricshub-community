@@ -22,15 +22,13 @@ package org.metricshub.extension.oscommand;
  */
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import lombok.extern.slf4j.Slf4j;
 import org.metricshub.engine.extension.recorder.AbstractRecorder;
+import org.metricshub.engine.extension.recorder.RecordFileLabel;
 
 /**
  * Records OS command executions to an emulation image ({@code image.yaml})
@@ -115,13 +113,7 @@ public class OsCommandRecorder extends AbstractRecorder<OsCommandRecorder.OsComm
 	 */
 	@Override
 	protected String writeResponsePayload(final OsCommandRecordRequest request, final Path outputDir) throws IOException {
-		final String resultFileName = UUID.randomUUID() + ".txt";
-		Files.writeString(
-			outputDir.resolve(resultFileName),
-			request.result() != null ? request.result() : "",
-			StandardCharsets.UTF_8
-		);
-		return resultFileName;
+		return writeResponseFile(outputDir, RecordFileLabel.ofCommand(request.commandLine()), ".txt", request.result());
 	}
 
 	/**

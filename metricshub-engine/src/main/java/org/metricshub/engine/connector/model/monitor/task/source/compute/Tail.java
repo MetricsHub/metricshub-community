@@ -35,7 +35,6 @@ import lombok.Data;
 import lombok.EqualsAndHashCode;
 import lombok.NoArgsConstructor;
 import lombok.NonNull;
-import org.metricshub.engine.strategy.source.compute.IComputeProcessor;
 
 /**
  * Represents a Tail computation task, which keeps the last lines of the table.
@@ -89,10 +88,5 @@ public class Tail extends Compute {
 	@Override
 	public void update(UnaryOperator<String> updater) {
 		lines = updater.apply(lines);
-	}
-
-	@Override
-	public void accept(IComputeProcessor computeProcessor) {
-		computeProcessor.process(this);
 	}
 }

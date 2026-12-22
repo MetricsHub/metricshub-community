@@ -560,6 +560,8 @@ class HttpExtensionTest {
 				true
 			);
 			assertEquals(accepted, result.getAuthentication(), response.toString());
+			// The extension names the protocol of its verdict
+			assertEquals("http", result.getAuthenticationProtocol(), response.toString());
 			// Only a 401 or a 403 is a refusal of the credentials, the other failures are not
 			assertEquals(
 				response.statusCode() == 401 || response.statusCode() == 403,
@@ -602,6 +604,7 @@ class HttpExtensionTest {
 		);
 		assertFalse(unanswered.isSuccess());
 		assertNull(unanswered.getAuthentication());
+		assertNull(unanswered.getAuthenticationProtocol());
 		assertFalse(unanswered.isCredentialsRefused());
 
 		// A criterion that does not verify the credentials gives no verdict

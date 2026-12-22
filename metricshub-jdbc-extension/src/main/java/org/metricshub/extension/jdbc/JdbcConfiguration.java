@@ -26,6 +26,8 @@ import static com.fasterxml.jackson.annotation.Nulls.SKIP;
 import com.fasterxml.jackson.annotation.JsonSetter;
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import java.util.Objects;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Builder.Default;
@@ -54,6 +56,14 @@ public class JdbcConfiguration implements IConfiguration {
 	private static final int DEFAULT_H2_PORT = 9092;
 	private static final int DEFAULT_CLICKHOUSE_PORT = 8123;
 	private static final int INVALID_PORT = -1;
+
+	/**
+	 * The port of the address of a JDBC URL: after {@code //} (or {@code @} for Oracle thin), the host (a name or an
+	 * IPv6 address in brackets), then the port, up to the end of the address
+	 */
+	private static final Pattern URL_PORT_PATTERN = Pattern.compile(
+		"(?://|@)(?:\\[[^\\]]*\\]|[^/:;?@,\\[\\]]+):(\\d{1,5})(?=[/:;?,]|$)"
+	);
 
 	private String username;
 	private char[] password;
@@ -117,6 +127,12 @@ public class JdbcConfiguration implements IConfiguration {
 				Please verify the configured port value.\
 				""".formatted(resourceKey, port));
 			url = generateUrl();
+		} else if (port == null) {
+			// The port the URL connects to, which server.port reports
+			final Matcher matcher = URL_PORT_PATTERN.matcher(String.valueOf(url));
+			if (matcher.find()) {
+				port = Integer.valueOf(matcher.group(1));
+			}
 		}
 
 		StringHelper.validateConfigurationAttribute(url, attr -> attr.length == 0, () -> """

@@ -40,6 +40,7 @@ class JdbcRecorderTest {
 		assertEquals("SELECT 1", image.get(0).get("query").asText());
 
 		final String responseFileName = image.get(0).get("response").asText();
+		assertEquals("select-1.csv", responseFileName);
 		final String responseContent = Files.readString(jdbcDir.resolve(responseFileName), StandardCharsets.UTF_8);
 		assertTrue(responseContent.contains("1"));
 	}

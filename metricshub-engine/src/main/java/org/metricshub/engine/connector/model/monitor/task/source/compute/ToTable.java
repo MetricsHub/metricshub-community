@@ -38,7 +38,6 @@ import lombok.Data;
 import lombok.EqualsAndHashCode;
 import lombok.NoArgsConstructor;
 import org.metricshub.engine.connector.model.common.ContentType;
-import org.metricshub.engine.strategy.source.compute.IComputeProcessor;
 
 /**
  * Converts a text result into a table: each line becomes a row, split on <code>separator</code>. Lines can be
@@ -140,10 +139,5 @@ public class ToTable extends Compute {
 		if (selectColumns != null) {
 			selectColumns.replaceAll(updater);
 		}
-	}
-
-	@Override
-	public void accept(IComputeProcessor computeProcessor) {
-		computeProcessor.process(this);
 	}
 }

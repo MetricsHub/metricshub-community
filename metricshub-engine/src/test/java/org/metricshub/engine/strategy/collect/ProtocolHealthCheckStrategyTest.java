@@ -12,6 +12,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -20,6 +21,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -379,7 +381,7 @@ class ProtocolHealthCheckStrategyTest {
 	@Test
 	void testHttpHostLevelAuthenticationWhileTheCredentialsAreRefused() {
 		final TelemetryManager telemetryManager = createTelemetryManagerWithTestConfig();
-		telemetryManager.getHostProperties().setHttpCredentialsRefused(true);
+		telemetryManager.getHostProperties().setCredentialsRefusedProtocols(Set.of("http"));
 
 		// At every collect up to the next detection
 		for (int collect = 0; collect < 2; collect++) {
@@ -407,16 +409,16 @@ class ProtocolHealthCheckStrategyTest {
 		// The next detection clears the flag: the 0 is removed
 		runHttpCheck(telemetryManager, true);
 		assertEquals(ProtocolHealthCheckStrategy.DOWN, upMetric(telemetryManager, "http", "authentication").getValue());
-		telemetryManager.getHostProperties().setHttpCredentialsRefused(false);
+		telemetryManager.getHostProperties().setCredentialsRefusedProtocols(Set.of());
 		runHttpCheck(telemetryManager, true);
 		assertNull(upMetric(telemetryManager, "http", "authentication"));
 		assertEquals(ProtocolHealthCheckStrategy.UP, observed(telemetryManager));
 	}
 
 	@Test
-	void testHttpCredentialsRefusedConcernsHttpOnly() {
+	void testCredentialsRefusedConcernTheirProtocolOnly() {
 		final TelemetryManager telemetryManager = createTelemetryManagerWithTestConfig();
-		telemetryManager.getHostProperties().setHttpCredentialsRefused(true);
+		telemetryManager.getHostProperties().setCredentialsRefusedProtocols(Set.of("http"));
 		runCheck(telemetryManager, Optional.of(true), Optional.empty());
 		assertNull(upMetric(telemetryManager, "wbem", "authentication"));
 		assertEquals(ProtocolHealthCheckStrategy.UP, observed(telemetryManager));
@@ -466,6 +468,46 @@ class ProtocolHealthCheckStrategyTest {
 				),
 				NumberMetric.builder().value(verdict).build()
 			);
+	}
+
+	@Test
+	void testHostUpCarriesThePortOfTheProtocol() {
+		final TestConfiguration http = mock(TestConfiguration.class);
+		doReturn(true).when(http).isCorrespondingProtocol("http");
+		doReturn(8000).when(http).getPort();
+		final TelemetryManager telemetryManager = TelemetryManager.builder()
+			.monitors(monitors)
+			.hostConfiguration(
+				HostConfiguration.builder()
+					.hostId(HOSTNAME)
+					.hostname(HOSTNAME)
+					.configurations(Map.of(TestConfiguration.class, http))
+					.build()
+			)
+			.strategyTime(System.currentTimeMillis())
+			.build();
+		doReturn(true).when(protocolExtensionMock).isValidConfiguration(http);
+		doReturn("http").when(protocolExtensionMock).getIdentifier(any(TelemetryManager.class));
+		// The service answers and refuses the credentials: both series carry the port
+		doReturn(Optional.of(true)).when(protocolExtensionMock).checkConnectivity(any(TelemetryManager.class));
+		doReturn(Optional.of(false)).when(protocolExtensionMock).checkProtocol(any(TelemetryManager.class));
+
+		new ProtocolHealthCheckStrategy(
+			telemetryManager,
+			CURRENT_TIME_MILLIS,
+			clientsExecutorMock,
+			ExtensionManager.builder().withProtocolExtensions(List.of(protocolExtensionMock)).build()
+		).run();
+
+		for (final String check : List.of(
+			ProtocolHealthCheckStrategy.CONNECTIVITY,
+			ProtocolHealthCheckStrategy.AUTHENTICATION
+		)) {
+			assertEquals(
+				Map.of("protocol", "http", "check", check, "server.port", "8000"),
+				upMetric(telemetryManager, "http", check).getAttributes()
+			);
+		}
 	}
 
 	private static NumberMetric upMetric(

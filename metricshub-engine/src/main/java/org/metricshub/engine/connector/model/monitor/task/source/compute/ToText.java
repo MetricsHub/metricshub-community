@@ -29,7 +29,6 @@ import lombok.Data;
 import lombok.EqualsAndHashCode;
 import lombok.NoArgsConstructor;
 import org.metricshub.engine.connector.model.common.ContentType;
-import org.metricshub.engine.strategy.source.compute.IComputeProcessor;
 
 /**
  * Converts a table into text: each row becomes a line whose cells are joined with <code>;</code> and followed by a
@@ -77,10 +76,5 @@ public class ToText extends Compute {
 	@Override
 	public void update(UnaryOperator<String> updater) {
 		// Nothing to update
-	}
-
-	@Override
-	public void accept(IComputeProcessor computeProcessor) {
-		computeProcessor.process(this);
 	}
 }

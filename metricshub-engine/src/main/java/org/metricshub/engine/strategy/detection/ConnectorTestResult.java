@@ -25,6 +25,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Builder.Default;
@@ -69,23 +71,45 @@ public class ConnectorTestResult {
 	 *         criterion that verifies them or without an answer
 	 */
 	public Optional<Boolean> getAuthenticationVerdict() {
+		return getAuthenticationResult().map(CriterionTestResult::getAuthentication);
+	}
+
+	/**
+	 * @return the result of the first criterion that gave an authentication verdict, which names its protocol
+	 */
+	public Optional<CriterionTestResult> getAuthenticationResult() {
+		return criterionTestResults.stream().filter(result -> result.getAuthentication() != null).findFirst();
+	}
+
+	/**
+	 * @param protocol The protocol of the credentials, as <code>metricshub.host.up</code> names it
+	 * @return whether the device refused the credentials of this protocol in one of the criteria
+	 */
+	public boolean isCredentialsRefused(final String protocol) {
 		return criterionTestResults.stream()
-			.map(CriterionTestResult::getAuthentication)
+			.anyMatch(result -> result.isCredentialsRefused() && protocol.equals(result.getAuthenticationProtocol()));
+	}
+
+	/**
+	 * @return the protocols whose credentials the device refused in one of the criteria
+	 */
+	public Set<String> getRefusedProtocols() {
+		return criterionTestResults.stream()
+			.filter(CriterionTestResult::isCredentialsRefused)
+			.map(CriterionTestResult::getAuthenticationProtocol)
 			.filter(Objects::nonNull)
-			.findFirst();
+			.collect(Collectors.toSet());
 	}
 
 	/**
-	 * @return whether the server refused the credentials of one of the criteria (HTTP 401 or 403)
+	 * @param protocol The protocol of the credentials, as <code>metricshub.host.up</code> names it
+	 * @return whether one of the criteria accepted the credentials of this protocol, even after another one gave a
+	 *         verdict
 	 */
-	public boolean isCredentialsRefused() {
-		return criterionTestResults.stream().anyMatch(CriterionTestResult::isCredentialsRefused);
-	}
-
-	/**
-	 * @return whether one of the criteria accepted the credentials, even after another one gave a verdict
-	 */
-	public boolean isCredentialsAccepted() {
-		return criterionTestResults.stream().map(CriterionTestResult::getAuthentication).anyMatch(Boolean.TRUE::equals);
+	public boolean isCredentialsAccepted(final String protocol) {
+		return criterionTestResults.stream()
+			.anyMatch(
+				result -> Boolean.TRUE.equals(result.getAuthentication()) && protocol.equals(result.getAuthenticationProtocol())
+			);
 	}
 }

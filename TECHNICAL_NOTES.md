@@ -104,6 +104,8 @@ Every protocol check reports these two series of `metricshub.host.up`:
 
 `metricshub.host.observed` is `1` when at least one protocol answers and its credentials are not refused: a protocol whose `check="authentication"` series is `0` does not count, and a protocol without an authentication series counts on its connectivity alone.
 
+`metricshub.host.up` and `metricshub.connector.status` carry `server.port`, so that the resources of one host on different ports (several vLLM servers, for example) write different series. On `metricshub.host.up`, it is the port of the configuration of the protocol (its default when none is set, for JDBC the port of its `url`). On `metricshub.connector.status`, it is the port of the configurations whose sources the connector uses, when they have exactly one (the commands of a remote Windows host run through WMI or WinRM): a connector that uses no port (IPMI, WMI, the commands and files of localhost), or ports that differ, gets none. The other metrics and the resource attributes do not carry it.
+
 For a remote resource configured only with OS Command, the health check is skipped: no OS Command host-up metric is emitted, and the skipped check does not count as a successful observation. Running a command on the MetricsHub machine cannot establish the health of a remote host.
 
 ### OS Command timeout

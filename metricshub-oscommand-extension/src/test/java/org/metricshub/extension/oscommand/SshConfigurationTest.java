@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.metricshub.engine.common.exception.InvalidConfigurationException;
+import org.metricshub.engine.configuration.IConfiguration;
 
 /**
  * Test of {@link SshConfiguration}
@@ -140,5 +141,14 @@ class SshConfigurationTest {
 		// Ensure that the copied configuration is a distinct object
 		assert (sshConfiguration != sshConfigurationCopy);
 		assert (sshConfiguration.getUseSudoCommands() != sshConfigurationCopy.getUseSudoCommands());
+	}
+
+	@Test
+	void testGetPort() {
+		// The port of server.port, read through the configuration of the protocol
+		final IConfiguration defaultPort = SshConfiguration.sshConfigurationBuilder().build();
+		assertEquals(22, defaultPort.getPort());
+		final IConfiguration configuredPort = SshConfiguration.sshConfigurationBuilder().port(2222).build();
+		assertEquals(2222, configuredPort.getPort());
 	}
 }

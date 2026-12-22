@@ -9,6 +9,7 @@ import { PROTOCOL_OPTIONS } from "./protocol-definitions";
  * @property {string} label
  * @property {FormSectionType} type
  * @property {string} [protocolId]
+ * @property {boolean} [hostTypeOnly] the connectors step of a Ping-only resource: no connector applies, only the host type
  */
 
 const protocolLabel = (protocolId) =>
@@ -47,9 +48,15 @@ export const buildFormSections = (state) => {
 		});
 	}
 
-	const hasConnectorRelevantProtocol = orderedProtocols.some((protocolId) => protocolId !== "ping");
-	if (hasConnectorRelevantProtocol) {
-		steps.push({ id: "connectors", label: "Connectors", type: "connectors" });
+	// Ping alone runs no connector: the step only holds the host type
+	if (orderedProtocols.length > 0) {
+		const hostTypeOnly = orderedProtocols.every((protocolId) => protocolId === "ping");
+		steps.push({
+			id: "connectors",
+			label: hostTypeOnly ? "Host Type" : "Host Type and Connectors",
+			type: "connectors",
+			hostTypeOnly,
+		});
 	}
 
 	return steps;
@@ -95,7 +102,9 @@ export const getFormSectionDescription = (step) => {
 		case "protocol":
 			return `Configure ${protocolLabel(step.protocolId)} settings`;
 		case "connectors":
-			return "Select one or more connectors";
+			return step.hostTypeOnly
+				? "Confirm the host type"
+				: "Confirm the host type and select the connectors";
 		default:
 			return null;
 	}
@@ -117,7 +126,9 @@ export const getFormSectionPageSubtitle = (step) => {
 		case "protocol":
 			return `Configure how MetricsHub connects via ${protocolLabel(step.protocolId)}`;
 		case "connectors":
-			return "Choose the connectors that match this resource";
+			return step.hostTypeOnly
+				? "Confirm the type of this resource"
+				: "Confirm the host type and choose the connectors";
 		default:
 			return "";
 	}

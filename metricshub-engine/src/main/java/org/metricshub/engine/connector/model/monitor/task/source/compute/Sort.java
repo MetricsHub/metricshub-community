@@ -35,7 +35,6 @@ import lombok.Data;
 import lombok.EqualsAndHashCode;
 import lombok.NoArgsConstructor;
 import lombok.NonNull;
-import org.metricshub.engine.strategy.source.compute.IComputeProcessor;
 
 /**
  * Represents a Sort computation task, which sorts the lines of the table on a column.
@@ -122,10 +121,5 @@ public class Sort extends Compute {
 	@Override
 	public void update(UnaryOperator<String> updater) {
 		// Not implemented because this class doesn't define any string member
-	}
-
-	@Override
-	public void accept(IComputeProcessor computeProcessor) {
-		computeProcessor.process(this);
 	}
 }

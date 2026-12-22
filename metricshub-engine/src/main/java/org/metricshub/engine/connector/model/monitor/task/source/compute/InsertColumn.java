@@ -35,7 +35,6 @@ import lombok.Data;
 import lombok.EqualsAndHashCode;
 import lombok.NoArgsConstructor;
 import lombok.NonNull;
-import org.metricshub.engine.strategy.source.compute.IComputeProcessor;
 
 /**
  * Inserts a new column at a 1-based position in every row, holding a literal value or the content of another column
@@ -101,10 +100,5 @@ public class InsertColumn extends Compute {
 	@Override
 	public void update(UnaryOperator<String> updater) {
 		value = updater.apply(value);
-	}
-
-	@Override
-	public void accept(IComputeProcessor computeProcessor) {
-		computeProcessor.process(this);
 	}
 }

@@ -86,6 +86,16 @@ public interface IConfiguration {
 	boolean isCorrespondingProtocol(String protocol);
 
 	/**
+	 * The port this configuration connects to, which the protocols with a port override (their default when the user
+	 * set none).
+	 *
+	 * @return {@code null} by default: the protocol has no port of its own (IPMI, WMI, ping, local commands)
+	 */
+	default Integer getPort() {
+		return null;
+	}
+
+	/**
 	 * Whether the host name of this configuration is resolved through DNS to tell whether the host is the local
 	 * machine. A configuration that never contacts the host, such as an emulation, does not need it.
 	 *

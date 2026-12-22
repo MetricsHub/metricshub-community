@@ -138,7 +138,7 @@ import org.metricshub.engine.telemetry.TelemetryManager;
 @NoArgsConstructor
 @Builder
 @Slf4j
-public class ComputeProcessor implements IComputeProcessor {
+public class ComputeProcessor {
 
 	private TelemetryManager telemetryManager;
 	private String connectorId;
@@ -195,17 +195,64 @@ public class ComputeProcessor implements IComputeProcessor {
 		);
 	}
 
-	@Override
-	@WithSpan("Compute ArrayTranslate Exec")
-	public void process(@SpanAttribute("compute.definition") final ArrayTranslate arrayTranslate) {
-		if (arrayTranslate == null) {
-			log.warn(
-				"Hostname {} - The Source (Array Translate) to visit is null, the array translate computation cannot be performed.",
-				hostname
-			);
-			return;
-		}
+	/**
+	 * Runs a compute on the source result of this processor.
+	 *
+	 * @param compute The compute, with its references resolved
+	 */
+	public void process(final Compute compute) {
+		process(compute.getClass().getSimpleName(), compute);
+	}
 
+	/**
+	 * Runs a compute in the span of a compute execution.
+	 *
+	 * @param type    The type of the compute, an attribute of the span
+	 * @param compute The compute
+	 */
+	@WithSpan("Compute Exec")
+	private void process(
+		@SpanAttribute("compute.type") final String type,
+		@SpanAttribute("compute.definition") final Compute compute
+	) {
+		switch (compute) {
+			case Add add -> processAdd(add);
+			case And and -> processAnd(and);
+			case Append append -> processAppend(append);
+			case ArrayTranslate arrayTranslate -> processArrayTranslate(arrayTranslate);
+			case Awk awk -> processAwk(awk);
+			case Convert convert -> processConvert(convert);
+			case Decode decode -> processDecode(decode);
+			case Divide divide -> processDivide(divide);
+			case DuplicateColumn duplicateColumn -> processDuplicateColumn(duplicateColumn);
+			case Encode encode -> processEncode(encode);
+			case ExcludeMatchingLines excludeMatchingLines -> processExcludeMatchingLines(excludeMatchingLines);
+			case Extract extract -> processExtract(extract);
+			case ExtractPropertyFromWbemPath extractPropertyFromWbemPath ->
+				processExtractPropertyFromWbemPath(extractPropertyFromWbemPath);
+			case Head head -> processHead(head);
+			case InsertColumn insertColumn -> processInsertColumn(insertColumn);
+			case Json2Csv json2csv -> processJson2Csv(json2csv);
+			case Json2List json2List -> processJson2List(json2List);
+			case KeepColumns keepColumns -> processKeepColumns(keepColumns);
+			case KeepOnlyMatchingLines keepOnlyMatchingLines -> processKeepOnlyMatchingLines(keepOnlyMatchingLines);
+			case Multiply multiply -> processMultiply(multiply);
+			case PerBitTranslation perBitTranslation -> processPerBitTranslation(perBitTranslation);
+			case Prepend prepend -> processPrepend(prepend);
+			case Replace replace -> processReplace(replace);
+			case Sort sort -> processSort(sort);
+			case Substring substring -> processSubstring(substring);
+			case Subtract subtract -> processSubtract(subtract);
+			case Tail tail -> processTail(tail);
+			case ToTable toTable -> processToTable(toTable);
+			case ToText toText -> processToText(toText);
+			case Translate translate -> processTranslate(translate);
+			case Xml2Csv xml2csv -> processXml2Csv(xml2csv);
+			default -> throw new IllegalArgumentException("Unknown compute: " + type);
+		}
+	}
+
+	private void processArrayTranslate(final ArrayTranslate arrayTranslate) {
 		final ITranslationTable translationTable = arrayTranslate.getTranslationTable();
 		if (translationTable == null) {
 			log.warn(
@@ -283,14 +330,7 @@ public class ComputeProcessor implements IComputeProcessor {
 		sourceResult.setTable(resultTable);
 	}
 
-	@Override
-	@WithSpan("Compute And Exec")
-	public void process(@SpanAttribute("compute.definition") final And and) {
-		if (and == null) {
-			log.warn("Hostname {} - Compute Operation (And) is null, the table remains unchanged.", hostname);
-			return;
-		}
-
+	private void processAnd(final And and) {
 		String operand2 = and.getValue();
 
 		if (and.getColumn() == null || operand2 == null) {
@@ -337,14 +377,7 @@ public class ComputeProcessor implements IComputeProcessor {
 
 	}
 
-	@Override
-	@WithSpan("Compute Add Exec")
-	public void process(@SpanAttribute("compute.definition") final Add add) {
-		if (add == null) {
-			log.warn("Hostname {} - Compute Operation (Add) is null, the table remains unchanged.", hostname);
-			return;
-		}
-
+	private void processAdd(final Add add) {
 		Integer columnIndex = add.getColumn();
 		String operand2 = add.getValue();
 
@@ -368,13 +401,7 @@ public class ComputeProcessor implements IComputeProcessor {
 		performMathematicalOperation(add, columnIndex, operand2);
 	}
 
-	@Override
-	@WithSpan("Compute Awk Exec")
-	public void process(@SpanAttribute("compute.definition") final Awk awk) {
-		if (awk == null) {
-			log.warn("Hostname {} - Compute Operation (Awk) is null, the table remains unchanged.", hostname);
-			return;
-		}
+	private void processAwk(final Awk awk) {
 		final String script = awk.getScript();
 
 		// An Awk Script is supposed to be only the reference to the EmbeddedFile, so the map contains only one item which is our EmbeddedFile
@@ -488,9 +515,7 @@ public class ComputeProcessor implements IComputeProcessor {
 		}
 	}
 
-	@Override
-	@WithSpan("Compute Convert Exec")
-	public void process(@SpanAttribute("compute.definition") final Convert convert) {
+	private void processConvert(final Convert convert) {
 		if (!checkConvert(convert)) {
 			log.warn("Hostname {} - The convert {} is not valid, the table remains unchanged.", hostname, convert);
 			return;
@@ -592,14 +617,7 @@ public class ComputeProcessor implements IComputeProcessor {
 		return status;
 	}
 
-	@Override
-	@WithSpan("Compute Decode Exec")
-	public void process(@SpanAttribute("compute.definition") final Decode decode) {
-		if (decode == null) {
-			log.warn("Hostname {} - Decode object is null, the table remains unchanged.", hostname);
-			return;
-		}
-
+	private void processDecode(final Decode decode) {
 		if (decode.getColumn() == null || decode.getColumn() == 0) {
 			log.warn("Hostname {} - The column index in Decode cannot be null or 0, the table remains unchanged.", hostname);
 			return;
@@ -641,14 +659,7 @@ public class ComputeProcessor implements IComputeProcessor {
 
 	}
 
-	@Override
-	@WithSpan("Compute Divide Exec")
-	public void process(@SpanAttribute("compute.definition") final Divide divide) {
-		if (divide == null) {
-			log.warn("Hostname {} - Compute Operation (Divide) is null, the table remains unchanged.", hostname);
-			return;
-		}
-
+	private void processDivide(final Divide divide) {
 		if (divide.getColumn() == null || divide.getValue() == null) {
 			log.warn(
 				"Hostname {} - Arguments in Compute Operation (Divide) : {} are wrong, the table remains unchanged.",
@@ -676,14 +687,7 @@ public class ComputeProcessor implements IComputeProcessor {
 	 * This method processes {@link DuplicateColumn} compute
 	 * @param duplicateColumn {@link DuplicateColumn} instance
 	 */
-	@Override
-	@WithSpan("Compute DuplicateColumn Exec")
-	public void process(@SpanAttribute("compute.definition") final DuplicateColumn duplicateColumn) {
-		if (duplicateColumn == null) {
-			log.warn("Hostname {} - Duplicate Column object is null, the table remains unchanged.", hostname);
-			return;
-		}
-
+	private void processDuplicateColumn(final DuplicateColumn duplicateColumn) {
 		if (duplicateColumn.getColumn() == null || duplicateColumn.getColumn() == 0) {
 			log.warn(
 				"Hostname {} - The column index in DuplicateColumn cannot be null or 0, the table remains unchanged.",
@@ -702,14 +706,7 @@ public class ComputeProcessor implements IComputeProcessor {
 		}
 	}
 
-	@Override
-	@WithSpan("Compute Encode Exec")
-	public void process(@SpanAttribute("compute.definition") final Encode encode) {
-		if (encode == null) {
-			log.warn("Hostname {} - Encode object is null, the table remains unchanged.", hostname);
-			return;
-		}
-
+	private void processEncode(final Encode encode) {
 		if (encode.getColumn() == null || encode.getColumn() == 0) {
 			log.warn("Hostname {} - The column index in Encode cannot be null or 0, the table remains unchanged.", hostname);
 			return;
@@ -751,9 +748,7 @@ public class ComputeProcessor implements IComputeProcessor {
 
 	}
 
-	@Override
-	@WithSpan("Compute ExcludeMatchingLines Exec")
-	public void process(@SpanAttribute("compute.definition") final ExcludeMatchingLines excludeMatchingLines) {
+	private void processExcludeMatchingLines(final ExcludeMatchingLines excludeMatchingLines) {
 		processAbstractMatchingLines(excludeMatchingLines);
 	}
 
@@ -858,14 +853,7 @@ public class ComputeProcessor implements IComputeProcessor {
 	 * This method processes {@link Extract} compute
 	 * @param extract {@link Extract} compute
 	 */
-	@Override
-	@WithSpan("Compute Extract Exec")
-	public void process(@SpanAttribute("compute.definition") final Extract extract) {
-		if (extract == null) {
-			log.warn("Hostname {} - Extract object is null, the table remains unchanged.", hostname);
-			return;
-		}
-
+	private void processExtract(final Extract extract) {
 		Integer column = extract.getColumn();
 		if (column == null || column < 1) {
 			log.warn(
@@ -923,19 +911,7 @@ public class ComputeProcessor implements IComputeProcessor {
 		sourceResult.setTable(resultTable);
 	}
 
-	@Override
-	@WithSpan("Compute ExtractPropertyFromWbemPath Exec")
-	public void process(
-		@SpanAttribute("compute.definition") final ExtractPropertyFromWbemPath extractPropertyFromWbemPath
-	) {
-		if (extractPropertyFromWbemPath == null) {
-			log.warn(
-				"Hostname {} - Compute Operation (ExtractPropertyFromWbemPath) is null, the table remains unchanged.",
-				hostname
-			);
-			return;
-		}
-
+	private void processExtractPropertyFromWbemPath(final ExtractPropertyFromWbemPath extractPropertyFromWbemPath) {
 		Integer columnIndex = extractPropertyFromWbemPath.getColumn();
 		final String property = extractPropertyFromWbemPath.getProperty();
 
@@ -976,14 +952,7 @@ public class ComputeProcessor implements IComputeProcessor {
 		}
 	}
 
-	@Override
-	@WithSpan("Compute Head Exec")
-	public void process(@SpanAttribute("compute.definition") final Head head) {
-		if (head == null) {
-			log.warn("Hostname {} - Head object is null, the table remains unchanged.", hostname);
-			return;
-		}
-
+	private void processHead(final Head head) {
 		keepLines(head.getLines(), "Head", false);
 	}
 
@@ -1034,14 +1003,7 @@ public class ComputeProcessor implements IComputeProcessor {
 	 * This method processes Json2Csv compute
 	 * @param json2csv {@link Json2Csv} instance
 	 */
-	@Override
-	@WithSpan("Compute Json2Csv Exec")
-	public void process(@SpanAttribute("compute.definition") final Json2Csv json2csv) {
-		if (json2csv == null) {
-			log.warn("Hostname {} - Json2CSV compute is null. As a result, the table remains unchanged.", hostname);
-			return;
-		}
-
+	private void processJson2Csv(final Json2Csv json2csv) {
 		if (sourceResult.getContentType() == ContentType.TABLE) {
 			log.warn("Hostname {} - Json2CSV compute on a table: nothing to parse, the table remains unchanged.", hostname);
 			return;
@@ -1081,14 +1043,7 @@ public class ComputeProcessor implements IComputeProcessor {
 	 *
 	 * @param json2List {@link Json2List} instance
 	 */
-	@Override
-	@WithSpan("Compute Json2List Exec")
-	public void process(@SpanAttribute("compute.definition") final Json2List json2List) {
-		if (json2List == null) {
-			log.warn("Hostname {} - Compute Operation (Json2List) is null, the table remains unchanged.", hostname);
-			return;
-		}
-
+	private void processJson2List(final Json2List json2List) {
 		if (sourceResult.getContentType() == ContentType.TABLE) {
 			log.warn("Hostname {} - Json2List compute on a table: nothing to parse, the table remains unchanged.", hostname);
 			return;
@@ -1205,14 +1160,7 @@ public class ComputeProcessor implements IComputeProcessor {
 		}
 	}
 
-	@Override
-	@WithSpan("Compute KeepColumns Exec")
-	public void process(@SpanAttribute("compute.definition") final KeepColumns keepColumns) {
-		if (keepColumns == null) {
-			log.warn("Hostname {} - KeepColumns object is null, the table remains unchanged.", hostname);
-			return;
-		}
-
+	private void processKeepColumns(final KeepColumns keepColumns) {
 		List<Integer> columnNumbers = keepColumns.getColumnNumbers();
 
 		if (columnNumbers == null || columnNumbers.isEmpty()) {
@@ -1253,26 +1201,15 @@ public class ComputeProcessor implements IComputeProcessor {
 	 * This method processes the {@link KeepOnlyMatchingLines} compute
 	 * @param keepOnlyMatchingLines {@link KeepOnlyMatchingLines} instance
 	 */
-	@Override
-	@WithSpan("Compute KeepOnlyMatchingLines Exec")
-	public void process(@SpanAttribute("compute.definition") final KeepOnlyMatchingLines keepOnlyMatchingLines) {
+	private void processKeepOnlyMatchingLines(final KeepOnlyMatchingLines keepOnlyMatchingLines) {
 		processAbstractMatchingLines(keepOnlyMatchingLines);
 	}
 
-	@Override
-	@WithSpan("Compute Prepend Exec")
-	public void process(@SpanAttribute("compute.definition") final Prepend prepend) {
+	private void processPrepend(final Prepend prepend) {
 		processAbstractConcat(prepend);
 	}
 
-	@Override
-	@WithSpan("Compute Multiply Exec")
-	public void process(@SpanAttribute("compute.definition") final Multiply multiply) {
-		if (multiply == null) {
-			log.warn("Hostname {} - Compute Operation (Multiply) is null, the table remains unchanged.", hostname);
-			return;
-		}
-
+	private void processMultiply(final Multiply multiply) {
 		Integer columnIndex = multiply.getColumn();
 		String operand2 = multiply.getValue();
 
@@ -1300,16 +1237,7 @@ public class ComputeProcessor implements IComputeProcessor {
 	 * This method processes the {@link PerBitTranslation} compute
 	 * @param perBitTranslation {@link PerBitTranslation} instance
 	 */
-	@Override
-	@WithSpan("Compute PerBitTranslation Exec")
-	public void process(@SpanAttribute("compute.definition") final PerBitTranslation perBitTranslation) {
-		if (perBitTranslation == null) {
-			log.warn(
-				"Hostname {} - The Source (Per Bit Translation) to visit is null, the Per Bit Translation computation cannot be performed.",
-				hostname
-			);
-			return;
-		}
+	private void processPerBitTranslation(final PerBitTranslation perBitTranslation) {
 		final ITranslationTable translationTable = perBitTranslation.getTranslationTable();
 		if (translationTable == null) {
 			log.warn(
@@ -1368,14 +1296,7 @@ public class ComputeProcessor implements IComputeProcessor {
 	 *
 	 * @param replace The replace object containing details of the operation.
 	 */
-	@Override
-	@WithSpan("Compute Replace Exec")
-	public void process(@SpanAttribute("compute.definition") final Replace replace) {
-		if (replace == null) {
-			log.warn("Hostname {} - Compute Operation (Replace) is null, the table remains unchanged.", hostname);
-			return;
-		}
-
+	private void processReplace(final Replace replace) {
 		final Integer columnToReplace = replace.getColumn();
 		final String strToReplace = replace.getExistingValue();
 		final String replacement = replace.getNewValue();
@@ -1470,14 +1391,7 @@ public class ComputeProcessor implements IComputeProcessor {
 		return true;
 	}
 
-	@Override
-	@WithSpan("Compute Sort Exec")
-	public void process(@SpanAttribute("compute.definition") final Sort sort) {
-		if (sort == null) {
-			log.warn("Hostname {} - Sort object is null, the table remains unchanged.", hostname);
-			return;
-		}
-
+	private void processSort(final Sort sort) {
 		if (sort.getColumn() == null || sort.getColumn() < 1) {
 			log.warn("Hostname {} - The column index in Sort must be 1 or more, the table remains unchanged.", hostname);
 			return;
@@ -1518,20 +1432,11 @@ public class ComputeProcessor implements IComputeProcessor {
 		sourceResult.setTable(sorted);
 	}
 
-	@Override
-	@WithSpan("Compute Append Exec")
-	public void process(@SpanAttribute("compute.definition") final Append append) {
+	private void processAppend(final Append append) {
 		processAbstractConcat(append);
 	}
 
-	@Override
-	@WithSpan("Compute Subtract Exec")
-	public void process(@SpanAttribute("compute.definition") final Subtract subtract) {
-		if (subtract == null) {
-			log.warn("Hostname {} - Compute Operation (Subtract) is null, the table remains unchanged.", hostname);
-			return;
-		}
-
+	private void processSubtract(final Subtract subtract) {
 		Integer columnIndex = subtract.getColumn();
 		String operand2 = subtract.getValue();
 
@@ -1555,27 +1460,18 @@ public class ComputeProcessor implements IComputeProcessor {
 		performMathematicalOperation(subtract, columnIndex, operand2);
 	}
 
-	@Override
-	@WithSpan("Compute Tail Exec")
-	public void process(@SpanAttribute("compute.definition") final Tail tail) {
-		if (tail == null) {
-			log.warn("Hostname {} - Tail object is null, the table remains unchanged.", hostname);
-			return;
-		}
-
+	private void processTail(final Tail tail) {
 		keepLines(tail.getLines(), "Tail", true);
 	}
 
-	@Override
-	@WithSpan("Compute Substring Exec")
-	public void process(@SpanAttribute("compute.definition") final Substring substring) {
-		if (substring != null && isContentTypeMismatch(substring.getColumn(), "Substring")) {
+	private void processSubstring(final Substring substring) {
+		if (isContentTypeMismatch(substring.getColumn(), "Substring")) {
 			return;
 		}
 
 		// No column: the substring of the whole text, with the start and the end of a cell (a text has no column to
 		// read them from)
-		if (substring != null && substring.getColumn() == null) {
+		if (substring.getColumn() == null) {
 			final String text = sourceResult.getText();
 			final Integer beginIndex = toSubstringIndex(substring.getStart());
 			final Integer endIndex = toSubstringIndex(substring.getLength());
@@ -1769,17 +1665,7 @@ public class ComputeProcessor implements IComputeProcessor {
 		private final String value;
 	}
 
-	@Override
-	@WithSpan("Compute Translate Exec")
-	public void process(@SpanAttribute("compute.definition") final Translate translate) {
-		if (translate == null) {
-			log.warn(
-				"Hostname {} - The Source (Translate) to visit is null, the translate computation cannot be performed.",
-				hostname
-			);
-			return;
-		}
-
+	private void processTranslate(final Translate translate) {
 		final ITranslationTable translationTable = translate.getTranslationTable();
 		if (translationTable == null) {
 			log.warn("Hostname {} - Translation Table is null, the translate computation cannot be performed.", hostname);
@@ -1836,13 +1722,7 @@ public class ComputeProcessor implements IComputeProcessor {
 	 *
 	 * @param toTable The {@link ToTable} compute
 	 */
-	@Override
-	@WithSpan("Compute ToTable Exec")
-	public void process(@SpanAttribute("compute.definition") final ToTable toTable) {
-		if (toTable == null) {
-			log.warn("Hostname {} - Compute Operation (ToTable) is null, the table remains unchanged.", hostname);
-			return;
-		}
+	private void processToTable(final ToTable toTable) {
 		final boolean hasOptions = toTable.getKeep() != null ||
 			toTable.getExclude() != null ||
 			toTable.getSelectColumns() != null ||
@@ -1947,13 +1827,7 @@ public class ComputeProcessor implements IComputeProcessor {
 	 *
 	 * @param toText The {@link ToText} compute
 	 */
-	@Override
-	@WithSpan("Compute ToText Exec")
-	public void process(@SpanAttribute("compute.definition") final ToText toText) {
-		if (toText == null) {
-			log.warn("Hostname {} - Compute Operation (ToText) is null, the table remains unchanged.", hostname);
-			return;
-		}
+	private void processToText(final ToText toText) {
 		sourceResult.setText(sourceResult.asText());
 	}
 
@@ -1966,13 +1840,7 @@ public class ComputeProcessor implements IComputeProcessor {
 	 *
 	 * @param insertColumn The {@link InsertColumn} compute
 	 */
-	@Override
-	@WithSpan("Compute InsertColumn Exec")
-	public void process(@SpanAttribute("compute.definition") final InsertColumn insertColumn) {
-		if (insertColumn == null) {
-			log.warn("Hostname {} - Compute Operation (InsertColumn) is null, the table remains unchanged.", hostname);
-			return;
-		}
+	private void processInsertColumn(final InsertColumn insertColumn) {
 		final Integer column = insertColumn.getColumn();
 		final String value = insertColumn.getValue();
 		if (column == null || column < 1 || value == null) {
@@ -2028,14 +1896,7 @@ public class ComputeProcessor implements IComputeProcessor {
 		sourceResult.setTable(table);
 	}
 
-	@Override
-	@WithSpan("Compute Xml2Csv Exec")
-	public void process(@SpanAttribute("compute.definition") final Xml2Csv xml2csv) {
-		if (xml2csv == null) {
-			log.warn("Hostname {} - Compute Operation (Xml2Csv) is null, the table remains unchanged.", hostname);
-			return;
-		}
-
+	private void processXml2Csv(final Xml2Csv xml2csv) {
 		if (sourceResult.getContentType() == ContentType.TABLE) {
 			log.warn("Hostname {} - Xml2Csv compute on a table: nothing to parse, the table remains unchanged.", hostname);
 			return;
@@ -2216,7 +2077,7 @@ public class ComputeProcessor implements IComputeProcessor {
 	 * @param abstractConcat
 	 */
 	private void processAbstractConcat(final AbstractConcat abstractConcat) {
-		if (abstractConcat != null && abstractConcat.getValue() != null && sourceResult != null) {
+		if (abstractConcat.getValue() != null && sourceResult != null) {
 			if (isContentTypeMismatch(abstractConcat.getColumn(), abstractConcat.getClass().getSimpleName())) {
 				return;
 			}

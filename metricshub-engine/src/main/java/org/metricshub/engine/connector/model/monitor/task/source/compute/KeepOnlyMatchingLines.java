@@ -29,7 +29,6 @@ import lombok.Data;
 import lombok.EqualsAndHashCode;
 import lombok.NoArgsConstructor;
 import lombok.NonNull;
-import org.metricshub.engine.strategy.source.compute.IComputeProcessor;
 
 /**
  * Represents a KeepOnlyMatchingLines computation task for monitoring.
@@ -68,10 +67,5 @@ public class KeepOnlyMatchingLines extends AbstractMatchingLines {
 	@Override
 	public KeepOnlyMatchingLines copy() {
 		return KeepOnlyMatchingLines.builder().type(type).column(column).regExp(regExp).valueList(valueList).build();
-	}
-
-	@Override
-	public void accept(IComputeProcessor computeProcessor) {
-		computeProcessor.process(this);
 	}
 }

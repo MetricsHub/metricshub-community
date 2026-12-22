@@ -110,7 +110,7 @@ class HttpRecorderTest {
 		assertFalse(request.containsKey("headers"));
 
 		final Map<String, Object> response = asMap(entry.get("response"));
-		assertTrue(((String) response.get("file")).endsWith(".txt"));
+		assertEquals("api-v1-query-1.txt", response.get("file"));
 		assertEquals("body", response.get("resultContent"));
 	}
 

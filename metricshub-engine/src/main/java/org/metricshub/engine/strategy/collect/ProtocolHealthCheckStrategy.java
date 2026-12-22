@@ -175,6 +175,8 @@ public class ProtocolHealthCheckStrategy extends AbstractStrategy {
 		// The protocol that was really checked: an extension handling several protocols
 		// reports the one it exercised for this host
 		final String identifier = protocolExtension.getIdentifier(telemetryManager);
+		// The resources of one host on different ports write different series
+		final Integer port = protocolPort(identifier);
 
 		final boolean answers = result.connectivity();
 		if (answers) {
@@ -185,11 +187,14 @@ public class ProtocolHealthCheckStrategy extends AbstractStrategy {
 				strategyTime
 			);
 		}
-		metricFactory.collectNumberMetric(
-			endpointHostMonitor,
-			UP_METRIC_FORMAT.formatted(identifier, CONNECTIVITY),
-			answers ? UP : DOWN,
-			strategyTime
+		setServerPort(
+			metricFactory.collectNumberMetric(
+				endpointHostMonitor,
+				UP_METRIC_FORMAT.formatted(identifier, CONNECTIVITY),
+				answers ? UP : DOWN,
+				strategyTime
+			),
+			port
 		);
 
 		final String authenticationKey = UP_METRIC_FORMAT.formatted(identifier, AUTHENTICATION);
@@ -198,11 +203,14 @@ public class ProtocolHealthCheckStrategy extends AbstractStrategy {
 			? hostLevelAuthentication(identifier)
 			: result.authentication();
 		if (authentication != null) {
-			metricFactory.collectNumberMetric(
-				endpointHostMonitor,
-				authenticationKey,
-				authentication ? UP : DOWN,
-				strategyTime
+			setServerPort(
+				metricFactory.collectNumberMetric(
+					endpointHostMonitor,
+					authenticationKey,
+					authentication ? UP : DOWN,
+					strategyTime
+				),
+				port
 			);
 		} else {
 			// No verdict this cycle: the verdict of a previous cycle must not be read as the current one
@@ -223,14 +231,16 @@ public class ProtocolHealthCheckStrategy extends AbstractStrategy {
 	}
 
 	/**
-	 * HTTP has no host-level verdict of its own: automatic detection gives the 0 when it had the credentials refused
-	 * and no connector of the host uses HTTP, at every collect up to the next detection.
+	 * A protocol whose check gives no verdict of its own (HTTP) gets one from automatic detection: the 0 when it had
+	 * the credentials refused and no connector of the host uses the protocol, at every collect up to the next
+	 * detection.
 	 *
 	 * @param identifier The protocol, which answers and has no verdict of its own
-	 * @return {@code false} for HTTP while automatic detection has its credentials refused, {@code null} otherwise
+	 * @return {@code false} while automatic detection has the credentials of this protocol refused, {@code null}
+	 *         otherwise
 	 */
 	private Boolean hostLevelAuthentication(final String identifier) {
-		return HTTP_PROTOCOL.equals(identifier) && telemetryManager.getHostProperties().isHttpCredentialsRefused()
+		return telemetryManager.getHostProperties().getCredentialsRefusedProtocols().contains(identifier)
 			? Boolean.FALSE
 			: null;
 	}
