@@ -127,81 +127,6 @@ public class LocalOsHandler {
 	}
 
 	/**
-	 * Visitor interface for local operating system types.
-	 */
-	public interface ILocalOsVisitor {
-		/**
-		 * Visit method for Windows operating system.
-		 *
-		 * @param os Windows operating system instance
-		 */
-		void visit(Windows os);
-
-		/**
-		 * Visit method for Linux operating system.
-		 *
-		 * @param os Linux operating system instance
-		 */
-		void visit(Linux os);
-
-		/**
-		 * Visit method for Sun operating system.
-		 *
-		 * @param os Sun operating system instance
-		 */
-		void visit(Sun os);
-
-		/**
-		 * Visit method for HP-UX operating system.
-		 *
-		 * @param os HP-UX operating system instance
-		 */
-		void visit(Hp os);
-
-		/**
-		 * Visit method for Solaris operating system.
-		 *
-		 * @param os Solaris operating system instance
-		 */
-		void visit(Solaris os);
-
-		/**
-		 * Visit method for AIX operating system.
-		 *
-		 * @param os AIX operating system instance
-		 */
-		void visit(Aix os);
-
-		/**
-		 * Visit method for FreeBSD operating system.
-		 *
-		 * @param os FreeBSD operating system instance
-		 */
-		void visit(FreeBsd os);
-
-		/**
-		 * Visit method for OpenBSD operating system.
-		 *
-		 * @param os OpenBSD operating system instance
-		 */
-		void visit(OpenBsd os);
-
-		/**
-		 * Visit method for NetBSD operating system.
-		 *
-		 * @param os NetBSD operating system instance
-		 */
-		void visit(NetBsd os);
-
-		/**
-		 * Visit method for macOS operating system.
-		 *
-		 * @param os macOS operating system instance
-		 */
-		void visit(MacOsx os);
-	}
-
-	/**
 	 * Abstract base class representing a local operating system.
 	 */
 	@Getter
@@ -209,13 +134,6 @@ public class LocalOsHandler {
 
 		protected String osTag;
 		protected boolean unix;
-
-		/**
-		 * Accepts a visitor for handling different types of local operating systems.
-		 *
-		 * @param visitor The visitor to accept.
-		 */
-		public abstract void accept(ILocalOsVisitor visitor);
 	}
 
 	/**
@@ -226,11 +144,6 @@ public class LocalOsHandler {
 		Windows() {
 			osTag = "windows";
 			unix = false;
-		}
-
-		@Override
-		public void accept(final ILocalOsVisitor visitor) {
-			visitor.visit(this);
 		}
 	}
 
@@ -243,11 +156,6 @@ public class LocalOsHandler {
 			osTag = "linux";
 			unix = true;
 		}
-
-		@Override
-		public void accept(final ILocalOsVisitor visitor) {
-			visitor.visit(this);
-		}
 	}
 
 	/**
@@ -258,11 +166,6 @@ public class LocalOsHandler {
 		Sun() {
 			osTag = "sunos";
 			unix = true;
-		}
-
-		@Override
-		public void accept(final ILocalOsVisitor visitor) {
-			visitor.visit(this);
 		}
 	}
 
@@ -275,11 +178,6 @@ public class LocalOsHandler {
 			osTag = "hp-ux";
 			unix = true;
 		}
-
-		@Override
-		public void accept(final ILocalOsVisitor visitor) {
-			visitor.visit(this);
-		}
 	}
 
 	/**
@@ -291,11 +189,6 @@ public class LocalOsHandler {
 			osTag = "solaris";
 			unix = true;
 		}
-
-		@Override
-		public void accept(final ILocalOsVisitor visitor) {
-			visitor.visit(this);
-		}
 	}
 
 	/**
@@ -306,11 +199,6 @@ public class LocalOsHandler {
 		Aix() {
 			osTag = "aix";
 			unix = true;
-		}
-
-		@Override
-		public void accept(final ILocalOsVisitor visitor) {
-			visitor.visit(this);
 		}
 	}
 
@@ -334,11 +222,6 @@ public class LocalOsHandler {
 			super();
 			osTag = "freebsd";
 		}
-
-		@Override
-		public void accept(final ILocalOsVisitor visitor) {
-			visitor.visit(this);
-		}
 	}
 
 	/**
@@ -349,11 +232,6 @@ public class LocalOsHandler {
 		OpenBsd() {
 			super();
 			osTag = "openbsd";
-		}
-
-		@Override
-		public void accept(final ILocalOsVisitor visitor) {
-			visitor.visit(this);
 		}
 	}
 
@@ -366,11 +244,6 @@ public class LocalOsHandler {
 			super();
 			osTag = "netbsd";
 		}
-
-		@Override
-		public void accept(final ILocalOsVisitor visitor) {
-			visitor.visit(this);
-		}
 	}
 
 	/**
@@ -381,11 +254,6 @@ public class LocalOsHandler {
 		MacOsx() {
 			osTag = "mac os x";
 			unix = true;
-		}
-
-		@Override
-		public void accept(final ILocalOsVisitor visitor) {
-			visitor.visit(this);
 		}
 	}
 }

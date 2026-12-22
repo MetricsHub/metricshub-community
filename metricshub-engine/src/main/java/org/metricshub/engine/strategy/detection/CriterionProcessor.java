@@ -21,6 +21,7 @@ package org.metricshub.engine.strategy.detection;
  * ╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱
  */
 
+import static org.metricshub.engine.common.helpers.MetricsHubConstants.NEW_LINE;
 import static org.metricshub.engine.common.helpers.MetricsHubConstants.SUCCESSFUL_OS_DETECTION_MESSAGE;
 
 import io.opentelemetry.instrumentation.annotations.SpanAttribute;
@@ -43,7 +44,6 @@ import org.metricshub.engine.connector.model.identity.criterion.ProcessCriterion
 import org.metricshub.engine.connector.model.identity.criterion.ProductRequirementsCriterion;
 import org.metricshub.engine.extension.ExtensionManager;
 import org.metricshub.engine.extension.IProtocolExtension;
-import org.metricshub.engine.strategy.utils.CriterionProcessVisitor;
 import org.metricshub.engine.telemetry.TelemetryManager;
 
 /**
@@ -57,6 +57,7 @@ public class CriterionProcessor {
 
 	private static final String CONFIGURE_OS_TYPE_MESSAGE = "Configured OS type : ";
 	private static final String DETECTED_OS_TYPE_MESSAGE = "Detected OS type : ";
+	private static final String PROCESS_CRITERION_LOG_MESSAGE = "Hostname {} - Process Criterion, {}";
 
 	private ClientsExecutor clientsExecutor;
 
@@ -189,17 +190,15 @@ public class CriterionProcessor {
 				.build();
 		}
 
-		final CriterionProcessVisitor localOSVisitor = new CriterionProcessVisitor(
-			extensionManager,
-			processCriterion,
-			hostname,
-			telemetryManager,
-			connectorId,
-			logMode
-		);
-
-		maybeLocalOS.get().accept(localOSVisitor);
-		final CriterionTestResult result = localOSVisitor.getCriterionTestResult();
+		final LocalOsHandler.ILocalOs localOs = maybeLocalOS.get();
+		final CriterionTestResult result = switch (localOs) {
+			case LocalOsHandler.Windows _ -> processLocalWindowsProcess(processCriterion);
+			case LocalOsHandler.Linux _ -> processLocalProcesses(processCriterion, listAllLinuxProcesses());
+			default ->
+				processSuccess(
+					String.format("Process presence check: No tests will be performed for OS: %s.", localOs.getOsTag())
+				);
+		};
 
 		if (result != null) {
 			result.setCriterion(processCriterion);
@@ -210,6 +209,93 @@ public class CriterionProcessor {
 				"Process presence check: No result returned by the criterion processor."
 			);
 		}
+	}
+
+	/**
+	 * Tests a process criterion on the local Windows host, through the WMI extension.
+	 *
+	 * @param processCriterion The process criterion
+	 * @return the result of the WMI extension, <code>null</code> when there is no WMI extension
+	 */
+	private CriterionTestResult processLocalWindowsProcess(final ProcessCriterion processCriterion) {
+		if (extensionManager == null) {
+			throw new IllegalStateException("The ExtensionManager cannot be null for Local Windows Process criterion check.");
+		}
+		return extensionManager.findExtensionByType("wmi")
+			.map(extension -> extension.processCriterion(processCriterion, connectorId, telemetryManager, logMode))
+			.orElse(null);
+	}
+
+	/**
+	 * List all Linux processes.
+	 *
+	 * @return A list containing details of all Linux processes.
+	 */
+	static List<List<String>> listAllLinuxProcesses() {
+		return ProcessHandle.allProcesses().map(CriterionProcessor::getProcessDetails).collect(Collectors.toList()); //NOSONAR
+	}
+
+	/**
+	 * Get the "ps Command" output useful information: pid;comm;ruser;ppid;args
+	 *
+	 * @param processHandle The process
+	 * @return the details of the process
+	 */
+	private static List<String> getProcessDetails(final ProcessHandle processHandle) {
+		return List.of(
+			String.valueOf(processHandle.pid()),
+			processHandle.info().command().orElse(""),
+			processHandle.info().user().orElse(""),
+			processHandle.parent().map(ProcessHandle::pid).map(String::valueOf).orElse(""),
+			processHandle.info().commandLine().orElse("")
+		);
+	}
+
+	/**
+	 * Tests a process criterion against the list of the running processes.
+	 *
+	 * @param processCriterion The process criterion
+	 * @param processes        The running processes: pid;comm;ruser;ppid;args
+	 * @return a success when a process matches the command line of the criterion, a failure otherwise
+	 */
+	private CriterionTestResult processLocalProcesses(
+		final ProcessCriterion processCriterion,
+		final List<List<String>> processes
+	) {
+		if (processes.stream().anyMatch(line -> line.get(1).matches(processCriterion.getCommandLine()))) {
+			return processSuccess(
+				String.format(
+					"One or more currently running processes match the following regular expression:\n- " +
+						"Regexp (should match with the command-line): %s",
+					processCriterion.getCommandLine()
+				)
+			);
+		}
+
+		final String message = String.format(
+			"""
+				No currently running processes match the following regular expression:
+				- Regexp (should match with the command-line): %s
+				- Currently running process list:
+				%s""",
+			processCriterion.getCommandLine(),
+			processes.stream()
+				.map(line -> String.join(CriterionTestResult.RESULT_SEPARATOR, line))
+				.collect(Collectors.joining(NEW_LINE))
+		);
+		log.error(PROCESS_CRITERION_LOG_MESSAGE, telemetryManager.getHostname(), message);
+		return CriterionTestResult.builder().message(message).build();
+	}
+
+	/**
+	 * Creates a successful result of a process criterion.
+	 *
+	 * @param message The message of the result
+	 * @return the successful result
+	 */
+	private CriterionTestResult processSuccess(final String message) {
+		log.debug(PROCESS_CRITERION_LOG_MESSAGE, telemetryManager.getHostname(), message);
+		return CriterionTestResult.builder().success(true).message(message).build();
 	}
 
 	/**
