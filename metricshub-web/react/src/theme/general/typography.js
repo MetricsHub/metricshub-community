@@ -1,6 +1,3 @@
-const BODY_FONT = '"Open Sans Variable", sans-serif';
-const HEADING_FONT = "Poppins, sans-serif";
-
 /**
  * Build typography global settings.
  *
@@ -8,7 +5,7 @@ const HEADING_FONT = "Poppins, sans-serif";
  */
 export const buildTypography = () => {
 	return {
-		fontFamily: BODY_FONT,
+		fontFamily: '"Inter Variable", sans-serif',
 		body1: {
 			fontSize: "0.875rem",
 			fontWeight: 400,
@@ -46,37 +43,31 @@ export const buildTypography = () => {
 			textTransform: "uppercase",
 		},
 		h1: {
-			fontFamily: HEADING_FONT,
 			fontWeight: 700,
 			fontSize: "3.5rem",
 			lineHeight: 1.2,
 		},
 		h2: {
-			fontFamily: HEADING_FONT,
 			fontWeight: 700,
 			fontSize: "3rem",
 			lineHeight: 1.2,
 		},
 		h3: {
-			fontFamily: HEADING_FONT,
 			fontWeight: 700,
 			fontSize: "2.25rem",
 			lineHeight: 1.2,
 		},
 		h4: {
-			fontFamily: HEADING_FONT,
 			fontWeight: 700,
 			fontSize: "2rem",
 			lineHeight: 1.2,
 		},
 		h5: {
-			fontFamily: HEADING_FONT,
 			fontWeight: 700,
 			fontSize: "1.5rem",
 			lineHeight: 1.2,
 		},
 		h6: {
-			fontFamily: HEADING_FONT,
 			fontWeight: 700,
 			fontSize: "1.125rem",
 			lineHeight: 1.2,
