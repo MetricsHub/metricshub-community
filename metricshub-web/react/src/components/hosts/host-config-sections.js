@@ -128,7 +128,7 @@ export const getFormSectionPageSubtitle = (step) => {
 		case "connectors":
 			return step.hostTypeOnly
 				? "Confirm the type of this resource"
-				: "Confirm the host type and choose the connectors that match this resource";
+				: "Confirm the host type and choose the connectors";
 		default:
 			return "";
 	}

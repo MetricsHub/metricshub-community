@@ -469,7 +469,14 @@ const HostConfigPage = ({
 									{pageTitle}
 								</Typography>
 							</Stack>
-							<Typography variant="body2" sx={{ color: "text.secondary", mt: 0.5 }}>
+							{/* One line whatever the step: a header that grows would shrink the scrolled form, move
+							    the active step, and change this line again, in a loop */}
+							<Typography
+								variant="body2"
+								noWrap
+								title={getFormSectionPageSubtitle(currentStep)}
+								sx={{ color: "text.secondary", mt: 0.5 }}
+							>
 								Step {scrollActiveStep + 1} of {form.steps.length}
 								{getFormSectionPageSubtitle(currentStep)
 									? ` — ${getFormSectionPageSubtitle(currentStep)}`
