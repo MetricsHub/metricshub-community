@@ -180,11 +180,14 @@ public class ProtocolHealthCheckStrategy extends AbstractStrategy {
 
 		final boolean answers = result.connectivity();
 		if (answers) {
-			metricFactory.collectNumberMetric(
-				endpointHostMonitor,
-				RESPONSE_TIME_METRIC_FORMAT.formatted(identifier, CONNECTIVITY),
-				result.connectivityTimeMillis() / 1000.0,
-				strategyTime
+			setServerPort(
+				metricFactory.collectNumberMetric(
+					endpointHostMonitor,
+					RESPONSE_TIME_METRIC_FORMAT.formatted(identifier, CONNECTIVITY),
+					result.connectivityTimeMillis() / 1000.0,
+					strategyTime
+				),
+				port
 			);
 		}
 		setServerPort(
@@ -217,11 +220,14 @@ public class ProtocolHealthCheckStrategy extends AbstractStrategy {
 			endpointHostMonitor.getMetrics().remove(authenticationKey);
 		}
 		if (result.authenticationTimeMillis() != null) {
-			metricFactory.collectNumberMetric(
-				endpointHostMonitor,
-				authenticationTimeKey,
-				result.authenticationTimeMillis() / 1000.0,
-				strategyTime
+			setServerPort(
+				metricFactory.collectNumberMetric(
+					endpointHostMonitor,
+					authenticationTimeKey,
+					result.authenticationTimeMillis() / 1000.0,
+					strategyTime
+				),
+				port
 			);
 		} else {
 			endpointHostMonitor.getMetrics().remove(authenticationTimeKey);
