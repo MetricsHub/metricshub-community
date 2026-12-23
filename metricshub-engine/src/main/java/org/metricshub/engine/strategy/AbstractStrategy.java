@@ -1399,8 +1399,7 @@ public abstract class AbstractStrategy implements IStrategy {
 
 		// Add statusInformation to legacyTextParameters attribute of the connector monitor
 		final String statusInformation = buildStatusInformation(hostname, connectorTestResult);
-		final Map<String, String> legacyTextParameters = monitor.getLegacyTextParameters();
-		legacyTextParameters.put("StatusInformation", statusInformation);
+		monitor.addLegacyParameters(Map.of("StatusInformation", statusInformation));
 
 		final boolean validationSuccess = connectorTestResult.isSuccess();
 
