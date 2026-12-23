@@ -30,6 +30,7 @@ import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
 import java.nio.file.AccessDeniedException;
 import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -419,10 +420,10 @@ public class SecurityManager {
 
 	/**
 	 * Moves a file over another atomically, or, where the file system cannot, by a plain replacement as an in-place
-	 * write did; then forces the directory, so a power loss cannot undo the move. On Windows, a file that another
-	 * process (an antivirus scanning the file just written, a reader of the KeyStore) holds open for a moment cannot
-	 * be replaced: the move is denied, so it is tried again for up to two seconds, unless the target is a directory,
-	 * which no retry replaces.
+	 * write did; then forces the directory, so a power loss cannot undo the move. On Windows, a file that is held open
+	 * for a moment (by an antivirus scanning the file just written, by a reader of the KeyStore or of a configuration
+	 * file) cannot be moved or replaced: the move fails, so it is tried again for up to two seconds, unless the target
+	 * is a directory, which no retry replaces.
 	 *
 	 * @param source the file to move
 	 * @param target the file it replaces
@@ -433,8 +434,10 @@ public class SecurityManager {
 			try {
 				move(source, target);
 				break;
-			} catch (AccessDeniedException e) {
-				if (attempt == MOVE_ATTEMPTS || Files.isDirectory(target)) {
+			} catch (FileSystemException e) {
+				// A source held open is a sharing violation, which has no exception type of its own
+				final boolean held = e instanceof AccessDeniedException || e.getClass() == FileSystemException.class;
+				if (!held || attempt == MOVE_ATTEMPTS || Files.isDirectory(target)) {
 					throw e;
 				}
 				try {

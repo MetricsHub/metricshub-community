@@ -152,6 +152,28 @@ class SecurityManagerTest {
 	}
 
 	@Test
+	@EnabledOnOs(OS.WINDOWS)
+	void moveDurablyShouldWaitForASourceHeldOpenByAnotherHandle(@TempDir final Path directory) throws Exception {
+		final Path source = Files.writeString(directory.resolve("new"), "new");
+		final Path target = directory.resolve("renamed");
+		final FileInputStream holder = new FileInputStream(source.toFile());
+		final ExecutorService executor = Executors.newSingleThreadExecutor();
+		try {
+			executor.submit(() -> {
+				Thread.sleep(300);
+				holder.close();
+				return null;
+			});
+			SecurityManager.moveDurably(source, target);
+		} finally {
+			executor.shutdown();
+			holder.close();
+		}
+		assertEquals("new", Files.readString(target));
+		assertFalse(Files.exists(source));
+	}
+
+	@Test
 	void moveDurablyShouldNotWaitForADirectoryInTheWay(@TempDir final Path directory) throws Exception {
 		final Path source = Files.writeString(directory.resolve("new"), "new");
 		final Path target = Files.createDirectories(directory.resolve("old").resolve("in-the-way")).getParent();
