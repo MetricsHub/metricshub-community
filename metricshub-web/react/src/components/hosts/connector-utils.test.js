@@ -277,19 +277,46 @@ describe("applyAdditionalConnectorsChange", () => {
 		expect(patch).not.toHaveProperty("connectors");
 	});
 
-	it("removes the +id directive of an instance changed from Force to Select", () => {
-		const patch = applyAdditionalConnectorsChange(
-			{
-				connectors: ["!Linux", "+MyPure", "+Other"],
-				additionalConnectors: {
-					MyPure: { uses: "PureStorageREST", force: true, variables: {} },
-				},
-			},
-			{
-				MyPure: { uses: "PureStorageREST", force: false, variables: {} },
-			},
-		);
-		expect(patch.connectors).toEqual(["!Linux", "+Other"]);
+	it("changes the directive of an instance with it, between Force and Select", () => {
+		const forced = { MyPure: { uses: "PureStorageREST", force: true, variables: {} } };
+		const selected = { MyPure: { uses: "PureStorageREST", force: false, variables: {} } };
+		// The resource stays restricted to what its directives name
+		expect(
+			applyAdditionalConnectorsChange(
+				{ connectors: ["+mypure", "+Other"], additionalConnectors: forced },
+				selected,
+			).connectors,
+		).toEqual(["+Other", "MyPure"]);
+		expect(
+			applyAdditionalConnectorsChange(
+				{ connectors: ["MyPure"], additionalConnectors: selected },
+				forced,
+			).connectors,
+		).toEqual(["+MyPure"]);
+		expect(
+			applyAdditionalConnectorsChange(
+				{ connectors: ["!MyPure"], additionalConnectors: forced },
+				selected,
+			),
+		).not.toHaveProperty("connectors");
+	});
+
+	it("gives the directives of a renamed instance its new ID", () => {
+		const entry = { uses: "LogFiles", force: true, variables: {} };
+		const rename = (connectors, to) =>
+			applyAdditionalConnectorsChange(
+				{ connectors, additionalConnectors: { appErrors: entry } },
+				{ [to]: entry },
+				{ from: "appErrors", to },
+			);
+		expect(rename(["+appErrors"], "newErrors").connectors).toEqual(["+newErrors"]);
+		expect(rename(["+APPERRORS", "Linux"], "newErrors").connectors).toEqual([
+			"+newErrors",
+			"Linux",
+		]);
+		expect(rename(["!appErrors"], "newErrors").connectors).toEqual(["!newErrors"]);
+		expect(rename(["+appErrors"], "AppErrors").connectors).toEqual(["+AppErrors"]);
+		expect(rename([], "newErrors")).not.toHaveProperty("connectors");
 	});
 
 	it("sends the additional connectors in automatic mode", () => {

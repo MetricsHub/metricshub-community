@@ -28,6 +28,7 @@ import {
 	annotateConnectorCatalog,
 	applyAdditionalConnectorsChange,
 	collectConnectorVariablesErrors,
+	connectorIdKey,
 	computeCompatibleConnectorIdsFromCatalog,
 	fetchConnectorCatalog,
 	pruneFormConnectorsForHostContext,
@@ -426,7 +427,7 @@ export const useHostConfig = ({
 		}
 		const catalogById = connectorCatalogError
 			? null
-			: new Map(connectorCatalog.map((item) => [String(item.id || ""), item]));
+			: new Map(connectorCatalog.map((item) => [connectorIdKey(item.id), item]));
 		setState((prev) => {
 			// Without the catalog, nothing tells what is incompatible: keep everything
 			const nextState = connectorCatalogError

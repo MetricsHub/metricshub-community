@@ -51,6 +51,7 @@ import {
 	applyAdditionalConnectorsChange,
 	collectCatalogTags,
 	CONNECTOR_CATEGORY_TABS,
+	connectorIdKey,
 	connectorMatchesCategoryTab,
 	connectorMatchesListFilters,
 	dedupeConnectorCatalogById,
@@ -572,7 +573,7 @@ const buildConnectorGridRows = (
 			hasVariables,
 		});
 		if (hasVariables) {
-			for (const configurationId of instancesByTemplate.get(id) || []) {
+			for (const configurationId of instancesByTemplate.get(connectorIdKey(id)) || []) {
 				const configurationEntry = additionalConnectors?.[configurationId];
 				rows.push({
 					id: `configuration-row:${id}:${configurationId}`,
@@ -884,7 +885,7 @@ const HostConfigConnectorsSection = ({
 		/** @type {Map<string, string[]>} */
 		const map = new Map();
 		for (const [instanceId, entry] of Object.entries(additionalConnectors || {})) {
-			const templateId = String(entry?.uses ?? instanceId).trim() || instanceId;
+			const templateId = connectorIdKey(entry?.uses ?? instanceId) || connectorIdKey(instanceId);
 			const list = map.get(templateId) || [];
 			list.push(instanceId);
 			map.set(templateId, list);
@@ -967,21 +968,18 @@ const HostConfigConnectorsSection = ({
 	);
 
 	const buildConnectorsPatch = React.useCallback(
-		(nextAdditionalConnectors, nextConnectors = selectedDirectives) =>
+		(nextAdditionalConnectors, renamed = null) =>
 			applyAdditionalConnectorsChange(
-				{
-					connectors: nextConnectors,
-					additionalConnectors,
-					connectorDetectionMode: detectionMode,
-				},
+				{ connectors: selectedDirectives, additionalConnectors },
 				nextAdditionalConnectors,
+				renamed,
 			),
-		[additionalConnectors, detectionMode, selectedDirectives],
+		[additionalConnectors, selectedDirectives],
 	);
 
 	const commitAdditionalConnectors = React.useCallback(
-		(nextAdditionalConnectors) => {
-			applyConnectorsPatch(buildConnectorsPatch(nextAdditionalConnectors));
+		(nextAdditionalConnectors, renamed = null) => {
+			applyConnectorsPatch(buildConnectorsPatch(nextAdditionalConnectors, renamed));
 		},
 		[applyConnectorsPatch, buildConnectorsPatch],
 	);
@@ -1385,11 +1383,11 @@ const HostConfigConnectorsSection = ({
 							setPendingRowKey(`tag:${parsed.value}`);
 							return;
 						}
-						const instanceEntry = additionalConnectors?.[parsed.value];
-						if (instanceEntry) {
-							const templateId = String(instanceEntry.uses ?? parsed.value).trim();
-							const template = findCatalogConnectorById(plainCatalog, templateId);
-							focusConnectorRow(template, `configuration:${parsed.value}`);
+						const instance = additionalConnectorChips.find(
+							(chip) => connectorIdKey(chip.instanceId) === connectorIdKey(parsed.value),
+						);
+						if (instance) {
+							showAdditionalConnector(instance.instanceId);
 							return;
 						}
 						const template = findCatalogConnectorById(plainCatalog, parsed.value);
@@ -1422,6 +1420,19 @@ const HostConfigConnectorsSection = ({
 
 			{isManual ? (
 				<>
+					{additionalConnectorChips.length > 0 && !excludeDisabled ? (
+						<Alert severity="info" sx={guidedConfigPanelAlertSx}>
+							The other connectors are still detected automatically. To monitor only what is
+							configured here, add this in the Code tab:{" "}
+							<strong>
+								{formatInlineConnectorsText(
+									additionalConnectorChips.map((chip) =>
+										getAdditionalConnectorChipLabel(chip.instanceId, chip.forced),
+									),
+								)}
+							</strong>
+						</Alert>
+					) : null}
 					{protocolList.length === 0 ? (
 						<Alert severity="warning" sx={guidedConfigPanelAlertSx}>
 							Add at least one protocol on the previous step to see compatible connectors.

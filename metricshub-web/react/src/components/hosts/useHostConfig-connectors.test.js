@@ -66,6 +66,9 @@ describe("connector directives of a saved resource", () => {
 		["a connector with variables and no instance", ["!LogFiles", "!vLLM"], undefined],
 		["a tag that only connectors with variables have", ["!#ai"], undefined],
 		["a connector without variables", ["+Linux"], undefined],
+		["an instance in another case", ["+APPERRORS"], { appErrors: { uses: "LogFiles" } }],
+		["an instance using its connector in another case", ["+a"], { a: { uses: "logfiles" } }],
+		["a connector in another case", ["+LINUX"], undefined],
 	])("keeps the directive of %s", async (_, connectors, additionalConnectors) => {
 		uiConfigApi.getConnectorCatalog.mockResolvedValue(CATALOG);
 		const { payload, result } = await saveWithNewHostname(

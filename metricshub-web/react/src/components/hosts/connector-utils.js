@@ -14,6 +14,17 @@ let connectorCatalogPromise = null;
 /** @typedef {'force' | 'exclude' | 'select' | 'include-tag' | 'exclude-tag'} ConnectorDirectiveKind */
 
 /**
+ * Key to compare connector IDs: the engine ignores their case.
+ *
+ * @param {unknown} connectorId
+ * @returns {string}
+ */
+export const connectorIdKey = (connectorId) =>
+	String(connectorId ?? "")
+		.trim()
+		.toLowerCase();
+
+/**
  * @param {string} directive
  * @returns {{ kind: ConnectorDirectiveKind; value: string; raw: string }}
  */
@@ -729,7 +740,7 @@ export const fetchConnectorCatalog = async () => {
  * Derives compatible connector IDs from the latest form state and a catalog map.
  *
  * @param {object} state form state slice
- * @param {Map<string, object> | null} catalogById
+ * @param {Map<string, object> | null} catalogById catalog entries by {@link connectorIdKey}
  * @param {{ failed?: boolean }} [options]
  * @returns {{ compatibleConnectorIds: string[]; compatibleVariableConnectorIds: string[] }}
  */
@@ -752,7 +763,7 @@ export const computeCompatibleConnectorIdsFromCatalog = (
 		.map((directive) => parseConnectorDirective(directive))
 		.filter((parsed) => (parsed.kind === "force" || parsed.kind === "select") && parsed.value)
 		.filter((parsed) => {
-			const item = catalogById.get(parsed.value);
+			const item = catalogById.get(connectorIdKey(parsed.value));
 			return item && !item.hasVariables;
 		})
 		.map((parsed) => parsed.value)
@@ -761,7 +772,7 @@ export const computeCompatibleConnectorIdsFromCatalog = (
 		.filter((connectorId) => {
 			const entry = prevAdditional[connectorId];
 			const uses = String(entry?.uses ?? connectorId).trim() || connectorId;
-			const item = catalogById.get(uses);
+			const item = catalogById.get(connectorIdKey(uses));
 			return item?.hasVariables;
 		})
 		.sort(compareLocale);
@@ -897,29 +908,45 @@ export const suggestAdditionalConnectorInstanceId = (templateId, additionalConne
 };
 
 /**
- * Applies additionalConnectors edits. They are added to what the directives select: no directive is written for
- * them, those naming a deleted instance are removed, and so is the +id directive (written by earlier versions) of an
- * instance changed from Force to Select, which would otherwise keep it forced.
+ * Applies additionalConnectors edits. They are added to what the directives select, so no directive is written for
+ * them. The existing directives that name an instance follow it, as they may restrict the resource to it: they take
+ * its new ID, become {@code id} or {@code +id} when it changes between Select and Force, and are removed with it.
  *
  * @param {object} state form state slice
  * @param {Record<string, { uses?: string; force?: boolean; variables?: Record<string, string> }>} nextAdditionalConnectors
+ * @param {{ from: string; to: string } | null} [renamed] the instance renamed by this edit
  * @returns {object} form state patch
  */
-export const applyAdditionalConnectorsChange = (state, nextAdditionalConnectors) => {
+export const applyAdditionalConnectorsChange = (
+	state,
+	nextAdditionalConnectors,
+	renamed = null,
+) => {
 	const prevAdditional = state.additionalConnectors || {};
 	const prevConnectors = Array.isArray(state.connectors) ? state.connectors : [];
-	let connectors = [...prevConnectors];
+	const prevIds = new Map(Object.keys(prevAdditional).map((id) => [connectorIdKey(id), id]));
 
-	for (const id of Object.keys(prevAdditional)) {
-		if (!(id in (nextAdditionalConnectors || {}))) {
-			connectors = removeDirectivesForValue(connectors, id, ["force", "exclude", "select"]);
+	const connectors = prevConnectors.flatMap((directive) => {
+		const { kind, value } = parseConnectorDirective(directive);
+		const prevId = ["force", "exclude", "select"].includes(kind)
+			? prevIds.get(connectorIdKey(value))
+			: undefined;
+		if (prevId === undefined) {
+			return [directive];
 		}
-	}
-	for (const [id, entry] of Object.entries(nextAdditionalConnectors || {})) {
-		if (id in prevAdditional && prevAdditional[id]?.force !== false && entry?.force === false) {
-			connectors = removeDirectivesForValue(connectors, id, ["force"]);
+		const nextId = renamed?.from === prevId ? renamed.to : prevId;
+		const nextEntry = nextAdditionalConnectors?.[nextId];
+		if (!nextEntry) {
+			return [];
 		}
-	}
+		const nextKind = getAdditionalConnectorSelectionKind(nextEntry);
+		const kindChanged =
+			kind !== "exclude" &&
+			nextKind !== getAdditionalConnectorSelectionKind(prevAdditional[prevId]);
+		return nextId === prevId && !kindChanged
+			? [directive]
+			: [formatConnectorDirective(kindChanged ? nextKind : kind, nextId)];
+	});
 
 	/** @type {object} */
 	const patch = { additionalConnectors: nextAdditionalConnectors || {} };
@@ -927,7 +954,7 @@ export const applyAdditionalConnectorsChange = (state, nextAdditionalConnectors)
 		connectors.length !== prevConnectors.length ||
 		connectors.some((directive, index) => directive !== prevConnectors[index]);
 	if (connectorsChanged) {
-		patch.connectors = connectors;
+		patch.connectors = buildConnectorsPayload(connectors);
 	}
 	const templateIds = [
 		...new Set(
@@ -1011,7 +1038,7 @@ export const formatInlineConnectorsText = (directives) =>
 export const pruneFormConnectorsForHostContext = (state, annotatedCatalog = []) => {
 	const compatible = (annotatedCatalog || []).filter((item) => item?.compatible);
 	const variableTemplateIds = new Set(
-		compatible.filter((item) => item.hasVariables).map((item) => String(item.id || "")),
+		compatible.filter((item) => item.hasVariables).map((item) => connectorIdKey(item.id)),
 	);
 	const tagOptions = new Set(
 		collectCatalogTags(compatible).map((tag) => String(tag).toLowerCase()),
@@ -1019,15 +1046,15 @@ export const pruneFormConnectorsForHostContext = (state, annotatedCatalog = []) 
 
 	const additionalConnectors = Object.fromEntries(
 		Object.entries(state.additionalConnectors || {}).filter(([, entry]) => {
-			const uses = String(entry?.uses ?? "").trim();
+			const uses = connectorIdKey(entry?.uses);
 			return uses && variableTemplateIds.has(uses);
 		}),
 	);
 
 	// A directive names a connector, with or without variables, or an instance of additionalConnectors
 	const compatibleIds = new Set([
-		...compatible.map((item) => String(item.id || "")),
-		...Object.keys(additionalConnectors),
+		...compatible.map((item) => connectorIdKey(item.id)),
+		...Object.keys(additionalConnectors).map(connectorIdKey),
 	]);
 
 	const connectors = (state.connectors || []).filter((directive) => {
@@ -1038,12 +1065,12 @@ export const pruneFormConnectorsForHostContext = (state, annotatedCatalog = []) 
 		if (parsed.kind === "include-tag" || parsed.kind === "exclude-tag") {
 			return tagOptions.has(parsed.value.toLowerCase());
 		}
-		return compatibleIds.has(parsed.value);
+		return compatibleIds.has(connectorIdKey(parsed.value));
 	});
 
 	const selectedVariableConnectorTemplates = (state.selectedVariableConnectorTemplates || [])
 		.map((id) => String(id || "").trim())
-		.filter((id) => id && variableTemplateIds.has(id))
+		.filter((id) => id && variableTemplateIds.has(connectorIdKey(id)))
 		.sort(compareLocale);
 
 	const configureVariableConnectors = selectedVariableConnectorTemplates.length > 0;
