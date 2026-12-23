@@ -11,7 +11,10 @@ import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.function.BiConsumer;
+import java.util.function.Function;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.metricshub.engine.telemetry.metric.NumberMetric;
 
 class MonitorTest {
@@ -44,6 +47,7 @@ class MonitorTest {
 	 * The parallel monitor jobs all record their duration in the monitor of the host
 	 */
 	@Test
+	@Timeout(30)
 	void testAddMetricFromParallelJobsLosesNothing() throws Exception {
 		final int jobs = 8;
 		final int metricsPerJob = 5000;
@@ -81,5 +85,36 @@ class MonitorTest {
 			}
 		}
 		assertEquals((long) jobs * metricsPerJob, found);
+	}
+
+	/**
+	 * The web interface and the MCP tools read the attributes and the text parameters while a collect adds some
+	 */
+	@Test
+	void testAddWhileReading() {
+		assertReadNotDisturbed(Monitor::getAttributes, (monitor, key) -> monitor.addAttribute(key, "new"));
+		assertReadNotDisturbed(Monitor::getAttributes, (monitor, key) -> monitor.addAttributes(Map.of(key, "new")));
+		assertReadNotDisturbed(
+			Monitor::getLegacyTextParameters,
+			(monitor, key) -> monitor.addLegacyParameters(Map.of(key, "new"))
+		);
+	}
+
+	private static void assertReadNotDisturbed(
+		final Function<Monitor, Map<String, String>> getter,
+		final BiConsumer<Monitor, String> addition
+	) {
+		final Monitor monitor = Monitor.builder().build();
+		addition.accept(monitor, "first");
+		addition.accept(monitor, "second");
+
+		final Map<String, String> read = getter.apply(monitor);
+		int entries = 0;
+		for (final String key : read.keySet()) {
+			addition.accept(monitor, "added to " + key);
+			entries++;
+		}
+		assertEquals(2, entries);
+		assertEquals(Set.of("first", "second", "added to first", "added to second"), getter.apply(monitor).keySet());
 	}
 }

@@ -22,6 +22,7 @@ package org.metricshub.engine.telemetry;
  */
 
 import com.fasterxml.jackson.annotation.JsonProperty;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -58,14 +59,21 @@ public class Monitor {
 	@Default
 	private Map<String, AbstractMetric> metrics = new ConcurrentHashMap<>();
 
+	/**
+	 * Copied by each addition, never changed in place: the web interface and the MCP tools read it during a collect.
+	 * Not a ConcurrentHashMap: the values can be null.
+	 */
 	@Default
-	private Map<String, String> attributes = new HashMap<>();
+	private volatile Map<String, String> attributes = new HashMap<>();
 
 	@Default
 	private Map<String, String> conditionalCollection = new HashMap<>();
 
+	/**
+	 * Copied by each addition, like the attributes
+	 */
 	@Default
-	private Map<String, String> legacyTextParameters = new HashMap<>();
+	private volatile Map<String, String> legacyTextParameters = new HashMap<>();
 
 	@Default
 	private Map<String, List<AlertRule>> alertRules = new HashMap<>();
@@ -117,8 +125,8 @@ public class Monitor {
 	 *
 	 * @param attributes Map of key-pair values to be added to the current map of attributes
 	 */
-	public void addAttributes(@NonNull final Map<String, String> attributes) {
-		this.attributes.putAll(attributes);
+	public synchronized void addAttributes(@NonNull final Map<String, String> attributes) {
+		this.attributes = merge(this.attributes, attributes);
 	}
 
 	/**
@@ -135,8 +143,24 @@ public class Monitor {
 	 *
 	 * @param legacyTextParameters Map of key-pair values to be added to the current map of legacyTextParameters
 	 */
-	public void addLegacyParameters(Map<String, String> legacyTextParameters) {
-		this.legacyTextParameters.putAll(legacyTextParameters);
+	public synchronized void addLegacyParameters(Map<String, String> legacyTextParameters) {
+		this.legacyTextParameters = merge(this.legacyTextParameters, legacyTextParameters);
+	}
+
+	/**
+	 * Merge two maps without changing them, so that a thread reading the current one is not disturbed
+	 *
+	 * @param current   The current map
+	 * @param additions The entries to add
+	 * @return the current map when there is nothing to add, otherwise a new map
+	 */
+	private static Map<String, String> merge(final Map<String, String> current, final Map<String, String> additions) {
+		if (additions.isEmpty()) {
+			return current;
+		}
+		final Map<String, String> merged = new HashMap<>(current);
+		merged.putAll(additions);
+		return merged;
 	}
 
 	/**
@@ -145,7 +169,7 @@ public class Monitor {
 	 * @param value attribute value
 	 */
 	public void addAttribute(final String key, final String value) {
-		attributes.put(key, value);
+		addAttributes(Collections.singletonMap(key, value));
 	}
 
 	/**
