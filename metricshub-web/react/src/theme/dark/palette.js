@@ -1,5 +1,14 @@
 import { alpha } from "@mui/material/styles";
-import { divider, error, info, neutral, success, warning, blueOnDark } from "../colors";
+import {
+	divider,
+	error,
+	info,
+	neutral,
+	secondaryText,
+	success,
+	warning,
+	blueOnDark,
+} from "../colors";
 
 /**
  * Build the dark theme palette object.
@@ -30,7 +39,7 @@ export const buildPalette = () => {
 		success,
 		text: {
 			primary: neutral[100],
-			secondary: neutral[300],
+			secondary: secondaryText.dark,
 			disabled: alpha(neutral[100], 0.48),
 		},
 		warning,

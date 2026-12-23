@@ -44,6 +44,9 @@ export const neutral = {
 	900: "#212529",
 };
 
+// Gray of the descriptions and hints: apart from the text they explain, readable on every background
+export const secondaryText = { light: "#646B72", dark: "#BBC2C9" };
+
 // Success green color palette
 export const success = withAlphas({
 	lightest: "#D1E7DD",
