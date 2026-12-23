@@ -37,6 +37,7 @@ import lombok.Builder;
 import lombok.Builder.Default;
 import lombok.Data;
 import lombok.NoArgsConstructor;
+import org.metricshub.engine.connector.deserializer.custom.ConnectorInformationDeserializer;
 import org.metricshub.engine.connector.deserializer.custom.PlatformsDeserializer;
 import org.metricshub.engine.connector.model.identity.criterion.Criterion;
 
@@ -85,8 +86,9 @@ public class ConnectorIdentity implements Serializable {
 	private String projectVersion;
 
 	/**
-	 * Additional information about the connector.
+	 * Short description of the connector, from the front matter of its <em>information</em>.
 	 */
+	@JsonDeserialize(using = ConnectorInformationDeserializer.class)
 	private String information;
 
 	/**

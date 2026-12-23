@@ -41,6 +41,7 @@ import org.metricshub.engine.common.exception.InvalidConfigurationException;
 import org.metricshub.engine.common.helpers.JsonHelper;
 import org.metricshub.engine.configuration.HostConfiguration;
 import org.metricshub.engine.configuration.IConfiguration;
+import org.metricshub.engine.connector.deserializer.custom.ConnectorInformationDeserializer;
 import org.metricshub.engine.connector.model.Connector;
 import org.metricshub.engine.connector.model.ConnectorStore;
 import org.metricshub.engine.connector.model.RawConnector;
@@ -362,7 +363,7 @@ public class UiConnectorCompatibilityService {
 			if (informationNode.isMissingNode() || informationNode.isNull() || !informationNode.isTextual()) {
 				return null;
 			}
-			final String information = informationNode.asText().trim();
+			final String information = ConnectorInformationDeserializer.getShortDescription(informationNode.asText()).trim();
 			return information.isBlank() ? null : information;
 		} catch (IOException e) {
 			return null;

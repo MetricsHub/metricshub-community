@@ -95,7 +95,12 @@ class UiConnectorCompatibilityServiceTest {
 		final RawConnector rawTemplate = new RawConnector();
 		rawTemplate.setByteConnector("""
 			connector:
-			  information: Template connector description from raw YAML
+			  information: |
+			    ---
+			    description: Template connector description from raw YAML
+			    ---
+
+			    The full Markdown document.
 			  variables:
 			    instance:
 			      description: Instance name
