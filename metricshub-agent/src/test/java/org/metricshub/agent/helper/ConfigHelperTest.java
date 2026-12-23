@@ -909,6 +909,8 @@ class ConfigHelperTest {
 		assertNull(ConfigHelper.detectHostTypeFromAttribute("  ", "resource"));
 		assertEquals(DeviceKind.LINUX, ConfigHelper.detectHostTypeFromAttribute("linux", "resource"));
 		assertEquals(DeviceKind.WINDOWS, ConfigHelper.detectHostTypeFromAttribute("WIN", "resource"));
+		// The tape library connectors apply to Other
+		assertEquals(DeviceKind.OTHER, ConfigHelper.detectHostTypeFromAttribute("library", "resource"));
 		// Unknown: detected by the engine, as if absent
 		assertNull(ConfigHelper.detectHostTypeFromAttribute("bogus", "resource"));
 	}
