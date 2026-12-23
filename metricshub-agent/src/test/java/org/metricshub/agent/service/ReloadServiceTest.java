@@ -1,9 +1,11 @@
 package org.metricshub.agent.service;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.metricshub.agent.helper.ConfigHelper.TOP_LEVEL_VIRTUAL_RESOURCE_GROUP_KEY;
 import static org.metricshub.agent.opentelemetry.OtelConfigConstants.OTEL_EXPORTER_OTLP_METRICS_PROTOCOL;
@@ -12,15 +14,18 @@ import static org.metricshub.agent.service.scheduling.ResourceScheduling.METRICS
 
 import java.io.IOException;
 import java.util.HashMap;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.metricshub.agent.config.AgentConfig;
 import org.metricshub.agent.config.AlertingSystemConfig;
@@ -43,6 +48,7 @@ import org.metricshub.engine.telemetry.TelemetryManager;
 import org.metricshub.extension.http.HttpConfiguration;
 import org.metricshub.extension.http.HttpExtension;
 import org.metricshub.extension.ipmi.IpmiConfiguration;
+import org.metricshub.web.mcp.MCPConfigHelper;
 
 class ReloadServiceTest {
 
@@ -134,9 +140,6 @@ class ReloadServiceTest {
 
 		final AgentConfig defaultConfig = defaultContext.getAgentConfig();
 		final Map<String, ResourceConfig> defaultTopLevelResources = defaultConfig.getResources();
-		final Map<String, ResourceConfig> defaultParisResources = defaultConfig.getResourceGroups()
-			.get("paris")
-			.getResources();
 
 		final Map<String, Map<String, TelemetryManager>> defaultTelemetryManagers = defaultContext
 			.getTaskSchedulingService()
@@ -180,8 +183,9 @@ class ReloadServiceTest {
 		);
 
 		// 🔍 Check paris-server-3 was added
-		assertEquals(3, defaultParisResources.size(), "Expected 3 Paris servers");
-		assertTrue(defaultParisResources.containsKey("paris-server-3"));
+		final Map<String, ResourceConfig> parisResources = defaultConfig.getResourceGroups().get("paris").getResources();
+		assertEquals(3, parisResources.size(), "Expected 3 Paris servers");
+		assertTrue(parisResources.containsKey("paris-server-3"));
 		assertTrue(defaultTelemetryManagers.get("paris").containsKey("paris-server-3"));
 		assertTrue(defaultSchedules.containsKey(getScheduleResourceName("paris", "paris-server-3")));
 
@@ -198,9 +202,6 @@ class ReloadServiceTest {
 		defaultContext.getTaskSchedulingService().start();
 		final AgentConfig defaultConfig = defaultContext.getAgentConfig();
 		final Map<String, ResourceConfig> defaultTopLevelResources = defaultConfig.getResources();
-		final Map<String, ResourceConfig> defaultParisResources = defaultConfig.getResourceGroups()
-			.get("paris")
-			.getResources();
 		final Map<String, Map<String, TelemetryManager>> defaultTelemetryManagers = defaultContext
 			.getTaskSchedulingService()
 			.getTelemetryManagers();
@@ -243,8 +244,9 @@ class ReloadServiceTest {
 		);
 
 		// 🔍 Verify paris-server-2 was removed
-		assertEquals(1, defaultParisResources.size());
-		assertFalse(defaultParisResources.containsKey("paris-server-2"));
+		final Map<String, ResourceConfig> parisResources = defaultConfig.getResourceGroups().get("paris").getResources();
+		assertEquals(1, parisResources.size());
+		assertFalse(parisResources.containsKey("paris-server-2"));
 		assertFalse(defaultTelemetryManagers.get("paris").containsKey("paris-server-2"));
 		assertFalse(defaultSchedules.containsKey(getScheduleResourceName("paris", "paris-server-2")));
 
@@ -357,12 +359,13 @@ class ReloadServiceTest {
 		);
 
 		// Verify paris-server-2 was updated
-		assertEquals(2, defaultParisResources.size());
-		assertTrue(defaultParisResources.containsKey("paris-server-2"));
+		final Map<String, ResourceConfig> parisResources = defaultConfig.getResourceGroups().get("paris").getResources();
+		assertEquals(2, parisResources.size());
+		assertTrue(parisResources.containsKey("paris-server-2"));
 
-		final HttpConfiguration parisServer2HttpConfigAfter = (HttpConfiguration) defaultParisResources.get(
-			"paris-server-2"
-		).getProtocols().get("http");
+		final HttpConfiguration parisServer2HttpConfigAfter = (HttpConfiguration) parisResources.get("paris-server-2")
+			.getProtocols()
+			.get("http");
 
 		assertEquals("password-updated", String.valueOf(parisServer2HttpConfigAfter.getPassword()));
 		assertTrue(defaultTelemetryManagers.get("paris").containsKey("paris-server-2"));
@@ -923,6 +926,153 @@ class ReloadServiceTest {
 			.build();
 
 		assertEquals(ReloadService.ReloadResult.GLOBAL_RESTART_REQUIRED, reloadService.reload());
+
+		shutdownAgents(reloadService);
+	}
+
+	/**
+	 * A request may be going through the hosts when a reload adds or removes some.
+	 */
+	@ParameterizedTest(name = "{0} to {1}")
+	@CsvSource(
+		{
+			"default-config, additional-host-config",
+			"default-config, removed-host-config",
+			"default-config, additional-group",
+			"additional-group, default-config" }
+	)
+	void testReloadWhileTheRunningContextIsRead(final String before, final String after) throws IOException,
+		InterruptedException {
+		TestHelper.configureGlobalLogger();
+		final AgentContext runningContext = loadAgentContext(before);
+		runningContext.getTaskSchedulingService().start();
+		final AgentContext reloadedContext = loadAgentContext(after);
+		final AgentConfig config = runningContext.getAgentConfig();
+
+		// Each one stopped after its first element
+		final List<Iterator<?>> readers = List.of(
+			config.getResources().values().iterator(),
+			config.getResourceGroups().values().iterator(),
+			config.getResourceGroups().get("paris").getResources().values().iterator(),
+			runningContext.getTelemetryManagers().values().iterator(),
+			runningContext.getTelemetryManagers().get(TOP_LEVEL_VIRTUAL_RESOURCE_GROUP_KEY).values().iterator(),
+			runningContext.getTelemetryManagers().get("paris").values().iterator(),
+			runningContext.getTaskSchedulingService().getSchedules().values().iterator()
+		);
+		readers.forEach(Iterator::next);
+
+		final ReloadService reloadService = ReloadService.builder()
+			.withRunningAgentContext(runningContext)
+			.withReloadedAgentContext(reloadedContext)
+			.build();
+		assertEquals(ReloadService.ReloadResult.LOCAL_ONLY, reloadService.reload());
+
+		for (final Iterator<?> reader : readers) {
+			assertDoesNotThrow(() -> reader.forEachRemaining(_ -> {}));
+		}
+
+		// In the order of the configuration file, as after a restart
+		final AgentConfig expected = reloadedContext.getAgentConfig();
+		assertEquals(List.copyOf(expected.getResources().keySet()), List.copyOf(config.getResources().keySet()));
+		assertEquals(expected.getResourceGroups(), config.getResourceGroups());
+		assertEquals(
+			List.copyOf(expected.getResourceGroups().get("paris").getResources().keySet()),
+			List.copyOf(config.getResourceGroups().get("paris").getResources().keySet())
+		);
+
+		shutdownAgents(reloadService);
+	}
+
+	@Test
+	void testReloadLeavesOutAResourceWithAnInvalidConfiguration() throws IOException, InterruptedException {
+		TestHelper.configureGlobalLogger();
+		final AgentContext runningContext = loadAgentContext("default-config");
+		final AgentContext reloadedContext = loadAgentContext("additional-host-config");
+		// No telemetry manager is built for an invalid configuration
+		reloadedContext.getTelemetryManagers().get(TOP_LEVEL_VIRTUAL_RESOURCE_GROUP_KEY).remove("top-level-server-3");
+
+		final ReloadService reloadService = ReloadService.builder()
+			.withRunningAgentContext(runningContext)
+			.withReloadedAgentContext(reloadedContext)
+			.build();
+		assertEquals(ReloadService.ReloadResult.LOCAL_ONLY, reloadService.reload());
+
+		assertFalse(
+			runningContext.getTelemetryManagers().get(TOP_LEVEL_VIRTUAL_RESOURCE_GROUP_KEY).containsKey("top-level-server-3")
+		);
+		// The other hosts are still found, the one added with it included
+		assertEquals(1, MCPConfigHelper.findTelemetryManagerByHostname("top-level-server-1", runningContext).size());
+		assertEquals(1, MCPConfigHelper.findTelemetryManagerByHostname("paris-server-3", runningContext).size());
+
+		shutdownAgents(reloadService);
+	}
+
+	@Test
+	void testReloadHoldsTheReloadLock() throws IOException, InterruptedException {
+		TestHelper.configureGlobalLogger();
+		final AtomicBoolean locked = new AtomicBoolean();
+		final ReloadService reloadService = ReloadService.builder()
+			.withRunningAgentContext(loadAgentContext("default-config"))
+			.withReloadedAgentContext(loadAgentContext("additional-host-config"))
+			.withBeforeResourcesUpdateCallback(() -> locked.set(Thread.holdsLock(ConfigurationReloadService.RELOAD_LOCK)))
+			.build();
+		reloadService.reload();
+		assertTrue(locked.get());
+
+		shutdownAgents(reloadService);
+	}
+
+	@Test
+	void testReloadOverTheQuotaRemovesTheResources() throws IOException, InterruptedException {
+		TestHelper.configureGlobalLogger();
+		final AgentContext runningContext = loadAgentContext("default-config");
+		final AgentConfig config = runningContext.getAgentConfig();
+		final Iterator<ResourceConfig> reader = config.getResources().values().iterator();
+		reader.next();
+
+		// 4 hosts already
+		final ReloadService reloadService = ReloadService.builder()
+			.withRunningAgentContext(runningContext)
+			.withReloadedAgentContext(loadAgentContext("additional-host-config"))
+			.withResourceQuotaSupplier(() -> 4)
+			.build();
+		assertEquals(ReloadService.ReloadResult.LOCAL_ONLY, reloadService.reload());
+
+		assertDoesNotThrow(() -> reader.forEachRemaining(_ -> {}));
+		assertEquals(List.of("top-level-server-1", "top-level-server-2"), List.copyOf(config.getResources().keySet()));
+		assertEquals(
+			Set.of("paris-server-1", "paris-server-2"),
+			config.getResourceGroups().get("paris").getResources().keySet()
+		);
+
+		shutdownAgents(reloadService);
+	}
+
+	@Test
+	void testReloadAModifiedGroup() throws IOException, InterruptedException {
+		TestHelper.configureGlobalLogger();
+		final AgentContext runningContext = loadAgentContext("default-config");
+		runningContext.getTaskSchedulingService().start();
+		final Map<String, ScheduledFuture<?>> schedules = runningContext.getTaskSchedulingService().getSchedules();
+		final ScheduledFuture<?> previousSchedule = schedules.get(getScheduleResourceName("paris", "paris-server-1"));
+		final AgentContext reloadedContext = loadAgentContext("default-config");
+		final ResourceGroupConfig modifiedGroup = reloadedContext.getAgentConfig().getResourceGroups().get("paris");
+		modifiedGroup.setLoggerLevel("debug");
+
+		final ReloadService reloadService = ReloadService.builder()
+			.withRunningAgentContext(runningContext)
+			.withReloadedAgentContext(reloadedContext)
+			.build();
+		assertEquals(ReloadService.ReloadResult.LOCAL_ONLY, reloadService.reload());
+
+		assertSame(modifiedGroup, runningContext.getAgentConfig().getResourceGroups().get("paris"));
+		assertEquals(
+			reloadedContext.getTelemetryManagers().get("paris"),
+			runningContext.getTelemetryManagers().get("paris")
+		);
+		assertTrue(previousSchedule.isCancelled());
+		assertFalse(schedules.get(getScheduleResourceName("paris", "paris-server-1")).isCancelled());
+		assertTrue(schedules.containsKey(METRICSHUB_RESOURCE_GROUP_KEY_FORMAT.formatted("paris")));
 
 		shutdownAgents(reloadService);
 	}
