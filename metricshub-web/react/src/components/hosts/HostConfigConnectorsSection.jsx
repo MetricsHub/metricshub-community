@@ -1062,12 +1062,11 @@ const HostConfigConnectorsSection = ({
 			if (!entry) {
 				return;
 			}
-			const resolvedKind = kind === "none" || kind === "exclude" ? "select" : kind;
 			const nextAdditional = {
 				...additionalConnectors,
 				[instanceId]: {
 					...entry,
-					force: resolvedKind === "force",
+					force: kind === "force",
 				},
 			};
 			applyConnectorsPatch(buildConnectorsPatch(nextAdditional));
@@ -1256,7 +1255,8 @@ const HostConfigConnectorsSection = ({
 					return (
 						<ConnectorDirectiveToggleGroup
 							value={params.row.selection}
-							excludeDisabled={excludeDisabled}
+							// An instance is selected or forced: to exclude it, delete it
+							excludeDisabled={excludeDisabled || params.row.rowType === ROW_TYPE_CONFIGURATION}
 							allowNone={params.row.rowType !== ROW_TYPE_CONFIGURATION}
 							onChange={onChange}
 						/>
