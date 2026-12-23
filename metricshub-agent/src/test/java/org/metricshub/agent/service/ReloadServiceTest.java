@@ -13,6 +13,7 @@ import static org.metricshub.agent.service.scheduling.ResourceGroupScheduling.ME
 import static org.metricshub.agent.service.scheduling.ResourceScheduling.METRICSHUB_RESOURCE_KEY_FORMAT;
 
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
@@ -27,6 +28,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.metricshub.agent.config.AgentConfig;
 import org.metricshub.agent.config.AlertingSystemConfig;
 import org.metricshub.agent.config.CentralConfig;
@@ -1075,5 +1077,84 @@ class ReloadServiceTest {
 		assertTrue(schedules.containsKey(METRICSHUB_RESOURCE_GROUP_KEY_FORMAT.formatted("paris")));
 
 		shutdownAgents(reloadService);
+	}
+
+	/**
+	 * The quota is read once the hosts are compared, before they are scheduled again.
+	 */
+	@ParameterizedTest(name = "group modified: {0}")
+	@ValueSource(booleans = { false, true })
+	void testReloadStillFindsTheModifiedHosts(final boolean modifyGroup) throws IOException, InterruptedException {
+		TestHelper.configureGlobalLogger();
+		final AgentContext runningContext = loadAgentContext("default-config");
+		final AgentContext reloadedContext = loadAgentContext("updated-host-config");
+		if (modifyGroup) {
+			reloadedContext.getAgentConfig().getResourceGroups().get("paris").setLoggerLevel("debug");
+		}
+		final List<String> hosts = List.of("top-level-server-1", "top-level-server-2", "paris-server-1", "paris-server-2");
+		final List<String> found = new ArrayList<>();
+		final ReloadService reloadService = ReloadService.builder()
+			.withRunningAgentContext(runningContext)
+			.withReloadedAgentContext(reloadedContext)
+			.withResourceQuotaSupplier(() -> {
+				hosts.stream()
+					.filter(host -> !MCPConfigHelper.findTelemetryManagerByHostname(host, runningContext).isEmpty())
+					.forEach(found::add);
+				return hosts.size();
+			})
+			.build();
+		assertEquals(ReloadService.ReloadResult.LOCAL_ONLY, reloadService.reload());
+		assertEquals(hosts, found);
+
+		// Each host counted once in the quota, and the modified ones replaced
+		final Map<String, Map<String, TelemetryManager>> managers = runningContext.getTelemetryManagers();
+		final Map<String, Map<String, TelemetryManager>> reloaded = reloadedContext.getTelemetryManagers();
+		assertEquals(Set.of("paris-server-1", "paris-server-2"), managers.get("paris").keySet());
+		assertSame(reloaded.get("paris").get("paris-server-2"), managers.get("paris").get("paris-server-2"));
+		assertEquals(
+			Set.of("top-level-server-1", "top-level-server-2"),
+			managers.get(TOP_LEVEL_VIRTUAL_RESOURCE_GROUP_KEY).keySet()
+		);
+		assertSame(
+			reloaded.get(TOP_LEVEL_VIRTUAL_RESOURCE_GROUP_KEY).get("top-level-server-2"),
+			managers.get(TOP_LEVEL_VIRTUAL_RESOURCE_GROUP_KEY).get("top-level-server-2")
+		);
+
+		shutdownAgents(reloadService);
+	}
+
+	@Test
+	void testReloadRemovesTheModifiedHostsLeftOut() throws IOException, InterruptedException {
+		TestHelper.configureGlobalLogger();
+
+		// The new configuration of a modified host is invalid: its previous telemetry manager does not remain
+		final AgentContext runningContext = loadAgentContext("default-config");
+		final AgentContext reloadedContext = loadAgentContext("updated-host-config");
+		reloadedContext.getTelemetryManagers().get(TOP_LEVEL_VIRTUAL_RESOURCE_GROUP_KEY).remove("top-level-server-2");
+		final ReloadService invalid = ReloadService.builder()
+			.withRunningAgentContext(runningContext)
+			.withReloadedAgentContext(reloadedContext)
+			.build();
+		invalid.reload();
+		assertEquals(
+			Set.of("top-level-server-1"),
+			runningContext.getTelemetryManagers().get(TOP_LEVEL_VIRTUAL_RESOURCE_GROUP_KEY).keySet()
+		);
+		shutdownAgents(invalid);
+
+		// Neither does the one of a modified host over the quota
+		final AgentContext otherContext = loadAgentContext("default-config");
+		final ReloadService overQuota = ReloadService.builder()
+			.withRunningAgentContext(otherContext)
+			.withReloadedAgentContext(loadAgentContext("updated-host-config"))
+			.withResourceQuotaSupplier(() -> 2)
+			.build();
+		overQuota.reload();
+		assertEquals(
+			Set.of("top-level-server-1"),
+			otherContext.getTelemetryManagers().get(TOP_LEVEL_VIRTUAL_RESOURCE_GROUP_KEY).keySet()
+		);
+		assertEquals(Set.of("paris-server-1"), otherContext.getTelemetryManagers().get("paris").keySet());
+		shutdownAgents(overQuota);
 	}
 }

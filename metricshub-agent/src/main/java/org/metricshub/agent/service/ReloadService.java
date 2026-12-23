@@ -125,6 +125,8 @@ public class ReloadService {
 	 * </p>
 	 * <p>
 	 * One reload at a time, whoever starts it. The running context is read by other threads meanwhile.
+	 * {@link ConfigurationReloadService} also reads the configuration files under the same lock: prefer it, so that an
+	 * older configuration is never applied over a newer one.
 	 * </p>
 	 *
 	 * @return the {@link ReloadResult} describing what happened
@@ -292,12 +294,9 @@ public class ReloadService {
 
 					carryOverSourceCursors(resourceGroupKey, resourceKey);
 
-					// Stop the resource schedule and delete its Telemetry Manager
-					removeResourceFromTaskSchedulingService(
-						resourceGroupKey,
-						resourceKey,
-						METRICSHUB_RESOURCE_KEY_FORMAT.formatted(resourceGroupKey, resourceKey)
-					);
+					// Stop the resource schedule. Its Telemetry Manager is replaced when the resource is scheduled again:
+					// the host is still found meanwhile
+					cancelResourceSchedule(METRICSHUB_RESOURCE_KEY_FORMAT.formatted(resourceGroupKey, resourceKey));
 
 					// Add the resource to the scheduling map
 					resourcesToSchedule.put(resourceKey, newResource);
@@ -421,7 +420,7 @@ public class ReloadService {
 				// Update all the resource group configurations
 				// Cancel then remove all the related schedules and telemetry managers
 				runningResourceGroups.put(resourceGroupKey, newGroup);
-				handleModifiedGroup(resourceGroupKey, runningGroup);
+				handleModifiedGroup(resourceGroupKey, runningGroup, newGroup);
 
 				// Add all the resource group resources to the scheduling map
 				resourcesToSchedule.put(resourceGroupKey, newGroup.getResources());
@@ -483,21 +482,24 @@ public class ReloadService {
 	 * <p>
 	 * This method restarts the specified resource group by:
 	 * <ul>
-	 *   <li>Removing associated telemetry managers.</li>
 	 *   <li>Cancelling and removing the resource group-level schedule.</li>
-	 *   <li>Removing all individual resource schedules and telemetry managers associated with the old group.</li>
+	 *   <li>Removing all individual resource schedules associated with the old group.</li>
+	 *   <li>Removing the telemetry managers of the resources the updated group does not have. The other ones are replaced
+	 *   when the resources are scheduled again: the hosts are still found meanwhile.</li>
 	 * </ul>
 	 * After this method, the updated group will be ready to be rescheduled.
 	 * </p>
 	 *
 	 * @param resourceGroupKey the unique identifier of the resource group being updated
 	 * @param oldGroup         the previous configuration of the resource group
+	 * @param newGroup         the updated configuration of the resource group
 	 */
-	private void handleModifiedGroup(String resourceGroupKey, ResourceGroupConfig oldGroup) {
+	private void handleModifiedGroup(
+		String resourceGroupKey,
+		ResourceGroupConfig oldGroup,
+		ResourceGroupConfig newGroup
+	) {
 		log.info("Resource Group '{}' has global configuration changes. Restarting group...", resourceGroupKey);
-
-		// Remove the resource group telemetry Managers
-		runningAgentContext.getTelemetryManagers().remove(resourceGroupKey);
 
 		// cancel and remove the resource group schedule
 		final String resourceGroupSchedulingName = METRICSHUB_RESOURCE_GROUP_KEY_FORMAT.formatted(resourceGroupKey);
@@ -508,16 +510,13 @@ public class ReloadService {
 			log.info("Stopping and removing scheduled resource group '{}'.", resourceGroupSchedulingName);
 		});
 
-		// remove all the resource group resources from the task scheduling service
-		oldGroup.getResources()
-			.keySet()
-			.forEach(
-				resourceKey -> removeResourceFromTaskSchedulingService(
-					resourceGroupKey,
-					resourceKey,
-					METRICSHUB_RESOURCE_KEY_FORMAT.formatted(resourceGroupKey, resourceKey)
-				)
-			);
+		// Stop all the resource group resources
+		oldGroup.getResources().keySet().forEach(resourceKey -> {
+			cancelResourceSchedule(METRICSHUB_RESOURCE_KEY_FORMAT.formatted(resourceGroupKey, resourceKey));
+			if (!newGroup.getResources().containsKey(resourceKey)) {
+				removeTelemetryManager(resourceGroupKey, resourceKey);
+			}
+		});
 	}
 
 	/**
@@ -590,6 +589,7 @@ public class ReloadService {
 	) {
 		final TelemetryManager telemetryManager = findTelemetryManager(reloadedAgentContext, resourceGroupKey, resourceKey);
 		if (telemetryManager == null) {
+			removeTelemetryManager(resourceGroupKey, resourceKey);
 			return;
 		}
 
@@ -618,6 +618,16 @@ public class ReloadService {
 		final String resourceKey,
 		final String resourceSchedulingName
 	) {
+		cancelResourceSchedule(resourceSchedulingName);
+		removeTelemetryManager(resourceGroupKey, resourceKey);
+	}
+
+	/**
+	 * Stops and removes the schedule of a resource, if any.
+	 *
+	 * @param resourceSchedulingName the full internal name used to schedule the resource
+	 */
+	private void cancelResourceSchedule(final String resourceSchedulingName) {
 		// Get the resource schedule and stop it on the running agent.
 		final Map<String, ScheduledFuture<?>> schedules = runningAgentContext.getTaskSchedulingService().getSchedules();
 
@@ -632,7 +642,15 @@ public class ReloadService {
 		} else {
 			log.warn("Attempted to remove resource '{}', but it was not scheduled.", resourceSchedulingName);
 		}
+	}
 
+	/**
+	 * Removes the {@link TelemetryManager} of a resource, if any, and its resource group when it was the last one.
+	 *
+	 * @param resourceGroupKey the key identifying the resource group the resource belongs to
+	 * @param resourceKey      the unique identifier of the resource
+	 */
+	private void removeTelemetryManager(final String resourceGroupKey, final String resourceKey) {
 		// Remove Telemetry Manager from task scheduling service, if the map still exists
 		runningAgentContext.getTaskSchedulingService()
 			.getTelemetryManagers()
@@ -658,13 +676,14 @@ public class ReloadService {
 		final Map<String, Map<String, ResourceConfig>> resourcesToSchedule,
 		final Integer quota
 	) {
-		// Calculate the number of Telemetry Managers in the task scheduling service.
-		int currentQuota = runningAgentContext.getTaskSchedulingService()
-			.getTelemetryManagers()
-			.values()
-			.stream()
-			.mapToInt(Map::size)
-			.sum();
+		// Calculate the number of Telemetry Managers in the task scheduling service. A modified resource still has its
+		// previous one, and is counted when it is scheduled
+		int currentQuota = 0;
+		for (final var group : runningAgentContext.getTaskSchedulingService().getTelemetryManagers().entrySet()) {
+			final Set<String> resourceKeys = new HashSet<>(group.getValue().keySet());
+			resourceKeys.removeAll(resourcesToSchedule.getOrDefault(group.getKey(), Map.of()).keySet());
+			currentQuota += resourceKeys.size();
+		}
 
 		// Store resources to delete later
 		final Map<String, Set<String>> resourcesToRemove = new HashMap<>();
@@ -771,6 +790,9 @@ public class ReloadService {
 			} else {
 				// Quota exceeded, deleting the resource configuration
 				log.warn("Maximum number of resources '{}' reached. Deleting '{}' resource configuration", quota, resourceKey);
+
+				// A modified resource still has its previous telemetry manager
+				removeTelemetryManager(resourceGroupKey, resourceKey);
 
 				// add the resource to the resourcesToRemove map.
 				resourcesToRemove.computeIfAbsent(resourceGroupKey, _ -> new HashSet<>()).add(resourceKey);
