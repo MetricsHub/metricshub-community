@@ -471,7 +471,7 @@ class ProtocolHealthCheckStrategyTest {
 	}
 
 	@Test
-	void testHostUpCarriesThePortOfTheProtocol() {
+	void testHostUpAndResponseTimeCarryThePortOfTheProtocol() {
 		final TestConfiguration http = mock(TestConfiguration.class);
 		doReturn(true).when(http).isCorrespondingProtocol("http");
 		doReturn(8000).when(http).getPort();
@@ -488,7 +488,7 @@ class ProtocolHealthCheckStrategyTest {
 			.build();
 		doReturn(true).when(protocolExtensionMock).isValidConfiguration(http);
 		doReturn("http").when(protocolExtensionMock).getIdentifier(any(TelemetryManager.class));
-		// The service answers and refuses the credentials: both series carry the port
+		// The service answers and refuses the credentials: all four series carry the port
 		doReturn(Optional.of(true)).when(protocolExtensionMock).checkConnectivity(any(TelemetryManager.class));
 		doReturn(Optional.of(false)).when(protocolExtensionMock).checkProtocol(any(TelemetryManager.class));
 
@@ -503,10 +503,24 @@ class ProtocolHealthCheckStrategyTest {
 			ProtocolHealthCheckStrategy.CONNECTIVITY,
 			ProtocolHealthCheckStrategy.AUTHENTICATION
 		)) {
-			assertEquals(
-				Map.of("protocol", "http", "check", check, "server.port", "8000"),
-				upMetric(telemetryManager, "http", check).getAttributes()
-			);
+			final Map<String, String> attributes = Map.of("protocol", "http", "check", check, "server.port", "8000");
+			assertEquals(attributes, upMetric(telemetryManager, "http", check).getAttributes());
+			assertEquals(attributes, responseTimeMetric(telemetryManager, "http", check).getAttributes());
+		}
+	}
+
+	@Test
+	void testHostUpAndResponseTimeOfAProtocolWithoutPortCarryNone() {
+		// The test configuration has no port, as ping, WMI, IPMI and the local commands
+		final TelemetryManager telemetryManager = runCheck(Optional.of(true), Optional.of(true));
+
+		for (final String check : List.of(
+			ProtocolHealthCheckStrategy.CONNECTIVITY,
+			ProtocolHealthCheckStrategy.AUTHENTICATION
+		)) {
+			final Map<String, String> attributes = Map.of("protocol", "wbem", "check", check);
+			assertEquals(attributes, upMetric(telemetryManager, "wbem", check).getAttributes());
+			assertEquals(attributes, responseTimeMetric(telemetryManager, "wbem", check).getAttributes());
 		}
 	}
 
@@ -520,8 +534,19 @@ class ProtocolHealthCheckStrategyTest {
 	}
 
 	private static NumberMetric responseTimeMetric(final TelemetryManager telemetryManager, final String check) {
+		return responseTimeMetric(telemetryManager, "wbem", check);
+	}
+
+	private static NumberMetric responseTimeMetric(
+		final TelemetryManager telemetryManager,
+		final String protocol,
+		final String check
+	) {
 		return telemetryManager.getEndpointHostMonitor()
-			.getMetric(ProtocolHealthCheckStrategy.RESPONSE_TIME_METRIC_FORMAT.formatted("wbem", check), NumberMetric.class);
+			.getMetric(
+				ProtocolHealthCheckStrategy.RESPONSE_TIME_METRIC_FORMAT.formatted(protocol, check),
+				NumberMetric.class
+			);
 	}
 
 	@Test
