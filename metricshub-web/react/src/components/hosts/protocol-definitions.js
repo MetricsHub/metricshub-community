@@ -82,6 +82,18 @@ export const JDBC_CONNECTION_MODE_TOOLTIP = `Choose how to reach the database:
 
 • Database endpoint — provide the database name, type and port; MetricsHub builds the connection.`;
 
+/** The database types JdbcConfiguration.generateUrl() can build a URL for; other databases use a Connection URL. */
+const JDBC_TYPES = [
+	{ value: "MySQL", label: "MySQL" },
+	{ value: "MariaDB", label: "MariaDB" },
+	{ value: "PostgreSQL", label: "PostgreSQL" },
+	{ value: "Oracle", label: "Oracle" },
+	{ value: "mssql", label: "SQL Server" },
+	{ value: "Informix", label: "Informix" },
+	{ value: "ClickHouse", label: "ClickHouse" },
+	{ value: "H2", label: "H2" },
+];
+
 /** Canonical host.type keys aligned with {@link DeviceKind} detection. */
 export const HOST_TYPE_LABELS = {
 	aix: "Aix",
@@ -835,6 +847,7 @@ export const PROTOCOL_FIELDS = {
 			name: "database",
 			label: "Database name",
 			type: "text",
+			helperText: "Optional, except for H2. For Oracle, the name of the service.",
 			showIf: (v) => (v._jdbcMode || "manual") === "manual",
 		},
 		{
@@ -843,20 +856,10 @@ export const PROTOCOL_FIELDS = {
 			type: "select",
 			helperText:
 				"Required for a Database endpoint. With a Connection URL, only for connectors that name a database.",
-			// The types JdbcConfiguration.generateUrl() can build a URL for; other databases use a Connection URL.
-			options: [
-				{ value: "", label: "— None —" },
-				{ value: "MySQL", label: "MySQL" },
-				{ value: "MariaDB", label: "MariaDB" },
-				{ value: "PostgreSQL", label: "PostgreSQL" },
-				{ value: "mssql", label: "SQL Server" },
-				{ value: "ClickHouse", label: "ClickHouse" },
-			],
-			// Keep showing a type saved by an older version (e.g. Oracle) instead of a blank select.
+			options: [{ value: "", label: "— None —" }, ...JDBC_TYPES],
+			// Keep showing a type saved by an older version (e.g. DB2) instead of a blank select.
 			extraOption: (v) =>
-				v && !["MySQL", "MariaDB", "PostgreSQL", "mssql", "ClickHouse"].includes(v)
-					? { value: v, label: v }
-					: null,
+				v && !JDBC_TYPES.some(({ value }) => value === v) ? { value: v, label: v } : null,
 		},
 		{
 			name: "port",
@@ -1347,6 +1350,18 @@ export const collectProtocolConfigErrors = (protocol, protocolConfig, options = 
 			const message = "Provide a JDBC URL or a database type";
 			errors.url = message;
 			errors.type = message;
+		}
+		if (
+			!hasUrl &&
+			hasType.toLowerCase() === "h2" &&
+			!String(protocolConfig.database || "").trim()
+		) {
+			// The database field is hidden with a Connection URL
+			if (protocolConfig._jdbcMode === "url") {
+				errors.url = "JDBC URL is required";
+			} else {
+				errors.database = "Database name is required for H2";
+			}
 		}
 		// The backend driver block requires className; jarPath alone is rejected.
 		const hasDriverClassName = String(protocolConfig.driverClassName || "").trim();

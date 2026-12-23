@@ -77,14 +77,19 @@ public class JdbcConfigCli implements IProtocolConfigCli {
 	@Option(names = "--jdbc-port", order = 6, paramLabel = "PORT", description = "Port for JDBC connection")
 	private Integer port;
 
-	@Option(names = "--jdbc-database", order = 7, paramLabel = "DATABASE", description = "Name of the database")
+	@Option(
+		names = "--jdbc-database",
+		order = 7,
+		paramLabel = "DATABASE",
+		description = "Name of the database (for Oracle, name of the service)"
+	)
 	private String database;
 
 	@Option(
 		names = "--jdbc-type",
 		order = 8,
 		paramLabel = "TYPE",
-		description = "Type of JDBC database (e.g., MySQL, PostgreSQL, SQLServer)"
+		description = "Type of the database: mysql, mariadb, postgresql, oracle, mssql, informix, h2 or clickhouse"
 	)
 	private String type;
 
