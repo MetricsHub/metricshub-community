@@ -191,7 +191,7 @@ public class JdbcConfiguration implements IConfiguration {
 				String.format("jdbc:postgresql://%s:%d/%s", hostname, port, database != null ? database : "postgres")
 					.toCharArray();
 			case "mssql" ->
-				String.format("jdbc:sqlserver://%s:%d;decrypt=true;trustServerCertificate=true", hostname, port).toCharArray();
+				String.format("jdbc:sqlserver://%s:%d;encrypt=true;trustServerCertificate=true", hostname, port).toCharArray();
 			case "clickhouse" ->
 				String.format("jdbc:clickhouse://%s:%d/%s", hostname, port, database != null ? database : "default")
 					.toCharArray();

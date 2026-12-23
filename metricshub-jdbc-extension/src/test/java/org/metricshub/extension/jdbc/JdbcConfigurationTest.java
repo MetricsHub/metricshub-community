@@ -219,6 +219,20 @@ class JdbcConfigurationTest {
 	}
 
 	@Test
+	void testGenerateUrlMsSql() {
+		final JdbcConfiguration jdbcConfiguration = JdbcConfiguration.builder()
+			.type("mssql")
+			.hostname("localhost")
+			.port(1433)
+			.build();
+
+		assertEquals(
+			"jdbc:sqlserver://localhost:1433;encrypt=true;trustServerCertificate=true",
+			String.valueOf(jdbcConfiguration.generateUrl())
+		);
+	}
+
+	@Test
 	void testGenerateUrlClickHouse() {
 		final JdbcConfiguration jdbcConfiguration = JdbcConfiguration.builder()
 			.type("clickhouse")
