@@ -11,7 +11,6 @@ import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.metricshub.agent.config.AgentConfig;
 import org.metricshub.agent.config.CentralConfig;
-import org.metricshub.agent.config.OpAmpConfig;
 import org.metricshub.agent.context.AgentInfo;
 import org.metricshub.agent.upgrade.runner.DeploymentKind;
 import org.metricshub.opamp.proto.AgentDescription;

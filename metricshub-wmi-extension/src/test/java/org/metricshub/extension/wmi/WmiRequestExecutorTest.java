@@ -319,7 +319,7 @@ class WmiRequestExecutorTest {
 		final WmiRequestExecutor executor = executorReturning(List.of(Map.of("Name", "host")));
 		try (MockedStatic<NetworkHelper> network = mockStatic(NetworkHelper.class)) {
 			// The interrupt lands after the check of executeWmi, while the name of the host is resolved
-			network.when(() -> NetworkHelper.isLocalhost(HOSTNAME)).thenAnswer(invocation -> {
+			network.when(() -> NetworkHelper.isLocalhost(HOSTNAME)).thenAnswer(_ -> {
 				Thread.currentThread().interrupt();
 				return true;
 			});
@@ -361,7 +361,7 @@ class WmiRequestExecutorTest {
 		final CountDownLatch release,
 		final Object result
 	) {
-		return invocation -> {
+		return _ -> {
 			caller.interrupt();
 			final long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
 			while (release.getCount() > 0 && System.nanoTime() < deadline) {

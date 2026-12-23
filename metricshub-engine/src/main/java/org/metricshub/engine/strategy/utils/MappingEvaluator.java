@@ -437,6 +437,7 @@ public class MappingEvaluator {
 	 *
 	 * @return its text, <code>null</code> when it has no value
 	 */
+	@SuppressWarnings("fallthrough")
 	private String evaluate(
 		final Section section,
 		final String key,

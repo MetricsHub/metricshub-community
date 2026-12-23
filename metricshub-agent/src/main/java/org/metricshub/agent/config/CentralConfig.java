@@ -151,7 +151,7 @@ public class CentralConfig {
 	@JsonSetter(nulls = SKIP)
 	private UpgradeConfig upgrade = UpgradeConfig.builder().build();
 
-	/**
+	/*
 	 * A resolved channel carries no {@code path} -- it is set to null rather than left to its
 	 * {@code @Builder.Default}, which would put a default there that is not what the operator wrote.
 	 * On purpose: the path is an INPUT to the resolution and

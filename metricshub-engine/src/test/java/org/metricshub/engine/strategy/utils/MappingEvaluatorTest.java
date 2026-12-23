@@ -248,21 +248,25 @@ class MappingEvaluatorTest {
 		final AwkSettings settings = AwkExecutor.newAwkSettings(";");
 		settings.setStrictNumbers(true);
 		settings.putVariable("token", SECRET);
-		final SandboxedAVM avm = new SandboxedAVM(
-			settings,
-			Map.of(
-				MappingExtensionForJawk.class.getName(),
-				new MappingExtensionForJawk(),
-				UtilityExtensionForJawk.class.getName(),
-				UtilityExtensionForJawk.INSTANCE,
-				GawkExtension.class.getName(),
-				new GawkExtension()
+		final Exception strictError;
+		try (
+			SandboxedAVM avm = new SandboxedAVM(
+				settings,
+				Map.of(
+					MappingExtensionForJawk.class.getName(),
+					new MappingExtensionForJawk(),
+					UtilityExtensionForJawk.class.getName(),
+					UtilityExtensionForJawk.INSTANCE,
+					GawkExtension.class.getName(),
+					new GawkExtension()
+				)
 			)
-		);
-		final Exception strictError = assertThrows(
-			Exception.class,
-			() -> avm.eval(MappingExpression.of("= token * 2").getExpression(), new TableInputSource(List.of(List.of())))
-		);
+		) {
+			strictError = assertThrows(
+				Exception.class,
+				() -> avm.eval(MappingExpression.of("= token * 2").getExpression(), new TableInputSource(List.of(List.of())))
+			);
+		}
 		final RuntimeException other = new RuntimeException(SECRET, new IllegalStateException(SECRET));
 		for (final Throwable failure : List.of(strictError, other)) {
 			final String description = MappingEvaluator.describe(failure);

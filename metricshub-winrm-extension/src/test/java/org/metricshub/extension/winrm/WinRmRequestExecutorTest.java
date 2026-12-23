@@ -97,7 +97,7 @@ class WinRmRequestExecutorTest {
 	 * An executor whose client factory hands out mocks, recording them in the given list.
 	 */
 	private static WinRmRequestExecutor newPoolingExecutor(final List<WinRMClient> created, final Duration idleTimeout) {
-		return new WinRmRequestExecutor((hostname, configuration) -> {
+		return new WinRmRequestExecutor((_, _) -> {
 			final WinRMClient client = mock(WinRMClient.class);
 			created.add(client);
 			return client;
@@ -121,7 +121,7 @@ class WinRmRequestExecutorTest {
 		final WinRMClient concurrent = executor.withClient(
 			"host",
 			configuration("pass"),
-			outer -> executor.withClient("host", configuration("pass"), inner -> inner)
+			_ -> executor.withClient("host", configuration("pass"), inner -> inner)
 		);
 		assertNotSame(first, concurrent);
 
@@ -156,7 +156,7 @@ class WinRmRequestExecutorTest {
 		final List<WinRMClient> created = new ArrayList<>();
 		final WinRmRequestExecutor executor = newPoolingExecutor(created, Duration.ofHours(1));
 
-		assertThrows(IllegalStateException.class, () -> executor.withClient("host", configuration("pass"), client -> {
+		assertThrows(IllegalStateException.class, () -> executor.withClient("host", configuration("pass"), _ -> {
 			throw new IllegalStateException("timed out");
 		}));
 
@@ -259,7 +259,7 @@ class WinRmRequestExecutorTest {
 	 */
 	private static WinRMClient clientWithBlockingClose(final CountDownLatch release, final CountDownLatch closed) {
 		final WinRMClient client = mock(WinRMClient.class, RETURNS_DEEP_STUBS);
-		doAnswer(invocation -> {
+		doAnswer(_ -> {
 			final long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
 			while (release.getCount() > 0 && System.nanoTime() < deadline) {
 				try {
@@ -303,7 +303,7 @@ class WinRmRequestExecutorTest {
 	 * returns the given result.
 	 */
 	private static Answer<Object> interruptingAndReturning(final Object result) {
-		return invocation -> {
+		return _ -> {
 			Thread.currentThread().interrupt();
 			return result;
 		};

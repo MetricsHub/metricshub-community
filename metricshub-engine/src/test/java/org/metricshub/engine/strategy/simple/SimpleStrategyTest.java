@@ -686,7 +686,7 @@ class SimpleStrategyTest {
 		final TelemetryManager telemetryManager = newRemovalTelemetryManager(HostConfiguration.builder().sequential(true));
 
 		// The source of the process job, run after the enclosure job, interrupts the strategy thread
-		lenient().doAnswer(invocation -> {
+		lenient().doAnswer(_ -> {
 			Thread.currentThread().interrupt();
 			return SourceResult.empty();
 		})
@@ -765,7 +765,7 @@ class SimpleStrategyTest {
 		telemetryManager.getHostProperties().getConnectorNamespaces().put(REMOVAL_CONNECTOR_ID, namespace);
 		namespace.setSourceCursor(sourceKey, "event-10");
 
-		lenient().doAnswer(invocation -> {
+		lenient().doAnswer(_ -> {
 			namespace.setSourceCursor(sourceKey, "event-20");
 			return SourceResult.ofTable(SourceResult.csvToTable("e1;1", ";"));
 		})

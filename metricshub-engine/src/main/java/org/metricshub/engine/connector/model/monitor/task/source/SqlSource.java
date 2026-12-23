@@ -42,12 +42,12 @@ import org.metricshub.engine.connector.deserializer.custom.NonBlankDeserializer;
 import org.metricshub.engine.connector.model.common.ExecuteForEachEntryOf;
 import org.metricshub.engine.connector.model.monitor.task.source.compute.Compute;
 
-@Data
-@NoArgsConstructor
-@EqualsAndHashCode(callSuper = true)
 /**
  * Represents a source that retrieves data using an SQL query.
  */
+@Data
+@NoArgsConstructor
+@EqualsAndHashCode(callSuper = true)
 public class SqlSource extends Source {
 
 	private static final long serialVersionUID = 1L;

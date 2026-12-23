@@ -111,7 +111,7 @@ class WmiExtensionRequestStatsTest {
 	@Test
 	void testCheckProtocolCountsAnAcceptedErrorAsFailedOnTheResource() {
 		final TelemetryManager telemetryManager = newTelemetryManager();
-		try (MockedConstruction<WmiRequestExecutor> executors = executors((executor, context) ->
+		try (MockedConstruction<WmiRequestExecutor> _ = executors((executor, _) ->
 		// The request goes to the protocol hostname...
 		doThrow(new WmiComException("WBEM_E_INVALID_NAMESPACE (0x8004100E)")).when(executor)
 			.query(contains(PROTOCOL_HOSTNAME), any(), any(), any(), anyLong()))) {
@@ -125,7 +125,7 @@ class WmiExtensionRequestStatsTest {
 	@Test
 	void testCheckProtocolCountsCompleted() {
 		final TelemetryManager telemetryManager = newTelemetryManager();
-		try (MockedConstruction<WmiRequestExecutor> executors = executors((executor, context) -> {})) {
+		try (MockedConstruction<WmiRequestExecutor> _ = executors((_, _) -> {})) {
 			assertEquals(Optional.of(true), new WmiExtension().checkProtocol(telemetryManager));
 		}
 		assertEquals(List.of(1L, 0L, 0L), wmiCounts(telemetryManager));
@@ -136,8 +136,8 @@ class WmiExtensionRequestStatsTest {
 	 */
 	private static Optional<Boolean> checkProtocolFailingWith(final Exception exception) {
 		try (
-			MockedConstruction<WmiRequestExecutor> executors = executors(
-				(executor, context) -> doThrow(exception).when(executor).query(any(), any(), any(), any(), anyLong())
+			MockedConstruction<WmiRequestExecutor> _ = executors(
+				(executor, _) -> doThrow(exception).when(executor).query(any(), any(), any(), any(), anyLong())
 			)
 		) {
 			return new WmiExtension().checkProtocol(newTelemetryManager());
@@ -166,9 +166,9 @@ class WmiExtensionRequestStatsTest {
 	 */
 	private static WmiExtension connectingToLocalPort(final int port) {
 		final WmiExtension extension = spy(new WmiExtension());
-		doAnswer(invocation -> NetworkHelper.connectTcp(InetAddress.getLoopbackAddress().getHostAddress(), port, 30_000))
-			.when(extension)
-			.connectToEndpointMapper(PROTOCOL_HOSTNAME, 30_000);
+		doAnswer(_ -> NetworkHelper.connectTcp(InetAddress.getLoopbackAddress().getHostAddress(), port, 30_000)).when(
+			extension
+		).connectToEndpointMapper(PROTOCOL_HOSTNAME, 30_000);
 		return extension;
 	}
 
@@ -204,7 +204,7 @@ class WmiExtensionRequestStatsTest {
 			.setTimeout(1L);
 		final WmiExtension extension = spy(new WmiExtension());
 		// No answer within the timeout
-		doAnswer(invocation -> {
+		doAnswer(_ -> {
 			Thread.sleep(1_000);
 			return false;
 		}).when(extension).connectToEndpointMapper(PROTOCOL_HOSTNAME, 1_000);
@@ -251,7 +251,7 @@ class WmiExtensionRequestStatsTest {
 	@Test
 	void testEventLogSourceIsCountedAsWmi() {
 		final TelemetryManager telemetryManager = newTelemetryManager();
-		try (MockedConstruction<WmiRequestExecutor> executors = executors((executor, context) -> {})) {
+		try (MockedConstruction<WmiRequestExecutor> _ = executors((_, _) -> {})) {
 			new WmiExtension().processSource(
 				EventLogSource.builder().key("eventLog").logName("System").build(),
 				CONNECTOR_ID,
@@ -269,7 +269,7 @@ class WmiExtensionRequestStatsTest {
 		final TelemetryManager telemetryManager = newTelemetryManager();
 		final ProcessCriterion processCriterion = new ProcessCriterion();
 		processCriterion.setCommandLine("MBM");
-		try (MockedConstruction<WmiRequestExecutor> executors = executors((executor, context) -> {
+		try (MockedConstruction<WmiRequestExecutor> _ = executors((executor, _) -> {
 			// A local query: the local namespace, without credentials
 			doThrow(new WmiComException("credentials sent")).when(executor).query(any(), any(), any(), any(), anyLong());
 			doReturn(List.of()).when(executor).query(any(), isNull(), isNull(), any(), anyLong());

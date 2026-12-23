@@ -593,7 +593,7 @@ class OsCommandHelperTest {
 			throw new InterruptedException();
 		}).when(osCommandService).runControlledSshCommand(any(), anyString(), anyInt());
 
-		try (final MockedStatic<OsCommandRequestExecutor> requestExecutor = mockStatic(OsCommandRequestExecutor.class)) {
+		try (final MockedStatic<OsCommandRequestExecutor> _ = mockStatic(OsCommandRequestExecutor.class)) {
 			final ClientException exception = assertThrows(
 				ClientException.class,
 				() -> osCommandService.runSshCommand(CMD, HOST, sshConfiguration, 1000, null, null, DeviceKind.LINUX)

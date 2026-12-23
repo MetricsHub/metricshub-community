@@ -673,7 +673,7 @@ public class TunnelClient {
 		}
 		switch (message) {
 			case AgentRegistered registered -> onRegistered(registered);
-			case HeartbeatPong pong -> log.trace("Central tunnel heartbeat acknowledged.");
+			case HeartbeatPong _ -> log.trace("Central tunnel heartbeat acknowledged.");
 			case ToolInvoke invoke -> onInvoke(frameGeneration, invoke);
 			case ProtocolError protocolError ->
 				log.warn("Central reported an error: {} - {}", protocolError.code(), protocolError.message());
@@ -1016,7 +1016,7 @@ public class TunnelClient {
 	) {
 		return socket.sendClose(code, closeReason(reason))
 			.orTimeout(abortDeadline.toMillis(), TimeUnit.MILLISECONDS)
-			.whenComplete((ws, error) -> socket.abort());
+			.whenComplete((_, _) -> socket.abort());
 	}
 
 	/**

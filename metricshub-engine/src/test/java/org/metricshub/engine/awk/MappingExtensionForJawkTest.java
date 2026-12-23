@@ -40,18 +40,21 @@ class MappingExtensionForJawkTest {
 		assertNotEquals(Kind.INVALID, expression.getKind(), value);
 		final AwkSettings settings = AwkExecutor.newAwkSettings(null);
 		settings.setStrictNumbers(true);
-		final AVM avm = new SandboxedAVM(
-			settings,
-			Map.of(
-				MappingExtensionForJawk.class.getName(),
-				extension,
-				UtilityExtensionForJawk.class.getName(),
-				UtilityExtensionForJawk.INSTANCE,
-				GawkExtension.class.getName(),
-				GAWK
+		try (
+			AVM avm = new SandboxedAVM(
+				settings,
+				Map.of(
+					MappingExtensionForJawk.class.getName(),
+					extension,
+					UtilityExtensionForJawk.class.getName(),
+					UtilityExtensionForJawk.INSTANCE,
+					GawkExtension.class.getName(),
+					GAWK
+				)
 			)
-		);
-		return avm.eval(expression.getExpression(), new TableInputSource(List.of(List.of(row))));
+		) {
+			return avm.eval(expression.getExpression(), new TableInputSource(List.of(List.of(row))));
+		}
 	}
 
 	private static String text(final MappingExtensionForJawk extension, final String value, final String... row)

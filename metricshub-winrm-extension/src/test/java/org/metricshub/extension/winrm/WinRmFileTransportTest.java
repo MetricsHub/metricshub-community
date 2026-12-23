@@ -65,6 +65,7 @@ import org.metricshub.winrm.exceptions.WinRMAuthenticationException;
 import org.metricshub.winrm.exceptions.WinRMClientException;
 import org.metricshub.winrm.exceptions.WinRMTimeoutException;
 
+@SuppressWarnings("resource") // The transport wraps a mock: there is nothing to close
 class WinRmFileTransportTest {
 
 	private static boolean matches(final String pathPattern, final String path) {

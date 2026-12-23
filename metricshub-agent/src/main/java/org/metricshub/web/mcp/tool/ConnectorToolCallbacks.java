@@ -90,7 +90,7 @@ public final class ConnectorToolCallbacks {
 			.filter(store -> store != null && store.getStore() != null)
 			.forEach(
 				store -> store.getStore().forEach((connectorId, connector) -> connector.getTools().forEach((toolName, tool) -> {
-					if (tools.computeIfAbsent(connectorId, id -> new LinkedHashMap<>()).putIfAbsent(toolName, tool) == null) {
+					if (tools.computeIfAbsent(connectorId, _ -> new LinkedHashMap<>()).putIfAbsent(toolName, tool) == null) {
 						embeddedFiles.putIfAbsent(connectorId + "/" + toolName, connector.getEmbeddedFiles());
 					}
 				}))

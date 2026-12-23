@@ -36,7 +36,7 @@ class OpAmpStartupHookTest {
 	 * the shutdown action it registers.
 	 */
 	private OpAmpStartupHook newHook() {
-		return new OpAmpStartupHook(agentContextHolder, holder -> upgradeManager, (holder, packagesHandler) -> {
+		return new OpAmpStartupHook(agentContextHolder, _ -> upgradeManager, (_, packagesHandler) -> {
 			capturedHandler.set(packagesHandler);
 			return opAmpService;
 		}, capturedShutdownAction::set);
@@ -104,10 +104,10 @@ class OpAmpStartupHookTest {
 		new OpAmpStartupHook(agentContextHolder, holder -> {
 			upgradeManagerHolder.set(holder);
 			return upgradeManager;
-		}, (holder, packagesHandler) -> {
+		}, (holder, _) -> {
 			opAmpServiceHolder.set(holder);
 			return opAmpService;
-		}, runnable -> {}).onStartup();
+		}, _ -> {}).onStartup();
 
 		// Both collaborators must read the live context through the shared holder, never a snapshot.
 		assertSame(agentContextHolder, upgradeManagerHolder.get());

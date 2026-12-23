@@ -88,7 +88,7 @@ class UpgradeManagerTest {
 			tempDir,
 			new FakeDownloader(),
 			new AcceptingValidator(),
-			new DeploymentDetector(command -> true),
+			new DeploymentDetector(_ -> true),
 			launcher
 		);
 	}
@@ -117,9 +117,7 @@ class UpgradeManagerTest {
 
 	@Test
 	void successfulPipelineShouldReachRestarting() throws Exception {
-		final UpgradeManager manager = newManager(
-			(transaction, stagedPackage, stagingDirectory) -> launches.incrementAndGet()
-		);
+		final UpgradeManager manager = newManager((_, _, _) -> launches.incrementAndGet());
 		final CountDownLatch restarting = expectState(manager, UpgradeState.RESTARTING);
 
 		manager.onPackageOffer(offer(TARGET_VERSION));
@@ -153,9 +151,7 @@ class UpgradeManagerTest {
 
 	@Test
 	void sameVersionOfferWithoutIdentityShouldReportInstalled() throws Exception {
-		final UpgradeManager manager = newManager(
-			(transaction, stagedPackage, stagingDirectory) -> launches.incrementAndGet()
-		);
+		final UpgradeManager manager = newManager((_, _, _) -> launches.incrementAndGet());
 		final CountDownLatch idle = expectState(manager, UpgradeState.IDLE);
 
 		// An offer without a package identity hash: version equality is the only evidence
@@ -181,9 +177,7 @@ class UpgradeManagerTest {
 		new UpgradeTransactionStore(tempDir).writeInstalledPackage(
 			new UpgradeTransactionStore.InstalledPackageRecord(CURRENT_VERSION, "0707")
 		);
-		final UpgradeManager manager = newManager(
-			(transaction, stagedPackage, stagingDirectory) -> launches.incrementAndGet()
-		);
+		final UpgradeManager manager = newManager((_, _, _) -> launches.incrementAndGet());
 		final CountDownLatch idle = expectState(manager, UpgradeState.IDLE);
 
 		manager.onPackageOffer(offer(CURRENT_VERSION));
@@ -194,7 +188,7 @@ class UpgradeManagerTest {
 
 	@Test
 	void launcherFailureShouldFailTheUpgradeAndReleaseTheLock() throws Exception {
-		final UpgradeManager manager = newManager((transaction, stagedPackage, stagingDirectory) -> {
+		final UpgradeManager manager = newManager((_, _, _) -> {
 			throw new UnsupportedOperationException("No runner on this platform");
 		});
 		final CountDownLatch failed = expectState(manager, UpgradeState.FAILED);
@@ -212,9 +206,7 @@ class UpgradeManagerTest {
 
 	@Test
 	void concurrentOfferShouldBeIgnoredWhileAnUpgradeIsInFlight() throws Exception {
-		final UpgradeManager manager = newManager(
-			(transaction, stagedPackage, stagingDirectory) -> launches.incrementAndGet()
-		);
+		final UpgradeManager manager = newManager((_, _, _) -> launches.incrementAndGet());
 		final CountDownLatch restarting = expectState(manager, UpgradeState.RESTARTING);
 
 		manager.onPackageOffer(offer(TARGET_VERSION));
@@ -232,9 +224,7 @@ class UpgradeManagerTest {
 	@Test
 	void disabledConfigurationShouldRejectOffers() throws Exception {
 		config = UpgradeConfig.builder().enabled(false).build();
-		final UpgradeManager manager = newManager(
-			(transaction, stagedPackage, stagingDirectory) -> launches.incrementAndGet()
-		);
+		final UpgradeManager manager = newManager((_, _, _) -> launches.incrementAndGet());
 		final CountDownLatch failed = expectState(manager, UpgradeState.FAILED);
 
 		manager.onPackageOffer(offer(TARGET_VERSION));
@@ -246,9 +236,7 @@ class UpgradeManagerTest {
 
 	@Test
 	void sameVersionOfferWithUnknownIdentityShouldInstall() throws Exception {
-		final UpgradeManager manager = newManager(
-			(transaction, stagedPackage, stagingDirectory) -> launches.incrementAndGet()
-		);
+		final UpgradeManager manager = newManager((_, _, _) -> launches.incrementAndGet());
 
 		// The offer carries an identity hash but the installed identity is unknown (the normal
 		// state of an agent whose package was never installed through OpAMP): the package must be
@@ -265,9 +253,7 @@ class UpgradeManagerTest {
 		new UpgradeTransactionStore(tempDir).writeInstalledPackage(
 			new UpgradeTransactionStore.InstalledPackageRecord(CURRENT_VERSION, "0909")
 		);
-		final UpgradeManager manager = newManager(
-			(transaction, stagedPackage, stagingDirectory) -> launches.incrementAndGet()
-		);
+		final UpgradeManager manager = newManager((_, _, _) -> launches.incrementAndGet());
 
 		final CountDownLatch restarting = expectState(manager, UpgradeState.RESTARTING);
 		manager.onPackageOffer(offer(CURRENT_VERSION));
@@ -277,7 +263,7 @@ class UpgradeManagerTest {
 
 	@Test
 	void upgradeSupportShouldFollowTheDeploymentKind() {
-		assertTrue(newManager((t, p, s) -> {}).isPackageUpgradeSupported());
+		assertTrue(newManager((_, _, _) -> {}).isPackageUpgradeSupported());
 
 		final UpgradeManager archiveManager = new UpgradeManager(
 			() -> CURRENT_VERSION,
@@ -285,15 +271,15 @@ class UpgradeManagerTest {
 			tempDir,
 			new FakeDownloader(),
 			new AcceptingValidator(),
-			new DeploymentDetector(command -> false),
-			(t, p, s) -> {}
+			new DeploymentDetector(_ -> false),
+			(_, _, _) -> {}
 		);
 		assertFalse(archiveManager.isPackageUpgradeSupported());
 	}
 
 	@Test
 	void snapshotShouldStartIdleWithTheCurrentVersion() {
-		final UpgradeManager manager = newManager((t, p, s) -> {});
+		final UpgradeManager manager = newManager((_, _, _) -> {});
 
 		final UpgradeEvent snapshot = manager.getCurrentSnapshot();
 

@@ -37,7 +37,7 @@ class McpToolRegistrySyncTest {
 	private static ToolCallback callback(final String name, final String description) {
 		return new DynamicToolCallback(
 			ToolDefinition.builder().name(name).description(description).inputSchema("{\"type\":\"object\"}").build(),
-			arguments -> Map.of(),
+			_ -> Map.of(),
 			false,
 			"Test",
 			null,
@@ -108,7 +108,7 @@ class McpToolRegistrySyncTest {
 			"Windows",
 			"Windows_listProcesses",
 			new org.metricshub.engine.tool.ToolDefinition("listProcesses", "Lists the processes.", Map.of(), false),
-			(hostname, arguments) -> new ToolTable(List.of("pid"), List.of(List.of("4212")))
+			(_, _) -> new ToolTable(List.of("pid"), List.of(List.of("4212")))
 		);
 	}
 
@@ -122,7 +122,9 @@ class McpToolRegistrySyncTest {
 
 		final CallToolResult result = handler.apply(
 			null,
-			new CallToolRequest("Windows_listProcesses", Map.of("hostname", List.of("win-01", "win-02")))
+			CallToolRequest.builder("Windows_listProcesses")
+				.arguments(Map.of("hostname", List.of("win-01", "win-02")))
+				.build()
 		);
 		assertEquals(
 			List.of("## win-01\n\n| pid |\n| --- |\n| 4212 |", "## win-02\n\n| pid |\n| --- |\n| 4212 |"),
@@ -131,7 +133,10 @@ class McpToolRegistrySyncTest {
 		assertFalse(result.isError());
 
 		// The call as a whole failed
-		final CallToolResult noHost = handler.apply(null, new CallToolRequest("Windows_listProcesses", Map.of()));
+		final CallToolResult noHost = handler.apply(
+			null,
+			CallToolRequest.builder("Windows_listProcesses").arguments(Map.of()).build()
+		);
 		assertEquals(List.of("The hostname parameter is required."), texts(noHost));
 		assertTrue(noHost.isError());
 	}
@@ -142,7 +147,7 @@ class McpToolRegistrySyncTest {
 
 		final CallToolResult result = McpToolRegistrySync.toSpecification(callback)
 			.callHandler()
-			.apply(mock(McpSyncServerExchange.class), new CallToolRequest("ListThings", Map.of()));
+			.apply(mock(McpSyncServerExchange.class), CallToolRequest.builder("ListThings").arguments(Map.of()).build());
 
 		assertEquals(List.of("{}"), texts(result));
 	}
@@ -230,7 +235,9 @@ class McpToolRegistrySyncTest {
 		return invoke.callHandler()
 			.apply(
 				mock(McpSyncServerExchange.class),
-				new CallToolRequest(InvokeHostTool.NAME, Map.of("name", "ipmi_sel", "hostname", List.of("host-01")))
+				CallToolRequest.builder(InvokeHostTool.NAME)
+					.arguments(Map.of("name", "ipmi_sel", "hostname", List.of("host-01")))
+					.build()
 			);
 	}
 }

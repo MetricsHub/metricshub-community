@@ -305,7 +305,7 @@ class CollectStrategyTest {
 		// Each monitor polls the eventLog source again, which moves the cursor by 10
 		lenient().doReturn(true).when(protocolExtensionMock).isValidConfiguration(any());
 		lenient().doReturn(Set.of(EventLogSource.class)).when(protocolExtensionMock).getSupportedSources();
-		lenient().doAnswer(invocation -> {
+		lenient().doAnswer(_ -> {
 			namespace.setSourceCursor(sourceKey, (Integer) namespace.getSourceCursor(sourceKey) + 10);
 			return SourceResult.ofTable(SourceResult.csvToTable("event;polled", ";"));
 		}).when(protocolExtensionMock).processSource(any(), anyString(), any(TelemetryManager.class));

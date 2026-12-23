@@ -180,7 +180,7 @@ public final class AgentCredentialStore {
 	 * @param directory the MetricsHub {@code security} directory
 	 */
 	public AgentCredentialStore(final Path directory) {
-		this(directory, write -> {});
+		this(directory, _ -> {});
 	}
 
 	/**
@@ -221,7 +221,7 @@ public final class AgentCredentialStore {
 			final Path lockFile = directory.resolve(LOCK_FILENAME);
 			try (
 				FileChannel channel = FileChannel.open(lockFile, StandardOpenOption.CREATE, StandardOpenOption.WRITE);
-				FileLock lock = channel.lock()
+				FileLock _ = channel.lock()
 			) {
 				restrict(lockFile);
 				return action.run();

@@ -70,7 +70,7 @@ public class SnmpRequestProcessor extends CommandProcessor {
 				.getVariableBindings();
 
 			if (variableBindings != null && !variableBindings.isEmpty()) {
-				final OID oid = ((VariableBinding) variableBindings.get(0)).getOid();
+				final OID oid = variableBindings.get(0).getOid();
 				final String oidStr = oid.toString();
 				if (SnmpAgent.MANAGED_OBJECTS.containsKey(oidStr)) {
 					// Clear everything

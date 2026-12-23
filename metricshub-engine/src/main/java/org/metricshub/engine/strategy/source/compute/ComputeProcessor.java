@@ -1710,10 +1710,6 @@ public class ComputeProcessor {
 	}
 
 	/**
-	 * This method processes {@link Xml2Csv} compute
-	 * @param xml2csv {@link Xml2Csv} instance
-	 */
-	/**
 	 * Converts the text into a table: one row per line, split on the separator by
 	 * {@link SourceResult#textToTable(String, String)} (what {@link SourceResult#asTable()} does with <code>;</code>),
 	 * after the line filters and before the column selection of the compute (the <code>commandLine</code> semantics).
@@ -1896,6 +1892,11 @@ public class ComputeProcessor {
 		sourceResult.setTable(table);
 	}
 
+	/**
+	 * This method processes {@link Xml2Csv} compute
+	 *
+	 * @param xml2csv {@link Xml2Csv} instance
+	 */
 	private void processXml2Csv(final Xml2Csv xml2csv) {
 		if (sourceResult.getContentType() == ContentType.TABLE) {
 			log.warn("Hostname {} - Xml2Csv compute on a table: nothing to parse, the table remains unchanged.", hostname);

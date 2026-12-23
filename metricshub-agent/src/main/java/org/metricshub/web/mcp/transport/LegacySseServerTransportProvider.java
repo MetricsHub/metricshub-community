@@ -312,7 +312,7 @@ public class LegacySseServerTransportProvider implements McpServerTransportProvi
 				"Initiating graceful shutdown of the legacy MCP SSE transport with {} active sessions",
 				sessions.size()
 			);
-		}).flatMap(sseSession -> sseSession.session().closeGracefully()).then().doOnSuccess(v -> {
+		}).flatMap(sseSession -> sseSession.session().closeGracefully()).then().doOnSuccess(_ -> {
 			log.debug("Graceful shutdown of the legacy MCP SSE transport completed");
 			sessions.clear();
 		});
@@ -611,7 +611,7 @@ public class LegacySseServerTransportProvider implements McpServerTransportProvi
 			sseSession.session()
 				.handle(message)
 				.contextWrite(ctx -> ctx.put(McpTransportContext.KEY, transportContext))
-				.subscribe(ignored -> {}, completion::tryEmitError, completion::tryEmitEmpty);
+				.subscribe(_ -> {}, completion::tryEmitError, completion::tryEmitEmpty);
 			completion.asMono().timeout(messageTimeout).block();
 
 			return ServerResponse.ok().build();
@@ -707,7 +707,7 @@ public class LegacySseServerTransportProvider implements McpServerTransportProvi
 	private void startMaintenanceLoop(final Duration interval) {
 		this.maintenanceTask = Flux.interval(interval, interval, Schedulers.boundedElastic())
 			.subscribe(
-				tick -> runMaintenance(),
+				_ -> runMaintenance(),
 				error -> log.error("The maintenance loop of the legacy MCP SSE transport failed: {}", error.getMessage(), error)
 			);
 	}
@@ -776,7 +776,7 @@ public class LegacySseServerTransportProvider implements McpServerTransportProvi
 			.sendRequest(McpSchema.METHOD_PING, null, OBJECT_TYPE_REF)
 			// The timeout signal closes the SSE stream (servlet I/O): keep it off Reactor's non-blocking parallel threads
 			.timeout(pingTimeout, Schedulers.boundedElastic())
-			.subscribe(result -> log.trace("Keep-alive ping answered by MCP SSE session {}", sseSession.id()), error -> {
+			.subscribe(_ -> log.trace("Keep-alive ping answered by MCP SSE session {}", sseSession.id()), error -> {
 				if (Exceptions.unwrap(error) instanceof McpError) {
 					// The client answered, even if with a JSON-RPC error (e.g. a client without a ping handler):
 					// the connection is alive, which is all the keep-alive needs to know.
@@ -1162,7 +1162,7 @@ public class LegacySseServerTransportProvider implements McpServerTransportProvi
 
 		private Duration initializationTimeout = DEFAULT_INITIALIZATION_TIMEOUT;
 
-		private McpTransportContextExtractor<ServerRequest> contextExtractor = serverRequest -> McpTransportContext.EMPTY;
+		private McpTransportContextExtractor<ServerRequest> contextExtractor = _ -> McpTransportContext.EMPTY;
 
 		/**
 		 * Sets the JSON mapper to use for message serialization/deserialization.

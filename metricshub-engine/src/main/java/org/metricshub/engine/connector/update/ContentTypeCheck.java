@@ -499,7 +499,7 @@ public class ContentTypeCheck {
 		walk(
 			toTree(holder, "key", "references", "computes"),
 			"",
-			(field, value) -> fields.computeIfAbsent(value, v -> new ArrayDeque<>()).add(field)
+			(field, value) -> fields.computeIfAbsent(value, _ -> new ArrayDeque<>()).add(field)
 		);
 		update.accept(value -> {
 			final Deque<String> names = fields.get(value);

@@ -7,7 +7,6 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeastOnce;
-import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -40,7 +39,6 @@ import org.metricshub.opamp.proto.AgentDescription;
 import org.metricshub.opamp.proto.KeyValue;
 import org.metricshub.web.AgentContextHolder;
 import org.mockito.ArgumentCaptor;
-import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
@@ -98,13 +96,13 @@ class OpAmpServiceTest {
 	 * @param service the service under test
 	 */
 	private static void stubDeploymentDetection(final OpAmpService service) {
-		service.setDeploymentDetector(new DeploymentDetector(command -> false));
+		service.setDeploymentDetector(new DeploymentDetector(_ -> false));
 	}
 
 	@Test
 	void indeterminateDeploymentDetectionShouldStillReportTheDescription() {
 		agentConfig.setCentral(CentralConfig.builder().enabled(true).opamp(enabledConfig(ENDPOINT)).build());
-		opAmpService.setDeploymentDetector(new DeploymentDetector(command -> {
+		opAmpService.setDeploymentDetector(new DeploymentDetector(_ -> {
 			throw new DeploymentDetector.DetectionIndeterminateException("Simulated probe timeout");
 		}));
 
@@ -370,9 +368,8 @@ class OpAmpServiceTest {
 	void withCentralAuthEachPostShouldCarryTheCurrentTokenAndA401DropIt() {
 		final EnrollmentCoordinator enrollment = mock(EnrollmentCoordinator.class);
 		when(enrollment.headers(eq(Map.of("X-Site", "a")), anyLong())).thenReturn(
-			Map.of("X-Site", "a", "Authorization", "Bearer one"),
-			Map.of("X-Site", "a", "Authorization", "Bearer two")
-		);
+			Map.of("X-Site", "a", "Authorization", "Bearer one")
+		).thenReturn(Map.of("X-Site", "a", "Authorization", "Bearer two"));
 		// The generation of the token provider when the client is built, then a reload moves the issuer
 		when(enrollment.tokenGeneration()).thenReturn(7L, 8L);
 		opAmpService.setEnrollment(enrollment);

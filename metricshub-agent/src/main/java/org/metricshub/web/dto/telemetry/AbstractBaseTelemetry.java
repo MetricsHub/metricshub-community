@@ -30,11 +30,6 @@ import lombok.Data;
 import lombok.EqualsAndHashCode;
 import lombok.NoArgsConstructor;
 
-@Schema(description = "Base telemetry node with name, type, attributes and metrics")
-@Data
-@NoArgsConstructor
-@AllArgsConstructor
-@EqualsAndHashCode
 /**
  * Base DTO for all telemetry nodes exposed by the Explorer API.
  * <p>
@@ -43,6 +38,11 @@ import lombok.NoArgsConstructor;
  * collections for {@code attributes} and {@code metrics}.
  * </p>
  */
+@Schema(description = "Base telemetry node with name, type, attributes and metrics")
+@Data
+@NoArgsConstructor
+@AllArgsConstructor
+@EqualsAndHashCode
 public abstract class AbstractBaseTelemetry {
 
 	/** Human-readable name of the node. */

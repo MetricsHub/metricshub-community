@@ -138,14 +138,14 @@ class ToolResponseManagerServiceTest {
 
 			// Should be a manifest JSON
 			final JsonNode manifestNode = objectMapper.readTree(adapted);
-			assertEquals("tool_output_manifest", manifestNode.get("type").asText());
-			assertEquals("file-under-limit", manifestNode.get("openai_file_id").asText());
-			assertEquals(toolName + "_output.json", manifestNode.get("file_name").asText());
+			assertEquals("tool_output_manifest", manifestNode.get("type").asString());
+			assertEquals("file-under-limit", manifestNode.get("openai_file_id").asString());
+			assertEquals(toolName + "_output.json", manifestNode.get("file_name").asString());
 			// Should contain "not truncated" in description
-			assertTrue(manifestNode.get("description").asText().contains("not truncated"));
+			assertTrue(manifestNode.get("description").asString().contains("not truncated"));
 			// Payload should contain the full data
 			assertNotNull(manifestNode.get("payload"));
-			assertEquals("ok", manifestNode.get("payload").get("result").asText());
+			assertEquals("ok", manifestNode.get("payload").get("result").asString());
 
 			// Upload should have been called
 			verify(persistService).persist(toolName, toolResultJson);
@@ -172,9 +172,9 @@ class ToolResponseManagerServiceTest {
 			final String adapted = service.adaptToolOutput(toolName, toolResultJson);
 
 			final JsonNode manifestNode = objectMapper.readTree(adapted);
-			assertEquals("tool_output_manifest", manifestNode.get("type").asText());
-			assertEquals("file-ts-under", manifestNode.get("openai_file_id").asText());
-			assertTrue(manifestNode.get("description").asText().contains("not truncated"));
+			assertEquals("tool_output_manifest", manifestNode.get("type").asString());
+			assertEquals("file-ts-under", manifestNode.get("openai_file_id").asString());
+			assertTrue(manifestNode.get("description").asString().contains("not truncated"));
 			assertNotNull(manifestNode.get("payload"));
 
 			verify(persistService).persist(toolName, toolResultJson);
@@ -200,10 +200,10 @@ class ToolResponseManagerServiceTest {
 			final String adapted = service.adaptToolOutput(toolName, toolResultJson);
 
 			final JsonNode manifestNode = objectMapper.readTree(adapted);
-			assertEquals("tool_output_manifest", manifestNode.get("type").asText());
-			assertEquals("file-over-generic", manifestNode.get("openai_file_id").asText());
+			assertEquals("tool_output_manifest", manifestNode.get("type").asString());
+			assertEquals("file-over-generic", manifestNode.get("openai_file_id").asString());
 			// Description should indicate output was too large
-			assertTrue(manifestNode.get("description").asText().contains("too large"));
+			assertTrue(manifestNode.get("description").asString().contains("too large"));
 			// Payload should be null/absent
 			assertTrue(
 				manifestNode.get("payload") == null || manifestNode.get("payload").isNull(),
@@ -248,12 +248,12 @@ class ToolResponseManagerServiceTest {
 			);
 
 			final JsonNode manifestNode = objectMapper.readTree(adapted);
-			assertEquals("tool_output_manifest", manifestNode.get("type").asText());
-			assertEquals("file-ts-truncated", manifestNode.get("openai_file_id").asText());
+			assertEquals("tool_output_manifest", manifestNode.get("type").asString());
+			assertEquals("file-ts-truncated", manifestNode.get("openai_file_id").asString());
 			// Description should contain truncation information
 			assertTrue(
-				manifestNode.get("description").asText().contains("TRUNCATED SUMMARY") ||
-					manifestNode.get("description").asText().contains("payload"),
+				manifestNode.get("description").asString().contains("TRUNCATED SUMMARY") ||
+					manifestNode.get("description").asString().contains("payload"),
 				"Description should contain truncation info"
 			);
 			// Payload should contain truncated data
@@ -286,8 +286,8 @@ class ToolResponseManagerServiceTest {
 
 			// Should fall back to generic manifest
 			final JsonNode manifestNode = objectMapper.readTree(adapted);
-			assertEquals("tool_output_manifest", manifestNode.get("type").asText());
-			assertEquals("file-ts-fallback", manifestNode.get("openai_file_id").asText());
+			assertEquals("tool_output_manifest", manifestNode.get("type").asString());
+			assertEquals("file-ts-fallback", manifestNode.get("openai_file_id").asString());
 			// Generic manifest: payload should be null
 			assertTrue(
 				manifestNode.get("payload") == null || manifestNode.get("payload").isNull(),
@@ -336,8 +336,8 @@ class ToolResponseManagerServiceTest {
 
 			// Should fall back to generic manifest since there is nothing to truncate
 			final JsonNode manifestNode = objectMapper.readTree(adapted);
-			assertEquals("tool_output_manifest", manifestNode.get("type").asText());
-			assertEquals("file-no-truncatable", manifestNode.get("openai_file_id").asText());
+			assertEquals("tool_output_manifest", manifestNode.get("type").asString());
+			assertEquals("file-no-truncatable", manifestNode.get("openai_file_id").asString());
 			assertTrue(
 				manifestNode.get("payload") == null || manifestNode.get("payload").isNull(),
 				"Should fall back to generic manifest (no payload) when nothing is truncatable"
@@ -380,7 +380,7 @@ class ToolResponseManagerServiceTest {
 			);
 
 			final JsonNode manifestNode = objectMapper.readTree(adapted);
-			assertEquals("tool_output_manifest", manifestNode.get("type").asText());
+			assertEquals("tool_output_manifest", manifestNode.get("type").asString());
 		} finally {
 			Files.deleteIfExists(tempFile);
 		}

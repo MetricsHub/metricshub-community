@@ -20,7 +20,7 @@ class AgentStartupRunnerTest {
 	private static ObjectProvider<StartupHook> provider(final StartupHook... hooks) {
 		@SuppressWarnings("unchecked")
 		final ObjectProvider<StartupHook> objectProvider = mock(ObjectProvider.class);
-		when(objectProvider.orderedStream()).thenAnswer(invocation -> Stream.of(hooks));
+		when(objectProvider.orderedStream()).thenAnswer(_ -> Stream.of(hooks));
 		return objectProvider;
 	}
 

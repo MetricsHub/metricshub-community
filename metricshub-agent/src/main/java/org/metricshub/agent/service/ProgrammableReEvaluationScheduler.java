@@ -473,7 +473,7 @@ public class ProgrammableReEvaluationScheduler {
 		// Taken before the shared lock, and never in the other order: discovery and the merge step below
 		// take the shared lock alone, so the two can never wait on each other.
 		final String key = stateKey(provider, reEvaluationId);
-		synchronized (reEvaluationLocks.computeIfAbsent(key, ignored -> new Object())) {
+		synchronized (reEvaluationLocks.computeIfAbsent(key, _ -> new Object())) {
 			seedBaseline(provider, reEvaluationId);
 
 			// Taken before the render, which publishes whatever the template declares this time. The

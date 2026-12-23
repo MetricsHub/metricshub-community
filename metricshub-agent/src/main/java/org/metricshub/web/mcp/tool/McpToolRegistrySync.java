@@ -38,7 +38,7 @@ import org.metricshub.web.service.AgentLifecycleService;
 import org.springframework.ai.mcp.McpToolUtils;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.ToolCallbackProvider;
-import org.springframework.ai.util.json.JsonParser;
+import org.springframework.ai.util.JsonHelper;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -72,6 +72,8 @@ public class McpToolRegistrySync {
 	 */
 	static final String HOST_TOOLS_ADVERTISED = "mcp.host-tools.advertised";
 
+	private static final JsonHelper JSON_HELPER = new JsonHelper();
+
 	private final ToolCallbackProvider toolCallbackProvider;
 	private final List<McpSyncServer> servers;
 	private final boolean hostToolsAdvertised;
@@ -100,7 +102,7 @@ public class McpToolRegistrySync {
 			hostToolsAdvertised,
 			agentContextHolder::getAgentContext
 		);
-		agentLifecycleService.addPostRestartHook(context -> refresh());
+		agentLifecycleService.addPostRestartHook(_ -> refresh());
 	}
 
 	McpToolRegistrySync(
@@ -180,11 +182,11 @@ public class McpToolRegistrySync {
 		if (!(callback instanceof final DynamicToolCallback dynamic) || !dynamic.isRendered()) {
 			return specification;
 		}
-		return SyncToolSpecification.builder().tool(specification.tool()).callHandler((exchange, request) -> {
+		return SyncToolSpecification.builder().tool(specification.tool()).callHandler((_, request) -> {
 			try {
 				// The arguments as JSON, as Spring AI passes them to call(); a rendered tool comes from HostTools
 				final MultiHostToolResponse<?> result = (MultiHostToolResponse<?>) dynamic.apply(
-					JsonParser.toJson(request.arguments())
+					JSON_HELPER.toJson(request.arguments(), true)
 				);
 				return McpSchema.CallToolResult.builder()
 					.textContent(ConnectorToolCallbacks.render(result))

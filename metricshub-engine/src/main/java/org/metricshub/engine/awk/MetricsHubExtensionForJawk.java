@@ -255,7 +255,7 @@ public class MetricsHubExtensionForJawk extends AbstractExtension {
 	@JawkFunction("executeSnmpTable")
 	public String executeSnmpTableRequest(final @JawkAssocArray Map<Object, Object> argMap) {
 		final Map<Object, Object> arguments = new LinkedHashMap<>(argMap);
-		arguments.computeIfPresent("selectColumns", (key, columns) -> Arrays.asList(columns.toString().split(",")));
+		arguments.computeIfPresent("selectColumns", (_, columns) -> Arrays.asList(columns.toString().split(",")));
 		return executeSource(Source.fromMap(SnmpTableSource.class, arguments));
 	}
 

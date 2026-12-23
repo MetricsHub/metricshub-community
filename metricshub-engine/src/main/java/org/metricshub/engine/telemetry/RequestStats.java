@@ -50,7 +50,7 @@ public class RequestStats {
 	 * @param outcome  The terminal state of the attempt.
 	 */
 	public void record(@NonNull final String protocol, @NonNull final RequestOutcome outcome) {
-		countersByProtocol.computeIfAbsent(protocol, key -> newCounters())[outcome.ordinal()].increment();
+		countersByProtocol.computeIfAbsent(protocol, _ -> newCounters())[outcome.ordinal()].increment();
 	}
 
 	/**

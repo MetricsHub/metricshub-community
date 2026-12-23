@@ -95,7 +95,7 @@ class ProgrammableReEvaluationSchedulerTest {
 		// Capture the scheduled task rather than running a real cron.
 		final TaskScheduler taskScheduler = mock(TaskScheduler.class);
 		final ArgumentCaptor<Runnable> taskCaptor = ArgumentCaptor.forClass(Runnable.class);
-		when(taskScheduler.schedule(taskCaptor.capture(), any(Trigger.class))).thenReturn(mock(ScheduledFuture.class));
+		doReturn(mock(ScheduledFuture.class)).when(taskScheduler).schedule(taskCaptor.capture(), any(Trigger.class));
 
 		final AtomicInteger reloadCount = new AtomicInteger();
 		final var scheduler = new ProgrammableReEvaluationScheduler(
@@ -130,7 +130,7 @@ class ProgrammableReEvaluationSchedulerTest {
 		final IConfigurationProvider second = providerDeclaring("hosts.vm", "0 0/15 * * * ?");
 
 		final TaskScheduler taskScheduler = mock(TaskScheduler.class);
-		when(taskScheduler.schedule(any(Runnable.class), any(Trigger.class))).thenReturn(mock(ScheduledFuture.class));
+		doReturn(mock(ScheduledFuture.class)).when(taskScheduler).schedule(any(Runnable.class), any(Trigger.class));
 
 		final var scheduler = new ProgrammableReEvaluationScheduler(
 			holderFor(first, second),
@@ -334,7 +334,7 @@ class ProgrammableReEvaluationSchedulerTest {
 		};
 
 		final TaskScheduler taskScheduler = mock(TaskScheduler.class);
-		when(taskScheduler.schedule(any(Runnable.class), any(Trigger.class))).thenReturn(mock(ScheduledFuture.class));
+		doReturn(mock(ScheduledFuture.class)).when(taskScheduler).schedule(any(Runnable.class), any(Trigger.class));
 
 		final var scheduler = new ProgrammableReEvaluationScheduler(
 			holderFor(provider),
@@ -383,11 +383,10 @@ class ProgrammableReEvaluationSchedulerTest {
 		};
 
 		final TaskScheduler taskScheduler = mock(TaskScheduler.class);
-		when(taskScheduler.schedule(any(Runnable.class), any(Trigger.class))).thenReturn(mock(ScheduledFuture.class));
+		doReturn(mock(ScheduledFuture.class)).when(taskScheduler).schedule(any(Runnable.class), any(Trigger.class));
 		final ArgumentCaptor<Runnable> sweepCaptor = ArgumentCaptor.forClass(Runnable.class);
-		when(taskScheduler.scheduleAtFixedRate(sweepCaptor.capture(), any(Duration.class))).thenReturn(
-			mock(ScheduledFuture.class)
-		);
+		doReturn(mock(ScheduledFuture.class)).when(taskScheduler)
+			.scheduleAtFixedRate(sweepCaptor.capture(), any(Duration.class));
 
 		final var scheduler = new ProgrammableReEvaluationScheduler(
 			holderFor(provider),
@@ -600,7 +599,7 @@ class ProgrammableReEvaluationSchedulerTest {
 		};
 
 		final TaskScheduler taskScheduler = mock(TaskScheduler.class);
-		when(taskScheduler.schedule(any(Runnable.class), any(Trigger.class))).thenReturn(mock(ScheduledFuture.class));
+		doReturn(mock(ScheduledFuture.class)).when(taskScheduler).schedule(any(Runnable.class), any(Trigger.class));
 
 		final var scheduler = new ProgrammableReEvaluationScheduler(
 			holderFor(provider),
@@ -780,7 +779,7 @@ class ProgrammableReEvaluationSchedulerTest {
 				ConfigurationReloadService.builder().withRunningAgentContext(running).withComparisonContextSupplier(() -> {
 					otherReloadStarted.countDown();
 					return running;
-				}).withRestartContextSupplier(() -> running).withRestartRequester(supplier -> true).build().reload()
+				}).withRestartContextSupplier(() -> running).withRestartRequester(_ -> true).build().reload()
 			)
 		);
 		otherReload.start();
@@ -836,7 +835,7 @@ class ProgrammableReEvaluationSchedulerTest {
 	@Test
 	void testDiscoveryAfterStopSchedulesNothing() {
 		final TaskScheduler taskScheduler = mock(TaskScheduler.class);
-		when(taskScheduler.schedule(any(Runnable.class), any(Trigger.class))).thenReturn(mock(ScheduledFuture.class));
+		doReturn(mock(ScheduledFuture.class)).when(taskScheduler).schedule(any(Runnable.class), any(Trigger.class));
 
 		final var scheduler = new ProgrammableReEvaluationScheduler(
 			holderFor(scheduledProvider()),

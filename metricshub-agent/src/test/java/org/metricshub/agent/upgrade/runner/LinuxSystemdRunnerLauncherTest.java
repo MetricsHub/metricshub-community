@@ -83,7 +83,7 @@ class LinuxSystemdRunnerLauncherTest {
 		final Path shippedDir = shippedScriptDir();
 		final LinuxSystemdRunnerLauncher launcher = new LinuxSystemdRunnerLauncher(
 			() -> shippedDir,
-			command -> 0,
+			_ -> 0,
 			"svc",
 			() -> false,
 			() -> true
@@ -101,7 +101,7 @@ class LinuxSystemdRunnerLauncherTest {
 		final Path shippedDir = shippedScriptDir();
 		final LinuxSystemdRunnerLauncher launcher = new LinuxSystemdRunnerLauncher(
 			() -> shippedDir,
-			command -> 0,
+			_ -> 0,
 			"svc",
 			() -> true,
 			() -> false
@@ -120,7 +120,7 @@ class LinuxSystemdRunnerLauncherTest {
 		final Path staging = Files.createDirectories(tempDir.resolve("staging"));
 		final LinuxSystemdRunnerLauncher launcher = new LinuxSystemdRunnerLauncher(
 			() -> shippedDir,
-			command -> 1,
+			_ -> 1,
 			"svc",
 			() -> true,
 			() -> true
@@ -157,7 +157,7 @@ class LinuxSystemdRunnerLauncherTest {
 		final Path shippedDir = shippedScriptDir();
 		final LinuxSystemdRunnerLauncher launcher = new LinuxSystemdRunnerLauncher(
 			() -> shippedDir,
-			command -> 0,
+			_ -> 0,
 			"svc",
 			() -> true,
 			() -> true
@@ -173,7 +173,7 @@ class LinuxSystemdRunnerLauncherTest {
 	void missingScriptShouldFail() {
 		final LinuxSystemdRunnerLauncher launcher = new LinuxSystemdRunnerLauncher(
 			() -> tempDir.resolve("does-not-exist"),
-			command -> 0,
+			_ -> 0,
 			"svc",
 			() -> true,
 			() -> true

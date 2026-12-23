@@ -365,7 +365,7 @@ class DetectionStrategyTest {
 		assertEquals(1.0, authenticationVerdict(telemetryManager, "api"));
 
 		// Interrupted while a criterion runs (the host is sequential: on the strategy thread), with a verdict
-		doAnswer(invocation -> {
+		doAnswer(_ -> {
 			Thread.currentThread().interrupt();
 			return CriterionTestResult.builder().success(true).authentication(true).authenticationProtocol(HTTP).build();
 		}).when(extension).processCriterion(any(), anyString(), any(), anyBoolean());
@@ -585,7 +585,7 @@ class DetectionStrategyTest {
 		assertTrue(telemetryManager.getHostProperties().getCredentialsRefusedProtocols().contains(HTTP));
 
 		// Interrupted while a criterion runs: the detection proves nothing, the flag is left as it is
-		doAnswer(invocation -> {
+		doAnswer(_ -> {
 			Thread.currentThread().interrupt();
 			return notFound();
 		}).when(extension).processCriterion(any(), anyString(), any(), anyBoolean());
@@ -978,9 +978,9 @@ class DetectionStrategyTest {
 		final TelemetryManager cutShortHost = newAuthenticationTelemetryManager(Set.of("+plain", "api"));
 		cutShortHost.getConnectorStore().setStore(Map.of("plain", plain, "api", newAuthenticationConnector("api", "/api")));
 		try (
-			MockedConstruction<ConnectorSelection> connectorSelection = mockConstruction(
+			MockedConstruction<ConnectorSelection> _ = mockConstruction(
 				ConnectorSelection.class,
-				(mock, context) -> when(mock.run()).thenReturn(List.of())
+				(mock, _) -> when(mock.run()).thenReturn(List.of())
 			)
 		) {
 			runDetection(cutShortHost, newVerdictExtension(Map.of("/plain", answered, "/api", refused())));
@@ -1104,16 +1104,11 @@ class DetectionStrategyTest {
 		final IProtocolExtension extension,
 		final List<ConnectorTestResult> candidateResults
 	) {
-		try (
-			MockedConstruction<AutomaticDetection> automaticDetection = mockConstruction(
-				AutomaticDetection.class,
-				(mock, context) -> {
-					when(mock.run()).thenReturn(List.of());
-					when(mock.getCandidateResults()).thenReturn(candidateResults);
-					when(mock.isComplete()).thenReturn(false);
-				}
-			)
-		) {
+		try (MockedConstruction<AutomaticDetection> _ = mockConstruction(AutomaticDetection.class, (mock, _) -> {
+			when(mock.run()).thenReturn(List.of());
+			when(mock.getCandidateResults()).thenReturn(candidateResults);
+			when(mock.isComplete()).thenReturn(false);
+		})) {
 			runDetection(telemetryManager, extension);
 		}
 	}
@@ -1146,10 +1141,6 @@ class DetectionStrategyTest {
 		return CriterionTestResult.builder().success(true).authentication(true).authenticationProtocol(HTTP).build();
 	}
 
-	/**
-	 * @param resultsByUrl The result of the criterion of each connector, by its URL, read at each call
-	 * @return an extension that gives these results
-	 */
 	/**
 	 * A command run on the collector that sends the credentials (EMCuemcli) gives the verdict of the oscommand protocol:
 	 * its acceptance proves nothing about the HTTP credentials that another candidate had refused.
@@ -1236,6 +1227,10 @@ class DetectionStrategyTest {
 		assertEquals(Set.of(), telemetryManager.getHostProperties().getCredentialsRefusedProtocols());
 	}
 
+	/**
+	 * @param resultsByUrl The result of the criterion of each connector, by its URL, read at each call
+	 * @return an extension that gives these results
+	 */
 	private static IProtocolExtension newVerdictExtension(final Map<String, CriterionTestResult> resultsByUrl) {
 		final IProtocolExtension extension = newAuthenticationExtension();
 		doAnswer(invocation -> resultsByUrl.get(invocation.<HttpCriterion>getArgument(0).getUrl())).when(extension)

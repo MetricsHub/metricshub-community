@@ -72,7 +72,7 @@ public class HttpClient {
 	/**
 	 * Hostname verifier that doesn't verify sh*t
 	 */
-	private static final HostnameVerifier LOUSY_HOSTNAME_VERIFIER = (String urlHostName, SSLSession session) -> true;
+	private static final HostnameVerifier LOUSY_HOSTNAME_VERIFIER = (String _, SSLSession _) -> true;
 
 	/**
 	 * Trust manager that welcomes any certificate from anywhere
@@ -178,7 +178,10 @@ public class HttpClient {
 		final int timeout,
 		final boolean followRedirects
 	) throws IOException {
-		final HttpURLConnection httpURL = (HttpURLConnection) new URL(url).openConnection();
+		// Not URI.create(url).toURL(): it refuses characters that the URLs of the connectors may contain
+		@SuppressWarnings("deprecation")
+		final URL requestUrl = new URL(url);
+		final HttpURLConnection httpURL = (HttpURLConnection) requestUrl.openConnection();
 
 		// In order to accept to connect to all invalid HTTPS servers, we need to setup
 		// our own lousy -- very untight -- verifiers

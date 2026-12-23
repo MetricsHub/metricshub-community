@@ -496,7 +496,7 @@ class SourceUpdaterProcessorTest {
 				ExecuteForEachEntryOf.builder().source(ENCLOSURE_COLLECT_SOURCE_1).build(),
 				false,
 				false,
-				invocation -> {
+				_ -> {
 					// The job deadline expires during the first request
 					requests.incrementAndGet();
 					Thread.currentThread().interrupt();
@@ -856,7 +856,7 @@ class SourceUpdaterProcessorTest {
 			.build();
 		final IllegalStateException thrown = assertThrows(
 			IllegalStateException.class,
-			() -> runForEachEntry(executeForEachEntryOf, false, false, invocation -> {
+			() -> runForEachEntry(executeForEachEntryOf, false, false, _ -> {
 				throw new IllegalStateException("boom");
 			})
 		);

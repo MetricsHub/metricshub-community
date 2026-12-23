@@ -403,7 +403,7 @@ public class NetworkHelper {
 			connection.setReadTimeout(timeout);
 			if (trustAllCertificates && connection instanceof HttpsURLConnection httpsConnection) {
 				httpsConnection.setSSLSocketFactory(trustAllSocketFactory());
-				httpsConnection.setHostnameVerifier((hostname, session) -> true); // NOSONAR nothing secret is sent
+				httpsConnection.setHostnameVerifier((_, _) -> true); // NOSONAR nothing secret is sent
 			}
 			connection.getOutputStream().close();
 			final int status = connection.getResponseCode();

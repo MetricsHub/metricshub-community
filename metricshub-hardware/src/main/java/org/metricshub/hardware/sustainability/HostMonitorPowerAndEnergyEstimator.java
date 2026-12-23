@@ -325,7 +325,7 @@ public class HostMonitorPowerAndEnergyEstimator {
 	 * @return {@link Double} value. <code>null</code> if the power cannot be collected.
 	 */
 	Double sumEstimatedPowerConsumptions() {
-		return sumPowerConsumptions(monitor -> true);
+		return sumPowerConsumptions(_ -> true);
 	}
 
 	/**

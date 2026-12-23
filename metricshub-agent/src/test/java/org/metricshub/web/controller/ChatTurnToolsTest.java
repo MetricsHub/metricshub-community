@@ -15,7 +15,7 @@ import org.metricshub.web.mcp.tool.DynamicToolCallback;
 import org.metricshub.web.mcp.tool.HostToolsFixture;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.definition.ToolDefinition;
-import org.springframework.ai.util.json.JsonParser;
+import org.springframework.ai.util.JsonHelper;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -35,7 +35,7 @@ class ChatTurnToolsTest {
 				.description(name)
 				.inputSchema("{\"type\":\"object\",\"properties\":{}}")
 				.build(),
-			arguments -> Map.of()
+			_ -> Map.of()
 		);
 	}
 
@@ -44,7 +44,7 @@ class ChatTurnToolsTest {
 	 * @return the JSON GetHostDetails answers with, as Spring AI serializes it for the chat
 	 */
 	private static String hostDetails(final String... tools) {
-		return JsonParser.toJson(
+		return new JsonHelper().toJson(
 			MultiHostToolResponse.<HostDetails>builder()
 				.hosts(
 					List.of(

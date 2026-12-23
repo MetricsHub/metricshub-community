@@ -145,7 +145,6 @@ public class EmulationConfiguration implements IConfiguration, IProtocolScopedPr
 			.build();
 	}
 
-	@Override
 	/**
 	 * Retrieves a configuration property without protocol context.
 	 *
@@ -157,6 +156,7 @@ public class EmulationConfiguration implements IConfiguration, IProtocolScopedPr
 	 * @return never returns; always throws
 	 * @throws UnsupportedOperationException always, to enforce protocol-scoped access
 	 */
+	@Override
 	public String getProperty(final String property) {
 		throw new UnsupportedOperationException("Use getProperty with protocol parameter for EmulationConfiguration");
 	}

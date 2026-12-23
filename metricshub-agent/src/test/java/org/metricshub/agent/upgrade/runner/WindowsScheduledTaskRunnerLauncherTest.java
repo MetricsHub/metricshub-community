@@ -94,7 +94,7 @@ class WindowsScheduledTaskRunnerLauncherTest {
 		final Path staging = Files.createDirectories(tempDir.resolve("staging-ent"));
 		final WindowsScheduledTaskRunnerLauncher launcher = new WindowsScheduledTaskRunnerLauncher(
 			() -> shippedDir,
-			command -> 0,
+			_ -> 0,
 			"MetricsHub Enterprise",
 			"MetricsHub"
 		);
@@ -113,7 +113,7 @@ class WindowsScheduledTaskRunnerLauncherTest {
 		final Path staging = Files.createDirectories(tempDir.resolve("staging-hotfix"));
 		final WindowsScheduledTaskRunnerLauncher launcher = new WindowsScheduledTaskRunnerLauncher(
 			() -> shippedDir,
-			command -> 0,
+			_ -> 0,
 			"MetricsHub Community",
 			"MetricsHub"
 		);
@@ -143,7 +143,7 @@ class WindowsScheduledTaskRunnerLauncherTest {
 		final Path shippedDir = shippedScriptDir();
 		final WindowsScheduledTaskRunnerLauncher launcher = new WindowsScheduledTaskRunnerLauncher(
 			() -> shippedDir,
-			command -> 1,
+			_ -> 1,
 			"svc",
 			"MetricsHub"
 		);

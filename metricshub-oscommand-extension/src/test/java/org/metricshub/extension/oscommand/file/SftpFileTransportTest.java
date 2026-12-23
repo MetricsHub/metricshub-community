@@ -420,6 +420,7 @@ class SftpFileTransportTest {
 	}
 
 	@Test
+	@SuppressWarnings("resource") // The transport wraps a mock: there is nothing to close
 	void withoutRequestStatsNothingIsRecorded() throws IOException {
 		final SftpFileTransport transport = new SftpFileTransport(sshClient, sshConfiguration(), DeviceKind.LINUX, null);
 		when(sshClient.readBytes("/a.log", 0, 5)).thenReturn(new SshClient.ReadResult(new byte[0], 0));
@@ -481,12 +482,12 @@ class SftpFileTransportTest {
 		final SftpFileTransport transport = transport(DeviceKind.LINUX);
 		final CountDownLatch reading = new CountDownLatch(1);
 		final CountDownLatch end = new CountDownLatch(1);
-		when(sshClient.readBytes("/a.log", 10L, 10)).thenAnswer(invocation -> {
+		when(sshClient.readBytes("/a.log", 10L, 10)).thenAnswer(_ -> {
 			reading.countDown();
 			awaitUninterruptibly(end);
 			return new SshClient.ReadResult(new byte[0], 20);
 		});
-		doAnswer(invocation -> {
+		doAnswer(_ -> {
 			awaitUninterruptibly(end);
 			return null;
 		}).when(sshClient).close();

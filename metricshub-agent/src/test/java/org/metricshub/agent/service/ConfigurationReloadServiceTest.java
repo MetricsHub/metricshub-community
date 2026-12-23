@@ -38,7 +38,7 @@ class ConfigurationReloadServiceTest {
 			.withRunningAgentContext(running)
 			.withComparisonContextSupplier(() -> comparison)
 			.withRestartContextSupplier(() -> mock(AgentContext.class))
-			.withRestartRequester(supplier -> true)
+			.withRestartRequester(_ -> true)
 			.build()
 			.reload();
 
@@ -56,7 +56,7 @@ class ConfigurationReloadServiceTest {
 			.withRunningAgentContext(contextWith(config))
 			.withComparisonContextSupplier(() -> contextWith(config))
 			.withRestartContextSupplier(() -> mock(AgentContext.class))
-			.withRestartRequester(supplier -> true)
+			.withRestartRequester(_ -> true)
 			.withAfterLocalChanges(() -> ran.set(true))
 			.build()
 			.reload();
@@ -76,7 +76,7 @@ class ConfigurationReloadServiceTest {
 				restartContextBuilds.incrementAndGet();
 				return mock(AgentContext.class);
 			})
-			.withRestartRequester(supplier -> true)
+			.withRestartRequester(_ -> true)
 			.build()
 			.reload();
 
@@ -94,7 +94,7 @@ class ConfigurationReloadServiceTest {
 			.withRunningAgentContext(running)
 			.withComparisonContextSupplier(() -> comparison)
 			.withRestartContextSupplier(() -> mock(AgentContext.class))
-			.withRestartRequester(supplier -> true)
+			.withRestartRequester(_ -> true)
 			.build();
 
 		assertThrows(IllegalStateException.class, service::reload);
@@ -114,7 +114,7 @@ class ConfigurationReloadServiceTest {
 			.withRunningAgentContext(running)
 			.withComparisonContextSupplier(() -> comparison)
 			.withRestartContextSupplier(() -> mock(AgentContext.class))
-			.withRestartRequester(supplier -> {
+			.withRestartRequester(_ -> {
 				asked.set(true);
 				return true;
 			})
@@ -138,7 +138,7 @@ class ConfigurationReloadServiceTest {
 			.withRunningAgentContext(running)
 			.withComparisonContextSupplier(() -> comparison)
 			.withRestartContextSupplier(() -> mock(AgentContext.class))
-			.withRestartRequester(supplier -> false)
+			.withRestartRequester(_ -> false)
 			.build()
 			.reload();
 

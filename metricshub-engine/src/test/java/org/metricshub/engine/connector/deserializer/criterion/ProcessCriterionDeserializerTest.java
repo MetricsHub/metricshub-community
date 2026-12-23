@@ -20,12 +20,12 @@ class ProcessCriterionDeserializerTest extends DeserializerTest {
 		return "src/test/resources/test-files/connector/detection/criteria/process/";
 	}
 
-	@Test
 	/**
 	 * Checks input properties for detection criteria
 	 *
 	 * @throws IOException
 	 */
+	@Test
 	void testDeserializeProcess() throws IOException {
 		// NOSONAR compareCriterion performs assertion
 		final Connector process = getConnector("processCriterion");
@@ -39,12 +39,12 @@ class ProcessCriterionDeserializerTest extends DeserializerTest {
 		compareCriterion(process, expected);
 	}
 
-	@Test
 	/**
 	 * Checks that null commandline is rejected
 	 *
 	 * @throws IOException
 	 */
+	@Test
 	void testProcessNullCommandLine() throws IOException {
 		// commandLine is null
 		try {
@@ -56,12 +56,12 @@ class ProcessCriterionDeserializerTest extends DeserializerTest {
 		}
 	}
 
-	@Test
 	/**
 	 * Checks that blanks are rejected
 	 *
 	 * @throws IOException
 	 */
+	@Test
 	void testProcessBlankCommandLine() throws IOException {
 		// commandLine is blank
 		try {
@@ -73,12 +73,12 @@ class ProcessCriterionDeserializerTest extends DeserializerTest {
 		}
 	}
 
-	@Test
 	/**
 	 * Checks that command line is declared
 	 *
 	 * @throws IOException
 	 */
+	@Test
 	void testProcessNoCommandLine() throws IOException {
 		// no commandline defined
 		try {

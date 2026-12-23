@@ -15,7 +15,7 @@ class DeploymentDetectorTest {
 
 	@Test
 	void packageManagerDeploymentsShouldBeDetected() {
-		final DeploymentDetector detector = new DeploymentDetector(command -> true);
+		final DeploymentDetector detector = new DeploymentDetector(_ -> true);
 
 		final DeploymentKind kind = detector.detect();
 
@@ -29,7 +29,7 @@ class DeploymentDetectorTest {
 
 	@Test
 	void archiveDeploymentShouldBeDetectedWhenNoPackageOwnsTheInstallation() {
-		final DeploymentDetector detector = new DeploymentDetector(command -> false);
+		final DeploymentDetector detector = new DeploymentDetector(_ -> false);
 
 		final DeploymentKind kind = detector.detect();
 
@@ -68,7 +68,7 @@ class DeploymentDetectorTest {
 	@Test
 	void indeterminateProbeShouldNotBeCachedAsArchive() {
 		final AtomicBoolean healthy = new AtomicBoolean(false);
-		final DeploymentDetector detector = new DeploymentDetector(command -> {
+		final DeploymentDetector detector = new DeploymentDetector(_ -> {
 			if (!healthy.get()) {
 				throw new DeploymentDetector.DetectionIndeterminateException("Simulated probe timeout");
 			}

@@ -107,7 +107,7 @@ public class EnrollmentCoordinator {
 	/** Runs when the worker has decided to end, before it does (tests). */
 	volatile Runnable beforeWorkerEnds = () -> {};
 	/** Receives each delay the worker's backoff waits (tests). */
-	volatile Consumer<Duration> beforePause = delay -> {};
+	volatile Consumer<Duration> beforePause = _ -> {};
 	/** The token the token file holds, {@code null} before the first write. */
 	private String writtenToken;
 	/** The collector launch waiting for the token file, and the configuration it was launched with. */

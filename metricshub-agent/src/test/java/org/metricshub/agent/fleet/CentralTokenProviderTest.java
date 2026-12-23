@@ -489,7 +489,7 @@ class CentralTokenProviderTest {
 		final WriterAppender appender = WriterAppender.newBuilder()
 			.setName("token-provider")
 			.setTarget(written)
-			.setLayout(PatternLayout.newBuilder().withPattern("%m%n").build())
+			.setLayout(PatternLayout.newBuilder().setPattern("%m%n").build())
 			.build();
 		appender.start();
 		final LoggerContext context = (LoggerContext) LogManager.getContext(false);

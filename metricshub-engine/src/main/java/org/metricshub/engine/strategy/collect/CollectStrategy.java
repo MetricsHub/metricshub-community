@@ -715,7 +715,7 @@ public class CollectStrategy extends AbstractStrategy {
 				joinPools(
 					pendingPools,
 					PendingPool::pool,
-					(pending, completed) -> runAfterAll(pending.connector(), pending.opened(), runStartTime),
+					(pending, _) -> runAfterAll(pending.connector(), pending.opened(), runStartTime),
 					runStartTime + TimeUnit.SECONDS.toNanos(getStrategyTimeout()),
 					hostname
 				);

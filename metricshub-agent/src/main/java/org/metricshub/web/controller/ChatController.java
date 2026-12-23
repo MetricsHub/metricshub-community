@@ -512,10 +512,10 @@ public class ChatController {
 			if (
 				node != null &&
 					node.has("type") &&
-					"tool_output_manifest".equals(node.get("type").asText()) &&
+					"tool_output_manifest".equals(node.get("type").asString()) &&
 					node.has("openai_file_id")
 			) {
-				return Optional.ofNullable(node.get("openai_file_id").asText());
+				return Optional.ofNullable(node.get("openai_file_id").asString());
 			}
 		} catch (Exception e) {
 			log.warn("Failed to parse follow-up input JSON for uploaded file ID: {}", e.getMessage());

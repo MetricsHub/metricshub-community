@@ -213,7 +213,7 @@ public class WinRmRequestExecutor implements IWinRequestExecutor {
 	private void release(final ClientKey key, final WinRMClient client) {
 		final Deque<IdleClient> idle;
 		synchronized (idleClients) {
-			idle = idleClients.computeIfAbsent(key, k -> new ArrayDeque<>());
+			idle = idleClients.computeIfAbsent(key, _ -> new ArrayDeque<>());
 			idle.push(new IdleClient(client, System.nanoTime()));
 		}
 		// A short-lived thread rather than a JVM-wide scheduler: a long-lived thread started here would

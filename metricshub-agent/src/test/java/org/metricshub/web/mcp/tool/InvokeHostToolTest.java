@@ -139,7 +139,9 @@ class InvokeHostToolTest {
 			.callHandler()
 			.apply(
 				null,
-				new CallToolRequest(InvokeHostTool.NAME, Map.of("name", "ipmi_sel", "hostname", List.of("host-02")))
+				CallToolRequest.builder(InvokeHostTool.NAME)
+					.arguments(Map.of("name", "ipmi_sel", "hostname", List.of("host-02")))
+					.build()
 			);
 
 		assertTrue(refused.isError());

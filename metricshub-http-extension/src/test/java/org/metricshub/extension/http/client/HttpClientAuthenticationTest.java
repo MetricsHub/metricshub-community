@@ -9,6 +9,7 @@ import java.io.IOException;
 import java.lang.reflect.Field;
 import java.net.HttpURLConnection;
 import java.net.InetSocketAddress;
+import java.net.URI;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
@@ -437,7 +438,8 @@ class HttpClientAuthenticationTest {
 		final Map<?, ?> authenticators = (Map<?, ?>) field.get(null);
 
 		for (int i = 0; i < ThreadSafeNoCacheAuthenticator.MAX_AUTHENTICATORS + 100; i++) {
-			final HttpURLConnection connection = (HttpURLConnection) new URL("http://host-" + i + ".invalid/")
+			final HttpURLConnection connection = (HttpURLConnection) URI.create("http://host-" + i + ".invalid/")
+				.toURL()
 				.openConnection();
 			ThreadSafeNoCacheAuthenticator.install(connection, "user", "pass".toCharArray());
 		}
@@ -447,7 +449,9 @@ class HttpClientAuthenticationTest {
 			"The least recently used authenticators must be dropped"
 		);
 
-		final HttpURLConnection anonymous = (HttpURLConnection) new URL("http://anonymous.invalid/").openConnection();
+		final HttpURLConnection anonymous = (HttpURLConnection) URI.create("http://anonymous.invalid/")
+			.toURL()
+			.openConnection();
 		ThreadSafeNoCacheAuthenticator.install(anonymous, null, null);
 		assertFalse(
 			authenticators.keySet().stream().anyMatch(key -> key.toString().contains("anonymous.invalid")),

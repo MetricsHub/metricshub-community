@@ -35,8 +35,8 @@ class UpgradeReconciliationTest {
 			tempDir,
 			new PackageDownloader(),
 			new PackageValidator(),
-			new DeploymentDetector(command -> true),
-			(transaction, stagedPackage, stagingDirectory) -> {}
+			new DeploymentDetector(_ -> true),
+			(_, _, _) -> {}
 		);
 		manager.setStatusListener(events::add);
 		return manager;

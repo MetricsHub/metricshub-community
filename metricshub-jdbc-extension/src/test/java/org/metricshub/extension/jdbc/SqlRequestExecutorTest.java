@@ -234,7 +234,7 @@ class SqlRequestExecutorTest {
 		when(connection.isValid(30)).thenReturn(valid);
 		final Driver driver = mock(Driver.class);
 		when(driver.connect(anyString(), any())).thenReturn(connection);
-		try (AutoCloseable registry = mockDriver(driver)) {
+		try (AutoCloseable _ = mockDriver(driver)) {
 			return JdbcExtension.isDatabaseAlive(URL, "sa", new char[0], 30, H2_SELECTION, stats);
 		}
 	}
@@ -330,7 +330,7 @@ class SqlRequestExecutorTest {
 
 	@Test
 	void testInterruptedQueryIsOneTimeout() throws SQLException {
-		doAnswer(invocation -> blockIgnoringInterrupts(new SqlResult())).when(executor)
+		doAnswer(_ -> blockIgnoringInterrupts(new SqlResult())).when(executor)
 			.query(any(), any(), any(), any(), anyBoolean(), anyInt(), any());
 		final TelemetryManager telemetryManager = spy(newTelemetryManager());
 		final JdbcConfiguration configuration = newConfiguration(URL, "");
@@ -456,7 +456,7 @@ class SqlRequestExecutorTest {
 		)
 			.thenThrow(new SQLTimeoutException("Login timed out"))
 			.thenThrow(new SQLException("password authentication failed", "28P01"));
-		try (AutoCloseable registry = mockDriver(driver)) {
+		try (AutoCloseable _ = mockDriver(driver)) {
 			// Timeouts give no verdict, a refusal gives false
 			assertEquals(Optional.empty(), JdbcExtension.isDatabaseAlive(URL, "sa", new char[0], 30, H2_SELECTION, stats));
 			assertEquals(Optional.empty(), JdbcExtension.isDatabaseAlive(URL, "sa", new char[0], 30, H2_SELECTION, stats));
@@ -469,7 +469,7 @@ class SqlRequestExecutorTest {
 	void testHealthCheckOnAnInterruptedThreadCountsNothing() throws Exception {
 		final RequestStats stats = new RequestStats();
 		final Driver driver = mock(Driver.class);
-		try (AutoCloseable registry = mockDriver(driver)) {
+		try (AutoCloseable _ = mockDriver(driver)) {
 			// An earlier deadline of the job interrupted the thread: nothing is sent
 			Thread.currentThread().interrupt();
 			try {
@@ -500,13 +500,13 @@ class SqlRequestExecutorTest {
 		final Connection connection = mock(Connection.class);
 		when(connection.isValid(30)).thenReturn(true);
 		final Driver driver = mock(Driver.class);
-		when(driver.connect(anyString(), any())).thenAnswer(invocation -> blockIgnoringInterrupts(connection));
+		when(driver.connect(anyString(), any())).thenAnswer(_ -> blockIgnoringInterrupts(connection));
 		final RequestStats stats = new RequestStats();
 
 		final Optional<Boolean> alive;
 		final long elapsedMillis;
 		final boolean interrupted;
-		try (AutoCloseable registry = mockDriver(driver)) {
+		try (AutoCloseable _ = mockDriver(driver)) {
 			final long start = System.nanoTime();
 			interruptIn200Millis();
 			alive = JdbcExtension.isDatabaseAlive(URL, "sa", new char[0], 30, H2_SELECTION, stats);
@@ -526,7 +526,7 @@ class SqlRequestExecutorTest {
 		final RequestStats stats = new RequestStats();
 
 		final Optional<Boolean> alive;
-		try (AutoCloseable registry = mockDriver(driver)) {
+		try (AutoCloseable _ = mockDriver(driver)) {
 			Thread.currentThread().interrupt();
 			alive = JdbcExtension.isDatabaseAlive(URL, "sa", new char[0], 30, H2_SELECTION, stats);
 		}
@@ -545,7 +545,7 @@ class SqlRequestExecutorTest {
 		final ArgumentCaptor<Properties> properties = ArgumentCaptor.forClass(Properties.class);
 		when(driver.connect(anyString(), properties.capture())).thenReturn(connection);
 		final JdbcDriverSelection mysql = new JdbcDriverSelection("com.mysql.cj.jdbc.Driver", null);
-		try (AutoCloseable registry = mockDriver(driver)) {
+		try (AutoCloseable _ = mockDriver(driver)) {
 			assertEquals(
 				Optional.of(true),
 				JdbcExtension.isDatabaseAlive("jdbc:mysql://db/x", "sa", new char[0], 30, mysql, null)
@@ -560,9 +560,9 @@ class SqlRequestExecutorTest {
 		final Driver driver = mock(Driver.class);
 		final RequestStats stats = new RequestStats();
 		final Thread caller = Thread.currentThread();
-		try (AutoCloseable registry = mockDriver(driver)) {
+		try (AutoCloseable _ = mockDriver(driver)) {
 			// The deadline of the job expires while the JAR of the driver loads
-			when(JdbcDriverRegistryHolder.get().resolve(anyString(), any())).thenAnswer(invocation -> {
+			when(JdbcDriverRegistryHolder.get().resolve(anyString(), any())).thenAnswer(_ -> {
 				caller.interrupt();
 				return new LoadedDriver(driver, null, null);
 			});

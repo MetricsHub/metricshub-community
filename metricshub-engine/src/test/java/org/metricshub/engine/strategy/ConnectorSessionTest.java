@@ -212,24 +212,19 @@ class ConnectorSessionTest {
 	void testLogoutSentOnAClearThreadAfterAnInterruptDuringAMonitorJob() {
 		final AtomicReference<Thread> logoutThread = new AtomicReference<>();
 		final AtomicBoolean logoutInterrupted = new AtomicBoolean(true);
-		final TelemetryManager telemetryManager = newTelemetryManager(
-			true,
-			LONG_TIMEOUT,
-			(connectorId, key) -> switch (key) {
-				case FAN_DISCOVERY -> {
-					// The job deadline expires during the monitor job
-					Thread.currentThread().interrupt();
-					yield table("fan-1");
-				}
-				case LOGOUT -> {
-					logoutThread.set(Thread.currentThread());
-					logoutInterrupted.set(Thread.currentThread().isInterrupted());
-					yield table("bye");
-				}
-				default -> table("token-1");
-			},
-			A
-		);
+		final TelemetryManager telemetryManager = newTelemetryManager(true, LONG_TIMEOUT, (_, key) -> switch (key) {
+			case FAN_DISCOVERY -> {
+				// The job deadline expires during the monitor job
+				Thread.currentThread().interrupt();
+				yield table("fan-1");
+			}
+			case LOGOUT -> {
+				logoutThread.set(Thread.currentThread());
+				logoutInterrupted.set(Thread.currentThread().isInterrupted());
+				yield table("bye");
+			}
+			default -> table("token-1");
+		}, A);
 
 		try {
 			discovery(telemetryManager).run();
@@ -249,23 +244,18 @@ class ConnectorSessionTest {
 	void testLogoutSentAfterAnInterruptDuringACollectJob() {
 		final AtomicBoolean logoutInterrupted = new AtomicBoolean(true);
 		final AtomicInteger logouts = new AtomicInteger();
-		final TelemetryManager telemetryManager = newTelemetryManager(
-			true,
-			LONG_TIMEOUT,
-			(connectorId, key) -> switch (key) {
-				case FAN_COLLECT -> {
-					Thread.currentThread().interrupt();
-					yield table("fan-1;7");
-				}
-				case LOGOUT -> {
-					logouts.incrementAndGet();
-					logoutInterrupted.set(Thread.currentThread().isInterrupted());
-					yield table("bye");
-				}
-				default -> table("token-1");
-			},
-			A
-		);
+		final TelemetryManager telemetryManager = newTelemetryManager(true, LONG_TIMEOUT, (_, key) -> switch (key) {
+			case FAN_COLLECT -> {
+				Thread.currentThread().interrupt();
+				yield table("fan-1;7");
+			}
+			case LOGOUT -> {
+				logouts.incrementAndGet();
+				logoutInterrupted.set(Thread.currentThread().isInterrupted());
+				yield table("bye");
+			}
+			default -> table("token-1");
+		}, A);
 		final Monitor fan = createFan(telemetryManager, A, "fan-1");
 
 		try {
@@ -286,25 +276,20 @@ class ConnectorSessionTest {
 		final CountDownLatch loginSent = new CountDownLatch(1);
 		final AtomicReference<TelemetryManager> telemetryManagerRef = new AtomicReference<>();
 		final AtomicReference<SourceResult> tokenAtLogout = new AtomicReference<>();
-		final TelemetryManager telemetryManager = newTelemetryManager(
-			true,
-			LONG_TIMEOUT,
-			(connectorId, key) -> switch (key) {
-				case LOGIN -> request(() -> {
-					loginSent.countDown();
-					Thread.sleep(500);
-					return table("token-1");
-				});
-				case LOGOUT -> {
-					tokenAtLogout.set(
-						telemetryManagerRef.get().getHostProperties().getConnectorNamespace(A).getSourceResult(LOGIN)
-					);
-					yield table("bye");
-				}
-				default -> table("fan-1");
-			},
-			A
-		);
+		final TelemetryManager telemetryManager = newTelemetryManager(true, LONG_TIMEOUT, (_, key) -> switch (key) {
+			case LOGIN -> request(() -> {
+				loginSent.countDown();
+				Thread.sleep(500);
+				return table("token-1");
+			});
+			case LOGOUT -> {
+				tokenAtLogout.set(
+					telemetryManagerRef.get().getHostProperties().getConnectorNamespace(A).getSourceResult(LOGIN)
+				);
+				yield table("bye");
+			}
+			default -> table("fan-1");
+		}, A);
 		telemetryManagerRef.set(telemetryManager);
 
 		// The job deadline expires while the login is on the wire
@@ -333,18 +318,13 @@ class ConnectorSessionTest {
 	@Test
 	void testRunInterruptedBeforeTheBeforeAllRunsNeitherBeforeAllNorAfterAll() {
 		final AtomicInteger surroundingRequests = new AtomicInteger();
-		final TelemetryManager telemetryManager = newTelemetryManager(
-			true,
-			LONG_TIMEOUT,
-			(connectorId, key) -> switch (key) {
-				case LOGIN, LOGOUT -> {
-					surroundingRequests.incrementAndGet();
-					yield table("x");
-				}
-				default -> table("fan-1");
-			},
-			A
-		);
+		final TelemetryManager telemetryManager = newTelemetryManager(true, LONG_TIMEOUT, (_, key) -> switch (key) {
+			case LOGIN, LOGOUT -> {
+				surroundingRequests.incrementAndGet();
+				yield table("x");
+			}
+			default -> table("fan-1");
+		}, A);
 
 		Thread.currentThread().interrupt();
 		try {
@@ -359,7 +339,7 @@ class ConnectorSessionTest {
 	@Test
 	void testAfterAllOfAnInterruptedRunOnlyWithinTheCleanupWindowOfAnOpenedSession() {
 		final AtomicInteger logouts = new AtomicInteger();
-		final TelemetryManager telemetryManager = newTelemetryManager(true, LONG_TIMEOUT, (connectorId, key) -> {
+		final TelemetryManager telemetryManager = newTelemetryManager(true, LONG_TIMEOUT, (_, key) -> {
 			if (LOGOUT.equals(key)) {
 				logouts.incrementAndGet();
 			}
@@ -392,7 +372,7 @@ class ConnectorSessionTest {
 	@Test
 	void testLoginAnsweredLateInItsGraceIsStillLoggedOut() {
 		final AtomicInteger logouts = new AtomicInteger();
-		final TelemetryManager telemetryManager = newTelemetryManager(true, LONG_TIMEOUT, (connectorId, key) -> {
+		final TelemetryManager telemetryManager = newTelemetryManager(true, LONG_TIMEOUT, (_, key) -> {
 			if (LOGOUT.equals(key)) {
 				logouts.incrementAndGet();
 			}
@@ -446,36 +426,31 @@ class ConnectorSessionTest {
 		final AtomicInteger logouts = new AtomicInteger();
 		final AtomicBoolean jobStoppedAtLogout = new AtomicBoolean();
 		final String job = collect ? FAN_COLLECT : FAN_DISCOVERY;
-		final TelemetryManager telemetryManager = newTelemetryManager(
-			false,
-			deferred ? 3 : LONG_TIMEOUT,
-			(connectorId, key) -> {
-				if (job.equals(key)) {
-					if (deferred) {
-						// Until the strategy deadline cuts the pool
-						final long cut = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
-						while (!Thread.currentThread().isInterrupted() && System.nanoTime() - cut < 0) {
-							Thread.onSpinWait();
-						}
-					} else {
-						strategyThread.interrupt();
-					}
-					// A job that ignores its interrupt for a while, then ends
-					final long end = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(300);
-					while (System.nanoTime() - end < 0) {
+		final TelemetryManager telemetryManager = newTelemetryManager(false, deferred ? 3 : LONG_TIMEOUT, (_, key) -> {
+			if (job.equals(key)) {
+				if (deferred) {
+					// Until the strategy deadline cuts the pool
+					final long cut = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+					while (!Thread.currentThread().isInterrupted() && System.nanoTime() - cut < 0) {
 						Thread.onSpinWait();
 					}
-					jobEnd.set(System.nanoTime());
-					return table("fan-1;7");
+				} else {
+					strategyThread.interrupt();
 				}
-				if (LOGOUT.equals(key)) {
-					logouts.incrementAndGet();
-					jobStoppedAtLogout.set(jobEnd.get() != 0);
+				// A job that ignores its interrupt for a while, then ends
+				final long end = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(300);
+				while (System.nanoTime() - end < 0) {
+					Thread.onSpinWait();
 				}
-				return table("token");
-			},
-			A
-		);
+				jobEnd.set(System.nanoTime());
+				return table("fan-1;7");
+			}
+			if (LOGOUT.equals(key)) {
+				logouts.incrementAndGet();
+				jobStoppedAtLogout.set(jobEnd.get() != 0);
+			}
+			return table("token");
+		}, A);
 		createFan(telemetryManager, A, "fan-1");
 		final AbstractStrategy strategy = spy(collect ? collect(telemetryManager) : discovery(telemetryManager));
 		doReturn(1L).when(strategy).getThreadTimeout();
@@ -493,7 +468,7 @@ class ConnectorSessionTest {
 	@Test
 	void testOnlyOneAfterAllOfAnInterruptedRunUsesTheCleanupGrace() {
 		final AtomicInteger logouts = new AtomicInteger();
-		final TelemetryManager telemetryManager = newTelemetryManager(true, LONG_TIMEOUT, (connectorId, key) -> {
+		final TelemetryManager telemetryManager = newTelemetryManager(true, LONG_TIMEOUT, (_, key) -> {
 			if (LOGOUT.equals(key)) {
 				logouts.incrementAndGet();
 			}
@@ -518,7 +493,7 @@ class ConnectorSessionTest {
 	@Test
 	void testConnectorWithoutAfterAllLeavesTheCleanupGraceToTheNextOne() {
 		final AtomicInteger logouts = new AtomicInteger();
-		final TelemetryManager telemetryManager = newTelemetryManager(true, LONG_TIMEOUT, (connectorId, key) -> {
+		final TelemetryManager telemetryManager = newTelemetryManager(true, LONG_TIMEOUT, (_, key) -> {
 			if (LOGOUT.equals(key)) {
 				logouts.incrementAndGet();
 			}
@@ -558,7 +533,7 @@ class ConnectorSessionTest {
 		final AtomicInteger beforeAllRequests = new AtomicInteger();
 		final AtomicReference<String> firstSource = new AtomicReference<>();
 		final AtomicBoolean stoppingSeen = new AtomicBoolean();
-		final TelemetryManager telemetryManager = newTelemetryManager(true, LONG_TIMEOUT, (connectorId, key) -> {
+		final TelemetryManager telemetryManager = newTelemetryManager(true, LONG_TIMEOUT, (_, key) -> {
 			if (key.startsWith("${source::beforeAll.") && beforeAllRequests.getAndIncrement() == 0) {
 				firstSource.set(key);
 				// The cancel of a reload while the first source runs, which answers within the grace
@@ -590,7 +565,7 @@ class ConnectorSessionTest {
 	@Test
 	void testBeforeAllThatThrowsAfterItsLoginStillNeedsItsLogout() {
 		final IllegalStateException failure = new IllegalStateException("profile parser bug");
-		final TelemetryManager telemetryManager = newTelemetryManager(true, LONG_TIMEOUT, (connectorId, key) -> {
+		final TelemetryManager telemetryManager = newTelemetryManager(true, LONG_TIMEOUT, (_, key) -> {
 			if ("${source::beforeAll.profile}".equals(key)) {
 				throw failure;
 			}
@@ -606,7 +581,7 @@ class ConnectorSessionTest {
 	@Test
 	void testBeforeAllTellsWhetherItMayHaveOpenedASession() {
 		final AtomicInteger requests = new AtomicInteger();
-		final TelemetryManager telemetryManager = newTelemetryManager(true, LONG_TIMEOUT, (connectorId, key) -> {
+		final TelemetryManager telemetryManager = newTelemetryManager(true, LONG_TIMEOUT, (_, _) -> {
 			requests.incrementAndGet();
 			return table("token");
 		}, A);
@@ -642,7 +617,7 @@ class ConnectorSessionTest {
 		final TelemetryManager refused = newTelemetryManager(
 			true,
 			LONG_TIMEOUT,
-			(connectorId, key) -> SourceResult.failed("refused"),
+			(_, _) -> SourceResult.failed("refused"),
 			A
 		);
 		final BeforeAllStrategy failed = beforeAll(refused, A);
@@ -656,7 +631,7 @@ class ConnectorSessionTest {
 		final TelemetryManager telemetryManager = newTelemetryManager(
 			true,
 			LONG_TIMEOUT,
-			(connectorId, key) -> FAN_DISCOVERY.equals(key) && refuse.get() ? SourceResult.failed("timeout") : table("fan-1"),
+			(_, key) -> FAN_DISCOVERY.equals(key) && refuse.get() ? SourceResult.failed("timeout") : table("fan-1"),
 			A
 		);
 		discovery(telemetryManager).run();
@@ -689,7 +664,7 @@ class ConnectorSessionTest {
 		final TelemetryManager telemetryManager = newTelemetryManager(
 			true,
 			LONG_TIMEOUT,
-			(connectorId, key) -> refuse.get() ? SourceResult.failed("refused") : table("bye"),
+			(_, _) -> refuse.get() ? SourceResult.failed("refused") : table("bye"),
 			A
 		);
 		final Supplier<AfterAllStrategy> afterAll = () -> AfterAllStrategy.builder()
@@ -771,7 +746,7 @@ class ConnectorSessionTest {
 		final Thread strategyThread = Thread.currentThread();
 		final AtomicInteger logins = new AtomicInteger();
 		// The cancel arrives during the nonce: the login is not sent
-		final List<String> logoutTokens = logoutTokensAfterTheBeforeAll((connectorId, key) -> {
+		final List<String> logoutTokens = logoutTokensAfterTheBeforeAll((_, key) -> {
 			if (LOGIN.equals(key)) {
 				logins.incrementAndGet();
 			}
@@ -787,7 +762,7 @@ class ConnectorSessionTest {
 		final Thread strategyThread = Thread.currentThread();
 		// The cancel arrives during the login, which answers within its grace
 		final List<String> logoutTokens = logoutTokensAfterTheBeforeAll(
-			(connectorId, key) -> LOGIN.equals(key) ? interruptAndAnswer(strategyThread) : table("nonce")
+			(_, key) -> LOGIN.equals(key) ? interruptAndAnswer(strategyThread) : table("nonce")
 		);
 
 		assertEquals(List.of("[[token-of-this-run]]"), logoutTokens);
@@ -800,7 +775,7 @@ class ConnectorSessionTest {
 		// The cancel arrives during the login, which never answers: the shelter gives up on it after its grace
 		final List<String> logoutTokens;
 		try {
-			logoutTokens = logoutTokensAfterTheBeforeAll((connectorId, key) -> {
+			logoutTokens = logoutTokensAfterTheBeforeAll((_, key) -> {
 				if (LOGIN.equals(key)) {
 					strategyThread.interrupt();
 					return request(() -> {
@@ -923,12 +898,7 @@ class ConnectorSessionTest {
 
 	@Test
 	void testPoolStopBudgetStartsWhenThePoolIsCut() throws InterruptedException {
-		final TelemetryManager telemetryManager = newTelemetryManager(
-			true,
-			LONG_TIMEOUT,
-			(connectorId, key) -> table("x"),
-			A
-		);
+		final TelemetryManager telemetryManager = newTelemetryManager(true, LONG_TIMEOUT, (_, _) -> table("x"), A);
 		final DiscoveryStrategy strategy = discovery(telemetryManager);
 		final CountDownLatch release = new CountDownLatch(1);
 		final ExecutorService pool = Executors.newSingleThreadExecutor();
@@ -953,7 +923,7 @@ class ConnectorSessionTest {
 		final CountDownLatch givenUp = new CountDownLatch(1);
 		final AtomicInteger afterAllRequests = new AtomicInteger();
 		final AtomicReference<Thread> afterAllThread = new AtomicReference<>();
-		final TelemetryManager telemetryManager = newTelemetryManager(true, LONG_TIMEOUT, (connectorId, key) -> {
+		final TelemetryManager telemetryManager = newTelemetryManager(true, LONG_TIMEOUT, (_, key) -> {
 			if (key.startsWith("${source::afterAll.") && afterAllRequests.getAndIncrement() == 0) {
 				afterAllThread.set(Thread.currentThread());
 				// A request that swallows every interrupt, the cancel of the shelter included
@@ -1107,23 +1077,18 @@ class ConnectorSessionTest {
 		final CountDownLatch release = new CountDownLatch(1);
 		final AtomicBoolean logoutCancelled = new AtomicBoolean();
 		final CountDownLatch logoutEnded = new CountDownLatch(1);
-		final TelemetryManager telemetryManager = newTelemetryManager(
-			true,
-			LONG_TIMEOUT,
-			(connectorId, key) -> switch (key) {
-				case FAN_DISCOVERY -> {
-					Thread.currentThread().interrupt();
-					yield table("fan-1");
-				}
-				case LOGOUT -> {
-					logoutCancelled.set(awaitIgnoringInterrupts(release));
-					logoutEnded.countDown();
-					yield table("bye");
-				}
-				default -> table("token-1");
-			},
-			A
-		);
+		final TelemetryManager telemetryManager = newTelemetryManager(true, LONG_TIMEOUT, (_, key) -> switch (key) {
+			case FAN_DISCOVERY -> {
+				Thread.currentThread().interrupt();
+				yield table("fan-1");
+			}
+			case LOGOUT -> {
+				logoutCancelled.set(awaitIgnoringInterrupts(release));
+				logoutEnded.countDown();
+				yield table("bye");
+			}
+			default -> table("token-1");
+		}, A);
 
 		final long start = System.nanoTime();
 		try {
@@ -1189,7 +1154,7 @@ class ConnectorSessionTest {
 		final CountDownLatch never = new CountDownLatch(1);
 		final CountDownLatch jobCut = new CountDownLatch(1);
 		final AtomicInteger logouts = new AtomicInteger();
-		final TelemetryManager telemetryManager = newTelemetryManager(false, 2, (connectorId, key) -> switch (key) {
+		final TelemetryManager telemetryManager = newTelemetryManager(false, 2, (_, key) -> switch (key) {
 			case FAN_DISCOVERY -> {
 				final SourceResult answer = request(() -> {
 					never.await();
@@ -1227,23 +1192,18 @@ class ConnectorSessionTest {
 	@Test
 	void testCollectPoolPastTheThreadTimeoutIsCollectedBeforeTheDeadline() {
 		final List<String> events = Collections.synchronizedList(new ArrayList<>());
-		final TelemetryManager telemetryManager = newTelemetryManager(
-			false,
-			LONG_TIMEOUT,
-			(connectorId, key) -> switch (key) {
-				case FAN_COLLECT -> request(() -> {
-					Thread.sleep(1_500);
-					events.add("job");
-					return table("fan-1;7");
-				});
-				case LOGOUT -> {
-					events.add("logout");
-					yield table("bye");
-				}
-				default -> table("token");
-			},
-			A
-		);
+		final TelemetryManager telemetryManager = newTelemetryManager(false, LONG_TIMEOUT, (_, key) -> switch (key) {
+			case FAN_COLLECT -> request(() -> {
+				Thread.sleep(1_500);
+				events.add("job");
+				return table("fan-1;7");
+			});
+			case LOGOUT -> {
+				events.add("logout");
+				yield table("bye");
+			}
+			default -> table("token");
+		}, A);
 		final Monitor fan = createFan(telemetryManager, A, "fan-1");
 		final CollectStrategy strategy = spy(collect(telemetryManager));
 		doReturn(1L).when(strategy).getThreadTimeout();
@@ -1260,7 +1220,7 @@ class ConnectorSessionTest {
 	void testStrategyStuckInARequestEndsRightAfterItsTimeout() {
 		final CountDownLatch release = new CountDownLatch(1);
 		final AtomicInteger logouts = new AtomicInteger();
-		final TelemetryManager telemetryManager = newTelemetryManager(true, 1, (connectorId, key) -> switch (key) {
+		final TelemetryManager telemetryManager = newTelemetryManager(true, 1, (_, key) -> switch (key) {
 			case FAN_DISCOVERY -> request(() -> {
 				awaitIgnoringInterrupts(release);
 				return table("fan-1");

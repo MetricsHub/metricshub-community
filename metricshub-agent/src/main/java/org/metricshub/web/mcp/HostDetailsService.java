@@ -46,7 +46,7 @@ import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.annotation.Tool;
 import org.springframework.ai.tool.annotation.ToolParam;
 import org.springframework.ai.tool.definition.ToolDefinition;
-import org.springframework.ai.util.json.JsonParser;
+import org.springframework.ai.util.JacksonUtils;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -235,7 +235,7 @@ public class HostDetailsService implements IMCPToolService {
 			return new ToolSchema(null, Access.WRITE.wire(), null);
 		}
 		final ToolDefinition definition = tool.getToolDefinition();
-		final JsonNode schema = JsonParser.getJsonMapper().readTree(definition.inputSchema());
+		final JsonNode schema = JacksonUtils.getDefaultJsonMapper().readTree(definition.inputSchema());
 		if (schema.get("properties") instanceof final ObjectNode properties) {
 			properties.remove(HostTools.HOSTNAME);
 		}
