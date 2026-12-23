@@ -28,6 +28,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -51,8 +52,11 @@ import org.metricshub.engine.telemetry.metric.AbstractMetric;
 @EqualsAndHashCode
 public class Monitor {
 
+	/**
+	 * Concurrent: the parallel monitor jobs all record their duration in the monitor of the host
+	 */
 	@Default
-	private Map<String, AbstractMetric> metrics = new HashMap<>();
+	private Map<String, AbstractMetric> metrics = new ConcurrentHashMap<>();
 
 	@Default
 	private Map<String, String> attributes = new HashMap<>();
