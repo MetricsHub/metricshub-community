@@ -38,6 +38,7 @@ import java.util.function.UnaryOperator;
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 import org.metricshub.engine.common.exception.InvalidConfigurationException;
+import org.metricshub.engine.common.helpers.LocalOsHandler;
 import org.metricshub.engine.common.helpers.NetworkHelper;
 import org.metricshub.engine.common.helpers.TextTableHelper;
 import org.metricshub.engine.common.helpers.ThreadHelper;
@@ -242,6 +243,10 @@ public class WmiExtension implements IProtocolExtension {
 				telemetryManager
 			);
 		} else if (criterion instanceof ServiceCriterion serviceCriterion) {
+			// WMI connects from a Windows system only (WinRM and emulation run on any system)
+			if (!LocalOsHandler.isWindows()) {
+				return CriterionTestResult.error(serviceCriterion, "Local OS is not Windows. Skipping this test.");
+			}
 			return new WinServiceCriterionProcessor(wmiDetectionService, configurationRetriever).process(
 				serviceCriterion,
 				telemetryManager,

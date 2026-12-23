@@ -329,6 +329,10 @@ class WmiExtensionTest {
 					.performDetectionTest(any(), any(), any(), anyString(), anyBoolean(), any(), any());
 
 				assertTrue(wmiExtension.processCriterion(serviceCriterion, CONNECTOR_ID, telemetryManager, true).isSuccess());
+
+				// WMI connects from a Windows system only
+				mockedLocalOSHandler.when(LocalOsHandler::isWindows).thenReturn(false);
+				assertFalse(wmiExtension.processCriterion(serviceCriterion, CONNECTOR_ID, telemetryManager, true).isSuccess());
 			}
 		}
 		{
