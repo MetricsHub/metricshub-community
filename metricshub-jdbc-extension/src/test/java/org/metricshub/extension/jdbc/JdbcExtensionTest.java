@@ -133,7 +133,7 @@ class JdbcExtensionTest {
 		assertEquals("SELECT UNIX_TIMESTAMP()", JdbcExtension.timeQuery("jdbc:mariadb://db:3306/app"));
 		assertEquals(
 			"SELECT DATEDIFF_BIG(SECOND, '1970-01-01', SYSUTCDATETIME())",
-			JdbcExtension.timeQuery("jdbc:sqlserver://db:1433;decrypt=true")
+			JdbcExtension.timeQuery("jdbc:sqlserver://db:1433;encrypt=true")
 		);
 		assertEquals(null, JdbcExtension.timeQuery("jdbc:derby://db:1527/app"));
 		assertEquals(null, JdbcExtension.timeQuery("not a url"));
