@@ -1009,17 +1009,26 @@ export const formatInlineConnectorsText = (directives) =>
  * @returns {{ connectors: string[]; additionalConnectors: Record<string, unknown>; selectedVariableConnectorTemplates: string[]; configureVariableConnectors: boolean }}
  */
 export const pruneFormConnectorsForHostContext = (state, annotatedCatalog = []) => {
-	const compatiblePlain = (annotatedCatalog || []).filter(
-		(item) => item?.compatible && !item?.hasVariables,
+	const compatible = (annotatedCatalog || []).filter((item) => item?.compatible);
+	const variableTemplateIds = new Set(
+		compatible.filter((item) => item.hasVariables).map((item) => String(item.id || "")),
 	);
-	const compatibleVariable = (annotatedCatalog || []).filter(
-		(item) => item?.compatible && item?.hasVariables,
-	);
-	const compatibleIds = new Set(compatiblePlain.map((item) => String(item.id || "")));
-	const variableTemplateIds = new Set(compatibleVariable.map((item) => String(item.id || "")));
 	const tagOptions = new Set(
-		collectCatalogTags(compatiblePlain).map((tag) => String(tag).toLowerCase()),
+		collectCatalogTags(compatible).map((tag) => String(tag).toLowerCase()),
 	);
+
+	const additionalConnectors = Object.fromEntries(
+		Object.entries(state.additionalConnectors || {}).filter(([, entry]) => {
+			const uses = String(entry?.uses ?? "").trim();
+			return uses && variableTemplateIds.has(uses);
+		}),
+	);
+
+	// A directive names a connector, with or without variables, or an instance of additionalConnectors
+	const compatibleIds = new Set([
+		...compatible.map((item) => String(item.id || "")),
+		...Object.keys(additionalConnectors),
+	]);
 
 	const connectors = (state.connectors || []).filter((directive) => {
 		const parsed = parseConnectorDirective(directive);
@@ -1031,13 +1040,6 @@ export const pruneFormConnectorsForHostContext = (state, annotatedCatalog = []) 
 		}
 		return compatibleIds.has(parsed.value);
 	});
-
-	const additionalConnectors = Object.fromEntries(
-		Object.entries(state.additionalConnectors || {}).filter(([, entry]) => {
-			const uses = String(entry?.uses ?? "").trim();
-			return uses && variableTemplateIds.has(uses);
-		}),
-	);
 
 	const selectedVariableConnectorTemplates = (state.selectedVariableConnectorTemplates || [])
 		.map((id) => String(id || "").trim())
