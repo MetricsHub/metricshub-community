@@ -10,14 +10,23 @@ const withAlphas = (color) => ({
 	alpha50: alpha(color.main, 0.5),
 });
 
-// MetricsHub Blue color palette
+// MetricsHub Blue color palette: main is the blue of the logo
 export const blue = withAlphas({
 	lightest: "#F8F9FA",
 	light: "#9EC5FE",
-	main: "#267DF4",
+	main: "#2684FF",
 	dark: "#0A58CA",
 	darkest: "#212529",
 	contrastText: "#FFFFFF",
+});
+
+// The same palette for the dark theme, where the blue of the logo is too dark to read
+export const blueOnDark = withAlphas({
+	...blue,
+	light: "#CFE2FF",
+	main: blue.light,
+	dark: "#6EA8FE",
+	contrastText: blue.darkest,
 });
 
 // Neutral gray color palette

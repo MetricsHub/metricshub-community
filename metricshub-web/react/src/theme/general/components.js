@@ -3,7 +3,8 @@ import { alpha, darken } from "@mui/material/styles";
 
 /**
  * Button colors: the text, the border and the hover fill of a button all derive from its `color`,
- * in the shade that is readable on the background of the current mode. `inherit` is the neutral one.
+ * in the shade that is readable on the background of the current mode. `inherit` is the neutral one,
+ * and `primary` is the blue of the current mode, as everywhere else.
  *
  * @param {object} param0 - Object containing the theme and the ownerState of the button.
  * @returns {object} - The values of the CSS variables that the MUI Button variants are drawn with.
@@ -11,8 +12,9 @@ import { alpha, darken } from "@mui/material/styles";
 const buildButtonColors = ({ theme, ownerState }) => {
 	const { palette } = theme;
 	const color = palette[ownerState.color];
+	const readableShade = palette.mode === "dark" ? "light" : "dark";
 	const foreground = color
-		? color[palette.mode === "dark" ? "light" : "dark"]
+		? color[ownerState.color === "primary" ? "main" : readableShade]
 		: palette.text.primary;
 
 	return {

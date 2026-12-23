@@ -1,6 +1,7 @@
 import * as React from "react";
 import { Paper, Typography, Box, Tooltip } from "@mui/material";
 import PropTypes from "prop-types";
+import { gradients } from "../../theme/colors";
 
 /**
  * MetricCard - A professional, reusable card component for displaying metrics
@@ -26,7 +27,7 @@ const MetricCard = ({ label, value, gradient, icon, tooltip, sx = {} }) => {
 		<Paper
 			elevation={0}
 			sx={{
-				background: gradient || "linear-gradient(135deg, #1565C0 0%, #1976D2 100%)",
+				background: gradient || gradients.primary,
 				p: 2.5,
 				borderRadius: 2,
 				color: "white",
