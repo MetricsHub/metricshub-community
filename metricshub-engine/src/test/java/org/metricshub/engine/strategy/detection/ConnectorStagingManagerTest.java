@@ -832,4 +832,48 @@ class ConnectorStagingManagerTest {
 		assertEquals(Set.of(), forcedQ1.getAutoDetectionConnectorIds());
 		assertEquals(Set.of("q1"), forcedQ1.getForcedConnectorIds());
 	}
+
+	@Test
+	void testStagingAdditionalConnectorsWithExclusions() {
+		final ConnectorStore connectorStore = additionalConnectorsStore();
+		final ConnectorStagingManager connectorStagingManager = new ConnectorStagingManager(LOCALHOST);
+		final Map<String, AdditionalConnector> detected = Map.of(
+			"q1",
+			AdditionalConnector.builder().uses("Q").force(false).build(),
+			"IpmiTool",
+			AdditionalConnector.builder().uses("IpmiTool").force(false).build()
+		);
+
+		// An instance that is not forced is excluded by its identifier, whatever the case
+		final StagedConnectorIdentifiers notQ1 = connectorStagingManager.stage(connectorStore, Set.of("!Q1"), detected);
+		assertEquals(storeWithout(connectorStore, "q1"), notQ1.getAutoDetectionConnectorIds());
+		assertEquals(Set.of(), notQ1.getForcedConnectorIds());
+
+		// ... and by its tag, also next to a connector to detect
+		final StagedConnectorIdentifiers notHardware = connectorStagingManager.stage(
+			connectorStore,
+			Set.of("Linux", "!#hardware"),
+			detected
+		);
+		assertEquals(Set.of("Linux", "q1"), notHardware.getAutoDetectionConnectorIds());
+		assertEquals(Set.of(), notHardware.getForcedConnectorIds());
+
+		// Excluding the connector it uses excludes the default instance only
+		final StagedConnectorIdentifiers notQ = connectorStagingManager.stage(connectorStore, Set.of("!Q"), detected);
+		assertEquals(storeWithout(connectorStore, "Q"), notQ.getAutoDetectionConnectorIds());
+
+		// A forced instance overrides the exclusions
+		final StagedConnectorIdentifiers forced = connectorStagingManager.stage(
+			connectorStore,
+			Set.of("!q1", "!#hardware"),
+			Map.of(
+				"q1",
+				AdditionalConnector.builder().uses("Q").build(),
+				"IpmiTool",
+				AdditionalConnector.builder().uses("IpmiTool").build()
+			)
+		);
+		assertEquals(Set.of("q1", "IpmiTool"), forced.getForcedConnectorIds());
+		assertEquals(storeWithout(connectorStore, "q1", "IpmiTool"), forced.getAutoDetectionConnectorIds());
+	}
 }

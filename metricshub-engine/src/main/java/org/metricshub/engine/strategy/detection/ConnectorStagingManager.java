@@ -108,7 +108,8 @@ public class ConnectorStagingManager {
 
 	/**
 	 * Stage connector identifiers based on configured directives, then adds the additional connectors of the host:
-	 * forced ones to the forced connectors, the others to the automatic detection, unless a directive forces them.
+	 * forced ones to the forced connectors, whatever the directives exclude, the others to the automatic detection,
+	 * unless a directive forces or excludes them.
 	 * Without directives, the whole store is detected, except the connector an additional connector configured under
 	 * another identifier uses: that instance replaces its default one.
 	 *
@@ -174,7 +175,8 @@ public class ConnectorStagingManager {
 			if (additionalConnector.isForce()) {
 				addConnectorIdToSet(store, forcedConnectorIds, connectorId);
 				autoDetectionConnectorIds.remove(connectorId);
-			} else if (!forcedConnectorIds.contains(connectorId)) {
+			} else if (!excludedAutoDetectionConnectorIds.contains(connectorId)) {
+				// Neither excluded nor forced by a directive, which excludes it from the automatic detection
 				addConnectorIdToSet(store, autoDetectionConnectorIds, connectorId);
 			}
 		});
