@@ -127,7 +127,7 @@ public class ProgrammableReEvaluationLauncher implements StartupHook {
 
 			// After a full restart the extension manager (and its providers) is rebuilt, so re-discover
 			// the declared re-evaluations against the new context.
-			agentLifecycleService.addPostRestartHook(context -> resync());
+			agentLifecycleService.addPostRestartHook(_ -> resync());
 		} catch (Exception e) {
 			log.error("Failed to start the programmable re-evaluation scheduler: {}", e.getMessage());
 			log.debug("Programmable re-evaluation scheduler startup error", e);

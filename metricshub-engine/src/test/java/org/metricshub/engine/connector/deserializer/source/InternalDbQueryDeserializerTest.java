@@ -11,6 +11,7 @@ import org.metricshub.engine.connector.model.Connector;
 import org.metricshub.engine.connector.model.common.SqlColumn;
 import org.metricshub.engine.connector.model.common.SqlTable;
 import org.metricshub.engine.connector.model.monitor.task.source.InternalDbQuerySource;
+import org.metricshub.engine.connector.model.monitor.task.source.compute.KeepColumns;
 
 class InternalDbQueryDeserializerTest extends DeserializerTest {
 
@@ -56,5 +57,22 @@ class InternalDbQueryDeserializerTest extends DeserializerTest {
 			.get("testInternalDbQuerySource");
 
 		assertEquals(expected.toString(), internalDbQuerySource.toString());
+	}
+
+	@Test
+	void testCopyKeepsTheSourceProperties() {
+		final InternalDbQuerySource source = InternalDbQuerySource.builder()
+			.type("internalDbQuery")
+			.key("${source::beforeAll.query}")
+			.forceSerialization(true)
+			.continueOnFailure(true)
+			.keyColumns(List.of(1))
+			.computes(List.of(KeepColumns.builder().type("keepColumns").columnNumbers(List.of(1)).build()))
+			.tables(List.of(SqlTable.builder().source("${source::one}").alias("T1").columns(List.of()).build()))
+			.query("SELECT 1")
+			.build();
+
+		assertEquals("${source::beforeAll.query}", source.getKey());
+		assertEquals(source, source.copy());
 	}
 }

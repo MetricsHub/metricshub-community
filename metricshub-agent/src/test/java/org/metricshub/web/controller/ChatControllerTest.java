@@ -27,7 +27,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.timeout;
-import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -64,7 +63,7 @@ import org.mockito.Mockito;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.ToolCallbackProvider;
 import org.springframework.ai.tool.definition.ToolDefinition;
-import org.springframework.ai.util.json.JsonParser;
+import org.springframework.ai.util.JsonHelper;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -215,7 +214,7 @@ class ChatControllerTest {
 		chatConfig.setModel("gpt-5");
 
 		// GetHostDetails names ssh_runCommand for host-01; ipmi_sel is never named
-		final String hostDetails = JsonParser.toJson(
+		final String hostDetails = new JsonHelper().toJson(
 			MultiHostToolResponse.<HostDetails>builder()
 				.hosts(
 					List.of(
@@ -241,8 +240,8 @@ class ChatControllerTest {
 		final ToolCallbackProvider tools = ToolCallbackProvider.from(
 			List.of(
 				getHostDetails,
-				new DynamicToolCallback(definition("ssh_runCommand"), arguments -> Map.of()),
-				new DynamicToolCallback(definition("ipmi_sel"), arguments -> Map.of())
+				new DynamicToolCallback(definition("ssh_runCommand"), _ -> Map.of()),
+				new DynamicToolCallback(definition("ipmi_sel"), _ -> Map.of())
 			)
 		);
 
@@ -252,7 +251,10 @@ class ChatControllerTest {
 		final StreamResponse<ResponseStreamEvent> second = modelCalls(Map.of("call-2", "ssh_runCommand"));
 		final StreamResponse<ResponseStreamEvent> third = modelCalls(Map.of("call-3", "ipmi_sel"));
 		final StreamResponse<ResponseStreamEvent> last = modelCalls(Map.of());
-		when(client.responses().createStreaming(any(ResponseCreateParams.class))).thenReturn(first, second, third, last);
+		when(client.responses().createStreaming(any(ResponseCreateParams.class))).thenReturn(first)
+			.thenReturn(second)
+			.thenReturn(third)
+			.thenReturn(last);
 
 		// The output the model reads may be cut to a manifest: the tools are taken from the whole result
 		final ToolResponseManagerService toolResponseManagerService = mock(ToolResponseManagerService.class);

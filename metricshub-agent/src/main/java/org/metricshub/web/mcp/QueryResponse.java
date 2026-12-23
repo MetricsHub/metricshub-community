@@ -24,12 +24,12 @@ package org.metricshub.web.mcp;
 import lombok.Builder;
 import lombok.Data;
 
-@Data
-@Builder
 /**
  * What a host answers when a connector tool or a protocol tool could not run on it, in place of the
  * {@link org.metricshub.engine.tool.ToolResult} of a success.
  */
+@Data
+@Builder
 public class QueryResponse {
 
 	/**

@@ -34,7 +34,7 @@ class ServiceNameResolverTest {
 	}
 
 	private static CommandOutputReader noOutput() {
-		return command -> List.of();
+		return _ -> List.of();
 	}
 
 	@Test
@@ -89,7 +89,7 @@ class ServiceNameResolverTest {
 		writeUnit("metricshub-enterprise-service.service");
 
 		// Both services are active: picking one would risk driving the wrong edition
-		final ServiceNameResolver resolver = linuxResolver(command -> List.of("active"));
+		final ServiceNameResolver resolver = linuxResolver(_ -> List.of("active"));
 
 		final IllegalStateException failure = assertThrows(IllegalStateException.class, () -> resolver.resolve(null));
 		assertTrue(failure.getMessage().contains("central.upgrade.serviceName"));
@@ -100,7 +100,7 @@ class ServiceNameResolverTest {
 		writeUnit("metricshub-community-service.service");
 		writeUnit("metricshub-enterprise-service.service");
 
-		final ServiceNameResolver resolver = linuxResolver(command -> List.of("inactive"));
+		final ServiceNameResolver resolver = linuxResolver(_ -> List.of("inactive"));
 
 		final IllegalStateException failure = assertThrows(IllegalStateException.class, () -> resolver.resolve(null));
 		assertTrue(failure.getMessage().contains("central.upgrade.serviceName"));

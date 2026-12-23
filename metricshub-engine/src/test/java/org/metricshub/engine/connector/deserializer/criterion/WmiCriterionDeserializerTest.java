@@ -21,12 +21,12 @@ class WmiCriterionDeserializerTest extends DeserializerTest {
 		return "src/test/resources/test-files/connector/detection/criteria/wmi/";
 	}
 
-	@Test
 	/**
 	 * Checks that the criteria type is wmi and that the attributes match
 	 *
 	 * @throws IOException
 	 */
+	@Test
 	void testDeserializeWmiCriterion() throws IOException {
 		final Connector connector = getConnector("wmiCriterion");
 
@@ -46,12 +46,12 @@ class WmiCriterionDeserializerTest extends DeserializerTest {
 		compareCriterion(connector, expected);
 	}
 
-	@Test
 	/**
 	 * Checks that the namespace field gets assigned the proper default value
 	 *
 	 * @throws IOException
 	 */
+	@Test
 	void testWmiDefaultNamespace() throws IOException {
 		// NOSONAR compareCriterion performs assertion
 		final Connector connector = getConnector("wmiCriterionDefaultNamespace");
@@ -65,12 +65,12 @@ class WmiCriterionDeserializerTest extends DeserializerTest {
 		compareCriterion(connector, expected);
 	}
 
-	@Test
 	/**
 	 * Checks that the query field throws an error when it is null or missing
 	 *
 	 * @throws IOException
 	 */
+	@Test
 	void testWmiMissingOrNullQueryNotAccepted() throws IOException {
 		{
 			try {
@@ -93,12 +93,12 @@ class WmiCriterionDeserializerTest extends DeserializerTest {
 		}
 	}
 
-	@Test
 	/**
 	 * Checks that the query field throws an error when it is blank
 	 *
 	 * @throws IOException
 	 */
+	@Test
 	void testWmiBlankQueryNotAccepted() throws IOException {
 		try {
 			getConnector("wmiCriterionBlankQuery");
@@ -109,12 +109,12 @@ class WmiCriterionDeserializerTest extends DeserializerTest {
 		}
 	}
 
-	@Test
 	/**
 	 * Checks that the namespace field throws an error when it is blank
 	 *
 	 * @throws IOException
 	 */
+	@Test
 	void testWmiBlankNamespaceNotAccepted() throws IOException {
 		try {
 			getConnector("wmiCriterionBlankNamespace");

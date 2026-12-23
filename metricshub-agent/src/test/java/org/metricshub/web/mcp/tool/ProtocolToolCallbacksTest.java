@@ -230,7 +230,10 @@ class ProtocolToolCallbacksTest {
 			),
 			McpToolRegistrySync.toSpecification(callback)
 				.callHandler()
-				.apply(null, new CallToolRequest("ipmi_sel", Map.of("hostname", List.of("host-01", "nope"))))
+				.apply(
+					null,
+					CallToolRequest.builder("ipmi_sel").arguments(Map.of("hostname", List.of("host-01", "nope"))).build()
+				)
 				.content()
 				.stream()
 				.map(content -> ((TextContent) content).text())

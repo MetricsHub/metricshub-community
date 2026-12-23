@@ -739,7 +739,7 @@ class AbstractStrategyTest {
 		doReturn(true).when(extension).isValidConfiguration(any());
 		doReturn(Set.of(HttpCriterion.class)).when(extension).getSupportedCriteria();
 		final AtomicReference<CriterionTestResult> answer = new AtomicReference<>();
-		doAnswer(invocation -> answer.get()).when(extension).processCriterion(any(), anyString(), any(), anyBoolean());
+		doAnswer(_ -> answer.get()).when(extension).processCriterion(any(), anyString(), any(), anyBoolean());
 		final CollectStrategy strategy = CollectStrategy.builder()
 			.telemetryManager(telemetryManager)
 			.strategyTime(STRATEGY_TIME)
@@ -829,7 +829,7 @@ class AbstractStrategyTest {
 		doReturn(true).when(extension).isValidConfiguration(any());
 		doReturn(Set.of(CommandLineCriterion.class)).when(extension).getSupportedCriteria();
 		final AtomicReference<CriterionTestResult> answer = new AtomicReference<>();
-		doAnswer(invocation -> answer.get()).when(extension).processCriterion(any(), anyString(), any(), anyBoolean());
+		doAnswer(_ -> answer.get()).when(extension).processCriterion(any(), anyString(), any(), anyBoolean());
 		final CollectStrategy strategy = CollectStrategy.builder()
 			.telemetryManager(telemetryManager)
 			.strategyTime(STRATEGY_TIME)
@@ -1045,7 +1045,7 @@ class AbstractStrategyTest {
 		doReturn(true).when(extension).isValidConfiguration(any());
 		doReturn(Set.of(SnmpTableSource.class)).when(extension).getSupportedSources();
 		final AtomicInteger requests = new AtomicInteger();
-		doAnswer(invocation -> {
+		doAnswer(_ -> {
 			// The job deadline expires during the second source, which still returns a table
 			if (requests.incrementAndGet() == 2) {
 				Thread.currentThread().interrupt();
@@ -1233,7 +1233,7 @@ class AbstractStrategyTest {
 		// Like a persistent awk source: it counts its runs, and its first run of the second poll gives nothing
 		final String script = "END { n++; print n }";
 		final AtomicInteger runs = new AtomicInteger();
-		doAnswer(invocation -> {
+		doAnswer(_ -> {
 			final String count = AwkExecutor.executeAwk(
 				script,
 				"",
@@ -1271,7 +1271,7 @@ class AbstractStrategyTest {
 		final IProtocolExtension extension = mock(IProtocolExtension.class);
 		doReturn(true).when(extension).isValidConfiguration(any());
 		doReturn(Set.of(IpmiSelSource.class)).when(extension).getSupportedSources();
-		doAnswer(invocation -> {
+		doAnswer(_ -> {
 			namespace.setSourceCursor("${source::sel}", "sel-20");
 			return SourceResult.ofTable(SourceResult.csvToTable("event;1", ";"));
 		}).when(extension).processSource(any(), anyString(), any());
@@ -1342,7 +1342,7 @@ class AbstractStrategyTest {
 
 		// The job deadline expires during the last (and only) compute of the source
 		final ClientsExecutor clientsExecutor = mock(ClientsExecutor.class);
-		doAnswer(invocation -> {
+		doAnswer(_ -> {
 			Thread.currentThread().interrupt();
 			return List.of(List.of("x", "1"));
 		}).when(clientsExecutor).executeJson2Table(any(), any(), any());
@@ -2036,7 +2036,7 @@ class AbstractStrategyTest {
 		try (MockedStatic<ForceSerializationHelper> helper = mockStatic(ForceSerializationHelper.class)) {
 			helper.when(
 				() -> ForceSerializationHelper.forceSerialization(
-					any(Supplier.class),
+					any(),
 					any(TelemetryManager.class),
 					anyString(),
 					any(),

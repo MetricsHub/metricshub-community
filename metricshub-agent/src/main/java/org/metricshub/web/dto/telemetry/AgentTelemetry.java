@@ -32,10 +32,6 @@ import lombok.Data;
 import lombok.EqualsAndHashCode;
 import lombok.NoArgsConstructor;
 
-@Schema(description = "Root telemetry node representing the Agent")
-@Data
-@NoArgsConstructor
-@EqualsAndHashCode(callSuper = true)
 /**
  * Telemetry root node representing the Agent.
  * <p>
@@ -43,6 +39,10 @@ import lombok.NoArgsConstructor;
  * {@code resources}.
  * </p>
  */
+@Schema(description = "Root telemetry node representing the Agent")
+@Data
+@NoArgsConstructor
+@EqualsAndHashCode(callSuper = true)
 public class AgentTelemetry extends AbstractBaseTelemetry {
 
 	@JsonInclude(JsonInclude.Include.NON_EMPTY)

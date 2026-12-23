@@ -15,17 +15,14 @@ class RunnerLauncherFactoryTest {
 
 	private RunnerLauncherFactory factory() {
 		// A resolver returning a fixed unit, so the selection test does not depend on the host
-		return new RunnerLauncherFactory(
-			() -> tempDir,
-			new ServiceNameResolver(command -> List.of(), List.of(), () -> false) {
-				@Override
-				public String resolve(final String configuredServiceName) {
-					return configuredServiceName != null && !configuredServiceName.isBlank()
-						? configuredServiceName
-						: "metricshub-community-service.service";
-				}
+		return new RunnerLauncherFactory(() -> tempDir, new ServiceNameResolver(_ -> List.of(), List.of(), () -> false) {
+			@Override
+			public String resolve(final String configuredServiceName) {
+				return configuredServiceName != null && !configuredServiceName.isBlank()
+					? configuredServiceName
+					: "metricshub-community-service.service";
 			}
-		);
+		});
 	}
 
 	private static UpgradeConfig config() {

@@ -33,16 +33,16 @@ import lombok.EqualsAndHashCode;
 import lombok.NoArgsConstructor;
 import org.metricshub.engine.connector.model.metric.MetricDefinition;
 
-@Schema(description = "Telemetry node representing a connector")
-@Data
-@NoArgsConstructor
-@EqualsAndHashCode(callSuper = true)
 /**
  * Telemetry node representing a connector attached to a resource.
  * <p>
  * Holds a typed collection of monitor types available under this connector.
  * </p>
  */
+@Schema(description = "Telemetry node representing a connector")
+@Data
+@NoArgsConstructor
+@EqualsAndHashCode(callSuper = true)
 public class ConnectorTelemetry extends AbstractBaseTelemetry {
 
 	@JsonInclude(JsonInclude.Include.NON_EMPTY)

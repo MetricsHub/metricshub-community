@@ -19,12 +19,12 @@ class DeviceTypeCriterionDeserializerTest extends DeserializerTest {
 		return "src/test/resources/test-files/connector/detection/criteria/deviceType/";
 	}
 
-	@Test
 	/**
 	 * Checks input properties for device type detection criteria
 	 *
 	 * @throws Exception
 	 */
+	@Test
 	void testDeserializeDeviceType() throws Exception {
 		// NOSONAR compareCriterion performs assertion
 		final Connector deviceType = getConnector("deviceTypeCriterion");
@@ -37,12 +37,12 @@ class DeviceTypeCriterionDeserializerTest extends DeserializerTest {
 		compareCriterion(deviceType, expected);
 	}
 
-	@Test
 	/**
 	 * Checks that non enum members are rejected
 	 *
 	 * @throws Exception
 	 */
+	@Test
 	void testDeserializeOsTypeEnum() throws Exception {
 		// Yaml contains invalid OsType so if deserializer does not throw an invalid
 		// exception, test will fail.

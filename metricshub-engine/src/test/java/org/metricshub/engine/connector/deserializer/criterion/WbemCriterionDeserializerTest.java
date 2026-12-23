@@ -20,12 +20,12 @@ class WbemCriterionDeserializerTest extends DeserializerTest {
 		return "src/test/resources/test-files/connector/detection/criteria/wbem/";
 	}
 
-	@Test
 	/**
 	 * Checks that the criteria type is wbem and that the attributes match
 	 *
 	 * @throws IOException
 	 */
+	@Test
 	void testDeserializeWbemCriterion() throws IOException {
 		final Connector connector = getConnector("wbemCriterion");
 
@@ -45,12 +45,12 @@ class WbemCriterionDeserializerTest extends DeserializerTest {
 		compareCriterion(connector, expected);
 	}
 
-	@Test
 	/**
 	 * Checks that the namespace field gets assigned the proper default value
 	 *
 	 * @throws IOException
 	 */
+	@Test
 	void testWbemDefaultNamespace() throws IOException {
 		// NOSONAR compareCriterion performs assertion
 		final Connector connector = getConnector("wbemCriterionDefaultNamespace");
@@ -64,12 +64,12 @@ class WbemCriterionDeserializerTest extends DeserializerTest {
 		compareCriterion(connector, expected);
 	}
 
-	@Test
 	/**
 	 * Checks that the query field throws an error when it is null or missing
 	 *
 	 * @throws IOException
 	 */
+	@Test
 	void testWbemMissingOrNullQueryNotAccepted() throws IOException {
 		{
 			try {
@@ -92,12 +92,12 @@ class WbemCriterionDeserializerTest extends DeserializerTest {
 		}
 	}
 
-	@Test
 	/**
 	 * Checks that the query field throws an error when it is blank
 	 *
 	 * @throws IOException
 	 */
+	@Test
 	void testWbemBlankQueryNotAccepted() throws IOException {
 		try {
 			getConnector("wbemCriterionBlankQuery");
@@ -108,12 +108,12 @@ class WbemCriterionDeserializerTest extends DeserializerTest {
 		}
 	}
 
-	@Test
 	/**
 	 * Checks that the namespace field throws an error when it is blank
 	 *
 	 * @throws IOException
 	 */
+	@Test
 	void testWbemBlankNamespaceNotAccepted() throws IOException {
 		try {
 			getConnector("wbemCriterionBlankNamespace");

@@ -115,7 +115,7 @@ class ToolBridgeTest {
 	void aToolRunsWithTheToolsCentralIsOffered() throws Exception {
 		// GetHostDetails names a host's tools among those: read here, unbound it would throw
 		when(listHosts.call(anyString())).thenAnswer(
-			call -> TunnelJson.MAPPER.writeValueAsString(
+			_ -> TunnelJson.MAPPER.writeValueAsString(
 				HostToolsLookup.CALLER_TOOLS.get().stream().map(tool -> tool.getToolDefinition().name()).sorted().toList()
 			)
 		);
@@ -132,7 +132,7 @@ class ToolBridgeTest {
 		final CountDownLatch handed = new CountDownLatch(1);
 		final ToolBridge holding = new ToolBridge(
 			ToolRegistrySnapshot.from(provider(listHosts, slow), Set.of(), null),
-			(answer, generation) -> {
+			(answer, _) -> {
 				handing.countDown();
 				blockIgnoringInterruption(handed);
 				answers.add(answer);
@@ -210,7 +210,7 @@ class ToolBridgeTest {
 	@Test
 	void shouldTimeOutALongInvocationExactlyOnce() throws Exception {
 		final CountDownLatch release = new CountDownLatch(1);
-		when(slow.call(anyString())).thenAnswer(invocation -> {
+		when(slow.call(anyString())).thenAnswer(_ -> {
 			release.await(TIMEOUT_MS, TimeUnit.MILLISECONDS);
 			return "late";
 		});
@@ -228,7 +228,7 @@ class ToolBridgeTest {
 	void shouldHonorTheConcurrencyCap() throws Exception {
 		bridge.setLimits(new AgentRegistered(30, 1_048_576, 1));
 		final CountDownLatch release = new CountDownLatch(1);
-		when(slow.call(anyString())).thenAnswer(invocation -> {
+		when(slow.call(anyString())).thenAnswer(_ -> {
 			release.await(TIMEOUT_MS, TimeUnit.MILLISECONDS);
 			return "done";
 		});
@@ -261,7 +261,7 @@ class ToolBridgeTest {
 	@Test
 	void shouldAnswerOnTheConnectionThatAsked() throws Exception {
 		final CountDownLatch release = new CountDownLatch(1);
-		when(slow.call(anyString())).thenAnswer(invocation -> {
+		when(slow.call(anyString())).thenAnswer(_ -> {
 			release.await(TIMEOUT_MS, TimeUnit.MILLISECONDS);
 			return "{}";
 		});
@@ -308,7 +308,7 @@ class ToolBridgeTest {
 	@Test
 	void anInvocationPastItsDeadlineShouldNotHoldTheQuiescentMark() throws Exception {
 		final CountDownLatch stuck = new CountDownLatch(1);
-		when(slow.call(anyString())).thenAnswer(invocation -> {
+		when(slow.call(anyString())).thenAnswer(_ -> {
 			blockIgnoringInterruption(stuck);
 			return "{}";
 		});
@@ -327,7 +327,7 @@ class ToolBridgeTest {
 	void shouldFreeTheSlotOfAnInvocationThatIgnoredItsDeadline() throws Exception {
 		bridge.setLimits(new AgentRegistered(30, 8L * 1024 * 1024, 1));
 		final CountDownLatch stuck = new CountDownLatch(1);
-		when(slow.call(anyString())).thenAnswer(invocation -> {
+		when(slow.call(anyString())).thenAnswer(_ -> {
 			blockIgnoringInterruption(stuck);
 			return "{}";
 		});
@@ -353,7 +353,7 @@ class ToolBridgeTest {
 		// thread ceiling, because a timed-out invocation gives back its slot and not its thread.
 		bridge.setLimits(new AgentRegistered(30, 8L * 1024 * 1024, 10_000));
 		final CountDownLatch stuck = new CountDownLatch(1);
-		when(slow.call(anyString())).thenAnswer(invocation -> {
+		when(slow.call(anyString())).thenAnswer(_ -> {
 			blockIgnoringInterruption(stuck);
 			return "{}";
 		});
@@ -381,7 +381,7 @@ class ToolBridgeTest {
 	void shutdownShouldInterruptWhatItCanRatherThanLeaveItOnASharedPool() throws Exception {
 		final CountDownLatch started = new CountDownLatch(1);
 		final CountDownLatch interrupted = new CountDownLatch(1);
-		when(slow.call(anyString())).thenAnswer(invocation -> {
+		when(slow.call(anyString())).thenAnswer(_ -> {
 			started.countDown();
 			try {
 				// A callback that DOES observe its interruption. Its deadline was the only thing that
@@ -407,7 +407,7 @@ class ToolBridgeTest {
 	void aLostConnectionGivesBackTheSlotsItsWorkWasHolding() throws Exception {
 		bridge.setLimits(new AgentRegistered(30, 8L * 1024 * 1024, 1));
 		final CountDownLatch stuck = new CountDownLatch(1);
-		when(slow.call(anyString())).thenAnswer(invocation -> {
+		when(slow.call(anyString())).thenAnswer(_ -> {
 			blockIgnoringInterruption(stuck);
 			return "{}";
 		});
@@ -440,13 +440,13 @@ class ToolBridgeTest {
 		final ExecutorService single = Executors.newSingleThreadExecutor();
 		final ToolBridge queueing = new ToolBridge(
 			ToolRegistrySnapshot.from(provider, Set.of(), null),
-			(answer, generation) -> answers.add(answer),
+			(answer, _) -> answers.add(answer),
 			single
 		);
 		queueing.setLimits(new AgentRegistered(30, 8L * 1024 * 1024, 2));
 		final CountDownLatch occupied = new CountDownLatch(1);
 		final CountDownLatch release = new CountDownLatch(1);
-		when(slow.call(anyString())).thenAnswer(invocation -> {
+		when(slow.call(anyString())).thenAnswer(_ -> {
 			occupied.countDown();
 			blockIgnoringInterruption(release);
 			return "{}";

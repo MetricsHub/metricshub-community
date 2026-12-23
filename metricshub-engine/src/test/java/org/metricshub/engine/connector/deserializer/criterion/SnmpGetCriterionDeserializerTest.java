@@ -33,12 +33,12 @@ class SnmpGetCriterionDeserializerTest extends DeserializerTest {
 		compareCriterion(snmpGet, expected);
 	}
 
-	@Test
 	/**
 	 * Checks that oid is not null
 	 *
 	 * @throws IOException
 	 */
+	@Test
 	void testSnmpGetNullOid() throws IOException {
 		// oid is null
 		try {
@@ -50,12 +50,12 @@ class SnmpGetCriterionDeserializerTest extends DeserializerTest {
 		}
 	}
 
-	@Test
 	/**
 	 * Checks that oid is not blank
 	 *
 	 * @throws IOException
 	 */
+	@Test
 	void testSnmpGetBlankOid() throws IOException {
 		// oid is null
 		try {
@@ -67,12 +67,12 @@ class SnmpGetCriterionDeserializerTest extends DeserializerTest {
 		}
 	}
 
-	@Test
 	/**
 	 * Checks that oid is defined
 	 *
 	 * @throws IOException
 	 */
+	@Test
 	void testSnmpGetNoOid() throws IOException {
 		// oid is defined
 		try {

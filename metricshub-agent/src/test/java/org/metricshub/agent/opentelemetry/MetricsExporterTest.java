@@ -241,7 +241,7 @@ class MetricsExporterTest {
 		final WriterAppender appender = WriterAppender.newBuilder()
 			.setName("otlp-client")
 			.setTarget(written)
-			.setLayout(PatternLayout.newBuilder().withPattern("%m%n").build())
+			.setLayout(PatternLayout.newBuilder().setPattern("%m%n").build())
 			.build();
 		appender.start();
 		final LoggerContext context = (LoggerContext) LogManager.getContext(false);
@@ -895,7 +895,7 @@ class MetricsExporterTest {
 		// Accepts the connection and never answers
 		try (ServerSocket silent = new ServerSocket(0, 50, InetAddress.getLoopbackAddress())) {
 			final Thread accepting = Thread.ofVirtual().start(() -> {
-				try (Socket held = silent.accept()) {
+				try (Socket _ = silent.accept()) {
 					Thread.sleep(30_000);
 				} catch (Exception e) {
 					// The test is over

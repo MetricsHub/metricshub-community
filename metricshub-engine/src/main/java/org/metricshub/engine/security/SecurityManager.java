@@ -251,7 +251,7 @@ public class SecurityManager {
 	public static KeyStore loadKeyStore(@NonNull final File keyStoreFile) throws MetricsHubSecurityException {
 		if (!keyStoreFile.exists()) {
 			// Created like any other write, so it never replaces a KeyStore another writer has just stored
-			updateKeyStore(keyStoreFile, ks -> {});
+			updateKeyStore(keyStoreFile, _ -> {});
 		}
 		try {
 			final KeyStore ks = KeyStore.getInstance("PKCS12");
@@ -376,7 +376,7 @@ public class SecurityManager {
 					StandardOpenOption.CREATE,
 					StandardOpenOption.WRITE
 				);
-				FileLock lock = channel.lock()
+				FileLock _ = channel.lock()
 			) {
 				replace(target, update);
 			}

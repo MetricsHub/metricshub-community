@@ -282,7 +282,7 @@ class TelemetryManagerTest {
 		);
 
 		// Copy-on-write: the previous map is left untouched and its reader completes
-		assertDoesNotThrow(() -> physicalDisksIterator.forEachRemaining(monitor -> {}));
+		assertDoesNotThrow(() -> physicalDisksIterator.forEachRemaining(_ -> {}));
 		assertEquals(6, physicalDisks.size());
 
 		// Only the stale monitor of the connector is removed, the other monitors are the same instances
@@ -363,7 +363,7 @@ class TelemetryManagerTest {
 			telemetryManager.addNewMonitor(Monitor.builder().build(), "type" + i, "monitor-" + i);
 		}
 
-		assertDoesNotThrow(() -> types.forEachRemaining(monitors -> {}));
+		assertDoesNotThrow(() -> types.forEachRemaining(_ -> {}));
 		assertEquals(Set.of("controller-1"), telemetryManager.findMonitorsByType(DISK_CONTROLLER.getKey()).keySet());
 	}
 

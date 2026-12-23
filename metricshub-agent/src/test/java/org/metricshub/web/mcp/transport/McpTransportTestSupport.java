@@ -87,7 +87,7 @@ final class McpTransportTestSupport {
 				"ipmi",
 				RENDERED_TOOL,
 				new ToolDefinition("sel", "Reads the System Event Log.", Map.of(), false),
-				(hostname, arguments) -> new ToolTable(List.of("name"), List.of(List.of("thing of " + hostname)))
+				(hostname, _) -> new ToolTable(List.of("name"), List.of(List.of("thing of " + hostname)))
 			);
 			return ToolCallbackProvider.from(
 				Stream.concat(
@@ -139,13 +139,14 @@ final class McpTransportTestSupport {
 
 			// The argument name comes from the advertised schema: it depends on whether the test classes were
 			// compiled with parameter names
-			@SuppressWarnings("unchecked")
-			final Map<String, Object> inputSchema = (Map<String, Object>) echoTool.inputSchema();
+			final Map<String, Object> inputSchema = echoTool.inputSchema();
 			@SuppressWarnings("unchecked")
 			final Map<String, Object> properties = (Map<String, Object>) inputSchema.get("properties");
 			assertNotNull(properties, "The echo tool must declare an input schema with properties");
 			final String argumentName = properties.keySet().iterator().next();
-			final CallToolResult result = client.callTool(new CallToolRequest(ECHO_TOOL, Map.of(argumentName, "hello")));
+			final CallToolResult result = client.callTool(
+				CallToolRequest.builder(ECHO_TOOL).arguments(Map.of(argumentName, "hello")).build()
+			);
 			assertFalse(Boolean.TRUE.equals(result.isError()), "The tool call must succeed: " + result);
 			assertTrue(
 				result.content()
@@ -165,7 +166,9 @@ final class McpTransportTestSupport {
 
 			// Run on the host it applies to, its result rendered per host
 			final CallToolResult rendered = client.callTool(
-				new CallToolRequest(InvokeHostTool.NAME, Map.of("name", RENDERED_TOOL, "hostname", List.of("host-01")))
+				CallToolRequest.builder(InvokeHostTool.NAME)
+					.arguments(Map.of("name", RENDERED_TOOL, "hostname", List.of("host-01")))
+					.build()
 			);
 			assertEquals(
 				List.of("## host-01\n\n| name |\n| --- |\n| thing of host-01 |"),

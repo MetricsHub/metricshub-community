@@ -158,7 +158,7 @@ class ToolRegistrySnapshotTest {
 				.description(name)
 				.inputSchema(HOST_SCHEMA)
 				.build(),
-			arguments -> "",
+			_ -> "",
 			destructive
 		);
 	}

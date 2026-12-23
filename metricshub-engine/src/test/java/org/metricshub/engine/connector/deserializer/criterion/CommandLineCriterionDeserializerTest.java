@@ -23,12 +23,12 @@ class CommandLineCriterionDeserializerTest extends DeserializerTest {
 		return "src/test/resources/test-files/connector/detection/criteria/commandLine/";
 	}
 
-	@Test
 	/**
 	 * Checks input properties for commandLine detection criteria
 	 *
 	 * @throws IOException
 	 */
+	@Test
 	void testDeserializeCommandLine() throws IOException {
 		final String testResource = "commandLineCriterion";
 		final Connector commandLineConnector = getConnector(testResource);
@@ -60,12 +60,12 @@ class CommandLineCriterionDeserializerTest extends DeserializerTest {
 		assertEquals(expected, commandLineConnector.getConnectorIdentity().getDetection().getCriteria());
 	}
 
-	@Test
 	/**
 	 * Checks that if commandLine is declared it is not null
 	 *
 	 * @throws IOException
 	 */
+	@Test
 	void testDeserializeCommandLineNoCommand() throws IOException {
 		// commandLine is null
 		try {
@@ -77,12 +77,12 @@ class CommandLineCriterionDeserializerTest extends DeserializerTest {
 		}
 	}
 
-	@Test
 	/**
 	 * Checks that if commandLine is not whitespace
 	 *
 	 * @throws IOException
 	 */
+	@Test
 	void testDeserializeCommandLineBlankCommand() throws IOException {
 		try {
 			getConnector("commandLineCriterionCommandLineBlank");
@@ -93,12 +93,12 @@ class CommandLineCriterionDeserializerTest extends DeserializerTest {
 		}
 	}
 
-	@Test
 	/**
 	 * Checks that if commandLine is not declared we throw an exception
 	 *
 	 * @throws IOException
 	 */
+	@Test
 	void testDeserializeCommandLineNullCommand() throws IOException {
 		// commandLine is null
 		try {
@@ -110,10 +110,10 @@ class CommandLineCriterionDeserializerTest extends DeserializerTest {
 		}
 	}
 
-	@Test
 	/**
 	 * Checks that negative timeout throws exception
 	 */
+	@Test
 	void testDeserializeCommandLineNegativeTimeout() throws IOException {
 		try {
 			getConnector("commandLineCriterionNegativeTimeout");
@@ -124,10 +124,10 @@ class CommandLineCriterionDeserializerTest extends DeserializerTest {
 		}
 	}
 
-	@Test
 	/**
 	 * Checks that zero timeout throws exception
 	 */
+	@Test
 	void testDeserializeCommandLineZeroTimeout() throws IOException {
 		try {
 			getConnector("commandLineCriterionZeroTimeout");
@@ -138,10 +138,10 @@ class CommandLineCriterionDeserializerTest extends DeserializerTest {
 		}
 	}
 
-	@Test
 	/**
 	 * Checks that string timeout throws exception
 	 */
+	@Test
 	void testDeserializeCommandLineStringTimeout() throws IOException {
 		try {
 			getConnector("commandLineCriterionStringTimeout");

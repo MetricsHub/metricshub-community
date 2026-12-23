@@ -27,12 +27,12 @@ class ServiceCriterionDeserializerTest extends DeserializerTest {
 		compareCriterion(service, expected);
 	}
 
-	@Test
 	/**
 	 * Checks that null name is rejected
 	 *
 	 * @throws IOException
 	 */
+	@Test
 	void testServiceNullName() throws IOException {
 		// name is null
 		try {
@@ -44,12 +44,12 @@ class ServiceCriterionDeserializerTest extends DeserializerTest {
 		}
 	}
 
-	@Test
 	/**
 	 * Checks that blank name is rejected
 	 *
 	 * @throws IOException
 	 */
+	@Test
 	void testServiceBlankName() throws IOException {
 		// name is " "
 		try {
@@ -61,12 +61,12 @@ class ServiceCriterionDeserializerTest extends DeserializerTest {
 		}
 	}
 
-	@Test
 	/**
 	 * Checks that name is declared
 	 *
 	 * @throws IOException
 	 */
+	@Test
 	void testServiceNoName() throws IOException {
 		// name is not declared
 		try {

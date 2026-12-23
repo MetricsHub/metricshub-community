@@ -229,7 +229,7 @@ class EnrollmentCoordinatorTest {
 		final WriterAppender appender = WriterAppender.newBuilder()
 			.setName("enrollment")
 			.setTarget(written)
-			.setLayout(PatternLayout.newBuilder().withPattern("%m%n").build())
+			.setLayout(PatternLayout.newBuilder().setPattern("%m%n").build())
 			.build();
 		appender.start();
 		final LoggerContext context = (LoggerContext) LogManager.getContext(false);
@@ -367,7 +367,7 @@ class EnrollmentCoordinatorTest {
 		coordinator.currentToken();
 		assertTrue(coordinator.ready(central()));
 
-		assertTrue(coordinator.whenTokenFileWritten(central(), path -> {}), "waits for a token written now");
+		assertTrue(coordinator.whenTokenFileWritten(central(), _ -> {}), "waits for a token written now");
 	}
 
 	@Test

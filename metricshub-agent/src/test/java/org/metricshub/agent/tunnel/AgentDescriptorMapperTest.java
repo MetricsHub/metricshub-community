@@ -10,7 +10,6 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.metricshub.agent.config.AgentConfig;
 import org.metricshub.agent.config.CentralConfig;
-import org.metricshub.agent.config.OpAmpConfig;
 import org.metricshub.agent.context.AgentContext;
 import org.metricshub.agent.context.AgentInfo;
 import org.metricshub.agent.tunnel.protocol.AgentDescriptor;

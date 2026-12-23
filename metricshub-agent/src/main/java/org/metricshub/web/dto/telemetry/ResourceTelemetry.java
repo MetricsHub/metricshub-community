@@ -32,16 +32,16 @@ import lombok.Data;
 import lombok.EqualsAndHashCode;
 import lombok.NoArgsConstructor;
 
-@Schema(description = "Telemetry node representing a monitored resource")
-@Data
-@NoArgsConstructor
-@EqualsAndHashCode(callSuper = true)
 /**
  * Telemetry node representing a resource.
  * <p>
  * Holds a typed collection of {@code connectors} configured for this resource.
  * </p>
  */
+@Schema(description = "Telemetry node representing a monitored resource")
+@Data
+@NoArgsConstructor
+@EqualsAndHashCode(callSuper = true)
 public class ResourceTelemetry extends AbstractBaseTelemetry {
 
 	@JsonInclude(JsonInclude.Include.NON_EMPTY)

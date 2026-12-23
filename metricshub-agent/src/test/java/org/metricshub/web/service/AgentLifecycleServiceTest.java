@@ -387,7 +387,7 @@ class AgentLifecycleServiceTest {
 			context -> events.add(context == reloadedContext ? "enrollment" : "other")
 		);
 		final OtelCollectorProcessService collector = reloadedContext.getOtelCollectorProcessService();
-		doAnswer(invocation -> events.add("launch")).when(collector).launch();
+		doAnswer(_ -> events.add("launch")).when(collector).launch();
 
 		agentLifecycleService.restart(bootContext, reloadedContext);
 

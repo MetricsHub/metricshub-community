@@ -222,7 +222,7 @@ class EnvironmentProcessorTest {
 			files.when(() -> Files.readString(Path.of("/proc/sys/kernel/hostname"))).thenReturn("agent-linux\n");
 			assertEquals(
 				expected,
-				EnvironmentProcessor.performEnvReplacements("${env::" + variable + ":-localhost}", name -> environmentValue)
+				EnvironmentProcessor.performEnvReplacements("${env::" + variable + ":-localhost}", _ -> environmentValue)
 			);
 			if (!"agent-linux".equals(expected)) {
 				files.verifyNoInteractions();
@@ -235,22 +235,16 @@ class EnvironmentProcessorTest {
 		try (var os = mockStatic(LocalOsHandler.class); var files = mockStatic(Files.class)) {
 			os.when(LocalOsHandler::getOS).thenReturn(Optional.of(LocalOsHandler.LINUX));
 			files.when(() -> Files.readString(Path.of("/proc/sys/kernel/hostname"))).thenReturn(" \n");
-			assertEquals(
-				"localhost",
-				EnvironmentProcessor.performEnvReplacements("${env::HOSTNAME:-localhost}", name -> null)
-			);
+			assertEquals("localhost", EnvironmentProcessor.performEnvReplacements("${env::HOSTNAME:-localhost}", _ -> null));
 			files.when(() -> Files.readString(Path.of("/proc/sys/kernel/hostname")))
 				.thenThrow(new IOException("Unavailable"));
-			assertEquals(
-				"localhost",
-				EnvironmentProcessor.performEnvReplacements("${env::HOSTNAME:-localhost}", name -> null)
-			);
+			assertEquals("localhost", EnvironmentProcessor.performEnvReplacements("${env::HOSTNAME:-localhost}", _ -> null));
 			assertEquals(
 				"custom-host",
-				EnvironmentProcessor.performEnvReplacements("${env::HOSTNAME:-custom-host}", name -> "")
+				EnvironmentProcessor.performEnvReplacements("${env::HOSTNAME:-custom-host}", _ -> "")
 			);
-			assertEquals("${env::HOSTNAME}", EnvironmentProcessor.performEnvReplacements("${env::HOSTNAME}", name -> null));
-			assertEquals("", EnvironmentProcessor.performEnvReplacements("${env::HOSTNAME}", name -> ""));
+			assertEquals("${env::HOSTNAME}", EnvironmentProcessor.performEnvReplacements("${env::HOSTNAME}", _ -> null));
+			assertEquals("", EnvironmentProcessor.performEnvReplacements("${env::HOSTNAME}", _ -> ""));
 		}
 	}
 }

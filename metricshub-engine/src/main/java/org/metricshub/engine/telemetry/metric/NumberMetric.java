@@ -36,6 +36,7 @@ import lombok.ToString;
 @NoArgsConstructor
 @EqualsAndHashCode(callSuper = true)
 @ToString(callSuper = true)
+@SuppressWarnings("unchecked") // The getter of the value narrows the generic one of AbstractMetric
 public class NumberMetric extends AbstractMetric {
 
 	/**

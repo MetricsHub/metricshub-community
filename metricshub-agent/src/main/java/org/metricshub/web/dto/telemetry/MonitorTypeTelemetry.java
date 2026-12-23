@@ -32,10 +32,6 @@ import lombok.Data;
 import lombok.EqualsAndHashCode;
 import lombok.NoArgsConstructor;
 
-@Schema(description = "Telemetry node representing a monitor type")
-@Data
-@NoArgsConstructor
-@EqualsAndHashCode(callSuper = true)
 /**
  * Telemetry node representing a monitor type under a connector (e.g., cpu,
  * mem).
@@ -44,6 +40,10 @@ import lombok.NoArgsConstructor;
  * type.
  * </p>
  */
+@Schema(description = "Telemetry node representing a monitor type")
+@Data
+@NoArgsConstructor
+@EqualsAndHashCode(callSuper = true)
 public class MonitorTypeTelemetry extends AbstractBaseTelemetry {
 
 	@JsonInclude(JsonInclude.Include.NON_EMPTY)

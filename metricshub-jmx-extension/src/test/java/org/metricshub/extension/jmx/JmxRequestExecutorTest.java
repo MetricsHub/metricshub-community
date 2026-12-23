@@ -93,7 +93,7 @@ class JmxRequestExecutorTest {
 	 */
 	private CountDownLatch blockConnect(final AtomicReference<Thread> worker) throws Exception {
 		final CountDownLatch release = new CountDownLatch(1);
-		doAnswer(invocation -> {
+		doAnswer(_ -> {
 			worker.set(Thread.currentThread());
 			while (true) {
 				try {

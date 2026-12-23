@@ -108,7 +108,7 @@ class OsCommandRequestExecutorTest {
 		try (
 			MockedConstruction<SshClient> clients = mockConstruction(
 				SshClient.class,
-				(client, context) -> doThrow(new IOException("Connection refused")).when(client).connect(5000, 2222)
+				(client, _) -> doThrow(new IOException("Connection refused")).when(client).connect(5000, 2222)
 			)
 		) {
 			assertThrows(

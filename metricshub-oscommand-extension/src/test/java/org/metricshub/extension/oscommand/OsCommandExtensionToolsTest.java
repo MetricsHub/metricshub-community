@@ -102,7 +102,7 @@ class OsCommandExtensionToolsTest {
 		when(transport.hostType()).thenReturn(DeviceKind.LINUX);
 		final CountDownLatch interrupted = new CountDownLatch(1);
 		// An SFTP request that never gets an answer, until it is interrupted
-		when(transport.read(any(), anyLong(), anyInt())).thenAnswer(invocation -> {
+		when(transport.read(any(), anyLong(), anyInt())).thenAnswer(_ -> {
 			try {
 				new CountDownLatch(1).await();
 			} catch (InterruptedException e) {

@@ -351,9 +351,7 @@ class ProtocolHealthCheckServiceTest {
 		try (
 			MockedConstruction<OsCommandService> construction = mockConstruction(
 				OsCommandService.class,
-				(commandService, context) -> when(commandService.runLocalCommand(anyString(), anyLong(), any())).thenReturn(
-					"test"
-				)
+				(commandService, _) -> when(commandService.runLocalCommand(anyString(), anyLong(), any())).thenReturn("test")
 			)
 		) {
 			final OsCommandExtension extension = configureLocalCommandChecks(
@@ -389,9 +387,7 @@ class ProtocolHealthCheckServiceTest {
 		try (
 			MockedConstruction<OsCommandService> construction = mockConstruction(
 				OsCommandService.class,
-				(commandService, context) -> when(commandService.runLocalCommand(anyString(), anyLong(), any())).thenReturn(
-					"test"
-				)
+				(commandService, _) -> when(commandService.runLocalCommand(anyString(), anyLong(), any())).thenReturn("test")
 			)
 		) {
 			final Monitor monitor = Monitor.builder().type("host").isEndpoint(true).build();
@@ -429,9 +425,7 @@ class ProtocolHealthCheckServiceTest {
 		try (
 			MockedConstruction<OsCommandService> construction = mockConstruction(
 				OsCommandService.class,
-				(commandService, context) -> when(commandService.runLocalCommand(anyString(), anyLong(), any())).thenReturn(
-					"test"
-				)
+				(commandService, _) -> when(commandService.runLocalCommand(anyString(), anyLong(), any())).thenReturn("test")
 			)
 		) {
 			final Monitor monitor = Monitor.builder().type("host").isEndpoint(true).build();

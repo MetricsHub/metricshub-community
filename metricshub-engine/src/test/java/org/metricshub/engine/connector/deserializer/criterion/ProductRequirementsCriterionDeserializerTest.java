@@ -15,12 +15,12 @@ class ProductRequirementsCriterionDeserializerTest extends DeserializerTest {
 		return "src/test/resources/test-files/connector/detection/criteria/productRequirements/";
 	}
 
-	@Test
 	/**
 	 * Checks input properties for product requirements detection criteria
 	 *
 	 * @throws Exception
 	 */
+	@Test
 	void testDeserializeProductRequirementsDeserializer() throws Exception {
 		// NOSONAR compareCriterion performs assertion
 		final Connector productRequirements = getConnector("productRequirementsCriterion");

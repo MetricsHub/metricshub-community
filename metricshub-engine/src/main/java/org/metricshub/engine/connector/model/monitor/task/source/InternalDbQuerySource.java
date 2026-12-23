@@ -53,7 +53,6 @@ import org.metricshub.engine.connector.model.monitor.task.source.compute.Compute
 @NoArgsConstructor
 @AllArgsConstructor
 @EqualsAndHashCode(callSuper = true)
-@Builder
 public class InternalDbQuerySource extends Source {
 
 	private static final long serialVersionUID = 1L;

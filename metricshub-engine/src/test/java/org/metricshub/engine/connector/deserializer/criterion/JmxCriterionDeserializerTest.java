@@ -18,12 +18,12 @@ class JmxCriterionDeserializerTest extends DeserializerTest {
 		return "src/test/resources/test-files/connector/detection/criteria/jmx/";
 	}
 
-	@Test
 	/**
 	 * Checks that the criteria type is jmx
 	 *
 	 * @throws IOException if the deserialization fails
 	 */
+	@Test
 	void testDeserializeDoesntThrow() throws IOException {
 		// NOSONAR compareCriterion performs assertion
 		final Connector connector = getConnector("jmxCriterion");
@@ -42,12 +42,12 @@ class JmxCriterionDeserializerTest extends DeserializerTest {
 		compareCriterion(connector, expected);
 	}
 
-	@Test
 	/**
 	 * Checks that the criteria deserialization fails
 	 *
 	 * @throws IOException if the deserialization fails
 	 */
+	@Test
 	void testDeserializeThrow() throws IOException {
 		// NOSONAR compareCriterion performs assertion
 		{

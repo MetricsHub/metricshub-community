@@ -29,13 +29,13 @@ import lombok.Data;
 import lombok.EqualsAndHashCode;
 import lombok.NoArgsConstructor;
 
+/**
+ * Telemetry node representing a single monitor instance under a monitor type.
+ */
 @Schema(description = "Telemetry node representing a monitor instance")
 @Data
 @NoArgsConstructor
 @EqualsAndHashCode(callSuper = true)
-/**
- * Telemetry node representing a single monitor instance under a monitor type.
- */
 public class InstanceTelemetry extends AbstractBaseTelemetry {
 
 	/**

@@ -98,7 +98,7 @@ class WinRmRequestStatsTest {
 		final WqlResult result = mock(WqlResult.class);
 		when(result.columns()).thenReturn(List.of("Name"));
 		when(result.size()).thenReturn(1);
-		when(result.iterator()).thenAnswer(invocation -> List.of(row).iterator());
+		when(result.iterator()).thenAnswer(_ -> List.of(row).iterator());
 		return result;
 	}
 
@@ -108,7 +108,7 @@ class WinRmRequestStatsTest {
 	private static WqlResult noRow() {
 		final WqlResult result = mock(WqlResult.class);
 		when(result.columns()).thenReturn(List.of());
-		when(result.iterator()).thenAnswer(invocation -> Collections.<WqlRow>emptyIterator());
+		when(result.iterator()).thenAnswer(_ -> Collections.<WqlRow>emptyIterator());
 		return result;
 	}
 
@@ -139,7 +139,7 @@ class WinRmRequestStatsTest {
 	 */
 	private static RequestStats query(final WinRMClient client) {
 		final RequestStats requestStats = new RequestStats();
-		final WinRmRequestExecutor executor = new WinRmRequestExecutor((host, config) -> client, Duration.ofHours(1));
+		final WinRmRequestExecutor executor = new WinRmRequestExecutor((_, _) -> client, Duration.ofHours(1));
 		try {
 			executor.executeWmi(HOSTNAME, CONFIGURATION, QUERY, NAMESPACE, null, requestStats);
 		} catch (ClientException e) {
@@ -153,10 +153,7 @@ class WinRmRequestStatsTest {
 	@Test
 	void testWqlCountsCompleted() throws Exception {
 		final RequestStats requestStats = new RequestStats();
-		final WinRmRequestExecutor executor = new WinRmRequestExecutor(
-			(host, config) -> wqlClient(oneRow()),
-			Duration.ofHours(1)
-		);
+		final WinRmRequestExecutor executor = new WinRmRequestExecutor((_, _) -> wqlClient(oneRow()), Duration.ofHours(1));
 		assertEquals(
 			List.of(List.of("server")),
 			executor.executeWmi(HOSTNAME, CONFIGURATION, QUERY, NAMESPACE, null, requestStats)
@@ -257,7 +254,7 @@ class WinRmRequestStatsTest {
 
 		// The client cannot even be built (no credentials)
 		final RequestStats requestStats = new RequestStats();
-		final WinRmRequestExecutor executor = new WinRmRequestExecutor((host, config) -> {
+		final WinRmRequestExecutor executor = new WinRmRequestExecutor((_, _) -> {
 			throw new IllegalStateException("credentials");
 		}, Duration.ofHours(1));
 		assertThrows(
@@ -269,15 +266,12 @@ class WinRmRequestStatsTest {
 
 	@Test
 	void testWqlWithoutRequestStats() {
-		final WinRmRequestExecutor executor = new WinRmRequestExecutor(
-			(host, config) -> wqlClient(oneRow()),
-			Duration.ofHours(1)
-		);
+		final WinRmRequestExecutor executor = new WinRmRequestExecutor((_, _) -> wqlClient(oneRow()), Duration.ofHours(1));
 		assertDoesNotThrow(() -> executor.executeWmi(HOSTNAME, CONFIGURATION, QUERY, NAMESPACE, null, null));
 		executor.close();
 
 		final WinRmRequestExecutor failing = new WinRmRequestExecutor(
-			(host, config) -> failingWqlClient(new WinRMTimeoutException("timed out", null)),
+			(_, _) -> failingWqlClient(new WinRMTimeoutException("timed out", null)),
 			Duration.ofHours(1)
 		);
 		assertThrows(
@@ -352,6 +346,7 @@ class WinRmRequestStatsTest {
 	}
 
 	@Test
+	@SuppressWarnings("resource") // The transport wraps a mock: there is nothing to close
 	void testFileTransportCountsEachRequest() throws Exception {
 		final RequestStats requestStats = new RequestStats();
 		final WinRMClient client = mock(WinRMClient.class, RETURNS_DEEP_STUBS);
@@ -389,6 +384,7 @@ class WinRmRequestStatsTest {
 	}
 
 	@Test
+	@SuppressWarnings("resource") // The transport wraps a mock: there is nothing to close
 	void testFileTransportWithoutRequestStats() throws Exception {
 		final WinRMClient client = mock(WinRMClient.class);
 		final RemoteFile file = mock(RemoteFile.class);

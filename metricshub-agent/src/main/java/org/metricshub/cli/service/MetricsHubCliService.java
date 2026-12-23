@@ -96,6 +96,14 @@ import picocli.CommandLine.ParameterException;
 import picocli.CommandLine.Parameters;
 import picocli.CommandLine.Spec;
 
+/**
+ * MetricsHub CLI service providing a command-line interface to gather metrics from specified hosts.
+ * It implements a {@link Callable} which return an exit code as follows:
+ * <ul>
+ * 	<li>OK: when the execution is successful</li>
+ * 	<li>SOFTWARE: when an internal software error occurs.</li>
+ * </ul>
+ */
 @Command(
 	name = "metricshub",
 	sortOptions = false,
@@ -120,14 +128,6 @@ import picocli.CommandLine.Spec;
 			"--snmp|@=@|italic VERSION|@|@|yellow --ssh|@|@|yellow --wbem|@|@|yellow --wmi|@|@|yellow --winrm|@> " +
 			"[@|yellow -u|@=@|italic USER|@ [@|yellow -p|@=@|italic P4SSW0RD|@]] [OPTIONS]..." }
 )
-/**
- * MetricsHub CLI service providing a command-line interface to gather metrics from specified hosts.
- * It implements a {@link Callable} which return an exit code as follows:
- * <ul>
- * 	<li>OK: when the execution is successful</li>
- * 	<li>SOFTWARE: when an internal software error occurs.</li>
- * </ul>
- */
 @Data
 @NoArgsConstructor
 public class MetricsHubCliService implements Callable<Integer> {

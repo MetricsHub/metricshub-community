@@ -28,12 +28,12 @@ class HttpCriterionDeserializerTest extends DeserializerTest {
 		return "src/test/resources/test-files/connector/detection/criteria/http/";
 	}
 
-	@Test
 	/**
 	 * Checks input properties for Http detection criteria
 	 *
 	 * @throws IOException
 	 */
+	@Test
 	void testDeserializeHttpCriterion() throws Exception {
 		final Connector httpCriterion = getConnector("httpCriterion");
 
@@ -78,12 +78,12 @@ class HttpCriterionDeserializerTest extends DeserializerTest {
 		compareCriterion(httpCriterion, expected);
 	}
 
-	@Test
 	/**
 	 * Checks that httpMethod if defined is GET, POST or DELETE
 	 *
 	 * @throws IOException
 	 */
+	@Test
 	void testDeserializeHttpMethodEnum() throws Exception {
 		// fail on not enum value
 		{
@@ -115,12 +115,12 @@ class HttpCriterionDeserializerTest extends DeserializerTest {
 		}
 	}
 
-	@Test
 	/**
 	 * Checks that resultContent if defined is httpStatus, header, body, or all
 	 *
 	 * @throws IOException
 	 */
+	@Test
 	void testDeserializeResultContentEnum() throws Exception {
 		// fail on not enum value
 		{

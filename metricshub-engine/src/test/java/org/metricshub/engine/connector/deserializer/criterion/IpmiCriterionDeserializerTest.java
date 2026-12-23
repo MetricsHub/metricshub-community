@@ -18,12 +18,12 @@ class IpmiCriterionDeserializerTest extends DeserializerTest {
 		return "src/test/resources/test-files/connector/detection/criteria/ipmi/";
 	}
 
-	@Test
 	/**
 	 * Checks that the criteria type is ipmi
 	 *
 	 * @throws IOException
 	 */
+	@Test
 	void testDeserializeDoesntThrow() throws IOException {
 		// NOSONAR compareCriterion performs assertion
 		final Connector connector = getConnector("ipmiCriterion");

@@ -17,7 +17,7 @@ class MetricsHubToolCallbackProviderTest {
 	private static ToolCallback callback(final String name) {
 		return new DynamicToolCallback(
 			ToolDefinition.builder().name(name).description(name).inputSchema("{\"type\":\"object\"}").build(),
-			arguments -> Map.of()
+			_ -> Map.of()
 		);
 	}
 
@@ -32,7 +32,7 @@ class MetricsHubToolCallbackProviderTest {
 		final MetricsHubToolCallbackProvider provider = new MetricsHubToolCallbackProvider(
 			new ToolCallback[] { callback("ListHosts") },
 			holder,
-			List.of(ignored -> List.of(callback("ipmi_sel_" + builds.incrementAndGet())))
+			List.of(_ -> List.of(callback("ipmi_sel_" + builds.incrementAndGet())))
 		);
 
 		assertEquals(List.of("ListHosts", "ipmi_sel_1"), names(provider.getToolCallbacks()));
@@ -51,7 +51,7 @@ class MetricsHubToolCallbackProviderTest {
 			new ToolCallback[] { product },
 			holder,
 			// A duplicate differing only by case is one too: the chat resolves names ignoring case
-			List.of(ignored -> List.of(callback("http_get"), callback("HTTP_Get"), callback("http_request")))
+			List.of(_ -> List.of(callback("http_get"), callback("HTTP_Get"), callback("http_request")))
 		);
 
 		final ToolCallback[] callbacks = provider.getToolCallbacks();
@@ -66,9 +66,9 @@ class MetricsHubToolCallbackProviderTest {
 		final MetricsHubToolCallbackProvider provider = new MetricsHubToolCallbackProvider(
 			new ToolCallback[] { callback("ListHosts") },
 			holder,
-			List.of(ignored -> {
+			List.of(_ -> {
 				throw new IllegalStateException("broken connector");
-			}, ignored -> List.of(callback("Windows_listProcesses")))
+			}, _ -> List.of(callback("Windows_listProcesses")))
 		);
 
 		assertEquals(List.of("ListHosts", "Windows_listProcesses"), names(provider.getToolCallbacks()));
@@ -79,13 +79,13 @@ class MetricsHubToolCallbackProviderTest {
 		final AgentContextHolder holder = new AgentContextHolder(mock(AgentContext.class));
 		final ToolCallback reboot = new DynamicToolCallback(
 			ToolDefinition.builder().name("ilo_reboot").description("Reboots.").inputSchema("{\"type\":\"object\"}").build(),
-			arguments -> Map.of(),
+			_ -> Map.of(),
 			true
 		);
 		final MetricsHubToolCallbackProvider provider = new MetricsHubToolCallbackProvider(
 			new ToolCallback[] { callback("ListHosts") },
 			holder,
-			List.of(ignored -> List.of(callback("ipmi_sel"), reboot))
+			List.of(_ -> List.of(callback("ipmi_sel"), reboot))
 		);
 		try {
 			System.clearProperty(HostTools.DESTRUCTIVE_TOOLS_FLAG);

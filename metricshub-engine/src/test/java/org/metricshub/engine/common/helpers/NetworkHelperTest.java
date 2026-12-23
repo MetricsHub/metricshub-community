@@ -259,8 +259,8 @@ class NetworkHelperTest {
 			os.when(LocalOsHandler::getOS).thenReturn(Optional.of(LocalOsHandler.WINDOWS));
 			assertTrue(NetworkHelper.isMachineHostname("ec-win", name -> "COMPUTERNAME".equals(name) ? "EC-WIN" : null));
 			assertTrue(NetworkHelper.isMachineHostname("ec-linux", name -> "HOSTNAME".equals(name) ? "ec-linux" : null));
-			assertFalse(NetworkHelper.isMachineHostname("other-host", name -> "ec-win"));
-			assertFalse(NetworkHelper.isMachineHostname("ec-win", name -> null));
+			assertFalse(NetworkHelper.isMachineHostname("other-host", _ -> "ec-win"));
+			assertFalse(NetworkHelper.isMachineHostname("ec-win", _ -> null));
 		}
 	}
 

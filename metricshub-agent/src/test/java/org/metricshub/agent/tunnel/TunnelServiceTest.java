@@ -3,7 +3,6 @@ package org.metricshub.agent.tunnel;
 import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -12,7 +11,6 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
-import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -58,7 +56,6 @@ import org.metricshub.web.mcp.ToolAccess;
 import org.metricshub.web.mcp.tool.DynamicToolCallback;
 import org.metricshub.web.mcp.tool.ProductToolCallback;
 import org.mockito.ArgumentCaptor;
-import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
@@ -106,8 +103,8 @@ class TunnelServiceTest {
 	void setUp() {
 		agentConfig = AgentConfig.builder().build();
 		when(agentContextHolder.getAgentContext()).thenReturn(agentContext);
-		when(agentContextHolder.getGeneration()).thenAnswer(invocation -> generation);
-		when(agentContext.getAgentConfig()).thenAnswer(invocation -> agentConfig);
+		when(agentContextHolder.getGeneration()).thenAnswer(_ -> generation);
+		when(agentContext.getAgentConfig()).thenAnswer(_ -> agentConfig);
 		when(agentContext.getAgentInfo()).thenReturn(agentInfo);
 		when(agentContext.getTelemetryManagers()).thenReturn(new HashMap<>());
 		when(agentInfo.getAttributes()).thenReturn(
@@ -146,7 +143,7 @@ class TunnelServiceTest {
 		final ToolCallback listHosts = callback("ListHosts");
 		final ToolCallbackProvider provider = mock(ToolCallbackProvider.class);
 		when(provider.getToolCallbacks()).thenAnswer(
-			invocation -> new ToolCallback[] {
+			_ -> new ToolCallback[] {
 				listHosts,
 				new DynamicToolCallback(
 					org.springframework.ai.tool.definition.ToolDefinition.builder()
@@ -154,7 +151,7 @@ class TunnelServiceTest {
 						.description(description[0])
 						.inputSchema("{\"type\":\"object\"}")
 						.build(),
-					arguments -> "",
+					_ -> "",
 					false,
 					"ipmi",
 					null,
@@ -162,7 +159,7 @@ class TunnelServiceTest {
 				) }
 		);
 		final List<TunnelClient> clients = new ArrayList<>();
-		final TunnelService reconnecting = new TunnelService(agentContextHolder, provider, (settings, listener) -> {
+		final TunnelService reconnecting = new TunnelService(agentContextHolder, provider, (_, _) -> {
 			final TunnelClient client = mock(TunnelClient.class);
 			when(client.isConnected()).thenReturn(true);
 			clients.add(client);
@@ -192,18 +189,13 @@ class TunnelServiceTest {
 		// from could be two configurations', so it is built again from one
 		final ToolCallback[] callbacks = { callback("ListHosts") };
 		final ToolCallbackProvider provider = mock(ToolCallbackProvider.class);
-		when(provider.getToolCallbacks()).thenAnswer(invocation -> {
+		when(provider.getToolCallbacks()).thenAnswer(_ -> {
 			if (generation == 1) {
 				generation = 2;
 			}
 			return callbacks;
 		});
-		final TunnelService rebuilding = new TunnelService(
-			agentContextHolder,
-			provider,
-			(settings, listener) -> null,
-			() -> UID
-		);
+		final TunnelService rebuilding = new TunnelService(agentContextHolder, provider, (_, _) -> null, () -> UID);
 
 		rebuilding.snapshotOf(Set.of());
 
@@ -329,7 +321,7 @@ class TunnelServiceTest {
 		when(definition.inputSchema()).thenReturn("");
 		final ToolCallback blocking = mock(ToolCallback.class);
 		when(blocking.getToolDefinition()).thenReturn(definition);
-		when(blocking.call(anyString())).thenAnswer(invocation -> {
+		when(blocking.call(anyString())).thenAnswer(_ -> {
 			release.await();
 			return "{}";
 		});
@@ -550,7 +542,7 @@ class TunnelServiceTest {
 		final boolean[] fail = { true };
 		final ToolCallbackProvider provider = mock(ToolCallbackProvider.class);
 		when(provider.getToolCallbacks()).thenReturn(new ToolCallback[0]);
-		service = new TunnelService(agentContextHolder, provider, (settings, listener) -> {
+		service = new TunnelService(agentContextHolder, provider, (settings, _) -> {
 			capturedSettings.add(settings);
 			return mock(TunnelClient.class);
 		}, () -> {

@@ -129,7 +129,7 @@ public class HttpSourceProcessor {
 			connectorId,
 			telemetryManager,
 			request -> httpRequestExecutor.executeHttpRequest(request, true, telemetryManager),
-			error -> null
+			_ -> null
 		);
 	}
 

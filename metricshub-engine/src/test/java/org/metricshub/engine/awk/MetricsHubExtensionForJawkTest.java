@@ -11,14 +11,12 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import io.jawk.Awk;
-import io.jawk.jrt.AssocArray;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.metricshub.engine.common.helpers.JsonHelper;
 import org.metricshub.engine.common.helpers.MacrosUpdater;
 import org.metricshub.engine.connector.model.common.ContentType;
-import org.metricshub.engine.connector.model.common.ResultContent;
 import org.metricshub.engine.connector.model.monitor.task.source.HttpSource;
 import org.metricshub.engine.connector.model.monitor.task.source.IpmiSource;
 import org.metricshub.engine.connector.model.monitor.task.source.SnmpGetSource;
@@ -54,15 +52,15 @@ class MetricsHubExtensionForJawkTest {
 	}
 
 	/**
-		 * An extension whose HTTP requests give the specified result.
-		 */
-	/**
 	 * The response to a HTTP request: its status, a header, the body.
 	 */
 	private static HttpResult answer(final int status, final String body) {
 		return new HttpResult(status, "Content-Type: application/json\n", body);
 	}
 
+	/**
+	 * An extension whose HTTP requests give the specified result.
+	 */
 	private static MetricsHubExtensionForJawk httpGiving(final HttpResult result) {
 		final SourceProcessor sourceProcessor = mock(SourceProcessor.class);
 		when(sourceProcessor.executeHttpRequest(any(HttpSource.class))).thenReturn(result);

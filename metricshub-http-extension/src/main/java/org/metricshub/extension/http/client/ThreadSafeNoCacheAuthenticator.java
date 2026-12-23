@@ -116,7 +116,7 @@ final class ThreadSafeNoCacheAuthenticator extends Authenticator {
 		synchronized (AUTHENTICATORS) {
 			authenticator = AUTHENTICATORS.compute(
 				key,
-				(k, current) -> current != null && Arrays.equals(current.password, password)
+				(_, current) -> current != null && Arrays.equals(current.password, password)
 					? current
 					: new ThreadSafeNoCacheAuthenticator(username, password)
 			);

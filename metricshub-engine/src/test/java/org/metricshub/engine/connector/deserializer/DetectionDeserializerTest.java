@@ -2,7 +2,6 @@ package org.metricshub.engine.connector.deserializer;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
@@ -31,12 +30,12 @@ class DetectionDeserializerTest extends DeserializerTest {
 		return "src/test/resources/test-files/connector/detection/";
 	}
 
-	@Test
 	/**
 	 * Checks detection input properties
 	 *
 	 * @throws IOException
 	 */
+	@Test
 	void testDeserializeDetectionValues() throws IOException {
 		final Connector detection = getConnector("detection");
 
@@ -101,12 +100,12 @@ class DetectionDeserializerTest extends DeserializerTest {
 	 * appliesTo
 	 */
 
-	@Test
 	/**
 	 * appliesTo: checks that an empty value is rejected
 	 *
 	 * @throws Exception
 	 */
+	@Test
 	void testDeserializeAppliesToEmpty() throws Exception {
 		try {
 			getConnector("appliesToEmpty");
@@ -117,12 +116,12 @@ class DetectionDeserializerTest extends DeserializerTest {
 		}
 	}
 
-	@Test
 	/**
 	 * appliesTo: check a null value is rejected
 	 *
 	 * @throws Exception
 	 */
+	@Test
 	void testDeserializeAppliesToNull() throws Exception {
 		try {
 			getConnector("appliesToNull");
@@ -133,12 +132,12 @@ class DetectionDeserializerTest extends DeserializerTest {
 		}
 	}
 
-	@Test
 	/**
 	 * appliesTo: check an invalid value is rejected
 	 *
 	 * @throws Exception
 	 */
+	@Test
 	void testDeserializeAppliesToInvalid() throws Exception {
 		try {
 			getConnector("appliesToInvalid");
@@ -148,12 +147,12 @@ class DetectionDeserializerTest extends DeserializerTest {
 		}
 	}
 
-	@Test
 	/**
 	 * appliesTo: check a commented-out line is rejected
 	 *
 	 * @throws Exception
 	 */
+	@Test
 	void testDeserializeAppliesToCommentedOut() throws IOException {
 		try {
 			getConnector("appliesToCommentedOut");
@@ -168,12 +167,12 @@ class DetectionDeserializerTest extends DeserializerTest {
 	 * connectionTypes
 	 */
 
-	@Test
 	/**
 	 * connectionTypes: the obsolete property of older connectors is ignored, the connector still loads
 	 *
 	 * @throws IOException
 	 */
+	@Test
 	void testDeserializeObsoleteConnectionTypes() throws IOException {
 		final Connector connector = getConnector("connectionTypes");
 
@@ -184,13 +183,13 @@ class DetectionDeserializerTest extends DeserializerTest {
 	// disableAutoDetection
 	//
 
-	@Test
 	/**
 	 * disableAutoDetection: check that an empty value is defaulted to false
 	 *
 	 * @throws IOException
 	 *
 	 */
+	@Test
 	void testDeserializeDisableAutoDetectionEmpty() throws IOException {
 		testDefaultDisableAutoDetection("disableAutoDetectionEmpty");
 	}
@@ -207,34 +206,34 @@ class DetectionDeserializerTest extends DeserializerTest {
 		assertEquals(false, detection.getConnectorIdentity().getDetection().isDisableAutoDetection());
 	}
 
-	@Test
 	/**
 	 * disableAutoDetection: check that a null value is defaulted to false
 	 *
 	 * @throws IOException
 	 *
 	 */
+	@Test
 	void testDeserializeDisableAutoDetectionNull() throws IOException {
 		testDefaultDisableAutoDetection("disableAutoDetectionNull");
 	}
 
-	@Test
 	/**
 	 * disableAutoDetection: check that an commented-out value is defaulted to false
 	 *
 	 * @throws IOException
 	 *
 	 */
+	@Test
 	void testDeserializeDisableAutoDetectionCommentedOut() throws IOException {
 		testDefaultDisableAutoDetection("disableAutoDetectionCommentedOut");
 	}
 
-	@Test
 	/**
 	 * disableAutoDetection: check an invalid value is rejected
 	 *
 	 * @throws Exception
 	 */
+	@Test
 	void testDeserializeDisableAutodetectionInvalid() throws Exception {
 		try {
 			getConnector("disableAutoDetectionInvalid");
@@ -255,12 +254,12 @@ class DetectionDeserializerTest extends DeserializerTest {
 	// supersedes
 	//
 
-	@Test
 	/**
 	 * supersedes: check an empty value is rejected
 	 *
 	 * @throws Exception
 	 */
+	@Test
 	void testDeserializeSupersedesEmpty() {
 		try {
 			getConnector("supersedesEmpty");
@@ -277,12 +276,12 @@ class DetectionDeserializerTest extends DeserializerTest {
 		}
 	}
 
-	@Test
 	/**
 	 * supersedes: check a null value is just ignored and returns an empty value
 	 *
 	 * @throws Exception
 	 */
+	@Test
 	void testDeserializeSupersedesNull() throws IOException {
 		final Connector detection = getConnector("supersedesNull");
 
@@ -292,12 +291,12 @@ class DetectionDeserializerTest extends DeserializerTest {
 		assertEquals(Collections.emptySet(), supersedes);
 	}
 
-	@Test
 	/**
 	 * supersedes: check a commented-out line is just ignored and returns an empty value
 	 *
 	 * @throws Exception
 	 */
+	@Test
 	void testDeserializeSupersedesCommentedOut() throws IOException {
 		final Connector detection = getConnector("supersedesCommentedOut");
 
@@ -307,12 +306,12 @@ class DetectionDeserializerTest extends DeserializerTest {
 		assertEquals(Collections.emptySet(), supersedes);
 	}
 
-	@Test
 	/**
 	 * supersedes: check a null value in a list is rejected
 	 *
 	 * @throws Exception
 	 */
+	@Test
 	void testDeserializeSupersedesNullList() {
 		try {
 			getConnector("supersedesNullList");
@@ -322,12 +321,12 @@ class DetectionDeserializerTest extends DeserializerTest {
 		}
 	}
 
-	@Test
 	/**
 	 * supersedes: check a empty value in a list is rejected
 	 *
 	 * @throws Exception
 	 */
+	@Test
 	void testDeserializeSupersedesEmptyList() {
 		try {
 			getConnector("supersedesEmptyList");
@@ -337,7 +336,6 @@ class DetectionDeserializerTest extends DeserializerTest {
 		}
 	}
 
-	@Test
 	//
 	// onLastResort
 	//
@@ -347,19 +345,20 @@ class DetectionDeserializerTest extends DeserializerTest {
 	 * @throws IOException
 	 *
 	 */
+	@Test
 	void testDeserializeonLastResortCommentedOut() throws IOException {
 		final Connector detection = getConnector("onLastResortCommentedOut");
 
 		assertTrue(detection.getConnectorIdentity().getDetection().getOnLastResort().isEmpty());
 	}
 
-	@Test
 	/**
 	 * onLastResort: check an empty value triggers an error
 	 *
 	 * @throws IOException
 	 *
 	 */
+	@Test
 	void testDeserializeonLastResortEmpty() throws IOException {
 		try {
 			getConnector("onLastResortEmpty");
@@ -370,13 +369,13 @@ class DetectionDeserializerTest extends DeserializerTest {
 		}
 	}
 
-	@Test
 	/**
 	 * onLastResort: check a list of monitor types is read in its order
 	 *
 	 * @throws IOException
 	 *
 	 */
+	@Test
 	void testDeserializeOnLastResortList() throws IOException {
 		final Connector detection = getConnector("onLastResortList");
 
@@ -392,13 +391,13 @@ class DetectionDeserializerTest extends DeserializerTest {
 		);
 	}
 
-	@Test
 	/**
 	 * onLastResort: check a null value returns an empty set
 	 *
 	 * @throws IOException
 	 *
 	 */
+	@Test
 	void testDeserializeonLastResortNull() throws IOException {
 		final Connector detection = getConnector("onLastResortNull");
 

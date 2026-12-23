@@ -1187,8 +1187,6 @@ class HardwareEnergyPostExecutionServiceTest {
 
 	@Test
 	void testRunEstimatedParentDoesNotPreventChildEstimation() {
-		final MetricFactory metricFactory = newMetricFactory();
-
 		final Monitor host = buildMonitor(HOST, HOST);
 		host.setAsEndpoint();
 		telemetryManager.addNewMonitor(host, HOST, HOST);

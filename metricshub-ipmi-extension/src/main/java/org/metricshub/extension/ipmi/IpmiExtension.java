@@ -437,7 +437,7 @@ public class IpmiExtension implements IProtocolExtension {
 	 * @return the result of the request
 	 */
 	private static <T> T send(final TelemetryManager telemetryManager, final Supplier<T> request) {
-		return send(telemetryManager, request, result -> RequestOutcome.COMPLETED);
+		return send(telemetryManager, request, _ -> RequestOutcome.COMPLETED);
 	}
 
 	/**

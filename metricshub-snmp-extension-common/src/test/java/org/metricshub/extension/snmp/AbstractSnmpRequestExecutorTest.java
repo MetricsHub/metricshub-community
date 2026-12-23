@@ -262,7 +262,7 @@ class AbstractSnmpRequestExecutorTest {
 	@Test
 	void testDeadlineThenLateAnswerCountsOneTimeout() throws Exception {
 		final CountDownLatch finished = new CountDownLatch(1);
-		doAnswer(invocation -> {
+		doAnswer(_ -> {
 			try {
 				sleepUninterruptibly(2500);
 				return "late";
@@ -285,7 +285,7 @@ class AbstractSnmpRequestExecutorTest {
 	@Test
 	void testDeadlineThenLateErrorCountsOneTimeout() throws Exception {
 		final CountDownLatch finished = new CountDownLatch(1);
-		doAnswer(invocation -> {
+		doAnswer(_ -> {
 			try {
 				sleepUninterruptibly(2500);
 				throw new AgentException("General error");
@@ -327,7 +327,7 @@ class AbstractSnmpRequestExecutorTest {
 	void testCallerInterruptedBeforeTheRequestCountsNothing() throws Exception {
 		// The request never answers: only the interruption can end the call
 		final CountDownLatch never = new CountDownLatch(1);
-		doAnswer(invocation -> {
+		doAnswer(_ -> {
 			never.await();
 			return "value";
 		}).when(client).get(OID);
@@ -354,7 +354,7 @@ class AbstractSnmpRequestExecutorTest {
 	void testCallerInterruptedDuringTheRequestCountsTimeout() throws Exception {
 		final CountDownLatch sent = new CountDownLatch(1);
 		final CountDownLatch never = new CountDownLatch(1);
-		doAnswer(invocation -> {
+		doAnswer(_ -> {
 			sent.countDown();
 			never.await();
 			return "value";
@@ -423,7 +423,7 @@ class AbstractSnmpRequestExecutorTest {
 			.build();
 		final TestSnmpRequestExecutor executor = new TestSnmpRequestExecutor(() -> client);
 
-		final SourceResult result = new SnmpGetSourceProcessor(executor, manager -> configuration).process(
+		final SourceResult result = new SnmpGetSourceProcessor(executor, _ -> configuration).process(
 			SnmpGetSource.builder().oid(OID).build(),
 			"connector",
 			telemetryManager

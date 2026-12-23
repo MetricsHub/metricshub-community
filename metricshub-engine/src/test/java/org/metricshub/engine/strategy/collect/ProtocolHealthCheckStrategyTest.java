@@ -212,7 +212,7 @@ class ProtocolHealthCheckStrategyTest {
 		doReturn(true).when(additionalProtocolExtensionMock).isValidConfiguration(configuration);
 
 		// The job deadline expires during the first check, which then reports the host as not up
-		doAnswer(invocation -> {
+		doAnswer(_ -> {
 			Thread.currentThread().interrupt();
 			return Optional.of(false);
 		}).when(protocolExtensionMock).checkProtocol(any(TelemetryManager.class));
@@ -533,11 +533,11 @@ class ProtocolHealthCheckStrategyTest {
 		doReturn(true).when(protocolExtensionMock)
 			.isValidConfiguration(telemetryManager.getHostConfiguration().getConfigurations().get(TestConfiguration.class));
 		lenient().doReturn("wbem").when(protocolExtensionMock).getIdentifier(any(TelemetryManager.class));
-		doAnswer(invocation -> {
+		doAnswer(_ -> {
 			Thread.sleep(300);
 			return Optional.of(true);
 		}).when(protocolExtensionMock).checkConnectivity(any(TelemetryManager.class));
-		doAnswer(invocation -> {
+		doAnswer(_ -> {
 			Thread.sleep(300);
 			return Optional.of(true);
 		}).when(protocolExtensionMock).checkProtocol(any(TelemetryManager.class));
@@ -690,7 +690,7 @@ class ProtocolHealthCheckStrategyTest {
 		doReturn(true).when(protocolExtensionMock).isValidConfiguration(configuration);
 		doReturn(true).when(additionalProtocolExtensionMock).isValidConfiguration(configuration);
 		// The job deadline expires during the connectivity probe, which then reports the service down
-		doAnswer(invocation -> {
+		doAnswer(_ -> {
 			Thread.currentThread().interrupt();
 			return Optional.of(false);
 		}).when(protocolExtensionMock).checkConnectivity(any(TelemetryManager.class));
@@ -719,7 +719,7 @@ class ProtocolHealthCheckStrategyTest {
 		doReturn(true).when(additionalProtocolExtensionMock).isValidConfiguration(configuration);
 		doReturn(Optional.of(true)).when(protocolExtensionMock).checkConnectivity(any(TelemetryManager.class));
 		// The job deadline expires during the authentication check
-		doAnswer(invocation -> {
+		doAnswer(_ -> {
 			Thread.currentThread().interrupt();
 			return Optional.of(false);
 		}).when(protocolExtensionMock).checkProtocol(any(TelemetryManager.class));

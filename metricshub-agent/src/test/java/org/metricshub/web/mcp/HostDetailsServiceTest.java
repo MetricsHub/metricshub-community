@@ -26,10 +26,13 @@ import org.metricshub.web.AgentContextHolder;
 import org.metricshub.web.mcp.tool.HostToolsFixture;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.method.MethodToolCallbackProvider;
-import org.springframework.ai.util.json.JsonParser;
+import org.springframework.ai.util.JacksonUtils;
+import org.springframework.ai.util.JsonHelper;
 import tools.jackson.databind.JsonNode;
 
 class HostDetailsServiceTest {
+
+	private static final JsonHelper JSON_HELPER = new JsonHelper();
 
 	private HostDetailsService hostDetailsService;
 	private AgentContextHolder agentContextHolder;
@@ -235,8 +238,8 @@ class HostDetailsServiceTest {
 	 * @return the answer for host-01 and host-02, as the tool's callers receive it
 	 */
 	private static JsonNode answer(final HostDetailsService service, final Boolean toolSchemas) {
-		return JsonParser.getJsonMapper()
-			.readTree(JsonParser.toJson(service.getHostDetails(List.of("host-01", "host-02"), null, toolSchemas)));
+		return JacksonUtils.getDefaultJsonMapper()
+			.readTree(JSON_HELPER.toJson(service.getHostDetails(List.of("host-01", "host-02"), null, toolSchemas)));
 	}
 
 	@Test
@@ -254,16 +257,16 @@ class HostDetailsServiceTest {
 			final HostDetailsResponse response = service.getHostDetails(List.of("host-01", "host-02"), null, notAsked);
 			assertNull(response.getToolSchemas());
 			assertEquals(
-				JsonParser.getJsonMapper()
+				JacksonUtils.getDefaultJsonMapper()
 					.readTree(
-						JsonParser.toJson(
+						JSON_HELPER.toJson(
 							MultiHostToolResponse.<HostDetails>builder()
 								.hosts(response.getHosts())
 								.errorMessage(response.getErrorMessage())
 								.build()
 						)
 					),
-				JsonParser.getJsonMapper().readTree(JsonParser.toJson(response))
+				JacksonUtils.getDefaultJsonMapper().readTree(JSON_HELPER.toJson(response))
 			);
 		}
 
@@ -308,7 +311,7 @@ class HostDetailsServiceTest {
 
 	@Test
 	void advertisesParametersByTheirNames() {
-		final JsonNode properties = JsonParser.fromJson(
+		final JsonNode properties = JSON_HELPER.fromJson(
 			MethodToolCallbackProvider.builder().toolObjects(hostDetailsService).build().getToolCallbacks()[0]
 				.getToolDefinition()
 				.inputSchema(),

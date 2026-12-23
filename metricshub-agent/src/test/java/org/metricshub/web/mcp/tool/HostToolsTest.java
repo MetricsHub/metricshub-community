@@ -39,7 +39,7 @@ class HostToolsTest {
 
 		final IllegalArgumentException exception = assertThrows(
 			IllegalArgumentException.class,
-			() -> HostTools.perHost("Test", "Test_bad", definition, (hostname, arguments) -> Map.of())
+			() -> HostTools.perHost("Test", "Test_bad", definition, (_, _) -> Map.of())
 		);
 
 		assertTrue(exception.getMessage().contains(HostTools.HOSTNAME), exception.getMessage());
@@ -51,7 +51,7 @@ class HostToolsTest {
 
 		final IllegalArgumentException exception = assertThrows(
 			IllegalArgumentException.class,
-			() -> HostTools.perHost("Test", name, definition(false), (hostname, arguments) -> Map.of())
+			() -> HostTools.perHost("Test", name, definition(false), (_, _) -> Map.of())
 		);
 
 		assertTrue(exception.getMessage().contains("64"), exception.getMessage());
@@ -125,7 +125,7 @@ class HostToolsTest {
 			"Test",
 			"Test_tail",
 			definition,
-			(hostname, arguments) -> Map.of("value", arguments.get("lines"))
+			(_, arguments) -> Map.of("value", arguments.get("lines"))
 		);
 
 		for (final String lines : List.of("1000", "1000.0", "1e3")) {
@@ -158,7 +158,7 @@ class HostToolsTest {
 			Map.of("count", new ToolParameter("integer", "How many pings", true, null)),
 			false
 		);
-		final ToolCallback callback = HostTools.perHost("Test", "Test_ping", definition, (hostname, arguments) -> {
+		final ToolCallback callback = HostTools.perHost("Test", "Test_ping", definition, (_, _) -> {
 			throw new IllegalStateException("Must not run");
 		});
 
@@ -201,7 +201,7 @@ class HostToolsTest {
 			"Test",
 			"Test_listThings",
 			definition(false),
-			(hostname, arguments) -> Map.of("value", hostname)
+			(hostname, _) -> Map.of("value", hostname)
 		);
 
 		final JsonNode result = MAPPER.readTree(callback.call("{\"hostname\":\"a\",\"owner\":\"me\",\"poolSize\":2}"));
@@ -212,12 +212,7 @@ class HostToolsTest {
 
 	@Test
 	void testPerHostReportsMissingHostnameAndArguments() throws Exception {
-		final ToolCallback callback = HostTools.perHost(
-			"Test",
-			"Test_listThings",
-			definition(false),
-			(hostname, arguments) -> Map.of()
-		);
+		final ToolCallback callback = HostTools.perHost("Test", "Test_listThings", definition(false), (_, _) -> Map.of());
 
 		final JsonNode noHost = MAPPER.readTree(callback.call("{\"owner\":\"me\"}"));
 		assertEquals("The hostname parameter is required.", noHost.get("errorMessage").asText());
@@ -228,14 +223,9 @@ class HostToolsTest {
 
 	@Test
 	void testPerHostTurnsAFailureIntoAnError() throws Exception {
-		final ToolCallback callback = HostTools.perHost(
-			"Test",
-			"Test_listThings",
-			definition(false),
-			(hostname, arguments) -> {
-				throw new IllegalStateException("BMC unreachable");
-			}
-		);
+		final ToolCallback callback = HostTools.perHost("Test", "Test_listThings", definition(false), (_, _) -> {
+			throw new IllegalStateException("BMC unreachable");
+		});
 
 		final JsonNode result = MAPPER.readTree(callback.call("{\"hostname\":[\"a\"],\"owner\":\"me\"}"));
 

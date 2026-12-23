@@ -285,7 +285,7 @@ public class TelemetryManager {
 		synchronized (monitors) {
 			return List.copyOf(monitors.keySet())
 				.stream()
-				.mapToInt(monitorType -> removeMonitors(monitorType, connectorId, monitor -> true))
+				.mapToInt(monitorType -> removeMonitors(monitorType, connectorId, _ -> true))
 				.sum();
 		}
 	}

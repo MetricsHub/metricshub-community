@@ -173,7 +173,7 @@ class IpmiExtensionRequestStatsTest {
 	@Test
 	void testReadGivenUpAtTheDeadlineIsTimeout() {
 		// ipmi-java gives up a read interrupted by the deadline of the job with an exception without cause
-		doAnswer(invocation -> {
+		doAnswer(_ -> {
 			Thread.currentThread().interrupt();
 			throw new IpmiClientException("The read of SEL was given up at the deadline of its caller");
 		}).when(ipmiRequestExecutor).executeIpmiDetection(HOST_NAME, configuration);

@@ -32,16 +32,16 @@ import lombok.Data;
 import lombok.EqualsAndHashCode;
 import lombok.NoArgsConstructor;
 
-@Schema(description = "Telemetry node representing a resource group")
-@Data
-@NoArgsConstructor
-@EqualsAndHashCode(callSuper = true)
 /**
  * Telemetry node representing a resource-group.
  * <p>
  * Holds a typed collection of {@code resources} that belong to this group.
  * </p>
  */
+@Schema(description = "Telemetry node representing a resource group")
+@Data
+@NoArgsConstructor
+@EqualsAndHashCode(callSuper = true)
 public class ResourceGroupTelemetry extends AbstractBaseTelemetry {
 
 	@JsonInclude(JsonInclude.Include.NON_EMPTY)

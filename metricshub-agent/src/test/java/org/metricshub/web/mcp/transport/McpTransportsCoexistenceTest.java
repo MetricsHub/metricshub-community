@@ -52,6 +52,7 @@ class McpTransportsCoexistenceTest {
 	private ApplicationContext applicationContext;
 
 	@Test
+	@SuppressWarnings("deprecation") // The client of the legacy transport under test
 	void legacySseTransportShouldServeTheTools() {
 		McpTransportTestSupport.assertToolsAreServed(
 			HttpClientSseClientTransport.builder(baseUrl()).sseEndpoint("/sse").build()
@@ -71,6 +72,7 @@ class McpTransportsCoexistenceTest {
 	}
 
 	@Test
+	@SuppressWarnings("deprecation") // The client of the legacy transport under test
 	void legacySseSessionShouldSurviveKeepAlivePingsAnsweredByARealClient() throws Exception {
 		McpTransportTestSupport.assertSessionSurvivesKeepAlivePings(
 			HttpClientSseClientTransport.builder(baseUrl()).sseEndpoint("/sse").build(),

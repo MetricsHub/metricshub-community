@@ -43,6 +43,7 @@ class McpLegacySseOnlyModeTest {
 	private ApplicationContext applicationContext;
 
 	@Test
+	@SuppressWarnings("removal") // The SDK transport that must be absent
 	void hardenedTransportShouldReplaceTheSdkTransport() {
 		final Map<String, McpServerTransportProvider> providers = applicationContext.getBeansOfType(
 			McpServerTransportProvider.class
@@ -54,6 +55,7 @@ class McpLegacySseOnlyModeTest {
 	}
 
 	@Test
+	@SuppressWarnings("deprecation") // The client of the legacy transport under test
 	void legacySseTransportShouldServeTheTools() {
 		McpTransportTestSupport.assertToolsAreServed(
 			HttpClientSseClientTransport.builder(baseUrl()).sseEndpoint("/sse").build()
