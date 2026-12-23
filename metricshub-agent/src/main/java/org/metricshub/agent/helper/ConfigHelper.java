@@ -57,6 +57,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
@@ -910,7 +911,8 @@ public class ConfigHelper {
 	}
 
 	/**
-	 * Build the {@link TelemetryManager} map.
+	 * Build the {@link TelemetryManager} map. A configuration reload modifies it while other threads read it, hence the
+	 * concurrent maps.
 	 *
 	 * @param agentConfig    Wraps the agent configuration for all the resources
 	 * @param connectorStore Wraps all the connectors
@@ -920,10 +922,10 @@ public class ConfigHelper {
 		@NonNull final AgentConfig agentConfig,
 		@NonNull final ConnectorStore connectorStore
 	) {
-		final Map<String, Map<String, TelemetryManager>> telemetryManagers = new HashMap<>();
+		final Map<String, Map<String, TelemetryManager>> telemetryManagers = new ConcurrentHashMap<>();
 
 		agentConfig.getResourceGroups().forEach((resourceGroupKey, resourceKeyGroupConfig) -> {
-			final Map<String, TelemetryManager> resourceGroupTelemetryManagers = new HashMap<>();
+			final Map<String, TelemetryManager> resourceGroupTelemetryManagers = new ConcurrentHashMap<>();
 			telemetryManagers.put(resourceGroupKey, resourceGroupTelemetryManagers);
 			resourceKeyGroupConfig.getResources()
 				.forEach(
@@ -938,7 +940,7 @@ public class ConfigHelper {
 		});
 
 		// Initialize top level resources telemetry managers map
-		final Map<String, TelemetryManager> topLevelResourcesTelemetryManagers = new HashMap<>();
+		final Map<String, TelemetryManager> topLevelResourcesTelemetryManagers = new ConcurrentHashMap<>();
 
 		// Update top level resources telemetry managers
 		agentConfig.getResources()

@@ -65,9 +65,10 @@ public class ConfigurationReloadService {
 
 	/**
 	 * Held by every reload of the running agent, whatever triggered it: the configuration file
-	 * watcher, the on-demand reload endpoint, or a template re-evaluation. {@link ReloadService} edits
-	 * the running context's resource, resource-group, telemetry-manager and schedule maps in place,
-	 * so two reloads running at once could lose updates or leave a half-applied configuration.
+	 * watcher, the on-demand reload endpoint, or a template re-evaluation. {@link ReloadService} takes
+	 * it as well, for its other callers: it changes the resources, resource groups, telemetry managers
+	 * and schedules of the running context, so two reloads running at once could lose updates or leave a
+	 * half-applied configuration.
 	 * <p>
 	 * It is the only lock the reload paths share. {@link ProgrammableReEvaluationScheduler} uses it as
 	 * its own merge lock rather than a second one: a re-evaluation already holds that lock when it

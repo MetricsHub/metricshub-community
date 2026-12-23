@@ -206,13 +206,19 @@ public class AgentConfig {
 	@JsonSetter(nulls = SKIP)
 	private Map<String, Double> metrics = new HashMap<>();
 
+	/**
+	 * Replaced, never modified, by a configuration reload: other threads read it meanwhile.
+	 */
 	@Default
 	@JsonSetter(nulls = SKIP)
-	private Map<String, ResourceConfig> resources = new HashMap<>();
+	private volatile Map<String, ResourceConfig> resources = new HashMap<>();
 
+	/**
+	 * Replaced, never modified, by a configuration reload: other threads read it meanwhile.
+	 */
 	@Default
 	@JsonSetter(nulls = SKIP)
-	private Map<String, ResourceGroupConfig> resourceGroups = new HashMap<>();
+	private volatile Map<String, ResourceGroupConfig> resourceGroups = new HashMap<>();
 
 	@Default
 	@JsonSetter(nulls = SKIP)

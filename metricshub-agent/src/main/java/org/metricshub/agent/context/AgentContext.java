@@ -31,9 +31,9 @@ import java.io.IOException;
 import java.lang.management.ManagementFactory;
 import java.nio.file.Path;
 import java.time.Duration;
-import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import lombok.AccessLevel;
 import lombok.AllArgsConstructor;
@@ -238,7 +238,7 @@ public class AgentContext implements AutoCloseable {
 			.withOtelCollectorProcessService(otelCollectorProcessService)
 			.withTaskScheduler(TaskSchedulingService.newScheduler(agentConfig.getJobPoolSize()))
 			.withTelemetryManagers(telemetryManagers)
-			.withSchedules(new HashMap<>())
+			.withSchedules(new ConcurrentHashMap<>())
 			.withMetricsExporter(metricsExporter)
 			.withHostMetricDefinitions(hostMetricDefinitions)
 			.withExtensionManager(extensionManager)
