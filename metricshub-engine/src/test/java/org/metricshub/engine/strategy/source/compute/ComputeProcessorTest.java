@@ -2004,6 +2004,18 @@ class ComputeProcessorTest {
 	}
 
 	@Test
+	void testXml2CsvAbsentAttribute() {
+		sourceResult.setText("<list><disk dn=\"disk-1\" size=\"1\" type=\"SSD\"/><disk dn=\"disk-2\" size=\"2\"/></list>");
+
+		computeProcessor.process(
+			Xml2Csv.builder().properties(List.of("disk>dn", "disk>type", "disk>size")).recordTag("/list").build()
+		);
+
+		// The attribute is empty in the row of the element that does not have it, and the other rows are kept
+		assertEquals(List.of(List.of("disk-1", "SSD", "1"), List.of("disk-2", "", "2")), sourceResult.getTable());
+	}
+
+	@Test
 	void testXml2Csv() {
 		final String xml = ResourceHelper.getResourceAsString("/test-files/compute/xml2Csv/xml2Csv.xml", this.getClass());
 		sourceResult.setText(xml);
