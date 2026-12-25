@@ -14,13 +14,17 @@ import java.io.File;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.ServerSocket;
+import java.nio.channels.Channel;
+import java.nio.channels.SeekableByteChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AccessDeniedException;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
+import java.nio.file.OpenOption;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileAttribute;
 import java.nio.file.attribute.FileTime;
 import java.nio.file.attribute.PosixFilePermission;
 import java.security.GeneralSecurityException;
@@ -35,7 +39,10 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
 import org.apache.sshd.common.NamedFactory;
 import org.apache.sshd.common.cipher.BaseCipher;
@@ -69,6 +76,7 @@ import org.apache.sshd.server.command.AbstractCommandSupport;
 import org.apache.sshd.server.config.keys.AuthorizedKeysAuthenticator;
 import org.apache.sshd.server.session.ServerSession;
 import org.apache.sshd.sftp.server.DirectoryHandle;
+import org.apache.sshd.sftp.server.FileHandle;
 import org.apache.sshd.sftp.server.SftpFileSystemAccessor;
 import org.apache.sshd.sftp.server.SftpSubsystemFactory;
 import org.apache.sshd.sftp.server.SftpSubsystemProxy;
@@ -175,14 +183,18 @@ class SshClientParityTest {
 	private SshClient client;
 
 	/**
-	 * What the server saw: the passwords received, whatever the method, the commands, the sessions, the terminal types
-	 * of the commands (one per PTY requested) and the proposal of the client
+	 * What the server saw: the passwords received, whatever the method, the commands, the sessions, the end of a session,
+	 * the terminal types of the commands (one per PTY requested), the proposal of the client, the SFTP channels and the
+	 * files that SFTP keeps open
 	 */
 	private final List<String> passwords = new CopyOnWriteArrayList<>();
 	private final List<String> commands = new CopyOnWriteArrayList<>();
 	private final List<ServerSession> sessions = new CopyOnWriteArrayList<>();
+	private final CountDownLatch sessionClosed = new CountDownLatch(1);
 	private final List<String> terminals = new CopyOnWriteArrayList<>();
 	private final Map<KexProposalOption, String> proposal = new ConcurrentHashMap<>();
+	private final Set<SftpSubsystemProxy> sftpChannels = ConcurrentHashMap.newKeySet();
+	private final AtomicInteger openFiles = new AtomicInteger();
 
 	/**
 	 * What the server does for each command
@@ -251,6 +263,11 @@ class SshClientParityTest {
 			@Override
 			public void sessionCreated(final Session session) {
 				sessions.add((ServerSession) session);
+			}
+
+			@Override
+			public void sessionClosed(final Session session) {
+				sessionClosed.countDown();
 			}
 
 			@Override
@@ -492,6 +509,8 @@ class SshClientParityTest {
 		assertEquals(1, sessions.size());
 		// Set by the first authentication request, whatever its method
 		assertNull(sessions.get(0).getUsername());
+		// Otherwise its thread and its socket stay
+		assertTrue(sessionClosed.await(TIMEOUT, TimeUnit.MILLISECONDS), "The connection is closed");
 	}
 
 	@Test
@@ -663,6 +682,9 @@ class SshClientParityTest {
 			command.err("stderr: ü\n".getBytes(StandardCharsets.UTF_8));
 			Thread.sleep(100);
 			command.out("stdout again\n".getBytes(StandardCharsets.UTF_8));
+			// The exit status may come after the end of the output
+			command.getOutputStream().close();
+			Thread.sleep(100);
 			return 3;
 		};
 
@@ -799,8 +821,9 @@ class SshClientParityTest {
 	}
 
 	/**
-	 * Configures the SFTP subsystem of the server: the host refuses to list the directories named "denied", and reports
-	 * a size of 0 for the files named "proc", like procfs.
+	 * Configures the SFTP subsystem of the server: the host refuses to list the directories named "denied", opens a
+	 * directory like a file, as some servers do, and reports a size of 0 for the files named "proc", like procfs, 10
+	 * more bytes than there are for "shrunk", no size for "nosize" and no times for "notimes".
 	 */
 	private void useSftp() {
 		server.setSubsystemFactories(
@@ -813,10 +836,46 @@ class SshClientParityTest {
 					final String handle,
 					final LinkOption... linkOptions
 				) throws IOException {
+					sftpChannels.add(subsystem);
 					if (dir.endsWith("denied")) {
 						throw new AccessDeniedException(dir.toString());
 					}
 					return SftpFileSystemAccessor.super.openDirectory(subsystem, dirHandle, dir, handle, linkOptions);
+				}
+
+				@Override
+				public SeekableByteChannel openFile(
+					final SftpSubsystemProxy subsystem,
+					final FileHandle fileHandle,
+					final Path file,
+					final String handle,
+					final Set<? extends OpenOption> options,
+					final FileAttribute<?>... attrs
+				) throws IOException {
+					sftpChannels.add(subsystem);
+					final SeekableByteChannel channel = SftpFileSystemAccessor.super.openFile(
+						subsystem,
+						fileHandle,
+						Files.isDirectory(file) ? file.resolve("app.log") : file,
+						handle,
+						options,
+						attrs
+					);
+					openFiles.incrementAndGet();
+					return channel;
+				}
+
+				@Override
+				public void closeFile(
+					final SftpSubsystemProxy subsystem,
+					final FileHandle fileHandle,
+					final Path file,
+					final String handle,
+					final Channel channel,
+					final Set<? extends OpenOption> options
+				) throws IOException {
+					openFiles.decrementAndGet();
+					SftpFileSystemAccessor.super.closeFile(subsystem, fileHandle, file, handle, channel, options);
 				}
 
 				@Override
@@ -827,8 +886,14 @@ class SshClientParityTest {
 					final NavigableMap<String, Object> attrs,
 					final LinkOption... options
 				) {
-					if (file.endsWith("proc")) {
-						attrs.put("size", 0L);
+					switch (file.getFileName() == null ? "" : file.getFileName().toString()) {
+						case "proc" -> attrs.put("size", 0L);
+						case "shrunk" -> attrs.computeIfPresent("size", (_, size) -> (Long) size + 10);
+						case "nosize" -> attrs.remove("size");
+						case "notimes" -> attrs.keySet().removeAll(Set.of("lastModifiedTime", "lastAccessTime"));
+						default -> {
+							// Reported as is
+						}
 					}
 					return attrs;
 				}
@@ -882,6 +947,15 @@ class SshClientParityTest {
 		assertEquals(Set.of("/logs/2026", "/logs/denied"), Set.copyOf(client.listSubdirectories("/logs", "")));
 		assertEquals(List.of("/logs/2026"), client.listSubdirectories("/logs/", "\\A20"));
 		assertEquals(List.of("/logs"), client.listSubdirectories("/", ""));
+
+		// The files that the host does not describe are skipped
+		file("partial/nosize", "", 1);
+		file("partial/notimes", "", 1);
+		file("partial/app.log", "", 1);
+		assertEquals(List.of("/partial/app.log"), paths(client.listFiles("/partial", "", 1)));
+
+		// The servers limit the channels of a connection
+		assertEquals(1, sftpChannels.size());
 	}
 
 	@Test
@@ -967,11 +1041,18 @@ class SshClientParityTest {
 		// procfs reports a size of 0 for files that have data
 		assertRead(content, 0, "/logs/proc", 0, 1_000_000);
 		assertRead(content.substring(5, 50_005), 0, "/logs/proc", 5, 50_000);
+		// The file shrank since it was opened
+		file("logs/shrunk", "12345", 1);
+		assertRead("12345", 15, "/logs/shrunk", 0, 10);
 
 		assertThrows(NoSuchFileException.class, () -> client.readBytes("/logs/missing.log", 0, 10));
 		final IOException directory = assertThrows(IOException.class, () -> client.readBytes("/logs", 0, 10));
 		assertFalse(directory instanceof NoSuchFileException);
 		assertThrows(IllegalArgumentException.class, () -> client.readBytes("/logs/app.log", -1, 10));
+
+		// The servers limit the open files and the channels of a connection
+		assertEquals(0, openFiles.get());
+		assertEquals(1, sftpChannels.size());
 	}
 
 	private void assertRead(
