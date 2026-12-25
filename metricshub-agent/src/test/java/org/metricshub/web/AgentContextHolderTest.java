@@ -66,4 +66,21 @@ class AgentContextHolderTest {
 		assertSame(third, holder.getAgentContext());
 		assertEquals(3L, holder.getGeneration());
 	}
+
+	@Test
+	void republishIncrementsGenerationOfTheCurrentContextOnly() {
+		final AgentContext boot = mock(AgentContext.class);
+		final AgentContext next = mock(AgentContext.class);
+		final AgentContextHolder holder = new AgentContextHolder(boot);
+
+		holder.republish(boot);
+		assertSame(boot, holder.getAgentContext());
+		assertEquals(2L, holder.getGeneration());
+
+		// A restart replaced the context meanwhile: the old one must not come back
+		holder.setAgentContext(next);
+		holder.republish(boot);
+		assertSame(next, holder.getAgentContext());
+		assertEquals(3L, holder.getGeneration());
+	}
 }

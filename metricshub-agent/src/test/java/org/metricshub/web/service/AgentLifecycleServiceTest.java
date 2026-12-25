@@ -524,6 +524,38 @@ class AgentLifecycleServiceTest {
 	}
 
 	@Test
+	void testRetirementWaitsForReadersOfAContextRepublishedDuringTheRestart() {
+		final ExtensionManager m0 = mock(ExtensionManager.class);
+		final ExtensionManager m1 = mock(ExtensionManager.class);
+
+		agentLifecycleService.setOrphanedLoaderCloseGraceMs(50L);
+		agentLifecycleService.setRetirementRecheckMs(50L);
+		final AgentContextReaderTracker tracker = new AgentContextReaderTracker(agentContextHolder);
+		agentLifecycleService.setReaderTracker(tracker);
+
+		// While the restart runs, a reload changes the outgoing context in place, then a request enters
+		final AgentContext outgoing = mockContext(m0);
+		agentContextHolder.setAgentContext(outgoing);
+		final long[] leased = new long[1];
+		agentLifecycleService.addPreRestartHook(() -> {
+			agentContextHolder.republish(outgoing);
+			leased[0] = agentContextHolder.getGeneration();
+			tracker.acquire(leased[0]);
+		});
+
+		agentLifecycleService.restart(outgoing, mockContext(m1)); // orphans m0
+
+		// That request still reads the outgoing context
+		Awaitility.await()
+			.pollDelay(Duration.ofMillis(300))
+			.atMost(Durations.FIVE_SECONDS)
+			.untilAsserted(() -> verify(m0, never()).close());
+
+		tracker.release(leased[0]);
+		Awaitility.await().atMost(Durations.FIVE_SECONDS).untilAsserted(() -> verify(m0, times(1)).close());
+	}
+
+	@Test
 	void testShutdownClosesPendingOrphanedManagersImmediately() {
 		final ExtensionManager m0 = mock(ExtensionManager.class);
 		final ExtensionManager m1 = mock(ExtensionManager.class);

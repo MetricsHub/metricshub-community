@@ -86,9 +86,24 @@ public class AgentContextHolder {
 	}
 
 	/**
+	 * Publish the given context again after a reload changed its resources in place, so that what is built once per
+	 * {@link #getGeneration() generation} (the tools, the hosts sent to MetricsHub Central) is built again.
+	 * <p>
+	 * Does nothing when a restart replaced this context meanwhile: the old one must not come back.
+	 * </p>
+	 *
+	 * @param agentContext the context whose resources changed
+	 */
+	public synchronized void republish(final AgentContext agentContext) {
+		if (published.agentContext() == agentContext) {
+			setAgentContext(agentContext);
+		}
+	}
+
+	/**
 	 * @return the monotonically increasing generation of the currently held context. The
 	 *         bootstrap context has generation {@code 1}; each subsequent
-	 *         {@link #setAgentContext(AgentContext)} increments this value.
+	 *         {@link #setAgentContext(AgentContext)} or {@link #republish(AgentContext)} increments this value.
 	 */
 	public long getGeneration() {
 		return published.generation();
