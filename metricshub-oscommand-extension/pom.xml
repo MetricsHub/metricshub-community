@@ -34,8 +34,8 @@
 			<artifactId>opentelemetry-instrumentation-annotations</artifactId>
 		</dependency>
 		<dependency>
-			<groupId>org.metricshub</groupId>
-			<artifactId>ssh-java</artifactId>
+			<groupId>org.connectbot</groupId>
+			<artifactId>sshlib</artifactId>
 		</dependency>
 		<dependency>
 			<groupId>com.fasterxml.jackson.core</groupId>
@@ -72,6 +72,26 @@
 		<dependency>
 			<groupId>org.slf4j</groupId>
 			<artifactId>slf4j-simple</artifactId>
+			<scope>test</scope>
+		</dependency>
+		<!-- In-process SSH server of the tests -->
+		<dependency>
+			<groupId>org.apache.sshd</groupId>
+			<artifactId>sshd-scp</artifactId>
+			<version>2.21.0</version>
+			<scope>test</scope>
+		</dependency>
+		<dependency>
+			<groupId>org.apache.sshd</groupId>
+			<artifactId>sshd-sftp</artifactId>
+			<version>2.21.0</version>
+			<scope>test</scope>
+		</dependency>
+		<!-- Ed25519 in the SSH server of the tests. Not Bouncy Castle: see SshClientParityTest -->
+		<dependency>
+			<groupId>net.i2p.crypto</groupId>
+			<artifactId>eddsa</artifactId>
+			<version>0.3.0</version>
 			<scope>test</scope>
 		</dependency>
 		<dependency>
@@ -220,7 +240,6 @@
 						<configuration>
 							<artifactSet>
 								<includes>
-									<include>org.metricshub:ssh-java</include>
 									<include>org.metricshub:metricshub-oscommand-extension</include>
 									<include>org.connectbot:sshlib</include>
 									<include>com.google.crypto.tink:tink</include>

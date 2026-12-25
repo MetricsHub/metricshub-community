@@ -293,9 +293,9 @@
 				<version>2.3.00</version>
 			</dependency>
 			<dependency>
-				<groupId>org.metricshub</groupId>
-				<artifactId>ssh-java</artifactId>
-				<version>1.1.01</version>
+				<groupId>org.connectbot</groupId>
+				<artifactId>sshlib</artifactId>
+				<version>2.2.46</version>
 			</dependency>
 			<dependency>
 				<groupId>org.metricshub</groupId>
