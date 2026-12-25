@@ -454,8 +454,8 @@ public class SftpFileTransport implements FileTransport {
 	}
 
 	/**
-	 * Closes the connection off the caller: sshlib closes it under the monitor that a call cut short may still
-	 * hold, so an interrupted caller returns at once and the close completes in the background.
+	 * Closes the connection off the caller: closing the channels writes to the host, which may block, so an interrupted
+	 * caller returns at once and the close completes in the background.
 	 */
 	@Override
 	public void close() {

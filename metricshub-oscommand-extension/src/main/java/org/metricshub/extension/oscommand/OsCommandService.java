@@ -490,7 +490,7 @@ public class OsCommandService {
 		ControlledSshException {
 		final Semaphore semaphore = SshSemaphoreFactory.getInstance().createOrGetSempahore(hostname);
 
-		// The permit is taken and released by the thread doing the SSH I/O, which sshlib keeps on an interrupt: an
+		// The permit is taken and released by the thread doing the SSH I/O, which goes on after an interrupt: an
 		// interrupted caller returns at once, the session ends on its own and holds its permit until then
 		try {
 			return ThreadHelper.executeInterruptibly(() -> {

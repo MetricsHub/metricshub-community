@@ -461,7 +461,7 @@ class SftpFileTransportTest {
 	}
 
 	/**
-	 * Waits for the latch and swallows the interrupts, like sshlib.
+	 * Waits for the latch and swallows the interrupts, like SshClient.
 	 */
 	private static void awaitUninterruptibly(final CountDownLatch latch) {
 		while (latch.getCount() > 0) {
