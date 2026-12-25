@@ -107,10 +107,6 @@ public class WbemSourceProcessor {
 			? wbemConfiguration.getHostname()
 			: telemetryManager.getHostname();
 
-		if (wbemSource == null) {
-			return SourceResult.failed("Malformed WBEM source.");
-		}
-
 		if (wbemConfiguration == null) {
 			return SourceResult.failed("WBEM: WBEM is not configured on the host.");
 		}

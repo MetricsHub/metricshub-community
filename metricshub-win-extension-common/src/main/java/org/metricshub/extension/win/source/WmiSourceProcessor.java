@@ -65,10 +65,6 @@ public class WmiSourceProcessor {
 	 * @return A {@link SourceResult} containing the results of the executed query or a failure.
 	 */
 	public SourceResult process(final WmiSource wmiSource, final TelemetryManager telemetryManager) {
-		if (wmiSource == null) {
-			return SourceResult.failed("Malformed WMI source.");
-		}
-
 		// Find the configured protocol (WinRM or WMI)
 		final IWinConfiguration winConfiguration = configurationRetriever.apply(telemetryManager);
 

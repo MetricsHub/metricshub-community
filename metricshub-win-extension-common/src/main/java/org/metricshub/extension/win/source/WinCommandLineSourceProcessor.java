@@ -67,11 +67,9 @@ public class WinCommandLineSourceProcessor {
 		final IWinConfiguration winConfiguration = configurationRetriever.apply(telemetryManager);
 
 		// Retrieve the hostname from the IWinConfiguration, otherwise from the telemetryManager
-		final String hostname = winConfiguration == null
-			? telemetryManager.getHostname()
-			: telemetryManager.getHostname(List.of(winConfiguration.getClass()));
+		final String hostname = telemetryManager.getHostname(List.of(winConfiguration.getClass()));
 
-		if (commandLineSource == null || commandLineSource.getCommandLine().isEmpty()) {
+		if (commandLineSource.getCommandLine().isEmpty()) {
 			return SourceResult.failed("Malformed OS command source: no command line.");
 		}
 

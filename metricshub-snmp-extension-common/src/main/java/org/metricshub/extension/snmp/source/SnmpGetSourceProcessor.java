@@ -28,7 +28,6 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import lombok.AllArgsConstructor;
 import lombok.NonNull;
-import lombok.extern.slf4j.Slf4j;
 import org.metricshub.engine.common.helpers.LoggingHelper;
 import org.metricshub.engine.connector.model.common.ContentType;
 import org.metricshub.engine.connector.model.monitor.task.source.SnmpGetSource;
@@ -43,7 +42,6 @@ import org.metricshub.extension.snmp.ISnmpConfiguration;
  * the given configuration, and return the value as a text {@link SourceResult}, or as a table of one cell with
  * <code>output: table</code>.
  */
-@Slf4j
 @AllArgsConstructor
 public class SnmpGetSourceProcessor {
 
@@ -70,22 +68,11 @@ public class SnmpGetSourceProcessor {
 		final String connectorId,
 		final TelemetryManager telemetryManager
 	) {
-		if (snmpGetSource == null) {
-			log.error(
-				"Hostname {} - SNMP Get Source cannot be null, the SNMP Get operation will return an empty result.",
-				telemetryManager.getHostname()
-			);
-			return SourceResult.ofText(null);
-		}
 		final boolean table = snmpGetSource.getOutputContentType() == ContentType.TABLE;
 		final SourceResult noResult = table ? SourceResult.empty() : SourceResult.ofText(null);
 
 		// Find the configured protocol (Snmp or SnmpV3)
 		final ISnmpConfiguration snmpConfiguration = configurationRetriever.apply(telemetryManager);
-
-		if (snmpConfiguration == null) {
-			return SourceResult.failed("SNMP Get: SNMP is not configured on the host.");
-		}
 
 		// Retrieve the hostname from the ISnmpConfiguration, otherwise from the telemetryManager
 		final String hostname = telemetryManager.getHostname(List.of(snmpConfiguration.getClass()));

@@ -241,20 +241,6 @@ class IpmiExtensionTest {
 	}
 
 	@Test
-	void testProcessCriterionConfigurationNullTest() {
-		initIpmi();
-
-		telemetryManager.getHostConfiguration().setConfigurations(Map.of());
-
-		final IpmiCriterion ipmiCriterion = IpmiCriterion.builder().type(IPMI_CRITERION_TYPE).build();
-
-		assertEquals(
-			CriterionTestResult.empty(),
-			ipmiExtension.processCriterion(ipmiCriterion, CONNECTOR_ID, telemetryManager, true)
-		);
-	}
-
-	@Test
 	void testProcessCriterionNullResultTest() {
 		initIpmi();
 
@@ -374,15 +360,6 @@ class IpmiExtensionTest {
 			final SourceResult expected = SourceResult.ofText("");
 			assertEquals(expected, actual);
 		}
-	}
-
-	@Test
-	void testProcessIpmiSourceNoIpmiConfiguration() {
-		initIpmi();
-
-		telemetryManager.getHostConfiguration().setConfigurations(Map.of());
-
-		assertTrue((ipmiExtension.processSource(IpmiSource.builder().build(), CONNECTOR_ID, telemetryManager)).isFailed());
 	}
 
 	@Test

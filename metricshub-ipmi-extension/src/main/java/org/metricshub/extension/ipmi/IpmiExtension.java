@@ -266,10 +266,6 @@ public class IpmiExtension implements IProtocolExtension {
 			.getConfigurations()
 			.get(IpmiConfiguration.class);
 
-		if (ipmiConfiguration == null) {
-			return SourceResult.failed("IPMI-over-LAN: IPMI is not configured on the host.");
-		}
-
 		// Retrieve the hostname from the IpmiConfiguration, otherwise from the telemetryManager
 		final String hostname = telemetryManager.getHostname(List.of(IpmiConfiguration.class));
 
@@ -507,16 +503,6 @@ public class IpmiExtension implements IProtocolExtension {
 		final IpmiConfiguration configuration = (IpmiConfiguration) telemetryManager.getHostConfiguration()
 			.getConfigurations()
 			.get(IpmiConfiguration.class);
-
-		if (configuration == null) {
-			if (logMode) {
-				log.debug(
-					"Hostname {} - The IPMI credentials are not configured for this host. Cannot process IPMI-over-LAN detection.",
-					telemetryManager.getHostname()
-				);
-			}
-			return CriterionTestResult.empty();
-		}
 
 		// Retrieve the hostname from the IpmiConfiguration, otherwise from the telemetryManager
 		final String hostname = telemetryManager.getHostname(List.of(IpmiConfiguration.class));
