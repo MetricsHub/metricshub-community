@@ -47,7 +47,7 @@ public class XFlat {
 	public static List<List<String>> parseXml(final String xml, final List<String> properties, final String rootTag)
 		throws XFlatException {
 		Utils.checkNonBlank(xml, "xml");
-		Utils.checkNonNull(properties, "properties");
+		Utils.checkNonBlank(properties == null ? null : String.join(Utils.EMPTY, properties), "properties");
 		Utils.checkNonBlank(rootTag, "rootTag");
 
 		// Init complete search path for each properties.

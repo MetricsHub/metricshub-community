@@ -24,13 +24,13 @@ class XFlatTest extends XFlatTestUtils {
 		assertThrows(IllegalArgumentException.class, () -> XFlat.parseXml(EMPTY, PROPERTIES, ROOT_TAG));
 		assertThrows(IllegalArgumentException.class, () -> XFlat.parseXml(" ", PROPERTIES, ROOT_TAG));
 		assertThrows(IllegalArgumentException.class, () -> XFlat.parseXml(xml, null, ROOT_TAG));
-		assertThrows(XFlatException.class, () -> XFlat.parseXml(xml, asList(EMPTY), ROOT_TAG));
-		assertThrows(XFlatException.class, () -> XFlat.parseXml(xml, asList(" "), ROOT_TAG));
+		assertThrows(IllegalArgumentException.class, () -> XFlat.parseXml(xml, asList(EMPTY), ROOT_TAG));
+		assertThrows(IllegalArgumentException.class, () -> XFlat.parseXml(xml, asList(" "), ROOT_TAG));
 		assertThrows(IllegalArgumentException.class, () -> XFlat.parseXml(xml, PROPERTIES, null));
 		assertThrows(IllegalArgumentException.class, () -> XFlat.parseXml(xml, PROPERTIES, EMPTY));
 		assertThrows(IllegalArgumentException.class, () -> XFlat.parseXml(xml, PROPERTIES, " "));
 
-		assertThrows(XFlatException.class, () -> XFlat.parseXml(xml, emptyList(), ROOT_TAG));
+		assertThrows(IllegalArgumentException.class, () -> XFlat.parseXml(xml, emptyList(), ROOT_TAG));
 
 		// check invalid attributes
 		assertThrows(XFlatException.class, () -> XFlat.parseXml(xml, asList("Disks>Disk>name"), ROOT_TAG));
