@@ -17,12 +17,14 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.TreeSet;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
 import org.apache.sshd.common.cipher.BuiltinCiphers;
 import org.apache.sshd.common.config.keys.KeyUtils;
 import org.apache.sshd.common.file.virtualfs.VirtualFileSystemFactory;
 import org.apache.sshd.common.kex.BuiltinDHFactories;
 import org.apache.sshd.common.kex.DHGroupData;
 import org.apache.sshd.common.keyprovider.KeyPairProvider;
+import org.apache.sshd.common.signature.BuiltinSignatures;
 import org.apache.sshd.core.CoreModuleProperties;
 import org.apache.sshd.scp.server.ScpCommandFactory;
 import org.apache.sshd.server.Environment;
@@ -31,10 +33,12 @@ import org.apache.sshd.server.SshServer;
 import org.apache.sshd.server.auth.password.PasswordChangeRequiredException;
 import org.apache.sshd.server.channel.ChannelSession;
 import org.apache.sshd.server.command.AbstractCommandSupport;
+import org.apache.sshd.server.config.keys.AuthorizedKeysAuthenticator;
 import org.apache.sshd.sftp.server.SftpSubsystemFactory;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -207,6 +211,79 @@ class SshClientTest {
 		CoreModuleProperties.MODULI_URL.set(server, moduli.toUri().toString());
 
 		login();
+	}
+
+	/**
+	 * An old server that allows only two requests before the one that succeeds: <code>none</code>, and whether the key is
+	 * accepted with <code>ssh-rsa</code>.
+	 */
+	@Test
+	void anOldServerGetsTheOnlyRsaSignatureItKnowsFirst() throws Exception {
+		server.setSignatureFactories(List.of(BuiltinSignatures.nistp256, BuiltinSignatures.rsa));
+		server.setKexExtensionHandler(null);
+		CoreModuleProperties.MAX_AUTH_REQUESTS.set(server, 2);
+		final Path keys = Path.of("src/test/resources/ssh-test-keys");
+		server.setPublickeyAuthenticator(new AuthorizedKeysAuthenticator(keys.resolve("authorized_keys")));
+		server.start();
+		client.connect(TIMEOUT, server.getPort());
+
+		assertTrue(client.authenticate(USERNAME, keys.resolve("test-key-rsa-openssh").toFile(), null));
+	}
+
+	@Test
+	@Timeout(10)
+	void theCopyStopsAtAnUnexpectedResponse() throws Exception {
+		// The text of a login script, without end of line, then nothing
+		final CountDownLatch end = new CountDownLatch(1);
+		server.setCommandFactory((_, command) -> new AbstractCommandSupport(command, null) {
+			@Override
+			public void run() {
+				try {
+					getOutputStream().write("Welcome".getBytes(StandardCharsets.UTF_8));
+					getOutputStream().flush();
+					end.await();
+				} catch (IOException | InterruptedException e) {
+					// The end of the test
+				}
+			}
+		});
+		final Path file = Files.createFile(root.resolve("script.sh"));
+		login();
+
+		try {
+			assertThrows(IOException.class, () -> client.scp(file.toString(), "script.sh", "/var/tmp/", "0700"));
+		} finally {
+			end.countDown();
+		}
+	}
+
+	@Test
+	void aCommandIsSentInLatin1() throws Exception {
+		final List<String> commands = new CopyOnWriteArrayList<>();
+		server.setCommandFactory((_, command) -> new AbstractCommandSupport(command, null) {
+			@Override
+			public void run() {
+				commands.add(getCommand());
+				onExit(0);
+			}
+		});
+		login();
+
+		client.executeCommand("ls é", TIMEOUT);
+
+		// The server decodes UTF-8: the byte E9 alone is not valid
+		assertEquals(List.of("ls \uFFFD"), commands);
+	}
+
+	@Test
+	void aPendingInterruptDoesNotPreventTheRemoval() throws Exception {
+		final Path file = Files.createFile(root.resolve("script.sh"));
+		login();
+
+		Thread.currentThread().interrupt();
+		client.removeFile(new String[] { "/script.sh" });
+
+		assertFalse(Files.exists(file));
 	}
 
 	@Test

@@ -739,6 +739,8 @@ public class SshClient implements AutoCloseable {
 	 */
 	public synchronized void removeFile(final String[] remoteFilePaths) throws IOException {
 		checkIfAuthenticated();
+		// A pending interrupt is dropped, see CommandOutput: jsch would fail to open a channel
+		Thread.interrupted();
 
 		try {
 			// Remove the files
@@ -821,13 +823,14 @@ public class SshClient implements AutoCloseable {
 	}
 
 	/**
-	 * Creates the channel of a command, not connected yet. DO NOT request a PTY: the commands would hang on AIX.
+	 * Creates the channel of a command, not connected yet. DO NOT request a PTY: the commands would hang on AIX. The
+	 * command is sent in ISO-8859-1, like the names of the files copied by {@link #scp}, which it refers to.
 	 */
 	private ChannelExec openExecChannel(final String command) throws IOException {
 		checkIfAuthenticated();
 		try {
 			final ChannelExec channel = (ChannelExec) session.openChannel("exec");
-			channel.setCommand(command);
+			channel.setCommand(command.getBytes(StandardCharsets.ISO_8859_1));
 			return channel;
 		} catch (JSchException e) {
 			throw toIOException(e);
@@ -934,7 +937,7 @@ public class SshClient implements AutoCloseable {
 	}
 
 	/**
-	 * Reads a response of the remote scp command: 0, or 1 (error) or 2 (fatal error) followed by a line of text.
+	 * Reads a response of the remote scp command: 0, or 1 (error) followed by a line of text.
 	 *
 	 * @param input The output of the remote scp command
 	 * @throws IOException When the response is an error, or when the command ended
@@ -946,6 +949,10 @@ public class SshClient implements AutoCloseable {
 		}
 		if (code == -1) {
 			throw new IOException("Remote scp terminated unexpectedly.");
+		}
+		if (code != 1) {
+			// For example the text of a login script. No line to wait for: it may never end
+			throw new IOException("Remote scp sent an unexpected response (" + code + ").");
 		}
 		final ByteArrayOutputStream message = new ByteArrayOutputStream();
 		for (int c = readScpByte(input); c != -1 && c != '\n'; c = readScpByte(input)) {

@@ -80,7 +80,15 @@ public class DeferredUserAuth extends UserAuthNone {
 			.orElse("");
 		try {
 			final boolean authenticated = switch (method) {
-				case "publickey" -> new UserAuthPublicKey().start(session);
+				case "publickey" -> {
+					if (session.getServerSigAlgs() == null) {
+						// A server that does not announce its signatures is an old one, with only ssh-rsa for an RSA key: each other
+						// signature counts as a failed attempt, and the server may allow very few of them
+						final String algorithms = session.getConfig("PubkeyAcceptedAlgorithms");
+						session.setConfig("PubkeyAcceptedAlgorithms", "ssh-rsa," + algorithms.replace(",ssh-rsa,", ","));
+					}
+					yield new UserAuthPublicKey().start(session);
+				}
 				case "password" -> {
 					// Without UserInfo, a server that asks for a new password gets no answer
 					session.setUserInfo(null);
