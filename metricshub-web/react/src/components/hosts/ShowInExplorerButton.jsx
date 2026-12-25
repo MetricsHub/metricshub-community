@@ -1,20 +1,12 @@
 import * as React from "react";
-import {
-	Button,
-	CircularProgress,
-	ListItemIcon,
-	ListItemText,
-	Menu,
-	MenuItem,
-	Tooltip,
-} from "@mui/material";
+import { Link as RouterLink } from "react-router-dom";
+import { Button, CircularProgress, ListItemText, Menu, MenuItem, Tooltip } from "@mui/material";
 import ArrowDropDownIcon from "@mui/icons-material/ArrowDropDown";
-import OpenInNewIcon from "@mui/icons-material/OpenInNew";
-import { openExplorerResourcePath } from "./host-explorer-links";
+import ArrowForwardIcon from "@mui/icons-material/ArrowForward";
 import { useExplorerResourceReadiness } from "../../hooks/use-explorer-resource-readiness";
 
 /**
- * Opens the guided-config resource in MetricsHub Explorer (new tab).
+ * Link to the guided-config resource in MetricsHub Explorer.
  * Multi-host resources show a menu to pick which monitored host to open.
  *
  * @param {object} props
@@ -42,7 +34,6 @@ const ShowInExplorerButton = ({ resourceGroup, hostId, hostConfig, disabled = fa
 			<Tooltip title="Waiting for the first collection cycle to populate Explorer">
 				<span>
 					<Button
-						variant="outlined"
 						size="small"
 						disabled
 						startIcon={<CircularProgress size={16} thickness={5} color="inherit" />}
@@ -60,29 +51,20 @@ const ShowInExplorerButton = ({ resourceGroup, hostId, hostConfig, disabled = fa
 		? "Choose a monitored host to open in Explorer"
 		: "Open this resource in Explorer";
 
-	const handleSingleOpen = () => {
-		openExplorerResourcePath(resourceLinks[0].path);
-	};
-
-	const handlePickHost = (path) => {
-		setMenuAnchor(null);
-		openExplorerResourcePath(path);
-	};
-
 	return (
 		<>
 			<Tooltip title={tooltip}>
 				<span>
 					<Button
-						variant="outlined"
 						size="small"
-						startIcon={<OpenInNewIcon fontSize="small" />}
-						endIcon={multiHost ? <ArrowDropDownIcon /> : undefined}
+						endIcon={multiHost ? <ArrowDropDownIcon /> : <ArrowForwardIcon />}
 						disabled={disabled}
-						onClick={multiHost ? (event) => setMenuAnchor(event.currentTarget) : handleSingleOpen}
+						{...(multiHost
+							? { onClick: (event) => setMenuAnchor(event.currentTarget) }
+							: { component: RouterLink, to: resourceLinks[0].path })}
 						sx={{ flexShrink: 0 }}
 					>
-						Show in explorer
+						Show in Explorer
 					</Button>
 				</span>
 			</Tooltip>
@@ -100,10 +82,12 @@ const ShowInExplorerButton = ({ resourceGroup, hostId, hostConfig, disabled = fa
 					}}
 				>
 					{resourceLinks.map((link) => (
-						<MenuItem key={link.path} onClick={() => handlePickHost(link.path)}>
-							<ListItemIcon>
-								<OpenInNewIcon fontSize="small" />
-							</ListItemIcon>
+						<MenuItem
+							key={link.path}
+							component={RouterLink}
+							to={link.path}
+							onClick={() => setMenuAnchor(null)}
+						>
 							<ListItemText
 								primary={link.label}
 								secondary={link.resourceId !== link.label ? link.resourceId : undefined}

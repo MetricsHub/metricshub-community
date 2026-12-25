@@ -10,6 +10,7 @@ import NodeTypeIcons from "./icons/NodeTypeIcons";
  * @param {object} props - Component props
  * @param {string} props.name - Display name of the node
  * @param {string} [props.type] - Backend node type
+ * @param {string} [props.hostType] - Host type of a resource
  * @param {boolean} props.isFolder - Whether the node represents a folder/branch
  * @param {boolean} [props.isSelected] - Whether the node is currently selected
  * @param {string} [props.badge] - Optional badge ("draft" shows the Draft chip)
@@ -18,6 +19,7 @@ import NodeTypeIcons from "./icons/NodeTypeIcons";
 const ExplorerTreeItemLabel = React.memo(function ExplorerTreeItemLabel({
 	name,
 	type,
+	hostType,
 	isFolder,
 	isSelected,
 	badge,
@@ -38,7 +40,7 @@ const ExplorerTreeItemLabel = React.memo(function ExplorerTreeItemLabel({
 			}}
 		>
 			<Box sx={{ display: "flex", alignItems: "center", minWidth: 0, gap: 1 }}>
-				<NodeTypeIcons type={type} name={name} />
+				<NodeTypeIcons type={type} name={name} hostType={hostType} />
 				<Typography
 					component="span"
 					noWrap
@@ -100,6 +102,7 @@ const ExplorerTreeItem = React.memo(function ExplorerTreeItem({ node, selectedNo
 				<ExplorerTreeItemLabel
 					name={node.name}
 					type={node.type}
+					hostType={node.hostType}
 					isFolder={isFolder}
 					isSelected={isSelected}
 					badge={node.badge}

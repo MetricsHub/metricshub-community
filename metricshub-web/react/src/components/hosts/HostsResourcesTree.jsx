@@ -5,6 +5,7 @@ import ExplorerTreeItem from "../explorer/tree/TreeItem";
 import {
 	getGroupResources,
 	getHostNames,
+	getHostTypeAttribute,
 	isMultiHostConfig,
 	hostMatchesFilters,
 	summarizeHostsSnapshot,
@@ -32,6 +33,7 @@ const draftTreeNode = (draft) => {
 		// Drafts are labeled by their resource ID, like saved resources.
 		name: String(draftState.hostId || "").trim() || draft.name,
 		type: getHostNames(draftState.hostName).length > 1 ? "multi-host-resource" : "resource",
+		hostType: draftState.hostType,
 		badge: "draft",
 		children: [],
 		isExpandable: false,
@@ -80,12 +82,14 @@ const externalStandaloneHostTreeId = (hostId) =>
  * @param {string} id tree item id
  * @param {string} hostId resource id
  * @param {object} hostConfig raw resource config node
+ * @param {string} hostType host type of the resource
  * @returns {object} a dimmed, read-only tree node
  */
-const externalResourceNode = (id, hostId, hostConfig) => ({
+const externalResourceNode = (id, hostId, hostConfig, hostType) => ({
 	id,
 	name: hostId,
 	type: isMultiHostConfig(hostConfig) ? "multi-host-resource" : "resource",
+	hostType,
 	children: [],
 	isExpandable: false,
 	disabled: true,
@@ -163,6 +167,7 @@ const handleTreeNodeSelect = (node, itemId, onViewChange) => {
  * @param {string} [props.filterSearch]
  * @param {string} [props.filterProtocol]
  * @param {string} [props.filterSortBy]
+ * @param {(groupName: string | null, resourceName: string) => string} [props.getMonitoredHostType] host type of a monitored resource, used when its configuration declares none
  */
 const HostsResourcesTree = ({
 	snapshot,
@@ -173,6 +178,7 @@ const HostsResourcesTree = ({
 	filterSearch = "",
 	filterProtocol = "",
 	filterSortBy = "name-asc",
+	getMonitoredHostType = () => "",
 }) => {
 	const summary = React.useMemo(() => summarizeHostsSnapshot(snapshot), [snapshot]);
 	const protocolFilterForHosts = filterProtocol || "all";
@@ -211,6 +217,8 @@ const HostsResourcesTree = ({
 	);
 
 	const treeRoots = React.useMemo(() => {
+		const getHostType = (groupName, hostId, hostConfig) =>
+			getHostTypeAttribute(hostConfig?.attributes) || getMonitoredHostType(groupName, hostId);
 		// A draft belongs to its target resource group; drafts without a (still
 		// existing) group land in the "No resource group" section.
 		const groupNames = new Set(visibleGroups.map((group) => group.name));
@@ -239,10 +247,11 @@ const HostsResourcesTree = ({
 					hostMatchesFilters(hostId, hostConfig, filterSearch, protocolFilterForHosts),
 				)
 				.sort(([hostIdA], [hostIdB]) => compareLocale(hostIdA, hostIdB))
-				.map(([hostId]) => ({
+				.map(([hostId, hostConfig]) => ({
 					id: groupedHostTreeId(group.name, hostId),
 					name: hostId,
-					type: isMultiHostConfig(resources[hostId]) ? "multi-host-resource" : "resource",
+					type: isMultiHostConfig(hostConfig) ? "multi-host-resource" : "resource",
+					hostType: getHostType(group.name, hostId, hostConfig),
 					children: [],
 					isExpandable: false,
 				}));
@@ -253,7 +262,12 @@ const HostsResourcesTree = ({
 			)
 				.sort(([a], [b]) => compareLocale(a, b))
 				.map(([hostId, hostConfig]) =>
-					externalResourceNode(externalGroupedHostTreeId(group.name, hostId), hostId, hostConfig),
+					externalResourceNode(
+						externalGroupedHostTreeId(group.name, hostId),
+						hostId,
+						hostConfig,
+						getHostType(group.name, hostId, hostConfig),
+					),
 				);
 
 			const children = [
@@ -279,7 +293,12 @@ const HostsResourcesTree = ({
 				const children = Object.entries(externalGroupResources(value))
 					.sort(([a], [b]) => compareLocale(a, b))
 					.map(([hostId, hostConfig]) =>
-						externalResourceNode(externalGroupedHostTreeId(name, hostId), hostId, hostConfig),
+						externalResourceNode(
+							externalGroupedHostTreeId(name, hostId),
+							hostId,
+							hostConfig,
+							getHostType(name, hostId, hostConfig),
+						),
 					);
 				return {
 					id: externalGroupTreeId(name),
@@ -296,7 +315,12 @@ const HostsResourcesTree = ({
 		const externalStandaloneNodes = Object.entries(externalResources)
 			.sort(([a], [b]) => compareLocale(a, b))
 			.map(([hostId, hostConfig]) =>
-				externalResourceNode(externalStandaloneHostTreeId(hostId), hostId, hostConfig),
+				externalResourceNode(
+					externalStandaloneHostTreeId(hostId),
+					hostId,
+					hostConfig,
+					getHostType(null, hostId, hostConfig),
+				),
 			);
 
 		const standaloneChildren = [
@@ -304,6 +328,7 @@ const HostsResourcesTree = ({
 				id: standaloneHostTreeId(host.hostId),
 				name: host.hostId,
 				type: isMultiHostConfig(host.hostConfig) ? "multi-host-resource" : "resource",
+				hostType: getHostType(null, host.hostId, host.hostConfig),
 				children: [],
 				isExpandable: false,
 			})),
@@ -360,6 +385,7 @@ const HostsResourcesTree = ({
 		protocolFilterForHosts,
 		externalResources,
 		externalResourceGroups,
+		getMonitoredHostType,
 	]);
 
 	const selectedNodeId = hostsViewToTreeItemId(view);

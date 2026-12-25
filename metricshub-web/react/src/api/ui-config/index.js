@@ -20,6 +20,28 @@ class UiConfigApi {
 	}
 
 	/**
+	 * Tells which hostnames are the agent's own host.
+	 *
+	 * @param {string[]} hostnames
+	 * @param {{ signal?: AbortSignal }} [options]
+	 * @returns {Promise<Record<string, boolean>>}
+	 */
+	async checkLocalhost(hostnames, { signal } = {}) {
+		try {
+			const { data } = await httpRequest({
+				url: `${BASE}/localhost-check`,
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				data: hostnames,
+				signal,
+			});
+			return data;
+		} catch (e) {
+			throw normalizeAxiosError(e);
+		}
+	}
+
+	/**
 	 * @param {object} [options]
 	 * @param {string} [options.hostType]
 	 * @param {string[]} [options.protocols]

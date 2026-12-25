@@ -4,8 +4,8 @@ import { Box, CircularProgress, Typography } from "@mui/material";
 import ExplorerTreeItem from "./TreeItem";
 import ExplorerSearch from "./ExplorerSearch";
 import { compareLocale } from "../../../utils/alphabetic-sort";
-import { useAppDispatch, useAppSelector } from "../../../hooks/store";
-import { fetchExplorerHierarchy } from "../../../store/thunks/explorer-thunks";
+import { getResourceHostType } from "../../hosts/protocol-definitions";
+import { useAppSelector } from "../../../hooks/store";
 import {
 	selectExplorerHierarchy,
 	selectExplorerLoading,
@@ -46,7 +46,15 @@ const buildTree = (raw) => {
 					.sort((a, b) => compareLocale(a.name, b.name))
 			: [];
 		const isExpandable = children.length > 0;
-		return { id, name, type: node.type, children, parent, isExpandable };
+		return {
+			id,
+			name,
+			type: node.type,
+			hostType: getResourceHostType(node),
+			children,
+			parent,
+			isExpandable,
+		};
 	};
 
 	return walk(raw, ["root"], null);
@@ -99,16 +107,9 @@ const collectAllExpandableIds = (root) => {
  * @param {(resource: object, group?: object) => void} [props.onResourceFocus] - Called when a resource leaf is selected.
  */
 const ExplorerTree = ({ selectedNodeId, onResourceGroupFocus, onAgentFocus, onResourceFocus }) => {
-	const dispatch = useAppDispatch();
 	const hierarchyRaw = useAppSelector(selectExplorerHierarchy);
 	const loading = useAppSelector(selectExplorerLoading);
 	const error = useAppSelector(selectExplorerError);
-
-	React.useEffect(() => {
-		if (!hierarchyRaw && !loading && !error) {
-			dispatch(fetchExplorerHierarchy());
-		}
-	}, [hierarchyRaw, loading, error, dispatch]);
 
 	const treeRoot = React.useMemo(() => buildTree(hierarchyRaw), [hierarchyRaw]);
 
@@ -120,14 +121,17 @@ const ExplorerTree = ({ selectedNodeId, onResourceGroupFocus, onAgentFocus, onRe
 		return node ? [selectedNodeId] : [];
 	}, [selectedNodeId, treeRoot]);
 
-	// Compute expanded items - expand all expandable nodes by default
-	// This ensures the entire tree is visible, and when an item is selected,
-	// its path is already expanded
-	const expandedItems = React.useMemo(() => {
-		if (!treeRoot) return [];
-		// Collect all expandable node IDs (all nodes with children)
-		return collectAllExpandableIds(treeRoot);
-	}, [treeRoot]);
+	// Every node is expanded unless the user collapsed it, those added by a refresh included
+	const [collapsedItems, setCollapsedItems] = React.useState([]);
+	const expandableItems = React.useMemo(() => collectAllExpandableIds(treeRoot), [treeRoot]);
+	const expandedItems = React.useMemo(
+		() => expandableItems.filter((id) => !collapsedItems.includes(id)),
+		[expandableItems, collapsedItems],
+	);
+	const handleExpandedItemsChange = React.useCallback(
+		(event, itemIds) => setCollapsedItems(expandableItems.filter((id) => !itemIds.includes(id))),
+		[expandableItems],
+	);
 
 	const handleLabelClick = React.useCallback(
 		(node) => {
@@ -194,7 +198,8 @@ const ExplorerTree = ({ selectedNodeId, onResourceGroupFocus, onAgentFocus, onRe
 		return (
 			<SimpleTreeView
 				aria-label="Explorer hierarchy"
-				defaultExpandedItems={expandedItems}
+				expandedItems={expandedItems}
+				onExpandedItemsChange={handleExpandedItemsChange}
 				selectedItems={selectedItems}
 				multiSelect={false}
 				// Only the arrow/icon should expand/collapse. Row click just selects + triggers focus logic.

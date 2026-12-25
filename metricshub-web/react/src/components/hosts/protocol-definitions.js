@@ -96,12 +96,12 @@ const JDBC_TYPES = [
 
 /** Canonical host.type keys aligned with {@link DeviceKind} detection. */
 export const HOST_TYPE_LABELS = {
-	aix: "Aix",
+	aix: "AIX",
 	hpux: "HP-UX",
 	ibmi: "IBM i",
 	linux: "Linux",
 	network: "Network",
-	oob: "OOB",
+	oob: "Management Card",
 	other: "Other",
 	solaris: "Solaris",
 	storage: "Storage",
@@ -136,17 +136,41 @@ export const formatHostTypeLabel = (hostType = "") =>
 	HOST_TYPE_AUTOMATIC_LABEL;
 
 /**
- * The host type of a monitored resource, as the Explorer gets it: the declared type, otherwise the types MetricsHub
- * detected, otherwise Automatic (not detected yet).
+ * The host types of a monitored resource, as the Explorer gets it: the declared type, otherwise the types MetricsHub
+ * detected. As in the engine, a management card found beside a system does not change the type of the system.
  *
  * @param {{ hostType?: string, detectedHostTypes?: string[] }} [resource]
- * @returns {string}
+ * @returns {string[]} empty when not detected yet
  */
-export const formatResourceHostType = ({ hostType, detectedHostTypes } = {}) =>
-	hostType ||
-	(detectedHostTypes?.length
-		? `${detectedHostTypes.join(", ")} (detected)`
-		: HOST_TYPE_AUTOMATIC_LABEL);
+const getResourceHostTypes = ({ hostType, detectedHostTypes } = {}) => {
+	if (hostType) {
+		return [hostType];
+	}
+	const types = detectedHostTypes || [];
+	// "Network, Storage, or Other": the catch-all type reads better last
+	const systems = types
+		.filter((type) => type !== "oob")
+		.sort((a, b) => Number(a === "other") - Number(b === "other"));
+	return systems.length > 0 ? systems : types;
+};
+
+/**
+ * @param {{ hostType?: string, detectedHostTypes?: string[] }} [resource]
+ * @returns {string} the host type of a monitored resource, "" when not known or when several are possible
+ */
+export const getResourceHostType = (resource) => {
+	const types = getResourceHostTypes(resource);
+	return types.length === 1 ? types[0] : "";
+};
+
+const HOST_TYPE_LIST_FORMAT = new Intl.ListFormat("en", { type: "disjunction" });
+
+/**
+ * @param {{ hostType?: string, detectedHostTypes?: string[] }} [resource]
+ * @returns {string} label of the host type of a monitored resource ("Linux", "Network or Storage"), "" when not detected yet
+ */
+export const formatResourceHostType = (resource) =>
+	HOST_TYPE_LIST_FORMAT.format(getResourceHostTypes(resource).map(formatHostTypeLabel));
 
 /** Empty host.type: automatic detection, the key is left out of the saved attributes. */
 export const HOST_TYPE_UNSELECTED = "";
@@ -198,6 +222,23 @@ export const isProtocolAvailableOnAgentOs = (protocolId, agentOsType = "") => {
 	}
 	return !(WINDOWS_AGENT_ONLY_PROTOCOL_IDS.includes(protocolId) && os !== "windows");
 };
+
+/** Protocol ids that only run on the agent's own host. */
+const LOCAL_ONLY_PROTOCOL_IDS = ["oscommand"];
+
+/** Protocol ids with no use on the agent's own host, where MetricsHub runs commands and queries locally. */
+const REMOTE_ONLY_PROTOCOL_IDS = ["ssh", "winrm"];
+
+/**
+ * Whether a protocol applies to a host, depending on where the host is.
+ *
+ * @param {string} protocolId
+ * @param {"local" | "remote" | ""} [hostLocation] "local" for the agent's own host, "" while unknown
+ * @returns {boolean}
+ */
+export const isProtocolAvailableForHostLocation = (protocolId, hostLocation = "") =>
+	!(hostLocation === "local" && REMOTE_ONLY_PROTOCOL_IDS.includes(protocolId)) &&
+	!(hostLocation === "remote" && LOCAL_ONLY_PROTOCOL_IDS.includes(protocolId));
 
 const PROTOCOL_OPTIONS_SOURCE = [
 	{ id: "ssh", label: "SSH" },
