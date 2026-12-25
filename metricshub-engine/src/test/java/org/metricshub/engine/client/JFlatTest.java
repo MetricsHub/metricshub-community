@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.IOException;
 import java.lang.reflect.Field;
 import java.text.ParseException;
 import java.util.List;
@@ -154,6 +155,37 @@ class JFlatTest {
 			),
 			table(POD_LIST, eventParsing, "/items/status", ".", "phase", "ready", "restarts")
 		);
+	}
+
+	@ParameterizedTest
+	@ValueSource(booleans = { false, true })
+	void paths(boolean eventParsing) throws Exception {
+		// Paths that differ only by case are one node: the spelling of the first one, the value of the last one
+		assertEquals(
+			List.of(List.of("/Items[0]", "2")),
+			table("{\"Items\":[{\"a\":1}],\"items\":[{\"a\":2}]}", eventParsing, "/ITEMS", "A")
+		);
+		assertEquals(
+			List.of(List.of("/items[0]", "2")),
+			table("{\"items\":[{\"Name\":1,\"name\":2}]}", eventParsing, "/items", "NAME")
+		);
+
+		// Empty containers, nested arrays, content after the root value
+		String containers = "{\"items\":[],\"a\":[[],[1,[2,3]],{}]} trailing";
+		assertEquals(List.of(List.of("/items", "{array}")), table(containers, eventParsing, "/items", "."));
+		assertEquals(
+			List.of(
+				List.of("/a[0]", "{array}"),
+				List.of("/a[1][0]", "1"),
+				List.of("/a[1][1]", "{array}"),
+				List.of("/a[2]", "{object}")
+			),
+			table(containers, eventParsing, "/a/*", ".")
+		);
+
+		// A property above the root, a root value that is neither an object nor an array
+		assertThrows(StringIndexOutOfBoundsException.class, () -> table(containers, eventParsing, "/items", "../../kind"));
+		assertThrows(IOException.class, () -> table("42", eventParsing, "/", "."));
 	}
 
 	@ParameterizedTest
