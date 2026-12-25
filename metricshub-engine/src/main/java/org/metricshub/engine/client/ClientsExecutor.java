@@ -34,9 +34,9 @@ import org.metricshub.engine.common.helpers.LoggingHelper;
 import org.metricshub.engine.common.helpers.TextTableHelper;
 import org.metricshub.engine.common.helpers.ThreadHelper;
 import org.metricshub.engine.telemetry.TelemetryManager;
+import org.metricshub.engine.xflat.XFlat;
+import org.metricshub.engine.xflat.exceptions.XFlatException;
 import org.metricshub.jflat.JFlat;
-import org.metricshub.xflat.XFlat;
-import org.metricshub.xflat.exceptions.XFlatException;
 
 /**
  * The ClientsExecutor class provides utility methods for executing
