@@ -42,6 +42,7 @@ import org.springframework.validation.BindException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ControllerAdvice;
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.server.ResponseStatusException;
 
 /**
  * Global exception handler for REST controllers.
@@ -213,6 +214,26 @@ public class RestExceptionHandler {
 	@ExceptionHandler(TextPlainException.class)
 	public ResponseEntity<String> handleTextPlainException(final TextPlainException ex) {
 		return ResponseEntity.status(ex.getStatus()).contentType(MediaType.TEXT_PLAIN).body(ex.getMessage());
+	}
+
+	/**
+	 * Handle {@link ResponseStatusException} exceptions.
+	 * <p>
+	 * A refused request (4xx) is answered with the reason, for the user to correct it. The reason of a server error
+	 * (5xx) is only logged.
+	 *
+	 * @param ex the exception to handle
+	 * @return a ResponseEntity containing the error response
+	 */
+	@ExceptionHandler(ResponseStatusException.class)
+	public ResponseEntity<Object> handleResponseStatusException(final ResponseStatusException ex) {
+		final HttpStatus status = HttpStatus.valueOf(ex.getStatusCode().value());
+		String message = ex.getReason();
+		if (status.is5xxServerError()) {
+			log.error("Server error while handling the request", ex);
+			message = status.getReasonPhrase();
+		}
+		return new ResponseEntity<>(ErrorResponse.builder().httpStatus(status).message(message).build(), status);
 	}
 
 	/**

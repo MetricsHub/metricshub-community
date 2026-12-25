@@ -5,9 +5,14 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.io.IOException;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.metricshub.web.dto.ErrorResponse;
 import org.metricshub.web.exception.TextPlainException;
 import org.metricshub.web.exception.UnauthorizedException;
@@ -16,6 +21,11 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 
 class RestExceptionHandlerTest {
 
@@ -113,5 +123,35 @@ class RestExceptionHandlerTest {
 				"Message should match the exception message"
 			)
 		);
+	}
+
+	/**
+	 * Refuses every request with the given status.
+	 */
+	@RestController
+	static class RefusingController {
+
+		@GetMapping("/refuse/{status}")
+		void refuse(@PathVariable("status") final int status) {
+			throw new ResponseStatusException(HttpStatus.valueOf(status), "Invalid job pool size.");
+		}
+	}
+
+	@ParameterizedTest
+	@CsvSource(
+		{
+			"400, Invalid job pool size.",
+			"409, Invalid job pool size.",
+			// The reason of a server error is only logged
+			"500, Internal Server Error",
+			"503, Service Unavailable" }
+	)
+	void testShouldAnswerTheReasonOfARefusedRequest(final int status, final String message) throws Exception {
+		MockMvcBuilders.standaloneSetup(new RefusingController())
+			.setControllerAdvice(new RestExceptionHandler())
+			.build()
+			.perform(get("/refuse/" + status))
+			.andExpect(status().is(status))
+			.andExpect(jsonPath("$.message").value(message));
 	}
 }
