@@ -1,5 +1,6 @@
 package org.metricshub.web.service;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -7,11 +8,18 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.when;
 
+import java.io.FileInputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledOnOs;
+import org.junit.jupiter.api.condition.OS;
+import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.api.io.TempDir;
 import org.metricshub.agent.context.AgentContext;
 import org.metricshub.web.AgentContextHolder;
@@ -376,5 +384,72 @@ class ConfigurationFilesServiceTest {
 
 		assertEquals(1, backups.size(), "Only convention-compliant backup files should be listed");
 		assertEquals("backup-20250101-120000__config.yaml", backups.get(0).getName());
+	}
+
+	@Test
+	void testFailedSaveLeavesNoTemporaryFile() throws Exception {
+		final ConfigurationFilesService service = newServiceWithDir(tempConfigDir);
+		// A directory in the way cannot be replaced by a file
+		Files.createDirectories(tempConfigDir.resolve("app.yaml").resolve("in-the-way"));
+
+		final ConfigFilesException ex = assertThrows(
+			ConfigFilesException.class,
+			() -> service.saveOrUpdateFile("app.yaml", "a: 1")
+		);
+
+		assertEquals(ConfigFilesException.Code.IO_FAILURE, ex.getCode(), "Error code should match");
+		assertNoTemporaryFile();
+	}
+
+	@Test
+	@EnabledOnOs(OS.WINDOWS)
+	void testSaveWaitsForAReaderOfTheFile() throws Exception {
+		final ConfigurationFilesService service = newServiceWithDir(tempConfigDir);
+		final Path file = Files.writeString(tempConfigDir.resolve("app.yaml"), "a: 1");
+
+		whileFileIsRead(file, () -> service.saveOrUpdateFile("app.yaml", "a: 2"));
+
+		assertEquals("a: 2", Files.readString(file), "The save should wait for the reader");
+		assertNoTemporaryFile();
+	}
+
+	@Test
+	@EnabledOnOs(OS.WINDOWS)
+	void testRenameWaitsForAReaderOfTheFile() throws Exception {
+		final ConfigurationFilesService service = newServiceWithDir(tempConfigDir);
+		final Path file = Files.writeString(tempConfigDir.resolve("old.yaml"), "a: 1");
+
+		whileFileIsRead(file, () -> service.renameFile("old.yaml", "new.yaml"));
+
+		assertFalse(Files.exists(file), "The old name should be gone");
+		assertEquals("a: 1", Files.readString(tempConfigDir.resolve("new.yaml")), "The rename should wait for the reader");
+	}
+
+	/**
+	 * Runs an action while the file is open for reading, as when the agent reloads its configuration. The file is
+	 * closed 300 ms after the action starts.
+	 * @param file   the file to hold open
+	 * @param action the action to run
+	 */
+	private static void whileFileIsRead(final Path file, final Executable action) throws Exception {
+		final FileInputStream reader = new FileInputStream(file.toFile());
+		final CompletableFuture<Void> release = CompletableFuture.runAsync(
+			() -> assertDoesNotThrow(reader::close),
+			CompletableFuture.delayedExecutor(300, TimeUnit.MILLISECONDS)
+		);
+		try {
+			assertDoesNotThrow(action);
+		} finally {
+			release.get();
+		}
+	}
+
+	/**
+	 * Checks that the configuration directory holds no temporary file.
+	 */
+	private void assertNoTemporaryFile() throws Exception {
+		try (Stream<Path> files = Files.list(tempConfigDir)) {
+			assertTrue(files.noneMatch(path -> path.toString().endsWith(".tmp")), "No temporary file should remain");
+		}
 	}
 }

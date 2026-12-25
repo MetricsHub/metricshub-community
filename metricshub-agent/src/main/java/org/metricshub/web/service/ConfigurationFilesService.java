@@ -32,11 +32,8 @@ import com.fasterxml.jackson.databind.InjectableValues;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
-import java.nio.file.StandardOpenOption;
 import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -61,9 +58,11 @@ import org.metricshub.agent.helper.ConfigHelper;
 import org.metricshub.agent.helper.PostConfigDeserializeHelper;
 import org.metricshub.engine.connector.parser.EnvironmentProcessor;
 import org.metricshub.engine.extension.ExtensionManager;
+import org.metricshub.engine.security.SecurityManager;
 import org.metricshub.web.AgentContextHolder;
 import org.metricshub.web.dto.ConfigurationFile;
 import org.metricshub.web.exception.ConfigFilesException;
+import org.metricshub.web.util.AtomicFileWriter;
 import org.metricshub.web.util.BackupFileNames;
 import org.springframework.stereotype.Service;
 
@@ -176,20 +175,7 @@ public class ConfigurationFilesService {
 		final Path target = resolveSafeAllowed(dir, fileName);
 
 		try {
-			Files.createDirectories(dir);
-			// Write to a temp file, then move atomically
-			final Path tmp = Files.createTempFile(dir, fileName + ".", ".tmp");
-			Files.writeString(tmp, content, StandardCharsets.UTF_8, StandardOpenOption.TRUNCATE_EXISTING);
-
-			try {
-				// Write atomically via temp file + move (ensures no partial writes, even if
-				// process crashes)
-				Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-			} catch (AtomicMoveNotSupportedException amnse) {
-				log.info("Atomic move not supported, falling back to non-atomic move.");
-				Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING);
-			}
-
+			AtomicFileWriter.write(target, content);
 			return buildConfigurationFile(target);
 		} catch (IOException e) {
 			log.error("Failed to save configuration file: '{}'. Error: {}", target, e.getMessage());
@@ -216,20 +202,7 @@ public class ConfigurationFilesService {
 		final Path target = resolveSafeDraft(dir, draftFileName);
 
 		try {
-			Files.createDirectories(dir);
-			// Write to a temp file, then move atomically
-			final Path tmp = Files.createTempFile(dir, draftFileName + ".", ".tmp");
-			Files.writeString(tmp, content, StandardCharsets.UTF_8, StandardOpenOption.TRUNCATE_EXISTING);
-
-			try {
-				// Write atomically via temp file + move (ensures no partial writes, even if
-				// process crashes)
-				Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-			} catch (AtomicMoveNotSupportedException amnse) {
-				log.info("Atomic move not supported, falling back to non-atomic move.");
-				Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING);
-			}
-
+			AtomicFileWriter.write(target, content);
 			return buildConfigurationFile(target);
 		} catch (IOException e) {
 			log.error("Failed to save draft configuration file: '{}'. Error: {}", target, e.getMessage());
@@ -296,12 +269,7 @@ public class ConfigurationFilesService {
 		}
 
 		try {
-			try {
-				Files.move(source, target, StandardCopyOption.ATOMIC_MOVE);
-			} catch (AtomicMoveNotSupportedException amnse) {
-				log.info("Atomic move not supported, falling back to non-atomic move.");
-				Files.move(source, target);
-			}
+			SecurityManager.moveDurably(source, target);
 			return buildConfigurationFile(target);
 		} catch (IOException e) {
 			log.error("Failed to rename configuration file: '{}' -> '{}'. Error: {}", source, target, e.getMessage());
@@ -584,18 +552,9 @@ public class ConfigurationFilesService {
 	 */
 	public ConfigurationFile saveOrUpdateBackupFile(final String fileName, final String content)
 		throws ConfigFilesException {
-		final Path dir = getBackupDir();
 		final Path target = resolveBackupFile(fileName);
 		try {
-			Files.createDirectories(dir);
-			final Path tmp = Files.createTempFile(dir, fileName + ".", ".tmp");
-			Files.writeString(tmp, content, StandardCharsets.UTF_8, StandardOpenOption.TRUNCATE_EXISTING);
-			try {
-				Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-			} catch (AtomicMoveNotSupportedException amnse) {
-				log.info("Atomic move not supported for backup file, falling back to non-atomic move.");
-				Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING);
-			}
+			AtomicFileWriter.write(target, content);
 			return buildConfigurationFile(target);
 		} catch (IOException e) {
 			log.error("Failed to save backup file: '{}'. Error: {}", target, e.getMessage());

@@ -27,11 +27,8 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
-import java.nio.file.StandardOpenOption;
 import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -49,8 +46,10 @@ import lombok.extern.slf4j.Slf4j;
 import org.metricshub.agent.deserialization.DeserializationFailure;
 import org.metricshub.agent.helper.ConfigHelper;
 import org.metricshub.agent.helper.OtelConfigHelper;
+import org.metricshub.engine.security.SecurityManager;
 import org.metricshub.web.dto.ConfigurationFile;
 import org.metricshub.web.exception.ConfigFilesException;
+import org.metricshub.web.util.AtomicFileWriter;
 import org.metricshub.web.util.BackupFileNames;
 import org.springframework.stereotype.Service;
 
@@ -182,20 +181,7 @@ public class OtelConfigurationFilesService {
 		final String safeContent = Objects.toString(content, "");
 
 		try {
-			Files.createDirectories(dir);
-			// Write to a temp file, then move atomically
-			final Path tmp = Files.createTempFile(dir, fileName + ".", ".tmp");
-			Files.writeString(tmp, safeContent, StandardCharsets.UTF_8, StandardOpenOption.TRUNCATE_EXISTING);
-
-			try {
-				// Write atomically via temp file + move (ensures no partial writes, even if
-				// process crashes)
-				Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-			} catch (AtomicMoveNotSupportedException amnse) {
-				log.info("Atomic move not supported for OTEL config file, falling back to non-atomic move.");
-				Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING);
-			}
-
+			AtomicFileWriter.write(target, safeContent);
 			return buildConfigurationFile(target);
 		} catch (IOException e) {
 			log.error("Failed to save OTEL configuration file: '{}'. Error: {}", target, e.getMessage());
@@ -227,20 +213,7 @@ public class OtelConfigurationFilesService {
 		final String safeContent = Objects.toString(content, "");
 
 		try {
-			Files.createDirectories(dir);
-			// Write to a temp file, then move atomically
-			final Path tmp = Files.createTempFile(dir, draftFileName + ".", ".tmp");
-			Files.writeString(tmp, safeContent, StandardCharsets.UTF_8, StandardOpenOption.TRUNCATE_EXISTING);
-
-			try {
-				// Write atomically via temp file + move (ensures no partial writes, even if
-				// process crashes)
-				Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-			} catch (AtomicMoveNotSupportedException amnse) {
-				log.info("Atomic move not supported for OTEL draft file, falling back to non-atomic move.");
-				Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING);
-			}
-
+			AtomicFileWriter.write(target, safeContent);
 			return buildConfigurationFile(target);
 		} catch (IOException e) {
 			log.error("Failed to save OTEL draft configuration file: '{}'. Error: {}", target, e.getMessage());
@@ -304,12 +277,7 @@ public class OtelConfigurationFilesService {
 		}
 
 		try {
-			try {
-				Files.move(source, target, StandardCopyOption.ATOMIC_MOVE);
-			} catch (AtomicMoveNotSupportedException amnse) {
-				log.info("Atomic move not supported for OTEL configuration file, falling back to non-atomic move.");
-				Files.move(source, target);
-			}
+			SecurityManager.moveDurably(source, target);
 			return buildConfigurationFile(target);
 		} catch (IOException e) {
 			log.error("Failed to rename OTEL configuration file: '{}' -> '{}'. Error: {}", source, target, e.getMessage());
@@ -588,19 +556,10 @@ public class OtelConfigurationFilesService {
 	 */
 	public ConfigurationFile saveOrUpdateBackupFile(final String fileName, final String content)
 		throws ConfigFilesException {
-		final Path dir = getBackupDir();
 		final Path target = resolveBackupFile(fileName);
 		final String safeContent = Objects.toString(content, "");
 		try {
-			Files.createDirectories(dir);
-			final Path tmp = Files.createTempFile(dir, fileName + ".", ".tmp");
-			Files.writeString(tmp, safeContent, StandardCharsets.UTF_8, StandardOpenOption.TRUNCATE_EXISTING);
-			try {
-				Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-			} catch (AtomicMoveNotSupportedException amnse) {
-				log.info("Atomic move not supported for OTEL backup file, falling back to non-atomic move.");
-				Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING);
-			}
+			AtomicFileWriter.write(target, safeContent);
 			return buildConfigurationFile(target);
 		} catch (IOException e) {
 			log.error("Failed to save OTEL backup file: '{}'. Error: {}", target, e.getMessage());
