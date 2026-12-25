@@ -31,7 +31,6 @@ import com.jcraft.jsch.Logger;
 import com.jcraft.jsch.Session;
 import com.jcraft.jsch.SftpATTRS;
 import com.jcraft.jsch.SftpException;
-import com.jcraft.jsch.jce.BlowfishCTR;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
@@ -213,28 +212,6 @@ public class SshClient implements AutoCloseable {
 	}
 
 	/**
-	 * <code>blowfish-ctr</code> with a key of 128 bits, instead of the 256 bits of RFC 4344 and jsch: some servers use the
-	 * key size of <code>blowfish-cbc</code>, and this is what MetricsHub has always done.
-	 */
-	public static class Blowfish128Ctr extends BlowfishCTR {
-
-		private static final int KEY_SIZE = 16;
-
-		/**
-		 * What jsch calls the block size is the size of the key.
-		 */
-		@Override
-		public int getBlockSize() {
-			return KEY_SIZE;
-		}
-
-		@Override
-		public void init(final int mode, final byte[] key, final byte[] iv) throws Exception {
-			super.init(mode, Arrays.copyOf(key, KEY_SIZE), iv);
-		}
-	}
-
-	/**
 	 * jsch reports the proposals and the negotiated algorithms at the INFO level: too much for each connection.
 	 */
 	private class DebugLogger implements Logger {
@@ -266,7 +243,6 @@ public class SshClient implements AutoCloseable {
 		append(session, "cipher.s2c", LEGACY_CIPHERS);
 		append(session, "mac.c2s", LEGACY_MACS);
 		append(session, "mac.s2c", LEGACY_MACS);
-		session.setConfig("blowfish-ctr", Blowfish128Ctr.class.getName());
 		if (System.getProperty("jsch.dhgex_min") == null) {
 			// Old servers have no larger group. The preferred size stays the one of jsch
 			session.setConfig("dhgex_min", "1024");

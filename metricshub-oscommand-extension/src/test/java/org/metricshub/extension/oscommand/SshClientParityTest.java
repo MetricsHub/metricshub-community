@@ -112,6 +112,7 @@ class SshClientParityTest {
 	/**
 	 * The algorithms in the SSH_MSG_KEXINIT of org.connectbot:sshlib 2.2.46, in its order of preference, without the
 	 * markers ext-info-c and kex-strict-c-v00@openssh.com. hmac-md5 is implemented by sshlib but never proposed.
+	 * chacha20-poly1305@openssh.com, its first cipher, is left out: see the decided exceptions of {@link SshClientTest}.
 	 */
 	private static final List<String> KEY_EXCHANGES = List.of(
 		"mlkem768x25519-sha256",
@@ -141,7 +142,6 @@ class SshClientParityTest {
 	);
 
 	private static final List<String> CIPHERS = List.of(
-		"chacha20-poly1305@openssh.com",
 		"aes256-gcm@openssh.com",
 		"aes128-gcm@openssh.com",
 		"aes256-ctr",
@@ -437,7 +437,7 @@ class SshClientParityTest {
 	void ciphers(final String name) throws IOException {
 		server.setCipherFactories(List.of(switch (name) {
 			// Not in Apache MINA SSHD, which has these ciphers in CBC mode only
-			case "blowfish-ctr" -> cipher(name, 16, "Blowfish", 128, "Blowfish/CTR/NoPadding");
+			case "blowfish-ctr" -> cipher(name, 32, "Blowfish", 256, "Blowfish/CTR/NoPadding");
 			case "3des-ctr" -> cipher(name, 24, "DESede", 192, "DESede/CTR/NoPadding");
 			default -> BuiltinCiphers.resolveFactory(name);
 		}));
