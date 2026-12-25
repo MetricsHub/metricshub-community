@@ -197,7 +197,7 @@ const NavBar = ({ onToggleTheme }) => {
 										top: -6,
 										right: -18,
 										bgcolor: "primary.main",
-										color: "#fff",
+										color: "primary.contrastText",
 										fontSize: "0.55rem",
 										fontWeight: 800,
 										px: 0.5,

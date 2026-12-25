@@ -41,7 +41,8 @@ const HostConfigSectionHeader = ({
 					fontSize: "0.9375rem",
 					...(isCompleted && {
 						bgcolor: "success.main",
-						color: "success.contrastText",
+						color: (t) =>
+							t.palette.mode === "light" ? t.palette.common.white : t.palette.success.contrastText,
 					}),
 					...(isEdited &&
 						!isCompleted &&

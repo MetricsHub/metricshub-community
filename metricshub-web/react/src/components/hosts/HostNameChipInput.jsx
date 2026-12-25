@@ -19,7 +19,7 @@ const HOST_NAME_CHIP_SX = (theme) => ({
 	height: 34,
 	"& .MuiChip-label": {
 		px: 1.25,
-		fontSize: "1rem",
+		fontSize: "0.875rem",
 		fontWeight: 500,
 	},
 	"&:hover": {

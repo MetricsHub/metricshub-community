@@ -1521,7 +1521,6 @@ const HostConfigConnectorsSection = ({
 										onClick={() => setCatalogOpen(true)}
 										disabled={allCatalog.length === 0}
 										sx={{
-											...guidedConfigOutlinedPrimaryHoverSx,
 											flexShrink: 0,
 											whiteSpace: "nowrap",
 										}}

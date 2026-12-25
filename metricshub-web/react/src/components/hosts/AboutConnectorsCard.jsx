@@ -24,7 +24,7 @@ const AboutConnectorsCard = () => (
 				<Typography variant="subtitle2" sx={{ color: "primary.main", fontWeight: 700 }}>
 					About Connectors
 				</Typography>
-				<Typography variant="body2" sx={{ color: "text.primary", mt: 0.5, opacity: 0.85 }}>
+				<Typography variant="body2" sx={{ color: "text.secondary", mt: 0.5 }}>
 					Connectors collect metrics and data from your resource using the selected protocols.
 				</Typography>
 				<Link

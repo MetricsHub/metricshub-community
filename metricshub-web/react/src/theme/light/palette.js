@@ -1,6 +1,6 @@
 import { common } from "@mui/material/colors";
 import { alpha } from "@mui/material/styles";
-import { divider, error, info, neutral, success, warning, blue } from "../colors";
+import { divider, error, info, neutral, secondaryText, success, warning, blue } from "../colors";
 
 /**
  * Build the light theme palette object.
@@ -30,7 +30,7 @@ export const buildPalette = () => {
 		success,
 		text: {
 			primary: neutral[900],
-			secondary: neutral[700],
+			secondary: secondaryText.light,
 			disabled: alpha(neutral[900], 0.48),
 		},
 		warning,

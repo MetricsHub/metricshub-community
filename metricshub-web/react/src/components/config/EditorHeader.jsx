@@ -132,13 +132,7 @@ export default function EditorHeader({
 							onClick={onApply}
 							disabled={!selected || saving || isReadOnly}
 							variant="contained"
-							sx={{
-								background: "linear-gradient(135deg, #167c4cff 0%, #45ce52 100%)",
-								color: "#fff",
-								"&:hover": {
-									background: "linear-gradient(135deg, #115e3a 0%, #36a843 100%)",
-								},
-							}}
+							color="success"
 						>
 							{saving ? "Applying..." : "Apply"}
 						</Button>
@@ -180,15 +174,6 @@ export default function EditorHeader({
 						onClick={onSave}
 						disabled={!selected || isBackup || !isDirty || saving || isReadOnly}
 						variant="contained"
-						sx={{
-							"&:not(.Mui-disabled)": {
-								background: "linear-gradient(135deg, #0A58CA 0%, #267DF4 100%)",
-								color: "#fff",
-							},
-							"&:hover:not(.Mui-disabled)": {
-								background: "linear-gradient(135deg, #084298 0%, #0A58CA 100%)",
-							},
-						}}
 					>
 						{saving ? "Saving..." : "Save"}
 					</Button>

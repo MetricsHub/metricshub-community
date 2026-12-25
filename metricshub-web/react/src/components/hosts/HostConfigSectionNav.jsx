@@ -87,7 +87,10 @@ const HostConfigSectionNav = ({
 									borderColor: "divider",
 									...(isCompleted && {
 										bgcolor: "success.main",
-										color: "success.contrastText",
+										color: (t) =>
+											t.palette.mode === "light"
+												? t.palette.common.white
+												: t.palette.success.contrastText,
 										borderColor: "success.main",
 									}),
 									...(isEdited &&

@@ -10,14 +10,23 @@ const withAlphas = (color) => ({
 	alpha50: alpha(color.main, 0.5),
 });
 
-// MetricsHub Blue color palette
+// MetricsHub Blue color palette: main is the blue of the logo
 export const blue = withAlphas({
 	lightest: "#F8F9FA",
 	light: "#9EC5FE",
-	main: "#267DF4",
+	main: "#2684FF",
 	dark: "#0A58CA",
 	darkest: "#212529",
 	contrastText: "#FFFFFF",
+});
+
+// The same palette for the dark theme, where the blue of the logo is too dark to read
+export const blueOnDark = withAlphas({
+	...blue,
+	light: "#CFE2FF",
+	main: blue.light,
+	dark: "#6EA8FE",
+	contrastText: blue.darkest,
 });
 
 // Neutral gray color palette
@@ -35,6 +44,9 @@ export const neutral = {
 	900: "#212529",
 };
 
+// Gray of the descriptions and hints: apart from the text they explain, readable on every background
+export const secondaryText = { light: "#646B72", dark: "#BBC2C9" };
+
 // Success green color palette
 export const success = withAlphas({
 	lightest: "#D1E7DD",
@@ -42,7 +54,7 @@ export const success = withAlphas({
 	main: "#45ce52",
 	dark: "#167c4cff",
 	darkest: "#0A3622",
-	contrastText: "#FFFFFF",
+	contrastText: "#000000",
 });
 
 // Info cyan color palette
@@ -68,7 +80,7 @@ export const warning = withAlphas({
 // Error red color palette
 export const error = withAlphas({
 	lightest: "#F8D7DA",
-	light: "#d87680",
+	light: "#F1AEB5",
 	main: "#E50031",
 	dark: "#b30012",
 	darkest: "#5a0009",

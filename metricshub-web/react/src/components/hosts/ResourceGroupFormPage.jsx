@@ -14,8 +14,6 @@ import {
 } from "./host-config-form-layout";
 import {
 	guidedConfigBorderedPanelSx,
-	guidedConfigDeleteButtonSx,
-	guidedConfigSaveButtonSx,
 	guidedConfigSectionFlashSx,
 	LabeledTextField,
 } from "./guided-config-form-primitives";
@@ -554,7 +552,7 @@ const ResourceGroupFormPage = ({
 								startIcon={<DeleteOutlineIcon />}
 								onClick={onDeleteGroup}
 								disabled={busy || saving}
-								sx={guidedConfigDeleteButtonSx}
+								color="error"
 							>
 								Delete
 							</Button>
@@ -570,7 +568,6 @@ const ResourceGroupFormPage = ({
 							startIcon={<SaveIcon />}
 							onClick={() => void handleSubmit()}
 							disabled={busy || saving || !canSave}
-							sx={guidedConfigSaveButtonSx}
 						>
 							{busy || saving ? "Saving..." : submitLabel}
 						</Button>
