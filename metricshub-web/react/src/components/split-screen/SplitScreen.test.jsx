@@ -1,7 +1,7 @@
 import * as React from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SplitScreen, Left, Right } from "./SplitScreen";
 import { ResizableVerticalSplit, Top, Bottom } from "./ResizableVerticalSplit";
 
@@ -57,6 +57,27 @@ describe("Split panes", () => {
 			gridColumn: "2",
 		});
 		expect(screen.getByText("Resource details")).toHaveStyle({ gridColumn: "3", gridRow: "1" });
+	});
+
+	it("keeps the left pane wide enough for the tree in a narrow window", async () => {
+		const user = userEvent.setup();
+		const rect = vi
+			.spyOn(HTMLElement.prototype, "getBoundingClientRect")
+			.mockReturnValue({ left: 0, width: 1000 });
+		localStorage.setItem("metricshub.split-screen.leftPct", "15");
+		render(
+			<SplitScreen>
+				<Left>Explorer tree</Left>
+				<Right>Resource details</Right>
+			</SplitScreen>,
+		);
+		const separator = screen.getByRole("separator", { name: "Resize panels" });
+		await user.tab();
+		await user.keyboard("{ArrowRight}");
+		expect(separator).toHaveAttribute("aria-valuenow", "38");
+		await user.keyboard("{ArrowLeft}{ArrowLeft}{ArrowLeft}");
+		expect(separator).toHaveAttribute("aria-valuenow", "33");
+		rect.mockRestore();
 	});
 
 	it("keeps the Collector log pane scrolling inside its own content", () => {

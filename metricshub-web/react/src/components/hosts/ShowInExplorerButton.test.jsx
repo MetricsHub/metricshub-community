@@ -16,7 +16,7 @@ vi.mock("../../hooks/use-explorer-resource-readiness", async () => {
 describe("ShowInExplorerButton", () => {
 	it("links to the resource in the same tab", () => {
 		renderWithRouter(<ShowInExplorerButton resourceGroup={null} hostId="server-1" />);
-		const link = screen.getByRole("link", { name: /Open this resource|Show in explorer/ });
+		const link = screen.getByRole("link", { name: "Show in Explorer" });
 		expect(link).toHaveAttribute("href", "/explorer/resources/server-1");
 		expect(link).not.toHaveAttribute("target");
 	});

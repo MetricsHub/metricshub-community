@@ -5,6 +5,7 @@ import { alpha } from "@mui/material/styles";
 
 const LS_KEY = "metricshub.split-screen.leftPct"; // persist user preference
 const MIN_PCT = 15; // min width for each pane (%)
+const LEFT_MIN_PX = 330; // room for the toolbar and the names of the tree
 const MAX_PCT = 85;
 const SASH_WIDTH = 6;
 
@@ -147,6 +148,11 @@ export const SplitScreen = ({
 	}, [leftPct, isSmall]);
 
 	const wrapRef = useRef(null);
+	const clampPct = useCallback((pct) => {
+		const width = wrapRef.current?.getBoundingClientRect().width;
+		const leftMinPct = width ? (LEFT_MIN_PX / width) * 100 : 0;
+		return Math.min(MAX_PCT, Math.max(MIN_PCT, leftMinPct, pct));
+	}, []);
 	const draggingRef = useRef(false);
 	const previousCursorRef = useRef("");
 
@@ -161,14 +167,15 @@ export const SplitScreen = ({
 		[isSmall],
 	);
 
-	const onPointerMove = useCallback((e) => {
-		if (!draggingRef.current || !wrapRef.current) return;
-		const rect = wrapRef.current.getBoundingClientRect();
-		const x = e.clientX - rect.left;
-		const pct = (x / rect.width) * 100;
-		const clamped = Math.max(MIN_PCT, Math.min(MAX_PCT, pct));
-		setLeftPct(clamped);
-	}, []);
+	const onPointerMove = useCallback(
+		(e) => {
+			if (!draggingRef.current || !wrapRef.current) return;
+			const rect = wrapRef.current.getBoundingClientRect();
+			const x = e.clientX - rect.left;
+			setLeftPct(clampPct((x / rect.width) * 100));
+		},
+		[clampPct],
+	);
 
 	const endDrag = useCallback(() => {
 		if (!draggingRef.current) return;
@@ -176,12 +183,16 @@ export const SplitScreen = ({
 		document.body.style.cursor = previousCursorRef.current;
 	}, []);
 
-	const onKeyDown = useCallback((event) => {
-		const delta = event.key === "ArrowLeft" ? -5 : event.key === "ArrowRight" ? 5 : 0;
-		if (!delta) return;
-		event.preventDefault();
-		setLeftPct((current) => Math.max(MIN_PCT, Math.min(MAX_PCT, current + delta)));
-	}, []);
+	const onKeyDown = useCallback(
+		(event) => {
+			const delta = event.key === "ArrowLeft" ? -5 : event.key === "ArrowRight" ? 5 : 0;
+			if (!delta) return;
+			event.preventDefault();
+			// The pane may show wider than the stored percentage: move from what shows
+			setLeftPct((current) => clampPct(clampPct(current) + delta));
+		},
+		[clampPct],
+	);
 
 	useEffect(() => {
 		const move = (ev) => onPointerMove(ev);
@@ -231,7 +242,7 @@ export const SplitScreen = ({
 					position: "relative",
 					display: "grid",
 					// Use fr across to avoid overflow
-					gridTemplateColumns: `${leftPct}fr ${SASH_WIDTH}px ${100 - leftPct}fr`,
+					gridTemplateColumns: `minmax(${LEFT_MIN_PX}px, ${leftPct}fr) ${SASH_WIDTH}px minmax(0, ${100 - leftPct}fr)`,
 					gridTemplateRows: "minmax(0, 1fr)",
 					alignItems: "stretch",
 					minHeight: 0,

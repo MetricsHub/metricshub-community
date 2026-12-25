@@ -64,7 +64,7 @@ const ShowInExplorerButton = ({ resourceGroup, hostId, hostConfig, disabled = fa
 							: { component: RouterLink, to: resourceLinks[0].path })}
 						sx={{ flexShrink: 0 }}
 					>
-						Show in explorer
+						Show in Explorer
 					</Button>
 				</span>
 			</Tooltip>

@@ -1,6 +1,7 @@
 import * as React from "react";
 import { useLocation } from "react-router-dom";
 import { Alert, Box, Button, Paper, Stack, Typography } from "@mui/material";
+import CloseIcon from "@mui/icons-material/Close";
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutlined";
 import SaveIcon from "@mui/icons-material/Save";
 
@@ -20,6 +21,7 @@ import {
 	guidedConfigSectionFlashSx,
 	LabeledTextField,
 } from "./guided-config-form-primitives";
+import FormPageHeader, { FormHeaderButton } from "./FormPageHeader";
 import HostConfigSectionNav from "./HostConfigSectionNav";
 import HostConfigSectionHeader from "./HostConfigSectionHeader";
 import HostsResourceTable, { buildMultiHostDerivedIds } from "./HostsResourceTable";
@@ -512,68 +514,40 @@ const ResourceGroupFormPage = ({
 					pr: { md: HOST_CONFIG_CREATE_FORM_CONTENT_PR },
 				}}
 			>
-				<Stack
-					direction="row"
-					spacing={2}
-					useFlexGap
-					sx={{ alignItems: "flex-start", justifyContent: "space-between", flexWrap: "wrap" }}
+				<FormPageHeader
+					icon={<NodeTypeIcons type="resource-group" fontSize="large" />}
+					title={pageTitle}
+					subtitle={[`Step ${scrollActiveStep + 1} of ${steps.length}`, stepSubtitle]
+						.filter(Boolean)
+						.join(" — ")}
 				>
-					<Box sx={{ minWidth: 0, flex: "1 1 320px" }}>
-						<Stack direction="row" spacing={0.5} sx={{ alignItems: "center" }}>
-							<NodeTypeIcons type="resource-group" fontSize="large" />
-							<Typography
-								variant="h4"
-								sx={{
-									fontWeight: 700,
-									lineHeight: 1.2,
-									minWidth: 0,
-									flex: 1,
-									overflowWrap: "anywhere",
-								}}
-							>
-								{pageTitle}
-							</Typography>
-						</Stack>
-						<Typography variant="body2" sx={{ color: "text.secondary", mt: 0.5 }}>
-							Step {scrollActiveStep + 1} of {steps.length}
-							{stepSubtitle ? ` — ${stepSubtitle}` : ""}
-						</Typography>
-					</Box>
-					<Stack
-						direction="row"
-						spacing={1}
-						useFlexGap
-						sx={{ alignItems: "center", flexWrap: "wrap", maxWidth: "100%", pt: 0.25 }}
-					>
-						{isEdit && onDeleteGroup ? (
-							<Button
-								size="small"
-								variant="contained"
-								startIcon={<DeleteOutlineIcon />}
-								onClick={onDeleteGroup}
-								disabled={busy || saving}
-								sx={guidedConfigDeleteButtonSx}
-							>
-								Delete
-							</Button>
-						) : null}
-						{!isEdit ? (
-							<Button size="small" onClick={onCancel} disabled={busy || saving}>
-								Cancel
-							</Button>
-						) : null}
-						<Button
-							size="small"
+					{isEdit && onDeleteGroup ? (
+						<FormHeaderButton
+							label="Delete"
+							icon={<DeleteOutlineIcon />}
 							variant="contained"
-							startIcon={<SaveIcon />}
-							onClick={() => void handleSubmit()}
-							disabled={busy || saving || !canSave}
-							sx={guidedConfigSaveButtonSx}
-						>
-							{busy || saving ? "Saving..." : submitLabel}
-						</Button>
-					</Stack>
-				</Stack>
+							onClick={onDeleteGroup}
+							disabled={busy || saving}
+							sx={guidedConfigDeleteButtonSx}
+						/>
+					) : null}
+					{!isEdit ? (
+						<FormHeaderButton
+							label="Cancel"
+							icon={<CloseIcon />}
+							onClick={onCancel}
+							disabled={busy || saving}
+						/>
+					) : null}
+					<FormHeaderButton
+						label={busy || saving ? "Saving..." : submitLabel}
+						icon={<SaveIcon />}
+						variant="contained"
+						onClick={() => void handleSubmit()}
+						disabled={busy || saving || !canSave}
+						sx={guidedConfigSaveButtonSx}
+					/>
+				</FormPageHeader>
 			</Box>
 
 			<Box
