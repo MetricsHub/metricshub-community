@@ -137,3 +137,15 @@ describe("collectProtocolConfigErrors protocol hostname", () => {
 		);
 	});
 });
+
+describe("the database of a JDBC endpoint", () => {
+	it("is required for H2 only, whose URL cannot do without it", () => {
+		const errorsOf = (values) =>
+			collectProtocolConfigErrors("jdbc", { ...PROTOCOL_DEFAULTS.jdbc, ...values }, {});
+		expect(errorsOf({ type: "H2" })).toHaveProperty("database");
+		expect(Object.keys(errorsOf({ type: "H2", _jdbcMode: "url" }))).toEqual(["url"]);
+		expect(errorsOf({ type: "H2", database: "app" })).toEqual({});
+		expect(errorsOf({ type: "H2", url: "jdbc:h2:mem:test" })).toEqual({});
+		expect(errorsOf({ type: "Oracle" })).toEqual({});
+	});
+});

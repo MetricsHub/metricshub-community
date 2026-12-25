@@ -25,6 +25,7 @@ import static com.fasterxml.jackson.annotation.Nulls.SKIP;
 
 import com.fasterxml.jackson.annotation.JsonSetter;
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -110,6 +111,11 @@ public class JdbcConfiguration implements IConfiguration {
 			Please verify the configured timeout value.\
 			""".formatted(resourceKey, timeout));
 
+		// A blank database is no database, for the URL and for a connector that names its own database
+		if (database != null && database.isBlank()) {
+			database = null;
+		}
+
 		if (url == null || url.length == 0) {
 			StringHelper.validateConfigurationAttribute(type, attr -> attr == null || attr.isBlank(), () -> """
 				Resource %s - Invalid database type configured for JDBC. \
@@ -163,7 +169,7 @@ public class JdbcConfiguration implements IConfiguration {
 	 * @return The default port number for the given database type, or -1 if the type is not recognized.
 	 */
 	static Integer getDefaultPort(String databaseType) {
-		return switch (databaseType.toLowerCase()) {
+		return switch (databaseType.toLowerCase(Locale.ROOT)) {
 			case "postgresql" -> DEFAULT_POSTGRESQL_PORT;
 			case "mysql", "mariadb" -> DEFAULT_MYSQL_PORT;
 			case "oracle" -> DEFAULT_ORACLE_PORT;
@@ -176,13 +182,14 @@ public class JdbcConfiguration implements IConfiguration {
 	}
 
 	/**
-	 * Generates a JDBC URL based on the database type, hostname, database name, and port.
+	 * Generates a JDBC URL based on the database type, hostname, database name, and port. Without a database name,
+	 * the URL opens the default database of the server or of the login, or a database that every server has.
 	 *
 	 * @return The generated JDBC URL as a character array; an empty array when the {@code type}
-	 *         is not recognized.
+	 *         is not recognized, or for H2 without a database name, which H2 requires.
 	 */
 	char[] generateUrl() {
-		return switch (type.toLowerCase()) {
+		return switch (type.toLowerCase(Locale.ROOT)) {
 			case "mysql" ->
 				String.format("jdbc:mysql://%s:%d/%s", hostname, port, database != null ? database : "").toCharArray();
 			case "mariadb" ->
@@ -191,7 +198,21 @@ public class JdbcConfiguration implements IConfiguration {
 				String.format("jdbc:postgresql://%s:%d/%s", hostname, port, database != null ? database : "postgres")
 					.toCharArray();
 			case "mssql" ->
-				String.format("jdbc:sqlserver://%s:%d;encrypt=true;trustServerCertificate=true", hostname, port).toCharArray();
+				String.format(
+					"jdbc:sqlserver://%s:%d;encrypt=true;trustServerCertificate=true%s",
+					hostname,
+					port,
+					database != null ? ";databaseName=" + database : ""
+				).toCharArray();
+			// The database is the name of an Oracle service. An empty name after a slash is a syntax error.
+			case "oracle" ->
+				String.format("jdbc:oracle:thin:@//%s:%d%s", hostname, port, database != null ? "/" + database : "")
+					.toCharArray();
+			case "informix" ->
+				String.format("jdbc:informix-sqli://%s:%d/%s", hostname, port, database != null ? database : "sysmaster")
+					.toCharArray();
+			case "h2" ->
+				(database != null ? String.format("jdbc:h2:tcp://%s:%d/%s", hostname, port, database) : "").toCharArray();
 			case "clickhouse" ->
 				String.format("jdbc:clickhouse://%s:%d/%s", hostname, port, database != null ? database : "default")
 					.toCharArray();
