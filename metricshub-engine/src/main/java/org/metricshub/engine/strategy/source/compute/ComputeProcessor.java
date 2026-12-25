@@ -1277,7 +1277,7 @@ public class ComputeProcessor {
 					valueToBeReplacedLong = (long) Double.parseDouble(line.get(columnIndex));
 				} catch (NumberFormatException e) {
 					log.warn("Hostname {} - Data is not correctly formatted.", hostname);
-					return;
+					continue;
 				}
 
 				final String columnResult = bitList.stream()
