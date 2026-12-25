@@ -38,7 +38,6 @@ import org.metricshub.engine.common.helpers.ThreadHelper;
 import org.metricshub.engine.telemetry.RequestOutcome;
 import org.metricshub.engine.telemetry.RequestStats;
 import org.metricshub.engine.telemetry.TelemetryManager;
-import org.metricshub.vcenter.VCenterClient;
 import org.metricshub.wbem.client.WbemExecutor;
 import org.metricshub.wbem.client.WbemQueryResult;
 import org.metricshub.wbem.client.exceptions.WqlQuerySyntaxException;
@@ -198,7 +197,6 @@ public class WbemRequestExecutor {
 		@NonNull Long timeout,
 		final RequestStats requestStats
 	) throws ClientException {
-		VCenterClient.setDebug(() -> true, log::debug);
 		try {
 			final String ticket = requestTicket(vCenter, username, password, hostname, timeout, requestStats);
 			if (ticket == null) {
