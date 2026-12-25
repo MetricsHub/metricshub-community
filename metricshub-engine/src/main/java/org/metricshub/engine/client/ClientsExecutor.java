@@ -166,12 +166,7 @@ public class ClientsExecutor {
 			)
 		);
 
-		// XFlat reads the properties as one string, with a semicolon between them
-		List<List<String>> result = XFlat.parseXml(
-			xml,
-			properties == null ? null : String.join(";", properties),
-			recordTag
-		);
+		List<List<String>> result = XFlat.parseXml(xml, properties, recordTag);
 
 		LoggingHelper.trace(
 			() -> log.trace(

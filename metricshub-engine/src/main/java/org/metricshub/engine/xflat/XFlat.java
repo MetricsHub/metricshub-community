@@ -24,7 +24,6 @@ package org.metricshub.engine.xflat;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
-import java.util.stream.Stream;
 import org.metricshub.engine.xflat.exceptions.XFlatException;
 import org.metricshub.engine.xflat.handlers.ResultHandler;
 import org.metricshub.engine.xflat.handlers.SearchPathTreeHandler;
@@ -39,20 +38,21 @@ public class XFlat {
 	 * Parse a XML with the argument properties into a list of values list.
 	 *
 	 * @param xml The XML (Mandatory)
-	 * @param properties A string containing the paths to properties to retrieve separated by a semi-colon character.
+	 * @param properties The paths to the properties to retrieve. White space and blank items are ignored.
 	 * If the property comes from an attribute, it will be preceded by a superior character: '&gt;'.  (Mandatory)
 	 * @param rootTag A string containing the first element xml tags path to convert. example: /rootTag/tag2 (Mandatory)
 	 * @return The list of values list.
 	 * @throws XFlatException
 	 */
-	public static List<List<String>> parseXml(final String xml, final String properties, final String rootTag)
+	public static List<List<String>> parseXml(final String xml, final List<String> properties, final String rootTag)
 		throws XFlatException {
 		Utils.checkNonBlank(xml, "xml");
-		Utils.checkNonBlank(properties, "properties");
+		Utils.checkNonNull(properties, "properties");
 		Utils.checkNonBlank(rootTag, "rootTag");
 
 		// Init complete search path for each properties.
-		final List<String> propertiesList = Stream.of(properties.replaceAll("\\s", Utils.EMPTY).split(";"))
+		final List<String> propertiesList = properties.stream()
+			.map(property -> property.replaceAll("\\s", Utils.EMPTY))
 			.filter(property -> !Utils.isBlank(property))
 			.collect(Collectors.toList());
 

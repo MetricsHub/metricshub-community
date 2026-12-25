@@ -24,21 +24,24 @@ class XFlatTest extends XFlatTestUtils {
 		assertThrows(IllegalArgumentException.class, () -> XFlat.parseXml(EMPTY, PROPERTIES, ROOT_TAG));
 		assertThrows(IllegalArgumentException.class, () -> XFlat.parseXml(" ", PROPERTIES, ROOT_TAG));
 		assertThrows(IllegalArgumentException.class, () -> XFlat.parseXml(xml, null, ROOT_TAG));
-		assertThrows(IllegalArgumentException.class, () -> XFlat.parseXml(xml, EMPTY, ROOT_TAG));
-		assertThrows(IllegalArgumentException.class, () -> XFlat.parseXml(xml, " ", ROOT_TAG));
+		assertThrows(XFlatException.class, () -> XFlat.parseXml(xml, asList(EMPTY), ROOT_TAG));
+		assertThrows(XFlatException.class, () -> XFlat.parseXml(xml, asList(" "), ROOT_TAG));
 		assertThrows(IllegalArgumentException.class, () -> XFlat.parseXml(xml, PROPERTIES, null));
 		assertThrows(IllegalArgumentException.class, () -> XFlat.parseXml(xml, PROPERTIES, EMPTY));
 		assertThrows(IllegalArgumentException.class, () -> XFlat.parseXml(xml, PROPERTIES, " "));
 
-		assertThrows(XFlatException.class, () -> XFlat.parseXml(xml, ";", ROOT_TAG));
+		assertThrows(XFlatException.class, () -> XFlat.parseXml(xml, emptyList(), ROOT_TAG));
 
 		// check invalid attributes
-		assertThrows(XFlatException.class, () -> XFlat.parseXml(xml, "Disks>Disk>name", ROOT_TAG));
-		assertThrows(XFlatException.class, () -> XFlat.parseXml(xml, "Disks/Disk>>name", ROOT_TAG));
-		assertThrows(XFlatException.class, () -> XFlat.parseXml(xml, "Disks/Disk/>", ROOT_TAG));
-		assertThrows(XFlatException.class, () -> XFlat.parseXml(xml, "Disks/Disk>", ROOT_TAG));
-		assertThrows(XFlatException.class, () -> XFlat.parseXml(xml, "Disks/Disk>Volumes/Volume>name", ROOT_TAG));
-		assertThrows(XFlatException.class, () -> XFlat.parseXml(xml, "Disks/Disk>name/Volumes/Volume>name", ROOT_TAG));
+		assertThrows(XFlatException.class, () -> XFlat.parseXml(xml, asList("Disks>Disk>name"), ROOT_TAG));
+		assertThrows(XFlatException.class, () -> XFlat.parseXml(xml, asList("Disks/Disk>>name"), ROOT_TAG));
+		assertThrows(XFlatException.class, () -> XFlat.parseXml(xml, asList("Disks/Disk/>"), ROOT_TAG));
+		assertThrows(XFlatException.class, () -> XFlat.parseXml(xml, asList("Disks/Disk>"), ROOT_TAG));
+		assertThrows(XFlatException.class, () -> XFlat.parseXml(xml, asList("Disks/Disk>Volumes/Volume>name"), ROOT_TAG));
+		assertThrows(
+			XFlatException.class,
+			() -> XFlat.parseXml(xml, asList("Disks/Disk>name/Volumes/Volume>name"), ROOT_TAG)
+		);
 
 		// check missing tag in rooth path
 		{
@@ -54,7 +57,7 @@ class XFlatTest extends XFlatTestUtils {
 				expected,
 				XFlat.parseXml(
 					xml,
-					" \t\r\n > \t\r\n name \t\r\n;" + " \t\r\n Subscribe \t\r\n ",
+					asList(" \t\r\n > \t\r\n name \t\r\n", " \t\r\n Subscribe \t\r\n "),
 					" \t \r \n /  \t \t \r \n  Document \t\r\n /  \t\r\n Disks  \t\r\n / \t\r\n Disk \t\r\n / \t\r\n Volumes \t\n\r / Volume "
 				)
 			);
@@ -64,7 +67,7 @@ class XFlatTest extends XFlatTestUtils {
 				expected,
 				XFlat.parseXml(
 					xml,
-					" \t\r\n > \t\r\n name \t\r\n; \t\r\n Subscribe \t\r\n ",
+					asList(" \t\r\n > \t\r\n name \t\r\n", " \t\r\n Subscribe \t\r\n "),
 					" \t \r \n /  \t \t \r \n  Disks  \t\r\n / \t\r\n Disk \t\r\n / \t\r\n Volumes \t\n\r / Volume "
 				)
 			);
@@ -84,7 +87,7 @@ class XFlatTest extends XFlatTestUtils {
 				expected,
 				XFlat.parseXml(
 					xml,
-					" \t\r\n > \t\r\n name \t\r\n;" + " ../.. / .. > name;" + " \t\r\n Subscribe \t\r\n ",
+					asList(" \t\r\n > \t\r\n name \t\r\n", " ../.. / .. > name", " \t\r\n Subscribe \t\r\n "),
 					" \t \r \n /  \t \t \r \n  Document \t\r\n /  \t\r\n Disks  \t\r\n / \t\r\n Disk \t\r\n / \t\r\n Volumes \t\n\r / Volume "
 				)
 			);
@@ -102,9 +105,11 @@ class XFlatTest extends XFlatTestUtils {
 				expected,
 				XFlat.parseXml(
 					xml,
-					"Disks/Disk/Volumes/Volume > \t\r\n name \t\r\n;" +
-						" Disks/Disk/Volumes/Volume/../../ .. > name;" +
-						"Disks/Disk/Volumes/Volume/Subscribe \t\r\n ",
+					asList(
+						"Disks/Disk/Volumes/Volume > \t\r\n name \t\r\n",
+						" Disks/Disk/Volumes/Volume/../../ .. > name",
+						"Disks/Disk/Volumes/Volume/Subscribe \t\r\n "
+					),
 					" \t \r \n /  \t \t \r \n  Document \t\r\n "
 				)
 			);
@@ -124,7 +129,7 @@ class XFlatTest extends XFlatTestUtils {
 	@Test
 	void testPartialRootPath() throws Exception {
 		final String xml = getXml("test2.xml");
-		final String properties = "id;name";
+		final List<String> properties = asList("id", "name");
 
 		// invalid rootTag
 		assertEquals(asList(emptyList()), XFlat.parseXml(xml, properties, "document/properties"));
@@ -153,12 +158,14 @@ class XFlatTest extends XFlatTestUtils {
 	void testUCSEquipmentFan() throws Exception {
 		final String rootTag = "/configResolveClass";
 
-		final String properties = " >classId;" +
-			"outConfigs/equipmentFan>dn; " +
-			"outConfigs/equipmentFan>serial ;" +
-			" outConfigs/equipmentFan>model;" +
-			"outConfigs/equipmentFan>vendor ;" +
-			"outConfigs/equipmentFan>operState ";
+		final List<String> properties = asList(
+			" >classId",
+			"outConfigs/equipmentFan>dn",
+			" outConfigs/equipmentFan>serial",
+			" outConfigs/equipmentFan>model",
+			"outConfigs/equipmentFan>vendor",
+			"outConfigs/equipmentFan>operState "
+		);
 
 		final List<List<String>> expected = asList(
 			asList("equipmentFan", "sys/switch-A/fan-module-1-1/fan-1", "N/A", "N10-FAN1", "Cisco Systems, Inc.", "operable"),
@@ -313,25 +320,31 @@ class XFlatTest extends XFlatTestUtils {
 		// Last, middle and first property
 		assertEquals(
 			asList(asList("a", "1", "SSD"), asList("b", "2", EMPTY)),
-			XFlat.parseXml(xml, "disk>dn;disk>size;disk>type", "/root/list")
+			XFlat.parseXml(xml, asList("disk>dn", "disk>size", "disk>type"), "/root/list")
 		);
 		assertEquals(
 			asList(asList("a", "SSD", "1"), asList("b", EMPTY, "2")),
-			XFlat.parseXml(xml, "disk>dn;disk>type;disk>size", "/root/list")
+			XFlat.parseXml(xml, asList("disk>dn", "disk>type", "disk>size"), "/root/list")
 		);
 		assertEquals(
 			asList(asList("SSD", "a", "1"), asList(EMPTY, "b", "2")),
-			XFlat.parseXml(xml, "disk>type;disk>dn;disk>size", "/root/list")
+			XFlat.parseXml(xml, asList("disk>type", "disk>dn", "disk>size"), "/root/list")
 		);
 
 		// Record tag on the element that holds the attributes
 		assertEquals(
 			asList(asList("a", "1", "SSD"), asList("b", "2", EMPTY)),
-			XFlat.parseXml(xml, ">dn;>size;>type", "/root/list/disk")
+			XFlat.parseXml(xml, asList(">dn", ">size", ">type"), "/root/list/disk")
 		);
 
 		// Single property
-		assertEquals(asList(asList("SSD"), asList(EMPTY)), XFlat.parseXml(xml, "disk>type", "/root/list"));
+		assertEquals(asList(asList("SSD"), asList(EMPTY)), XFlat.parseXml(xml, asList("disk>type"), "/root/list"));
+
+		// The blank items are ignored
+		assertEquals(
+			asList(asList("SSD"), asList(EMPTY)),
+			XFlat.parseXml(xml, asList(" ", "disk>type", EMPTY), "/root/list")
+		);
 	}
 
 	@Test
@@ -340,16 +353,16 @@ class XFlatTest extends XFlatTestUtils {
 
 		assertEquals(
 			asList(asList("a", EMPTY, "1"), asList("b", EMPTY, "2")),
-			XFlat.parseXml(xml, "disk>dn;disk>type;disk>size", "/root/list")
+			XFlat.parseXml(xml, asList("disk>dn", "disk>type", "disk>size"), "/root/list")
 		);
-		assertEquals(asList(asList(EMPTY), asList(EMPTY)), XFlat.parseXml(xml, "disk>type", "/root/list"));
+		assertEquals(asList(asList(EMPTY), asList(EMPTY)), XFlat.parseXml(xml, asList("disk>type"), "/root/list"));
 		assertEquals(
 			asList(asList(EMPTY, EMPTY), asList(EMPTY, EMPTY)),
-			XFlat.parseXml(xml, "disk>type;disk>model", "/root/list")
+			XFlat.parseXml(xml, asList("disk>type", "disk>model"), "/root/list")
 		);
 
 		// Missing record tag
-		assertEquals(asList(emptyList()), XFlat.parseXml(xml, "disk>dn;disk>type", "/root/other"));
+		assertEquals(asList(emptyList()), XFlat.parseXml(xml, asList("disk>dn", "disk>type"), "/root/other"));
 	}
 
 	@Test
@@ -359,9 +372,9 @@ class XFlatTest extends XFlatTestUtils {
 		// Absent and empty attributes, present and absent child elements
 		assertEquals(
 			asList(asList("a", EMPTY, EMPTY, "5", EMPTY)),
-			XFlat.parseXml(xml, "disk>dn;disk>size;disk>type;disk/free;disk/used", "/root/list")
+			XFlat.parseXml(xml, asList("disk>dn", "disk>size", "disk>type", "disk/free", "disk/used"), "/root/list")
 		);
-		assertEquals(asList(asList(EMPTY)), XFlat.parseXml(xml, "disk>type", "/root/list"));
+		assertEquals(asList(asList(EMPTY)), XFlat.parseXml(xml, asList("disk>type"), "/root/list"));
 	}
 
 	@Test
@@ -382,7 +395,7 @@ class XFlatTest extends XFlatTestUtils {
 				asList("c", "diskC", EMPTY, EMPTY),
 				asList(EMPTY, EMPTY, EMPTY, EMPTY)
 			),
-			XFlat.parseXml(xml, "disk>dn;disk>name;disk/volume>name;disk/volume>size", "/root/list")
+			XFlat.parseXml(xml, asList("disk>dn", "disk>name", "disk/volume>name", "disk/volume>size"), "/root/list")
 		);
 	}
 
@@ -403,13 +416,13 @@ class XFlatTest extends XFlatTestUtils {
 			"<!DOCTYPE root SYSTEM \"" + dtd + "\">"
 		)) {
 			final String xml = doctype + "<root><name>&e;</name></root>";
-			assertThrows(XFlatException.class, () -> XFlat.parseXml(xml, "name", "/root"), doctype);
+			assertThrows(XFlatException.class, () -> XFlat.parseXml(xml, asList("name"), "/root"), doctype);
 		}
 
 		// An internal entity is not concerned
 		assertEquals(
 			asList(asList("value")),
-			XFlat.parseXml("<!DOCTYPE root [<!ENTITY e \"value\">]><root><name>&e;</name></root>", "name", "/root")
+			XFlat.parseXml("<!DOCTYPE root [<!ENTITY e \"value\">]><root><name>&e;</name></root>", asList("name"), "/root")
 		);
 	}
 }
