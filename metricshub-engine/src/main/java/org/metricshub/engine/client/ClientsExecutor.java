@@ -34,7 +34,6 @@ import org.metricshub.engine.common.helpers.LoggingHelper;
 import org.metricshub.engine.common.helpers.TextTableHelper;
 import org.metricshub.engine.common.helpers.ThreadHelper;
 import org.metricshub.engine.telemetry.TelemetryManager;
-import org.metricshub.jflat.JFlat;
 import org.metricshub.xflat.XFlat;
 import org.metricshub.xflat.exceptions.XFlatException;
 
@@ -53,11 +52,11 @@ public class ClientsExecutor {
 	private static final long JSON_2_TABLE_TIMEOUT = 60; //seconds
 
 	/**
-	 * The length from which jflat reads a JSON document as a stream of events rather than as a tree: the same rows,
+	 * The length from which JFlat reads a JSON document as a stream of events rather than as a tree: the same rows,
 	 * without the whole document in memory, and faster on a large list. Below it, the tree is faster (#1593).
 	 */
-	// ponytail: a fixed size, measured with jflat 1.2 and 1.3. A property above the array element (../kind from /items)
-	// makes jflat fall back to the tree, slower than the tree alone at every size; upgrade: skip events for such a property
+	// ponytail: a fixed size, measured (#1593). A property above the array element (../kind from /items)
+	// makes JFlat fall back to the tree, slower than the tree alone at every size; upgrade: skip events for such a property
 	public static final int JSON_EVENTS_MIN_LENGTH = 64 * 1024;
 
 	private TelemetryManager telemetryManager;

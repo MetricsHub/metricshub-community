@@ -45,7 +45,7 @@ import org.metricshub.engine.connector.model.common.ContentType;
  * <code>json2Csv</code> is a deprecated alias with the same behavior; <code>getType()</code> keeps the name written in
  * the connector, which the findings of the content-type check name.
  * <p>
- * The <code>parsingMode</code> property, once how jflat read the document, is deprecated and ignored: a document of
+ * The <code>parsingMode</code> property, once how JFlat read the document, is deprecated and ignored: a document of
  * {@link org.metricshub.engine.client.ClientsExecutor#JSON_EVENTS_MIN_LENGTH} characters or more is read as a stream of
  * events, a smaller one as a tree (#1593). A connector declaring it still deserializes, its value dropped, and the
  * content-type check rejects it (<code>parsingModeDeclared</code>).
