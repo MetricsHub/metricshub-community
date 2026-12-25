@@ -147,7 +147,9 @@ public class EventLogSourceProcessor {
 
 		final String sourceKey = eventLogSource.getKey();
 		// Get the stored cursor from the connector namespace
-		final Integer cursor = connectorNamespace.getEventLogCursor(sourceKey);
+		final Integer cursor = connectorNamespace.getSourceCursor(sourceKey) instanceof Integer recordNumber
+			? recordNumber
+			: null;
 
 		// Build the WQL query for Windows Event Logs
 		final String wqlQuery = buildEventLogQuery(eventLogSource, cursor);
@@ -188,7 +190,7 @@ public class EventLogSourceProcessor {
 			);
 
 			// Store the new marker in the telemetry manager to use in the next iteration.
-			connectorNamespace.setEventLogCursor(sourceKey, postProcessingResult.getCursor());
+			connectorNamespace.setSourceCursor(sourceKey, postProcessingResult.getCursor());
 
 			return SourceResult.ofTable(postProcessingResult.getResults());
 		} catch (Exception e) {
