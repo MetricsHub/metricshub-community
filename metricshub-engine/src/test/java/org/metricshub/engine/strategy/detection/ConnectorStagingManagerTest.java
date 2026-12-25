@@ -6,10 +6,15 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.metricshub.engine.constants.Constants.LOCALHOST;
 
+import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
+import org.metricshub.engine.configuration.AdditionalConnector;
 import org.metricshub.engine.connector.model.Connector;
 import org.metricshub.engine.connector.model.ConnectorStore;
 import org.metricshub.engine.connector.model.common.DeviceKind;
@@ -697,5 +702,178 @@ class ConnectorStagingManagerTest {
 			assertFalse(stagedConnectorIdentifiers.isForcedStaging());
 			assertFalse(stagedConnectorIdentifiers.isAutoDetectionStaged());
 		}
+	}
+
+	/**
+	 * Builds a store of connectors: IpmiTool is tagged hardware, the others system.
+	 *
+	 * @return The connector store
+	 */
+	private static ConnectorStore additionalConnectorsStore() {
+		final Map<String, Connector> store = new HashMap<>();
+		for (final String id : List.of("Linux", "LogFiles", "lfTest", "vLLM", "Q", "q1", "Y", "IpmiTool")) {
+			store.put(
+				id,
+				Connector.builder()
+					.connectorIdentity(
+						ConnectorIdentity.builder()
+							.detection(
+								Detection.builder()
+									.appliesTo(Set.of(DeviceKind.LINUX))
+									.tags(Set.of("IpmiTool".equals(id) ? "hardware" : "system"))
+									.build()
+							)
+							.build()
+					)
+					.build()
+			);
+		}
+		final ConnectorStore connectorStore = new ConnectorStore();
+		connectorStore.setStore(store);
+		return connectorStore;
+	}
+
+	/**
+	 * Gives the identifiers of the store, without those specified.
+	 *
+	 * @param connectorStore The connector store
+	 * @param removed        The identifiers to remove
+	 * @return The other identifiers
+	 */
+	private static Set<String> storeWithout(final ConnectorStore connectorStore, final String... removed) {
+		final Set<String> ids = new HashSet<>(connectorStore.getStore().keySet());
+		List.of(removed).forEach(ids::remove);
+		return ids;
+	}
+
+	@Test
+	void testStagingAdditionalConnectorsWithoutDirectives() {
+		final ConnectorStore connectorStore = additionalConnectorsStore();
+		final ConnectorStagingManager connectorStagingManager = new ConnectorStagingManager(LOCALHOST);
+
+		// A forced instance of LogFiles: the whole store is detected, except that instance and the LogFiles it replaces
+		final Map<String, AdditionalConnector> lfTest = Map.of(
+			"lfTest",
+			AdditionalConnector.builder().uses("LogFiles").build()
+		);
+		for (final Set<String> directives : Arrays.asList(null, Set.<String>of())) {
+			final StagedConnectorIdentifiers staged = connectorStagingManager.stage(connectorStore, directives, lfTest);
+			assertEquals(storeWithout(connectorStore, "lfTest", "LogFiles"), staged.getAutoDetectionConnectorIds());
+			assertEquals(Set.of("lfTest"), staged.getForcedConnectorIds());
+		}
+
+		// An instance configured under the identifier it uses replaces nothing else
+		final StagedConnectorIdentifiers vllm = connectorStagingManager.stage(
+			connectorStore,
+			Set.of(),
+			Map.of("vLLM", AdditionalConnector.builder().uses("vLLM").build())
+		);
+		assertEquals(storeWithout(connectorStore, "vLLM"), vllm.getAutoDetectionConnectorIds());
+		assertEquals(Set.of("vLLM"), vllm.getForcedConnectorIds());
+
+		// Not forced: the instance is detected, instead of the connector it uses
+		final StagedConnectorIdentifiers q1 = connectorStagingManager.stage(
+			connectorStore,
+			Set.of(),
+			Map.of("q1", AdditionalConnector.builder().uses("Q").force(false).build())
+		);
+		assertEquals(storeWithout(connectorStore, "Q"), q1.getAutoDetectionConnectorIds());
+		assertEquals(Set.of(), q1.getForcedConnectorIds());
+
+		// The connector used is itself configured: it stays
+		final StagedConnectorIdentifiers qAndQ1 = connectorStagingManager.stage(
+			connectorStore,
+			Set.of(),
+			Map.of(
+				"Q",
+				AdditionalConnector.builder().uses("Q").force(false).build(),
+				"q1",
+				AdditionalConnector.builder().uses("Q").build()
+			)
+		);
+		assertEquals(storeWithout(connectorStore, "q1"), qAndQ1.getAutoDetectionConnectorIds());
+		assertEquals(Set.of("q1"), qAndQ1.getForcedConnectorIds());
+	}
+
+	@Test
+	void testStagingAdditionalConnectorsWithDirectives() {
+		final ConnectorStore connectorStore = additionalConnectorsStore();
+		final ConnectorStagingManager connectorStagingManager = new ConnectorStagingManager(LOCALHOST);
+		final Map<String, AdditionalConnector> lfTest = Map.of(
+			"lfTest",
+			AdditionalConnector.builder().uses("LogFiles").build()
+		);
+		final Map<String, AdditionalConnector> q1 = Map.of(
+			"q1",
+			AdditionalConnector.builder().uses("Q").force(false).build()
+		);
+
+		// +Linux keeps meaning Linux only, with the additional connectors
+		final StagedConnectorIdentifiers linux = connectorStagingManager.stage(connectorStore, Set.of("+Linux"), lfTest);
+		assertEquals(Set.of(), linux.getAutoDetectionConnectorIds());
+		assertEquals(Set.of("Linux", "lfTest"), linux.getForcedConnectorIds());
+
+		// An exclusion keeps the rest of the store, and the connector an instance uses
+		final StagedConnectorIdentifiers notY = connectorStagingManager.stage(connectorStore, Set.of("!Y"), q1);
+		assertEquals(storeWithout(connectorStore, "Y"), notY.getAutoDetectionConnectorIds());
+		assertEquals(Set.of(), notY.getForcedConnectorIds());
+
+		// A tag: as the directive +lfTest
+		final StagedConnectorIdentifiers hardware = connectorStagingManager.stage(
+			connectorStore,
+			Set.of("#hardware"),
+			lfTest
+		);
+		assertEquals(connectorStagingManager.stage(connectorStore, Set.of("#hardware", "+lfTest")), hardware);
+		assertEquals(Set.of("IpmiTool"), hardware.getAutoDetectionConnectorIds());
+
+		// A directive forcing an instance that is not forced wins
+		final StagedConnectorIdentifiers forcedQ1 = connectorStagingManager.stage(connectorStore, Set.of("+q1"), q1);
+		assertEquals(Set.of(), forcedQ1.getAutoDetectionConnectorIds());
+		assertEquals(Set.of("q1"), forcedQ1.getForcedConnectorIds());
+	}
+
+	@Test
+	void testStagingAdditionalConnectorsWithExclusions() {
+		final ConnectorStore connectorStore = additionalConnectorsStore();
+		final ConnectorStagingManager connectorStagingManager = new ConnectorStagingManager(LOCALHOST);
+		final Map<String, AdditionalConnector> detected = Map.of(
+			"q1",
+			AdditionalConnector.builder().uses("Q").force(false).build(),
+			"IpmiTool",
+			AdditionalConnector.builder().uses("IpmiTool").force(false).build()
+		);
+
+		// An instance that is not forced is excluded by its identifier, whatever the case
+		final StagedConnectorIdentifiers notQ1 = connectorStagingManager.stage(connectorStore, Set.of("!Q1"), detected);
+		assertEquals(storeWithout(connectorStore, "q1"), notQ1.getAutoDetectionConnectorIds());
+		assertEquals(Set.of(), notQ1.getForcedConnectorIds());
+
+		// ... and by its tag, also next to a connector to detect
+		final StagedConnectorIdentifiers notHardware = connectorStagingManager.stage(
+			connectorStore,
+			Set.of("Linux", "!#hardware"),
+			detected
+		);
+		assertEquals(Set.of("Linux", "q1"), notHardware.getAutoDetectionConnectorIds());
+		assertEquals(Set.of(), notHardware.getForcedConnectorIds());
+
+		// Excluding the connector it uses excludes the default instance only
+		final StagedConnectorIdentifiers notQ = connectorStagingManager.stage(connectorStore, Set.of("!Q"), detected);
+		assertEquals(storeWithout(connectorStore, "Q"), notQ.getAutoDetectionConnectorIds());
+
+		// A forced instance overrides the exclusions
+		final StagedConnectorIdentifiers forced = connectorStagingManager.stage(
+			connectorStore,
+			Set.of("!q1", "!#hardware"),
+			Map.of(
+				"q1",
+				AdditionalConnector.builder().uses("Q").build(),
+				"IpmiTool",
+				AdditionalConnector.builder().uses("IpmiTool").build()
+			)
+		);
+		assertEquals(Set.of("q1", "IpmiTool"), forced.getForcedConnectorIds());
+		assertEquals(storeWithout(connectorStore, "q1", "IpmiTool"), forced.getAutoDetectionConnectorIds());
 	}
 }

@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.PrintWriter;
 import java.io.Writer;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -20,6 +21,7 @@ import org.metricshub.cli.service.protocol.WbemConfigCli;
 import org.metricshub.cli.service.protocol.WinRmConfigCli;
 import org.metricshub.cli.service.protocol.WmiConfigCli;
 import org.metricshub.engine.configuration.AdditionalConnector;
+import org.metricshub.engine.configuration.HostConfiguration;
 import org.metricshub.engine.connector.model.Connector;
 import org.metricshub.engine.connector.model.ConnectorStore;
 import org.metricshub.engine.connector.model.common.DeviceKind;
@@ -510,6 +512,29 @@ class MetricsHubCliServiceTest {
 		expectedAdditionalConnectors.get("id1").setUses("id1");
 		expectedAdditionalConnectors.get("id2").setUses("id2");
 		assertEquals(expectedAdditionalConnectors, cli.getAdditionalConnectorsConfiguration());
+	}
+
+	@Test
+	void testAddAdditionalConnectors() {
+		final MetricsHubCliService cli = new MetricsHubCliService();
+		new CommandLine(cli).parseArgs(
+			"babbage",
+			"--ssh",
+			"--additional-connector",
+			"lfTest",
+			"--uses",
+			"TestTemplateWithTool"
+		);
+		final ConnectorStore connectorStore = new ConnectorStore(Path.of("src", "test", "resources", "mcp", "tool"));
+		connectorStore.setConnectorsWithVariables(List.of("TestTemplateWithTool"));
+		// Immutable: the directives are left as they are
+		final HostConfiguration hostConfiguration = HostConfiguration.builder().connectors(Set.of("!Other")).build();
+
+		cli.addAdditionalConnectors(connectorStore, hostConfiguration);
+
+		assertEquals(Set.of("lfTest"), hostConfiguration.getAdditionalConnectors().keySet());
+		assertEquals(Set.of("!Other"), hostConfiguration.getConnectors());
+		assertTrue(connectorStore.getStore().containsKey("lfTest"));
 	}
 
 	@Test

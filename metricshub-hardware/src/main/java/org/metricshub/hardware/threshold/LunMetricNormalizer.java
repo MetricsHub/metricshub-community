@@ -21,10 +21,10 @@ package org.metricshub.hardware.threshold;
  * ╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱
  */
 
+import static org.metricshub.engine.strategy.utils.CollectHelper.getUpdatedNumberMetricValue;
 import static org.metricshub.hardware.util.HwCollectHelper.findMetricByNamePrefixAndAttributes;
 
 import java.util.Map;
-import java.util.Optional;
 import org.metricshub.engine.connector.model.ConnectorStore;
 import org.metricshub.engine.telemetry.Monitor;
 import org.metricshub.engine.telemetry.metric.NumberMetric;
@@ -35,6 +35,8 @@ import org.metricshub.engine.telemetry.metric.NumberMetric;
  * methods to normalize specific LUN path limits.
  */
 public class LunMetricNormalizer extends AbstractMetricNormalizer {
+
+	private static final String LOW_DEGRADED_LIMIT_METRIC = "hw.lun.paths.limit{limit_type=\"low.degraded\"}";
 
 	/**
 	 * Constructs a new instance of LunMetricNormalizer with the specified strategy time and hostname.
@@ -48,82 +50,33 @@ public class LunMetricNormalizer extends AbstractMetricNormalizer {
 	}
 
 	/**
-	 * Normalizes LUN path limit metrics for the given monitor.
-	 * This method retrieves various LUN path metrics such as available, expected, low degraded,
-	 * low critical, and maximum metrics. It performs normalization by adjusting the low degraded
-	 * and expected metrics based on the available metric values.
+	 * Sets the <code>low.degraded</code> limit of the available paths, unless the connector gives it: the highest number
+	 * of available paths seen so far, minus one. The limit of the previous collects is kept, so that it does not follow
+	 * the loss of a path. A LUN that never had more than one path has no limit.
 	 *
 	 * @param monitor The monitor instance containing the metrics to be normalized.
 	 */
 	private void normalizeLunPathsLimit(final Monitor monitor) {
-		// Get the hw.lun.paths available metric
-		final Optional<NumberMetric> maybeAvailableMetric = findMetricByNamePrefixAndAttributes(
-			hostname,
-			monitor,
-			"hw.lun.paths",
-			Map.of("type", "available")
-		);
-
-		// If the hw.lun.paths available metric is absent, there is no metrics normalization
-		if (maybeAvailableMetric.isEmpty()) {
+		final Double available = getUpdatedNumberMetricValue(monitor, "hw.lun.paths");
+		if (available == null) {
 			return;
 		}
 
-		// Get the hw.lun.paths expected metric
-		final Optional<NumberMetric> maybeExpectedMetric = findMetricByNamePrefixAndAttributes(
-			hostname,
-			monitor,
-			"hw.lun.paths",
-			Map.of("type", "expected")
-		);
-
-		// Get the low degraded metric
-		final Optional<NumberMetric> maybeLowDegradedMetric = findMetricByNamePrefixAndAttributes(
-			hostname,
-			monitor,
-			"hw.lun.paths.limit",
-			Map.of("limit_type", "low.degraded")
-		);
-
-		// Get the maximum metric
-		final Optional<NumberMetric> maybeMaximumMetric = findMetricByNamePrefixAndAttributes(
-			hostname,
-			monitor,
-			"hw.lun.paths.limit",
-			Map.of("limit_type", "maximum")
-		);
-
-		// Retrieve hw.lun.paths available metric value
-		final Double available = maybeAvailableMetric.get().getValue();
-
-		// Normalization logic for low degraded metric
-		// @formatter:off
+		// A limit already updated in this collect comes from the connector
 		if (
-				available > 1.0 &&
-				(
-					maybeLowDegradedMetric.isEmpty() ||
-					(maybeMaximumMetric.isPresent() && available > maybeMaximumMetric.get().getValue())
-				)
+			findMetricByNamePrefixAndAttributes(hostname, monitor, "hw.lun.paths.limit", Map.of("limit_type", "low.degraded"))
+				.isPresent()
 		) {
-			collectLowDegradedMetric(monitor, available - 1);
+			return;
 		}
 
-		// @formatter:on
+		// The limit of the previous collects, not updated yet in this one
+		final NumberMetric previousLimit = monitor.getMetric(LOW_DEGRADED_LIMIT_METRIC, NumberMetric.class);
+		final double limit = previousLimit == null ? available - 1 : Math.max(previousLimit.getValue(), available - 1);
 
-		// Normalization logic for expected metric
-		if (maybeExpectedMetric.isEmpty()) {
-			collectMetric(monitor, "hw.lun.paths{type=\"expected\"}", available + 1);
+		if (limit > 0) {
+			collectMetric(monitor, LOW_DEGRADED_LIMIT_METRIC, limit);
 		}
-	}
-
-	/**
-	 * Collects the low degraded LUN paths limit metric for the given monitor.
-	 *
-	 * @param monitor  The monitor instance where the metric is collected.
-	 * @param newValue The new value for the low degraded LUN paths limit metric.
-	 */
-	private void collectLowDegradedMetric(final Monitor monitor, final Double newValue) {
-		collectMetric(monitor, "hw.lun.paths.limit{limit_type=\"low.degraded\"}", newValue);
 	}
 
 	/**

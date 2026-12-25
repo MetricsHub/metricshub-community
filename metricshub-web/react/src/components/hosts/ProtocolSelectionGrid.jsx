@@ -31,7 +31,7 @@ const protocolChipSx = (selected) => (theme) => ({
 	"& .MuiChip-label": {
 		width: "100%",
 		px: 1.25,
-		fontSize: "1rem",
+		fontSize: "0.875rem",
 		lineHeight: 1.25,
 		textAlign: "center",
 	},

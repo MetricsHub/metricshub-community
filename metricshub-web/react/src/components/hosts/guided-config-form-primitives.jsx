@@ -14,13 +14,13 @@ import FieldHelpTooltip from "./FieldHelpTooltip";
 /**
  * Field title styling shared by every guided-config form label (resource details,
  * protocols, connectors) so they all match the section titles "Host Type" and
- * "Protocols": 1rem, bold, full-strength primary text.
+ * "Protocols": body size, bold, full-strength primary text.
  *
  * Uses an explicit fontSize instead of the `subtitle1` variant because the theme
  * dims subtitle1 with opacity 0.85, which is what made those two titles look faded.
  */
 export const guidedConfigFieldLabelSx = {
-	fontSize: "1rem",
+	fontSize: "0.875rem",
 	fontWeight: 700,
 	lineHeight: 1.4,
 	color: "text.primary",
@@ -118,28 +118,6 @@ export const guidedConfigChoiceToggleButtonSx = {
 		"&:hover": {
 			bgcolor: "primary.dark",
 		},
-	},
-};
-
-/** Primary Save action — matches Configuration YAML editor header button. */
-export const guidedConfigSaveButtonSx = {
-	"&:not(.Mui-disabled)": {
-		background: "linear-gradient(135deg, #0A58CA 0%, #267DF4 100%)",
-		color: "#fff",
-	},
-	"&:hover:not(.Mui-disabled)": {
-		background: "linear-gradient(135deg, #084298 0%, #0A58CA 100%)",
-	},
-};
-
-/** Destructive action — same gradient treatment as {@link guidedConfigSaveButtonSx}. */
-export const guidedConfigDeleteButtonSx = {
-	"&:not(.Mui-disabled)": {
-		background: "linear-gradient(135deg, #B71C1C 0%, #E53935 100%)",
-		color: "#fff",
-	},
-	"&:hover:not(.Mui-disabled)": {
-		background: "linear-gradient(135deg, #8B0000 0%, #C62828 100%)",
 	},
 };
 

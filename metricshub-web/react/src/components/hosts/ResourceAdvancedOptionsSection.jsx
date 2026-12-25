@@ -180,7 +180,7 @@ const ResourceAdvancedOptionsSection = ({
 					minWidth: 0,
 					justifyContent: "flex-start",
 					// Matches the "Protocols" title (subtitle1) in the same section.
-					fontSize: "1rem",
+					fontSize: "0.875rem",
 					fontWeight: 700,
 					color: "text.primary",
 					"&:hover": {

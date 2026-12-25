@@ -52,15 +52,5 @@ export const buildComponents = ({ palette }) => {
 				},
 			},
 		},
-		MuiButton: {
-			styleOverrides: {
-				root: {
-					"&:hover": {
-						backgroundColor: palette.primary.lightest,
-						color: palette.primary.darkest,
-					},
-				},
-			},
-		},
 	};
 };

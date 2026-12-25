@@ -35,7 +35,6 @@ import {
 	LabeledTextField,
 	guidedConfigBorderedPanelSx,
 	guidedConfigFieldLabelSx,
-	guidedConfigSaveButtonSx,
 	guidedConfigSectionFlashSx,
 } from "../components/hosts/guided-config-form-primitives";
 import {
@@ -432,7 +431,6 @@ const AgentConfigPage = () => {
 								variant="contained"
 								onClick={() => void handleSave()}
 								disabled={saving || !dirty || isReadOnly}
-								sx={guidedConfigSaveButtonSx}
 							/>
 						</FormPageHeader>
 						{error && (
@@ -517,7 +515,6 @@ const AgentConfigPage = () => {
 							startIcon={<SaveIcon />}
 							onClick={() => void handleGuardSave()}
 							disabled={saving}
-							sx={guidedConfigSaveButtonSx}
 						>
 							{saving ? "Saving..." : "Save"}
 						</Button>

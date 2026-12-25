@@ -172,7 +172,7 @@ public class ConnectorStoreComposer {
 	 * </p>
 	 * <p>
 	 * Connectors generated from this process are collected and returned via an {@link AdditionalConnectorsParsingResult},
-	 * which includes all dynamically created connectors and records of associated resource connectors.
+	 * which includes all dynamically created connectors and the additional connectors they were resolved from.
 	 * </p>
 	 *
 	 * @param connectorStore The input {@link ConnectorStore} containing raw connectors, some of which may have unresolved variables.
@@ -296,9 +296,8 @@ public class ConnectorStoreComposer {
 				// Add the new intermediate connector to the processed connectors set.
 				processedConnectors.add(new Variant(newIntermediateConnector, variableValues));
 
-				// Add the connector to the host connectors set.
-				connectorsParsingResult.getResourceConnectors()
-					.add(additionalConnectorValue.isForce() ? "+" + additionalConnectorId : additionalConnectorId);
+				// Record the additional connector of the host
+				connectorsParsingResult.getAdditionalConnectors().put(additionalConnectorId, additionalConnectorValue);
 			}
 		}
 		return processedConnectors;

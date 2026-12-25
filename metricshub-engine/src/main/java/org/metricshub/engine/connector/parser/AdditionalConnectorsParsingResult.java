@@ -21,18 +21,17 @@ package org.metricshub.engine.connector.parser;
  * ╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱
  */
 
-import java.util.HashSet;
 import java.util.Map;
-import java.util.Set;
 import java.util.TreeMap;
 import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
+import org.metricshub.engine.configuration.AdditionalConnector;
 import org.metricshub.engine.connector.model.Connector;
 
 /**
  * Represents the result of parsing additional connectors, containing a map of connectors
- * and a set of forced connector IDs.
+ * and the additional connectors they were resolved from.
  */
 @Builder
 @Data
@@ -45,7 +44,7 @@ public class AdditionalConnectorsParsingResult {
 	final Map<String, Connector> customConnectorsMap = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
 
 	/**
-	 * A set of connector IDs to add into the host connectors set.
+	 * The additional connectors resolved into connectors, by identifier.
 	 */
-	final Set<String> resourceConnectors = new HashSet<>();
+	final Map<String, AdditionalConnector> additionalConnectors = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
 }

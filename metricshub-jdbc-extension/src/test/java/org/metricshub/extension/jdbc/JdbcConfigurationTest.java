@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.Locale;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.metricshub.engine.common.exception.InvalidConfigurationException;
@@ -216,6 +217,58 @@ class JdbcConfigurationTest {
 			.build();
 		String url = String.valueOf(cfg.generateUrl());
 		assertEquals("jdbc:postgresql://localhost:5432/mydb", url);
+	}
+
+	@Test
+	void testGenerateUrlOfEachType() throws InvalidConfigurationException {
+		// Type, URL with the database "app", URL without a database
+		final String mssql = "jdbc:sqlserver://db:1433;encrypt=true;trustServerCertificate=true";
+		final String[][] expectedUrls = {
+			{ "mysql", "jdbc:mysql://db:3306/app", "jdbc:mysql://db:3306/" },
+			{ "MariaDB", "jdbc:mariadb://db:3306/app", "jdbc:mariadb://db:3306/" },
+			{ "postgresql", "jdbc:postgresql://db:5432/app", "jdbc:postgresql://db:5432/postgres" },
+			{ "clickhouse", "jdbc:clickhouse://db:8123/app", "jdbc:clickhouse://db:8123/default" },
+			{ "mssql", mssql + ";databaseName=app", mssql },
+			{ "Oracle", "jdbc:oracle:thin:@//db:1521/app", "jdbc:oracle:thin:@//db:1521" },
+			{ "informix", "jdbc:informix-sqli://db:9088/app", "jdbc:informix-sqli://db:9088/sysmaster" } };
+		for (final String[] expected : expectedUrls) {
+			assertGeneratedUrl(expected[1], expected[0], "app");
+			assertGeneratedUrl(expected[2], expected[0], null);
+			assertGeneratedUrl(expected[2], expected[0], " ");
+		}
+		assertGeneratedUrl("jdbc:h2:tcp://db:9092/app", "H2", "app");
+	}
+
+	private static void assertGeneratedUrl(final String expectedUrl, final String type, final String database)
+		throws InvalidConfigurationException {
+		final JdbcConfiguration configuration = JdbcConfiguration.builder()
+			.type(type)
+			.hostname("db")
+			.database(database)
+			.build();
+		configuration.validateConfiguration("resource");
+		assertEquals(expectedUrl, String.valueOf(configuration.getUrl()));
+		assertFalse(" ".equals(configuration.getDatabase()), "A blank database would hide the one of a connector");
+		// The TCP probe finds the host and the port in the URL, except for MySQL and MariaDB, which it leaves alone
+		assertEquals(configuration.getPort() != 3306, JdbcExtension.hasConnectivityProbe(configuration), expectedUrl);
+	}
+
+	@Test
+	void testTypeDoesNotDependOnLocale() throws InvalidConfigurationException {
+		final Locale defaultLocale = Locale.getDefault();
+		try {
+			// Turkish lowers the I of Informix, the type that the web interface saves, to a dotless i
+			Locale.setDefault(Locale.forLanguageTag("tr-TR"));
+			assertGeneratedUrl("jdbc:informix-sqli://db:9088/app", "Informix", "app");
+		} finally {
+			Locale.setDefault(defaultLocale);
+		}
+	}
+
+	@Test
+	void testH2RequiresDatabase() {
+		final JdbcConfiguration configuration = JdbcConfiguration.builder().type("h2").hostname("db").build();
+		assertThrows(InvalidConfigurationException.class, () -> configuration.validateConfiguration("resource"));
 	}
 
 	@Test

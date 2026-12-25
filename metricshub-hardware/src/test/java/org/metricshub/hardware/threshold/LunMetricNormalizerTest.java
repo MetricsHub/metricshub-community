@@ -1,339 +1,149 @@
 package org.metricshub.hardware.threshold;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.metricshub.engine.client.ClientsExecutor;
+import org.metricshub.engine.configuration.HostConfiguration;
 import org.metricshub.engine.connector.model.ConnectorStore;
+import org.metricshub.engine.extension.ExtensionManager;
+import org.metricshub.engine.strategy.collect.PrepareCollectStrategy;
+import org.metricshub.engine.telemetry.MetricFactory;
 import org.metricshub.engine.telemetry.Monitor;
+import org.metricshub.engine.telemetry.TelemetryManager;
 import org.metricshub.engine.telemetry.metric.NumberMetric;
+import org.metricshub.hardware.MetricNormalizationService;
 
 class LunMetricNormalizerTest {
 
-	private static final long STRATEGY_TIME = System.currentTimeMillis();
 	private static final String HOSTNAME = "hostname";
-	public static final String HW_LUN_PATHS_AVAILABLE = "hw.lun.paths{type=\"available\"}";
-	public static final String HW_LUN_PATHS_EXPECTED = "hw.lun.paths{type=\"expected\"}";
-	public static final String HW_LUN_PATHS_LIMIT_LOW_DEGRADED = "hw.lun.paths.limit{limit_type=\"low.degraded\"}";
-	public static final String HW_LUN_PATHS_LIMIT_MAXIMUM = "hw.lun.paths.limit{limit_type=\"maximum\"}";
+	private static final String PATHS = "hw.lun.paths";
+	private static final String LIMIT = "hw.lun.paths.limit{limit_type=\"low.degraded\"}";
 
-	@Test
-	void testNormalizeNoMetrics() {
-		// Create the monitor without any metrics
-		final Monitor monitor = Monitor.builder().id("monitorOne").type("lun").metrics(new HashMap<>()).build();
+	private final Monitor lun = Monitor.builder().id("lun1").type("lun").metrics(new HashMap<>()).build();
+	private TelemetryManager telemetryManager;
+	private long time = 1_700_000_000_000L;
 
-		// Create and run the normalizer
-		new LunMetricNormalizer(STRATEGY_TIME, HOSTNAME, new ConnectorStore()).normalize(monitor);
-
-		// Validate the normalized metrics
-		assertNull(monitor.getMetric(HW_LUN_PATHS_LIMIT_LOW_DEGRADED, NumberMetric.class));
-		assertNull(monitor.getMetric(HW_LUN_PATHS_EXPECTED, NumberMetric.class));
-	}
-
-	@Test
-	void testNormalizeOnlyAvailablePresent() {
-		// Available metric value is less than 1
-		{
-			// Create the hw.lun.paths{type="available"} metric
-			final NumberMetric availableMetric = NumberMetric.builder()
-				.value(0.5) // Value less than 1.0
-				.name(HW_LUN_PATHS_AVAILABLE)
-				.attributes(Map.of("type", "available"))
-				.build();
-			availableMetric.setCollectTime(STRATEGY_TIME);
-			availableMetric.setPreviousCollectTime(STRATEGY_TIME - 1000 * 60 * 2);
-
-			// Create the monitor with the metrics
-			final Monitor monitor = Monitor.builder()
-				.id("monitorOne")
-				.type("lun")
-				.metrics(new HashMap<>(Map.of(HW_LUN_PATHS_AVAILABLE, availableMetric)))
-				.build();
-
-			// Create and run the normalizer
-			new LunMetricNormalizer(STRATEGY_TIME, HOSTNAME, new ConnectorStore()).normalize(monitor);
-
-			// Validate the normalized metrics
-			assertNull(monitor.getMetric(HW_LUN_PATHS_LIMIT_LOW_DEGRADED, NumberMetric.class));
-			assertNotNull(monitor.getMetric(HW_LUN_PATHS_EXPECTED, NumberMetric.class));
-			assertEquals(1.5, monitor.getMetric(HW_LUN_PATHS_EXPECTED, NumberMetric.class).getValue());
-		}
-		// Available metric value is greater than 1
-		{
-			// Create the hw.lun.paths{type="available"} metric
-			final NumberMetric availableMetric = NumberMetric.builder()
-				.value(1.5) // Value greater than 1.0
-				.name(HW_LUN_PATHS_AVAILABLE)
-				.attributes(Map.of("type", "available"))
-				.build();
-			availableMetric.setCollectTime(STRATEGY_TIME);
-			availableMetric.setPreviousCollectTime(STRATEGY_TIME - 1000 * 60 * 2);
-
-			// Create the monitor with the metrics
-			final Monitor monitor = Monitor.builder()
-				.id("monitorOne")
-				.type("lun")
-				.metrics(new HashMap<>(Map.of(HW_LUN_PATHS_AVAILABLE, availableMetric)))
-				.build();
-
-			// Create and run the normalizer
-			new LunMetricNormalizer(STRATEGY_TIME, HOSTNAME, new ConnectorStore()).normalize(monitor);
-
-			// Validate the normalized metrics
-			assertNotNull(monitor.getMetric(HW_LUN_PATHS_LIMIT_LOW_DEGRADED, NumberMetric.class));
-			assertEquals(0.5, monitor.getMetric(HW_LUN_PATHS_LIMIT_LOW_DEGRADED, NumberMetric.class).getValue());
-			assertNotNull(monitor.getMetric(HW_LUN_PATHS_EXPECTED, NumberMetric.class));
-			assertEquals(2.5, monitor.getMetric(HW_LUN_PATHS_EXPECTED, NumberMetric.class).getValue());
-		}
-	}
-
-	@Test
-	void testNormalizeMaximumNotPresentDegradedPresentAvailableNotPresent() {
-		// Create the hw.lun.paths.limit{limit_type="low.degraded"} metric
-		final NumberMetric lowDegradedMetric = NumberMetric.builder()
-			.value(1.0) // Existing low degraded metric
-			.name(HW_LUN_PATHS_LIMIT_LOW_DEGRADED)
-			.attributes(Map.of("limit_type", "low.degraded"))
+	@BeforeEach
+	void init() {
+		telemetryManager = TelemetryManager.builder()
+			.hostConfiguration(HostConfiguration.builder().hostname(HOSTNAME).build())
+			.connectorStore(new ConnectorStore())
+			.monitors(new HashMap<>(Map.of("lun", new HashMap<>(Map.of("lun1", lun)))))
 			.build();
-		lowDegradedMetric.setCollectTime(STRATEGY_TIME);
-		lowDegradedMetric.setPreviousCollectTime(STRATEGY_TIME - 1000 * 60 * 2);
+	}
 
-		// Create the monitor with only the degraded metric
-		final Monitor monitor = Monitor.builder()
-			.id("monitorOne")
-			.type("lun")
-			.metrics(new HashMap<>(Map.of(HW_LUN_PATHS_LIMIT_LOW_DEGRADED, lowDegradedMetric)))
-			.build();
+	/**
+	 * Runs one collect cycle, as the agent does: prepare, collect, normalize.
+	 *
+	 * @param metrics The metrics that the connector gives in this collect
+	 */
+	private void collect(final Map<String, Double> metrics) {
+		time += 120_000;
+		telemetryManager.setStrategyTime(time);
+		new PrepareCollectStrategy(telemetryManager, time, new ClientsExecutor(telemetryManager), ExtensionManager.empty())
+			.run();
+		metrics.forEach(this::setMetric);
+		new MetricNormalizationService(telemetryManager).run();
+	}
 
-		// Create and run the normalizer
-		new LunMetricNormalizer(STRATEGY_TIME, HOSTNAME, new ConnectorStore()).normalize(monitor);
+	private NumberMetric setMetric(final String name, final Double value) {
+		return new MetricFactory(HOSTNAME, telemetryManager.getConnectorStore()).collectNumberMetric(
+			lun,
+			name,
+			value,
+			time
+		);
+	}
 
-		// Validate the normalized metrics
-		assertNotNull(monitor.getMetric(HW_LUN_PATHS_LIMIT_LOW_DEGRADED, NumberMetric.class));
-		assertEquals(1.0, monitor.getMetric(HW_LUN_PATHS_LIMIT_LOW_DEGRADED, NumberMetric.class).getValue());
-		assertNull(monitor.getMetric(HW_LUN_PATHS_EXPECTED, NumberMetric.class));
+	private void assertLimit(final double expected) {
+		final NumberMetric limit = lun.getMetric(LIMIT, NumberMetric.class);
+		assertEquals(expected, limit.getValue());
+		assertTrue(limit.isUpdated(), "The limit must be exported at each collect");
 	}
 
 	@Test
-	void testNormalizeMaximumPresentDegradedPresent() {
-		// Available metric value is less than maximum metric value and less than 1
-		{
-			// Create the hw.lun.paths{type="available"} metric
-			final NumberMetric availableMetric = NumberMetric.builder()
-				.value(0.5) // Value less than or equal to 1.0
-				.name(HW_LUN_PATHS_AVAILABLE)
-				.attributes(Map.of("type", "available"))
-				.build();
-			availableMetric.setCollectTime(STRATEGY_TIME);
-			availableMetric.setPreviousCollectTime(STRATEGY_TIME - 1000 * 60 * 2);
+	void testLimitIsKeptWhenPathsAreLost() {
+		collect(Map.of(PATHS, 4.0));
+		assertLimit(3.0);
+		assertEquals(Set.of(PATHS, LIMIT), lun.getMetrics().keySet());
 
-			// Create the hw.lun.paths.limit{limit_type="maximum"} metric
-			final NumberMetric maximumMetric = NumberMetric.builder()
-				.value(0.7) // Value greater than available
-				.name(HW_LUN_PATHS_LIMIT_MAXIMUM)
-				.attributes(Map.of("limit_type", "maximum"))
-				.build();
-			maximumMetric.setCollectTime(STRATEGY_TIME);
-			maximumMetric.setPreviousCollectTime(STRATEGY_TIME - 1000 * 60 * 2);
+		// One path lost, then still lost at the next collect
+		collect(Map.of(PATHS, 3.0));
+		assertLimit(3.0);
+		collect(Map.of(PATHS, 3.0));
+		assertLimit(3.0);
 
-			// Create the hw.lun.paths.limit{limit_type="low.degraded"} metric
-			final NumberMetric lowDegradedMetric = NumberMetric.builder()
-				.value(1.0) // Existing low degraded metric
-				.name(HW_LUN_PATHS_LIMIT_LOW_DEGRADED)
-				.attributes(Map.of("limit_type", "low.degraded"))
-				.build();
-			lowDegradedMetric.setCollectTime(STRATEGY_TIME);
-			lowDegradedMetric.setPreviousCollectTime(STRATEGY_TIME - 1000 * 60 * 2);
+		// All the paths lost
+		collect(Map.of(PATHS, 0.0));
+		assertLimit(3.0);
 
-			// Create the monitor with the metrics
-			final Monitor monitor = Monitor.builder()
-				.id("monitorOne")
-				.type("lun")
-				.metrics(
-					new HashMap<>(
-						Map.of(
-							HW_LUN_PATHS_AVAILABLE,
-							availableMetric,
-							HW_LUN_PATHS_LIMIT_MAXIMUM,
-							maximumMetric,
-							HW_LUN_PATHS_LIMIT_LOW_DEGRADED,
-							lowDegradedMetric
-						)
-					)
-				)
-				.build();
+		// All the paths are back
+		collect(Map.of(PATHS, 4.0));
+		assertLimit(3.0);
+	}
 
-			// Create and run the normalizer
-			new LunMetricNormalizer(STRATEGY_TIME, HOSTNAME, new ConnectorStore()).normalize(monitor);
+	@Test
+	void testLimitRisesWithMorePaths() {
+		collect(Map.of(PATHS, 2.0));
+		assertLimit(1.0);
+		collect(Map.of(PATHS, 8.0));
+		assertLimit(7.0);
+		collect(Map.of(PATHS, 2.0));
+		assertLimit(7.0);
+	}
 
-			// Validate the normalized metrics
-			assertNotNull(monitor.getMetric(HW_LUN_PATHS_LIMIT_LOW_DEGRADED, NumberMetric.class));
-			assertEquals(1.0, monitor.getMetric(HW_LUN_PATHS_LIMIT_LOW_DEGRADED, NumberMetric.class).getValue());
-			assertEquals(1.5, monitor.getMetric(HW_LUN_PATHS_EXPECTED, NumberMetric.class).getValue());
-		}
-		// Available metric value is greater than maximum metric value and less than 1
-		{
-			// Create the hw.lun.paths{type="available"} metric
-			final NumberMetric availableMetric = NumberMetric.builder()
-				.value(0.8) // Value less than or equal to 1.0
-				.name(HW_LUN_PATHS_AVAILABLE)
-				.attributes(Map.of("type", "available"))
-				.build();
-			availableMetric.setCollectTime(STRATEGY_TIME);
-			availableMetric.setPreviousCollectTime(STRATEGY_TIME - 1000 * 60 * 2);
+	@Test
+	void testNoLimitWithoutRedundancy() {
+		collect(Map.of(PATHS, 1.0));
+		collect(Map.of(PATHS, 0.0));
+		assertEquals(Set.of(PATHS), lun.getMetrics().keySet());
 
-			// Create the hw.lun.paths.limit{limit_type="maximum"} metric
-			final NumberMetric maximumMetric = NumberMetric.builder()
-				.value(0.7) // Value greater than available
-				.name(HW_LUN_PATHS_LIMIT_MAXIMUM)
-				.attributes(Map.of("limit_type", "maximum"))
-				.build();
-			maximumMetric.setCollectTime(STRATEGY_TIME);
-			maximumMetric.setPreviousCollectTime(STRATEGY_TIME - 1000 * 60 * 2);
+		// A second path appears
+		collect(Map.of(PATHS, 2.0));
+		assertLimit(1.0);
+	}
 
-			// Create the hw.lun.paths.limit{limit_type="low.degraded"} metric
-			final NumberMetric lowDegradedMetric = NumberMetric.builder()
-				.value(1.0) // Existing low degraded metric
-				.name(HW_LUN_PATHS_LIMIT_LOW_DEGRADED)
-				.attributes(Map.of("limit_type", "low.degraded"))
-				.build();
-			lowDegradedMetric.setCollectTime(STRATEGY_TIME);
-			lowDegradedMetric.setPreviousCollectTime(STRATEGY_TIME - 1000 * 60 * 2);
+	@Test
+	void testLimitSurvivesACollectWithoutPaths() {
+		collect(Map.of(PATHS, 4.0));
 
-			// Create the monitor with the metrics
-			final Monitor monitor = Monitor.builder()
-				.id("monitorOne")
-				.type("lun")
-				.metrics(
-					new HashMap<>(
-						Map.of(
-							HW_LUN_PATHS_AVAILABLE,
-							availableMetric,
-							HW_LUN_PATHS_LIMIT_MAXIMUM,
-							maximumMetric,
-							HW_LUN_PATHS_LIMIT_LOW_DEGRADED,
-							lowDegradedMetric
-						)
-					)
-				)
-				.build();
+		// Nothing collected: the limit is not exported alone
+		collect(Map.of());
+		assertFalse(lun.getMetric(LIMIT, NumberMetric.class).isUpdated());
 
-			// Create and run the normalizer
-			new LunMetricNormalizer(STRATEGY_TIME, HOSTNAME, new ConnectorStore()).normalize(monitor);
+		collect(Map.of(PATHS, 3.0));
+		assertLimit(3.0);
+	}
 
-			// Validate the normalized metrics
-			assertNotNull(monitor.getMetric(HW_LUN_PATHS_LIMIT_LOW_DEGRADED, NumberMetric.class));
-			assertEquals(1.0, monitor.getMetric(HW_LUN_PATHS_LIMIT_LOW_DEGRADED, NumberMetric.class).getValue());
-			assertEquals(1.8, monitor.getMetric(HW_LUN_PATHS_EXPECTED, NumberMetric.class).getValue());
-		}
-		// Available metric value is greater than 1 and available metric is greater that the maximum metric value
-		{
-			// Create the hw.lun.paths{type="available"} metric
-			final NumberMetric availableMetric = NumberMetric.builder()
-				.value(3.0) // Value greater than maximum and greater than 1.0
-				.name(HW_LUN_PATHS_AVAILABLE)
-				.attributes(Map.of("type", "available"))
-				.build();
-			availableMetric.setCollectTime(STRATEGY_TIME);
-			availableMetric.setPreviousCollectTime(STRATEGY_TIME - 1000 * 60 * 2);
+	@Test
+	void testNoMetrics() {
+		collect(Map.of());
+		assertNull(lun.getMetric(LIMIT));
+	}
 
-			// Create the hw.lun.paths.limit{limit_type="maximum"} metric
-			final NumberMetric maximumMetric = NumberMetric.builder()
-				.value(2.0) // Value less than available
-				.name(HW_LUN_PATHS_LIMIT_MAXIMUM)
-				.attributes(Map.of("limit_type", "maximum"))
-				.build();
-			maximumMetric.setCollectTime(STRATEGY_TIME);
-			maximumMetric.setPreviousCollectTime(STRATEGY_TIME - 1000 * 60 * 2);
+	@Test
+	void testLimitOfTheConnectorIsNotChanged() {
+		// Given at the discovery, which refreshes it at each collect
+		setMetric(LIMIT, 1.0).setResetMetricTime(true);
+		collect(Map.of(PATHS, 4.0));
+		assertLimit(1.0);
+		collect(Map.of(PATHS, 0.0));
+		assertLimit(1.0);
+	}
 
-			// Create the hw.lun.paths.limit{limit_type="low.degraded"} metric
-			final NumberMetric lowDegradedMetric = NumberMetric.builder()
-				.value(1.0) // Existing low degraded metric
-				.name(HW_LUN_PATHS_LIMIT_LOW_DEGRADED)
-				.attributes(Map.of("limit_type", "low.degraded"))
-				.build();
-			lowDegradedMetric.setCollectTime(STRATEGY_TIME);
-			lowDegradedMetric.setPreviousCollectTime(STRATEGY_TIME - 1000 * 60 * 2);
-
-			// Create the hw.lun.paths{type="expected"} metric
-			final NumberMetric expectedMetric = NumberMetric.builder()
-				.value(1.0) // Existing expected metric
-				.name(HW_LUN_PATHS_EXPECTED)
-				.attributes(Map.of("type", "expected"))
-				.build();
-			expectedMetric.setCollectTime(STRATEGY_TIME);
-			expectedMetric.setPreviousCollectTime(STRATEGY_TIME - 1000 * 60 * 2);
-
-			// Create the monitor with the metrics
-			final Monitor monitor = Monitor.builder()
-				.id("monitorOne")
-				.type("lun")
-				.metrics(
-					new HashMap<>(
-						Map.of(
-							HW_LUN_PATHS_AVAILABLE,
-							availableMetric,
-							HW_LUN_PATHS_LIMIT_MAXIMUM,
-							maximumMetric,
-							HW_LUN_PATHS_LIMIT_LOW_DEGRADED,
-							lowDegradedMetric,
-							HW_LUN_PATHS_EXPECTED,
-							expectedMetric
-						)
-					)
-				)
-				.build();
-
-			// Create and run the normalizer
-			new LunMetricNormalizer(STRATEGY_TIME, HOSTNAME, new ConnectorStore()).normalize(monitor);
-
-			// Validate the normalized metrics
-			assertEquals(
-				2.0, // availableMetric value (3.0) - 1 = 2.0
-				monitor.getMetric(HW_LUN_PATHS_LIMIT_LOW_DEGRADED, NumberMetric.class).getValue()
-			);
-		}
-		// Available metric is not present
-		{
-			// Create the hw.lun.paths.limit{limit_type="maximum"} metric
-			final NumberMetric maximumMetric = NumberMetric.builder()
-				.value(2.0) // Value of maximum metric
-				.name(HW_LUN_PATHS_LIMIT_MAXIMUM)
-				.attributes(Map.of("limit_type", "maximum"))
-				.build();
-			maximumMetric.setCollectTime(STRATEGY_TIME);
-			maximumMetric.setPreviousCollectTime(STRATEGY_TIME - 1000 * 60 * 2);
-
-			// Create the hw.lun.paths.limit{limit_type="low.degraded"} metric
-			final NumberMetric lowDegradedMetric = NumberMetric.builder()
-				.value(1.0) // Existing low degraded metric
-				.name(HW_LUN_PATHS_LIMIT_LOW_DEGRADED)
-				.attributes(Map.of("limit_type", "low.degraded"))
-				.build();
-			lowDegradedMetric.setCollectTime(STRATEGY_TIME);
-			lowDegradedMetric.setPreviousCollectTime(STRATEGY_TIME - 1000 * 60 * 2);
-
-			// Create the monitor with the metrics
-			final Monitor monitor = Monitor.builder()
-				.id("monitorOne")
-				.type("lun")
-				.metrics(
-					new HashMap<>(
-						Map.of(HW_LUN_PATHS_LIMIT_MAXIMUM, maximumMetric, HW_LUN_PATHS_LIMIT_LOW_DEGRADED, lowDegradedMetric)
-					)
-				)
-				.build();
-
-			// Create and run the normalizer
-			new LunMetricNormalizer(STRATEGY_TIME, HOSTNAME, new ConnectorStore()).normalize(monitor);
-
-			// Validate the normalized metrics
-			assertNotNull(monitor.getMetric(HW_LUN_PATHS_LIMIT_LOW_DEGRADED, NumberMetric.class));
-			assertEquals(1.0, monitor.getMetric(HW_LUN_PATHS_LIMIT_LOW_DEGRADED, NumberMetric.class).getValue());
-			assertNull(monitor.getMetric(HW_LUN_PATHS_EXPECTED, NumberMetric.class));
-		}
+	@Test
+	void testCollectedLimitOfTheConnectorIsNotChanged() {
+		collect(Map.of(PATHS, 4.0, LIMIT, 2.0));
+		assertLimit(2.0);
+		collect(Map.of(PATHS, 4.0, LIMIT, 1.0));
+		assertLimit(1.0);
 	}
 }

@@ -16,8 +16,6 @@ import {
 } from "./host-config-form-layout";
 import {
 	guidedConfigBorderedPanelSx,
-	guidedConfigDeleteButtonSx,
-	guidedConfigSaveButtonSx,
 	guidedConfigSectionFlashSx,
 	LabeledTextField,
 } from "./guided-config-form-primitives";
@@ -528,7 +526,7 @@ const ResourceGroupFormPage = ({
 							variant="contained"
 							onClick={onDeleteGroup}
 							disabled={busy || saving}
-							sx={guidedConfigDeleteButtonSx}
+							color="error"
 						/>
 					) : null}
 					{!isEdit ? (
@@ -545,7 +543,6 @@ const ResourceGroupFormPage = ({
 						variant="contained"
 						onClick={() => void handleSubmit()}
 						disabled={busy || saving || !canSave}
-						sx={guidedConfigSaveButtonSx}
 					/>
 				</FormPageHeader>
 			</Box>

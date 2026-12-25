@@ -296,8 +296,7 @@ export const hostConfigToFormState = (hostId, hostConfig, resourceGroup) => {
 		configureVariableConnectors: selectedVariableConnectorTemplates.length > 0,
 		compatibleConnectorIds: parseForcedConnectorIdsFromConfig(hostConfig?.connectors),
 		connectorDetectionMode:
-			parseConnectorDirectivesFromConfig(hostConfig?.connectors).length > 0 ||
-			Object.keys(additionalConnectors).length > 0
+			parseConnectorDirectivesFromConfig(hostConfig?.connectors).length > 0
 				? "manual"
 				: "automatic",
 		furthestStep: 0,
@@ -376,11 +375,10 @@ export const buildHostPayloadFromForm = (formState) => {
 			payload.connectors = connectors;
 		}
 	}
-	if (connectorDetectionMode === "manual" || connectorDetectionMode === "raw") {
-		const additional = buildAdditionalConnectorsPayload(additionalConnectors);
-		if (Object.keys(additional).length > 0) {
-			payload.additionalConnectors = additional;
-		}
+	// Added to what the connectors select, in every mode
+	const additional = buildAdditionalConnectorsPayload(additionalConnectors);
+	if (Object.keys(additional).length > 0) {
+		payload.additionalConnectors = additional;
 	}
 	return payload;
 };

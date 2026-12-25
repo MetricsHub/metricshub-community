@@ -196,7 +196,7 @@ groups:
 - name: MetricsHub-Hardware-LUN-AvailablePaths
   rules:
   - alert: MetricsHub-Hardware-LUN-AvailablePaths-Warning
-    expr: hw_lun_paths{type="available"} >= 0 AND hw_lun_paths{type="available"} <= ignoring(limit_type) hw_lun_paths_limit{limit_type="low.degraded"}
+    expr: hw_lun_paths >= 0 AND hw_lun_paths <= ignoring(limit_type) hw_lun_paths_limit{limit_type="low.degraded"}
     for: 5m
     labels:
       severity: warning
@@ -206,13 +206,13 @@ groups:
       description: |
         Although the LUN is still working and available, the number of paths to the LUN is lower than previously detected
         Consequence: The performance of the system may be affected and redundancy could be lost.
-        Recommended Action: Verify on the SAN switches which links are broken (link down, or zone exclusion, etc.). Check the mapping and masking configuration of the corresponding storage volume in the storage system.
+        Recommended Action: Verify on the SAN switches which links are broken (link down, or zone exclusion, etc.). Check the mapping and masking configuration of the corresponding storage volume in the storage system. If the paths were removed on purpose, make sure that the host no longer lists them, then restart MetricsHub to reset the threshold.
         Name: {{ $labels.name }}
         ID: {{ $labels.id }}
         Available Paths: {{ $value }} path(s)
         {{- if $labels.info }}Information: {{ $labels.info }} {{ end }}
   - alert: MetricsHub-Hardware-LUN-AvailablePaths-Critical
-    expr: hw_lun_paths{type="available"} == 0
+    expr: hw_lun_paths == 0
     for: 5m
     labels:
       severity: critical

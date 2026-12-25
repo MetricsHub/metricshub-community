@@ -37,7 +37,7 @@ const assistantMessagesSx = (theme) => ({
 		margin: 0,
 		marginBottom: "1em",
 		lineHeight: 1.7,
-		fontSize: "0.9375rem",
+		fontSize: "0.875rem",
 		color: theme.palette.text.primary,
 		"&:last-child": {
 			marginBottom: 0,
@@ -242,7 +242,7 @@ const ChatMessage = React.memo(({ role, content, isStreaming = false }) => {
 								whiteSpace: "pre-wrap",
 								wordBreak: "break-word",
 								lineHeight: 1.7,
-								fontSize: "0.9375rem",
+								fontSize: "0.875rem",
 								color: theme.palette.primary.contrastText,
 							}}
 						>

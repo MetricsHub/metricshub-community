@@ -1,0 +1,38 @@
+# Run from this folder with: promtool test rules metricshub-hardware-rules.test.yaml
+rule_files:
+  - ../../../main/resources/common/alert-rules/metricshub-hardware-rules.yaml
+
+evaluation_interval: 1m
+
+tests:
+
+  # hw_lun_paths has no type label. The LUN loses one of its 4 paths at 10m, all of them at 30m, and recovers at 50m.
+  - name: LUN paths
+    interval: 1m
+    input_series:
+      - series: 'hw_lun_paths{host_name="h1", id="lun1", name="LUN 1", hw_type="lun"}'
+        values: '4x9 3x19 0x19 4x20'
+      - series: 'hw_lun_paths_limit{host_name="h1", id="lun1", name="LUN 1", hw_type="lun", limit_type="low.degraded"}'
+        values: '3x70'
+      # A LUN with a single path has no limit
+      - series: 'hw_lun_paths{host_name="h1", id="lun2", name="LUN 2", hw_type="lun"}'
+        values: '1x70'
+    promql_expr_test:
+      - expr: count by (alertname, id) (ALERTS{alertstate="firing"})
+        eval_time: 9m
+        exp_samples: []
+      - expr: count by (alertname, id) (ALERTS{alertstate="firing"})
+        eval_time: 20m
+        exp_samples:
+          - labels: '{alertname="MetricsHub-Hardware-LUN-AvailablePaths-Warning", id="lun1"}'
+            value: 1
+      - expr: count by (alertname, id) (ALERTS{alertstate="firing"})
+        eval_time: 40m
+        exp_samples:
+          - labels: '{alertname="MetricsHub-Hardware-LUN-AvailablePaths-Warning", id="lun1"}'
+            value: 1
+          - labels: '{alertname="MetricsHub-Hardware-LUN-AvailablePaths-Critical", id="lun1"}'
+            value: 1
+      - expr: count by (alertname, id) (ALERTS{alertstate="firing"})
+        eval_time: 60m
+        exp_samples: []

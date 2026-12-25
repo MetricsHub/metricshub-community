@@ -143,10 +143,13 @@ public class AutomaticDetection extends AbstractConnectorProcessor {
 		final List<Connector> connectors = connectorStore.entrySet()
 			.stream()
 			.filter(connectorEntry -> connectorIds.contains(connectorEntry.getKey()))
+			.filter(connectorEntry -> connectorEntry.getValue().getConnectorIdentity().getDetection() != null)
+			// No Auto Detection Filtering, except for an additional connector of the host
+			.filter(
+				connectorEntry -> !connectorEntry.getValue().getConnectorIdentity().getDetection().isDisableAutoDetection() ||
+					hostConfiguration.getAdditionalConnectors().containsKey(connectorEntry.getKey())
+			)
 			.map(Entry::getValue)
-			.filter(connector -> connector.getConnectorIdentity().getDetection() != null)
-			// No Auto Detection Filtering
-			.filter(connector -> !connector.getConnectorIdentity().getDetection().isDisableAutoDetection())
 			// DeviceKind Filtering
 			.filter(
 				connector -> connector.getConnectorIdentity()
