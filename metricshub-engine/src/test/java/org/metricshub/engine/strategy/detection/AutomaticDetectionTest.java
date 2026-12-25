@@ -28,6 +28,7 @@ import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 import org.metricshub.engine.client.ClientsExecutor;
 import org.metricshub.engine.common.helpers.KnownMonitorType;
+import org.metricshub.engine.configuration.AdditionalConnector;
 import org.metricshub.engine.configuration.HostConfiguration;
 import org.metricshub.engine.configuration.IConfiguration;
 import org.metricshub.engine.connector.model.Connector;
@@ -454,6 +455,42 @@ class AutomaticDetectionTest {
 			Set.of("linux", "storage"),
 			results.stream().map(result -> result.getConnector().getCompiledFilename()).collect(Collectors.toSet())
 		);
+	}
+
+	@Test
+	void testDisabledAutoDetectionRunsForAnAdditionalConnector() {
+		final Connector lfTest = connector(
+			"lfTest",
+			Set.of(DeviceKind.LINUX),
+			DeviceTypeCriterion.builder().type("deviceType").keep(Set.of(DeviceKind.LINUX)).build()
+		);
+		lfTest.getConnectorIdentity().getDetection().setDisableAutoDetection(true);
+		final HostConfiguration hostConfiguration = HostConfiguration.builder()
+			.hostname(LOCALHOST)
+			.hostId("hostId")
+			.hostType(DeviceKind.LINUX)
+			.sequential(true)
+			.build();
+		final TelemetryManager telemetryManager = localTelemetryManager(hostConfiguration, lfTest);
+		final ClientsExecutor clientsExecutor = new ClientsExecutor(telemetryManager);
+
+		// Not an additional connector of the host: skipped
+		assertEquals(
+			List.of(),
+			new AutomaticDetection(telemetryManager, clientsExecutor, Set.of("lfTest"), ExtensionManager.empty()).run()
+		);
+
+		// An additional connector of the host: tested
+		hostConfiguration.getAdditionalConnectors()
+			.put("lfTest", AdditionalConnector.builder().uses("LogFiles").force(false).build());
+		final List<ConnectorTestResult> results = new AutomaticDetection(
+			telemetryManager,
+			clientsExecutor,
+			Set.of("lfTest"),
+			ExtensionManager.empty()
+		).run();
+		assertEquals(1, results.size());
+		assertTrue(results.get(0).isSuccess());
 	}
 
 	@Test

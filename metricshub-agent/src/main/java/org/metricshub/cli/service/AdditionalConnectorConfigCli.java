@@ -36,10 +36,20 @@ import picocli.CommandLine.Option;
 @Data
 public class AdditionalConnectorConfigCli {
 
-	@Option(names = { "--additionalConnector", "--additional-connector" }, required = true)
+	@Option(
+		names = { "--additionalConnector", "--additional-connector" },
+		required = true,
+		paramLabel = "ID",
+		description = "Adds a connector instance, with its variables, to the connectors that -c selects (to automatic" +
+			" detection without -c). Use -c +ID to monitor this instance alone."
+	)
 	private String connectorId;
 
-	@Option(names = "--uses")
+	@Option(
+		names = "--uses",
+		paramLabel = "CONNECTOR",
+		description = "Connector that the instance runs (default: the instance ID)"
+	)
 	private String uses;
 
 	@Option(names = { "-F", "--variable" }, description = "Connector variable in key=value format")

@@ -51,17 +51,17 @@ import {
 	applyAdditionalConnectorsChange,
 	collectCatalogTags,
 	CONNECTOR_CATEGORY_TABS,
+	connectorIdKey,
 	connectorMatchesCategoryTab,
 	connectorMatchesListFilters,
 	dedupeConnectorCatalogById,
-	filterDirectivesForAdditionalConnectorChips,
 	findCatalogConnectorById,
 	getConnectorDirectiveRowKey,
 	formatInlineConnectorsText,
 	getConnectorListDescription,
 	getAdditionalConnectorSelectionKind,
 	getConnectorSelectionKind,
-	shouldDisableConnectorExcludes,
+	hasSelectionOrForceDirectives,
 	parseConnectorDirective,
 	parseInlineConnectorsText,
 	reconcileExcludeDirectives,
@@ -573,7 +573,7 @@ const buildConnectorGridRows = (
 			hasVariables,
 		});
 		if (hasVariables) {
-			for (const configurationId of instancesByTemplate.get(id) || []) {
+			for (const configurationId of instancesByTemplate.get(connectorIdKey(id)) || []) {
 				const configurationEntry = additionalConnectors?.[configurationId];
 				rows.push({
 					id: `configuration-row:${id}:${configurationId}`,
@@ -607,6 +607,32 @@ const getConnectorGridRowClassName = (row, focusedRowKey) => {
 	}
 	return classes.join(" ");
 };
+
+const AdditionalConnectorChips = ({ chips, onClick, onDelete }) =>
+	chips.map((chip) => {
+		const chipKind = chip.forced ? "force" : "select";
+		return (
+			<Tooltip
+				key={chip.instanceId}
+				title={getAdditionalConnectorChipTooltip(chip.instanceId, chip.usesConnector, chip.forced)}
+			>
+				<Chip
+					label={getAdditionalConnectorChipLabel(chip.instanceId, chip.forced)}
+					variant="filled"
+					onClick={() => onClick?.(chip.instanceId)}
+					onDelete={(event) => {
+						event.stopPropagation();
+						onDelete?.(chip.instanceId);
+					}}
+					sx={{
+						...DIRECTIVE_CHIP_SX,
+						...getDirectiveChipSx(chipKind),
+						...getDirectiveChipDeleteIconSx(chipKind),
+					}}
+				/>
+			</Tooltip>
+		);
+	});
 
 const ActiveDirectivesPanel = ({
 	panelTab,
@@ -705,34 +731,11 @@ const ActiveDirectivesPanel = ({
 									</Tooltip>
 								);
 							})}
-							{additionalConnectorChips.map((chip) => {
-								const chipKind = chip.forced ? "force" : "select";
-								return (
-									<Tooltip
-										key={chip.instanceId}
-										title={getAdditionalConnectorChipTooltip(
-											chip.instanceId,
-											chip.usesConnector,
-											chip.forced,
-										)}
-									>
-										<Chip
-											label={getAdditionalConnectorChipLabel(chip.instanceId, chip.forced)}
-											variant="filled"
-											onClick={() => onNavigateAdditionalConnector?.(chip.instanceId)}
-											onDelete={(event) => {
-												event.stopPropagation();
-												onRemoveAdditionalConnector?.(chip.instanceId);
-											}}
-											sx={{
-												...DIRECTIVE_CHIP_SX,
-												...getDirectiveChipSx(chipKind),
-												...getDirectiveChipDeleteIconSx(chipKind),
-											}}
-										/>
-									</Tooltip>
-								);
-							})}
+							<AdditionalConnectorChips
+								chips={additionalConnectorChips}
+								onClick={onNavigateAdditionalConnector}
+								onDelete={onRemoveAdditionalConnector}
+							/>
 						</Stack>
 					) : showDirectiveError ? (
 						<Typography variant="body2" color="error" sx={{ lineHeight: 1.45 }}>
@@ -882,7 +885,7 @@ const HostConfigConnectorsSection = ({
 		/** @type {Map<string, string[]>} */
 		const map = new Map();
 		for (const [instanceId, entry] of Object.entries(additionalConnectors || {})) {
-			const templateId = String(entry?.uses ?? instanceId).trim() || instanceId;
+			const templateId = connectorIdKey(entry?.uses ?? instanceId) || connectorIdKey(instanceId);
 			const list = map.get(templateId) || [];
 			list.push(instanceId);
 			map.set(templateId, list);
@@ -906,18 +909,10 @@ const HostConfigConnectorsSection = ({
 				.sort((a, b) => compareLocale(a.instanceId, b.instanceId)),
 		[additionalConnectors],
 	);
-	const directivesForDisplay = React.useMemo(
-		() => filterDirectivesForAdditionalConnectorChips(selectedDirectives, additionalConnectors),
-		[additionalConnectors, selectedDirectives],
-	);
+	// Exclusions are redundant once a connector or a tag is selected; additional connectors select nothing
 	const excludeDisabled = React.useMemo(
-		() =>
-			shouldDisableConnectorExcludes({
-				directives: selectedDirectives,
-				additionalConnectors,
-				selectedVariableConnectorTemplates: [],
-			}),
-		[additionalConnectors, selectedDirectives],
+		() => hasSelectionOrForceDirectives(selectedDirectives),
+		[selectedDirectives],
 	);
 
 	React.useEffect(() => {
@@ -973,21 +968,18 @@ const HostConfigConnectorsSection = ({
 	);
 
 	const buildConnectorsPatch = React.useCallback(
-		(nextAdditionalConnectors, nextConnectors = selectedDirectives) =>
+		(nextAdditionalConnectors, renamed = null) =>
 			applyAdditionalConnectorsChange(
-				{
-					connectors: nextConnectors,
-					additionalConnectors,
-					connectorDetectionMode: detectionMode,
-				},
+				{ connectors: selectedDirectives, additionalConnectors },
 				nextAdditionalConnectors,
+				renamed,
 			),
-		[additionalConnectors, detectionMode, selectedDirectives],
+		[additionalConnectors, selectedDirectives],
 	);
 
 	const commitAdditionalConnectors = React.useCallback(
-		(nextAdditionalConnectors) => {
-			applyConnectorsPatch(buildConnectorsPatch(nextAdditionalConnectors));
+		(nextAdditionalConnectors, renamed = null) => {
+			applyConnectorsPatch(buildConnectorsPatch(nextAdditionalConnectors, renamed));
 		},
 		[applyConnectorsPatch, buildConnectorsPatch],
 	);
@@ -1025,24 +1017,31 @@ const HostConfigConnectorsSection = ({
 		[categoryTab],
 	);
 
+	// Manual selection shows the instance in the connectors list; automatic detection has no list: edit it
+	const showAdditionalConnector = React.useCallback(
+		(instanceId) => {
+			const entry = additionalConnectors?.[instanceId];
+			const templateId = String(entry?.uses ?? instanceId).trim();
+			const template = findCatalogConnectorById(plainCatalog, templateId);
+			if (!template) {
+				return;
+			}
+			if (isManual) {
+				focusConnectorRow(template, `configuration:${instanceId}`);
+			} else {
+				openConfigurationDialog(template, instanceId);
+			}
+		},
+		[additionalConnectors, focusConnectorRow, isManual, openConfigurationDialog, plainCatalog],
+	);
+
 	React.useEffect(() => {
 		if (!highlightConfigurationId) {
 			return;
 		}
-		const entry = additionalConnectors?.[highlightConfigurationId];
-		const templateId = String(entry?.uses ?? highlightConfigurationId).trim();
-		const template = findCatalogConnectorById(plainCatalog, templateId);
-		if (template) {
-			focusConnectorRow(template, `configuration:${highlightConfigurationId}`);
-		}
+		showAdditionalConnector(highlightConfigurationId);
 		onHighlightConfigurationIdConsumed?.();
-	}, [
-		additionalConnectors,
-		focusConnectorRow,
-		highlightConfigurationId,
-		onHighlightConfigurationIdConsumed,
-		plainCatalog,
-	]);
+	}, [highlightConfigurationId, onHighlightConfigurationIdConsumed, showAdditionalConnector]);
 
 	const updateKind = React.useCallback(
 		(value, kind, kinds) => {
@@ -1061,12 +1060,11 @@ const HostConfigConnectorsSection = ({
 			if (!entry) {
 				return;
 			}
-			const resolvedKind = kind === "none" || kind === "exclude" ? "select" : kind;
 			const nextAdditional = {
 				...additionalConnectors,
 				[instanceId]: {
 					...entry,
-					force: resolvedKind === "force",
+					force: kind === "force",
 				},
 			};
 			applyConnectorsPatch(buildConnectorsPatch(nextAdditional));
@@ -1255,7 +1253,8 @@ const HostConfigConnectorsSection = ({
 					return (
 						<ConnectorDirectiveToggleGroup
 							value={params.row.selection}
-							excludeDisabled={excludeDisabled}
+							// An instance is selected or forced: to exclude it, delete it
+							excludeDisabled={excludeDisabled || params.row.rowType === ROW_TYPE_CONFIGURATION}
 							allowNone={params.row.rowType !== ROW_TYPE_CONFIGURATION}
 							onChange={onChange}
 						/>
@@ -1360,7 +1359,7 @@ const HostConfigConnectorsSection = ({
 				<ActiveDirectivesPanel
 					panelTab={directivesPanelTab}
 					onPanelTabChange={handleDirectivesPanelTabChange}
-					directives={directivesForDisplay}
+					directives={selectedDirectives}
 					additionalConnectorChips={additionalConnectorChips}
 					codeText={codeText}
 					onCodeTextChange={handleCodeTextChange}
@@ -1384,11 +1383,11 @@ const HostConfigConnectorsSection = ({
 							setPendingRowKey(`tag:${parsed.value}`);
 							return;
 						}
-						const instanceEntry = additionalConnectors?.[parsed.value];
-						if (instanceEntry) {
-							const templateId = String(instanceEntry.uses ?? parsed.value).trim();
-							const template = findCatalogConnectorById(plainCatalog, templateId);
-							focusConnectorRow(template, `configuration:${parsed.value}`);
+						const instance = additionalConnectorChips.find(
+							(chip) => connectorIdKey(chip.instanceId) === connectorIdKey(parsed.value),
+						);
+						if (instance) {
+							showAdditionalConnector(instance.instanceId);
 							return;
 						}
 						const template = findCatalogConnectorById(plainCatalog, parsed.value);
@@ -1397,21 +1396,43 @@ const HostConfigConnectorsSection = ({
 							: getRowKeyFromDirective(directive);
 						focusConnectorRow(template, rowKey);
 					}}
-					onNavigateAdditionalConnector={(instanceId) => {
-						const entry = additionalConnectors?.[instanceId];
-						const templateId = String(entry?.uses ?? instanceId).trim();
-						const template = findCatalogConnectorById(plainCatalog, templateId);
-						if (template) {
-							focusConnectorRow(template, `configuration:${instanceId}`);
-						}
-					}}
+					onNavigateAdditionalConnector={showAdditionalConnector}
 					onRemoveAdditionalConnector={handleRemoveAdditionalConnector}
 					connectorError={connectorError}
 				/>
+			) : additionalConnectorChips.length > 0 ? (
+				<Box>
+					<Typography sx={{ ...guidedConfigFieldLabelSx, mb: 0.75 }}>
+						Configured Connectors
+					</Typography>
+					<Stack direction="row" sx={{ gap: 0.75, flexWrap: "wrap" }}>
+						<AdditionalConnectorChips
+							chips={additionalConnectorChips}
+							onClick={showAdditionalConnector}
+							onDelete={handleRemoveAdditionalConnector}
+						/>
+					</Stack>
+					<Typography variant="caption" sx={{ display: "block", mt: 0.5, color: "text.secondary" }}>
+						Added to the detected connectors. Switch to Manual selection to add one.
+					</Typography>
+				</Box>
 			) : null}
 
 			{isManual ? (
 				<>
+					{additionalConnectorChips.length > 0 && !excludeDisabled ? (
+						<Alert severity="info" sx={guidedConfigPanelAlertSx}>
+							The other connectors are still detected automatically. To monitor only what is
+							configured here, add this in the Code tab:{" "}
+							<strong>
+								{formatInlineConnectorsText(
+									additionalConnectorChips.map((chip) =>
+										getAdditionalConnectorChipLabel(chip.instanceId, chip.forced),
+									),
+								)}
+							</strong>
+						</Alert>
+					) : null}
 					{protocolList.length === 0 ? (
 						<Alert severity="warning" sx={guidedConfigPanelAlertSx}>
 							Add at least one protocol on the previous step to see compatible connectors.

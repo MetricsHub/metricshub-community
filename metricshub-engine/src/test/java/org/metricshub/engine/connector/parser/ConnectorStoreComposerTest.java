@@ -183,19 +183,8 @@ class ConnectorStoreComposerTest {
 				)
 		);
 
-		// Verify that connectors are correctly forced.
-		assertTrue(
-			results.getResourceConnectors()
-				.containsAll(
-					List.of(
-						"+LinuxProcessGeneric",
-						"+LinuxProcessMetricsHub",
-						"+LinuxProcessComplete",
-						"WindowsGeneric",
-						"+WindowsSpecific"
-					)
-				)
-		);
+		// The resolved additional connectors, with their configuration
+		assertEquals(additionalConnectors, results.getAdditionalConnectors());
 
 		// Connector with default variables only
 		Connector connector = addedConnectors.get("LinuxProcessGeneric");

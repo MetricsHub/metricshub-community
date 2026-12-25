@@ -28,6 +28,7 @@ import {
 	annotateConnectorCatalog,
 	applyAdditionalConnectorsChange,
 	collectConnectorVariablesErrors,
+	connectorIdKey,
 	computeCompatibleConnectorIdsFromCatalog,
 	fetchConnectorCatalog,
 	pruneFormConnectorsForHostContext,
@@ -426,13 +427,12 @@ export const useHostConfig = ({
 		}
 		const catalogById = connectorCatalogError
 			? null
-			: new Map(connectorCatalog.map((item) => [String(item.id || ""), item]));
+			: new Map(connectorCatalog.map((item) => [connectorIdKey(item.id), item]));
 		setState((prev) => {
-			const pruned = pruneFormConnectorsForHostContext(prev, annotatedConnectorCatalog);
-			const nextState = {
-				...prev,
-				...pruned,
-			};
+			// Without the catalog, nothing tells what is incompatible: keep everything
+			const nextState = connectorCatalogError
+				? prev
+				: { ...prev, ...pruneFormConnectorsForHostContext(prev, annotatedConnectorCatalog) };
 			const { compatibleConnectorIds, compatibleVariableConnectorIds } =
 				computeCompatibleConnectorIdsFromCatalog(nextState, catalogById, {
 					failed: Boolean(connectorCatalogError),
@@ -445,12 +445,13 @@ export const useHostConfig = ({
 				JSON.stringify(prev.compatibleVariableConnectorIds ?? []) ===
 				JSON.stringify(compatibleVariableConnectorIds);
 			const prunedUnchanged =
-				JSON.stringify(prev.connectors ?? []) === JSON.stringify(pruned.connectors) &&
+				JSON.stringify(prev.connectors ?? []) === JSON.stringify(nextState.connectors ?? []) &&
 				JSON.stringify(prev.additionalConnectors ?? {}) ===
-					JSON.stringify(pruned.additionalConnectors) &&
+					JSON.stringify(nextState.additionalConnectors ?? {}) &&
 				JSON.stringify(prev.selectedVariableConnectorTemplates ?? []) ===
-					JSON.stringify(pruned.selectedVariableConnectorTemplates) &&
-				Boolean(prev.configureVariableConnectors) === Boolean(pruned.configureVariableConnectors);
+					JSON.stringify(nextState.selectedVariableConnectorTemplates ?? []) &&
+				Boolean(prev.configureVariableConnectors) ===
+					Boolean(nextState.configureVariableConnectors);
 			if (
 				compatibleConnectorIdsUnchanged &&
 				compatibleVariableIdsUnchanged &&
@@ -659,13 +660,6 @@ export const useHostConfig = ({
 			}
 			if (patch.additionalConnectors !== undefined || patch.connectors !== undefined) {
 				next.compatibleVariableConnectorIdsStale = true;
-				if (
-					next.connectorDetectionMode === "automatic" &&
-					((patch.connectors ?? next.connectors ?? []).length > 0 ||
-						Object.keys(patch.additionalConnectors ?? next.additionalConnectors ?? {}).length > 0)
-				) {
-					next.connectorDetectionMode = "manual";
-				}
 			}
 			if (patch.selectedVariableConnectorTemplates !== undefined) {
 				const templates = (next.selectedVariableConnectorTemplates || [])
@@ -674,9 +668,6 @@ export const useHostConfig = ({
 				next.selectedVariableConnectorTemplates = templates;
 				next.configureVariableConnectors = templates.length > 0;
 				next.compatibleVariableConnectorIdsStale = true;
-				if (next.connectorDetectionMode === "automatic" && templates.length > 0) {
-					next.connectorDetectionMode = "manual";
-				}
 			}
 			return next;
 		});
@@ -734,15 +725,14 @@ export const useHostConfig = ({
 	);
 
 	const validateConnectorsStep = React.useCallback(() => {
-		if (state.connectorDetectionMode !== "manual" && state.connectorDetectionMode !== "raw") {
-			setErrors({});
-			return true;
-		}
 		/** @type {Record<string, string>} */
 		const next = {};
+		const isManual =
+			state.connectorDetectionMode === "manual" || state.connectorDetectionMode === "raw";
 		const hasDirectives = (state.connectors ?? []).length > 0;
 		const hasAdditionalConnectors = Object.keys(state.additionalConnectors || {}).length > 0;
-		if (!hasDirectives && !hasAdditionalConnectors) {
+		// Additional connectors are saved in every mode: their variables are checked in every mode
+		if (isManual && !hasDirectives && !hasAdditionalConnectors) {
 			next._connectors =
 				"Select at least one connector or tag directive, add a configuration, or switch to Automatic detection.";
 		}

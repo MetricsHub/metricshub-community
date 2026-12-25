@@ -37,7 +37,7 @@ const getTemplateTitle = (template) => {
  * @param {object | null} props.template compatible catalog entry with variables
  * @param {string | null} props.instanceKey existing configuration id when editing
  * @param {Record<string, { uses?: string; force?: boolean; variables?: Record<string, string> }>} props.additionalConnectors
- * @param {(next: Record<string, { uses?: string; force?: boolean; variables?: Record<string, string> }>) => void} props.onSave
+ * @param {(next: Record<string, { uses?: string; force?: boolean; variables?: Record<string, string> }>, renamed: { from: string; to: string } | null) => void} props.onSave
  * @param {(instanceKey: string) => void} [props.onDelete]
  * @param {Record<string, string>} [props.errors]
  * @param {number} [props.validationAttempt]
@@ -123,7 +123,7 @@ const ConnectorConfigurationDialog = ({
 			delete next[instanceKey];
 		}
 		next[trimmedId] = entry;
-		onSave(next);
+		onSave(next, instanceKey ? { from: instanceKey, to: trimmedId } : null);
 		onClose();
 	};
 
