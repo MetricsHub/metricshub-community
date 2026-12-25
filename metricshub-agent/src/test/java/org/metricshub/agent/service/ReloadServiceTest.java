@@ -196,6 +196,36 @@ class ReloadServiceTest {
 	}
 
 	@Test
+	void testReload_newResource_shouldKeepTheJobOfItsGroup() throws IOException {
+		TestHelper.configureGlobalLogger();
+		try (
+			AgentContext runningContext = loadAgentContext("default-config");
+			AgentContext newContext = loadAgentContext("additional-host-config")
+		) {
+			final TaskSchedulingService runningService = runningContext.getTaskSchedulingService();
+			runningService.start();
+			final String groupJob = METRICSHUB_RESOURCE_GROUP_KEY_FORMAT.formatted("paris");
+			final ScheduledFuture<?> before = runningService.getSchedules().get(groupJob);
+			assertNotNull(before);
+
+			// Adds paris-server-3 to the group, whose own settings do not change
+			assertEquals(
+				ReloadService.ReloadResult.LOCAL_ONLY,
+				ReloadService.builder()
+					.withRunningAgentContext(runningContext)
+					.withReloadedAgentContext(newContext)
+					.build()
+					.reload()
+			);
+
+			assertTrue(runningService.getSchedules().containsKey(getScheduleResourceName("paris", "paris-server-3")));
+			// Another job here would leave the first one running, with nothing left to cancel it
+			assertSame(before, runningService.getSchedules().get(groupJob));
+			assertFalse(before.isCancelled());
+		}
+	}
+
+	@Test
 	void testCompareResources_removedResource_shouldCleanupCorrectly() throws IOException, InterruptedException {
 		TestHelper.configureGlobalLogger();
 

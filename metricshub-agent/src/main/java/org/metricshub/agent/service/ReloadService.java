@@ -666,7 +666,7 @@ public class ReloadService {
 	 * <p>
 	 * Each resource is either scheduled or, if the maximum number of allowed resources
 	 * (quota) is reached, removed from the configuration. Resource groups with at least
-	 * one scheduled resource are also scheduled.
+	 * one scheduled resource are also scheduled, unless they already are.
 	 * </p>
 	 *
 	 * @param resourcesToSchedule a map of resource group keys and their resources to schedule
@@ -703,14 +703,19 @@ public class ReloadService {
 			);
 		}
 
-		// Schedule resource groups
-		scheduledResourceGroups.forEach(
-			resourceGroupKey -> runningAgentContext.getTaskSchedulingService()
-				.scheduleResourceGroup(
+		// Schedule resource groups. A group that still has its job keeps it: its own settings did not change
+		final TaskSchedulingService runningService = runningAgentContext.getTaskSchedulingService();
+		scheduledResourceGroups.stream()
+			.filter(
+				resourceGroupKey -> !runningService.getSchedules()
+					.containsKey(METRICSHUB_RESOURCE_GROUP_KEY_FORMAT.formatted(resourceGroupKey))
+			)
+			.forEach(
+				resourceGroupKey -> runningService.scheduleResourceGroup(
 					resourceGroupKey,
 					runningAgentContext.getAgentConfig().getResourceGroups().get(resourceGroupKey)
 				)
-		);
+			);
 
 		// Now remove only the unscheduled resources
 		final AgentConfig agentConfig = runningAgentContext.getAgentConfig();
