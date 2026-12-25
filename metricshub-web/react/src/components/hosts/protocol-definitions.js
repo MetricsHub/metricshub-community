@@ -215,7 +215,7 @@ export const isProtocolAvailableOnAgentOs = (protocolId, agentOsType = "") => {
 const LOCAL_ONLY_PROTOCOL_IDS = ["oscommand"];
 
 /** Protocol ids with no use on the agent's own host, where MetricsHub runs commands and queries locally. */
-const REMOTE_ONLY_PROTOCOL_IDS = ["ipmi", "ssh", "winrm"];
+const REMOTE_ONLY_PROTOCOL_IDS = ["ssh", "winrm"];
 
 /**
  * Whether a protocol applies to a host, depending on where the host is.

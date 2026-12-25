@@ -9,7 +9,7 @@ const offered = (label) => screen.queryByRole("checkbox", { name: new RegExp(`^$
 
 describe("ProtocolSelectionPanel", () => {
 	it.each([
-		["local", ["OS Command", "WMI", "Ping \\(ICMP\\)"], ["SSH", "WinRM", "IPMI"]],
+		["local", ["OS Command", "WMI", "IPMI", "Ping \\(ICMP\\)"], ["SSH", "WinRM"]],
 		["remote", ["SSH", "WinRM", "IPMI", "WMI"], ["OS Command"]],
 		["", ["OS Command", "SSH", "WinRM", "IPMI", "WMI"], []],
 	])(
@@ -30,10 +30,23 @@ describe("ProtocolSelectionPanel", () => {
 	it("does not warn about a selected protocol that has its own hostname", () => {
 		renderPanel({
 			hostLocation: "local",
-			value: ["ipmi"],
-			protocolConfigs: { ipmi: { hostname: "server1-bmc" } },
+			value: ["ssh"],
+			protocolConfigs: { ssh: { hostname: "server1-admin" } },
 		});
-		expect(offered("IPMI")).toBeChecked();
+		expect(offered("SSH")).toBeChecked();
 		expect(screen.queryByText("Not needed for the agent's own host")).not.toBeInTheDocument();
 	});
+
+	it.each([
+		["local", "", true],
+		["local", "server1-bmc", false],
+		["remote", "", false],
+	])(
+		"asks for the management card with location %j and IPMI hostname %j: %j",
+		(hostLocation, hostname, asked) => {
+			renderPanel({ hostLocation, value: ["ipmi"], protocolConfigs: { ipmi: { hostname } } });
+			const note = screen.queryByText("Needs the hostname of the management card (BMC)");
+			expect(Boolean(note)).toBe(asked);
+		},
+	);
 });

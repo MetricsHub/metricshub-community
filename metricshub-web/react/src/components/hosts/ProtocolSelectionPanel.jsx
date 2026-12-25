@@ -78,7 +78,7 @@ const protocolIconBoxSx = (selected) => (theme) => ({
  * @param {string} [props.helperText]
  * @param {string} [props.agentOsType] os.type of the agent host; gates agent-OS-bound protocols (WMI)
  * @param {Record<string, { hostname?: string | string[] }>} [props.protocolConfigs] settings of the protocols; one with its own hostname is not judged on the resource's
- * @param {"local" | "remote" | ""} [props.hostLocation] whether the resource is the agent's own host; gates OS Command, SSH, WinRM and IPMI
+ * @param {"local" | "remote" | ""} [props.hostLocation] whether the resource is the agent's own host; gates OS Command, SSH and WinRM
  */
 const ProtocolSelectionPanel = ({
 	value = [],
@@ -164,14 +164,20 @@ const ProtocolSelectionPanel = ({
 						const selected = selectedSet.has(protocol.id);
 						const metadata = getProtocolPickerMetadata(protocol.id);
 						const { Icon } = metadata;
+						const hasOwnHostname = [].concat(protocolConfigs[protocol.id]?.hostname).some(Boolean);
 						const applicable =
-							isProtocolAvailableForHostLocation(protocol.id, hostLocation) ||
-							[].concat(protocolConfigs[protocol.id]?.hostname).some(Boolean);
+							isProtocolAvailableForHostLocation(protocol.id, hostLocation) || hasOwnHostname;
+						// The agent reaches its own management card at another address than the host's
+						const needsCardHostname =
+							protocol.id === "ipmi" && hostLocation === "local" && !hasOwnHostname;
 						const notApplicable =
 							hostLocation === "local"
 								? "Not needed for the agent's own host"
 								: "Runs commands on the agent, not on this host";
-						const summary = applicable ? metadata.summary : notApplicable;
+						const applicableSummary = needsCardHostname
+							? "Needs the hostname of the management card (BMC)"
+							: metadata.summary;
+						const summary = applicable ? applicableSummary : notApplicable;
 						return (
 							<Box
 								key={protocol.id}
