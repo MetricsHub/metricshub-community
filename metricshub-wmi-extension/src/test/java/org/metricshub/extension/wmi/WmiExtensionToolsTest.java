@@ -66,9 +66,8 @@ class WmiExtensionToolsTest {
 	@Test
 	void testExecuteToolRunCommand() throws Exception {
 		final WmiConfiguration configuration = configuration();
-		when(wmiRequestExecutorMock.executeWinRemoteCommand("host", configuration, "hostname", null, null)).thenReturn(
-			"WIN01"
-		);
+		when(wmiRequestExecutorMock.executeWinRemoteCommand("host", configuration, "hostname", null, null, null))
+			.thenReturn("WIN01");
 
 		assertEquals(
 			new ToolText("WIN01"),

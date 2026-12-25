@@ -85,6 +85,7 @@ public class WinCommandService {
 	 * @param commandLine            The command Line. (mandatory)
 	 * @param hostname               The hostname of the remote device where the WMI or WinRm service is running. (mandatory)
 	 * @param configuration          Windows Protocol configuration (credentials, timeout). E.g. WMI or WinRm.
+	 * @param timeout                The timeout of the command in seconds, or {@code null} for the timeout of the configuration.
 	 * @param connectorEmbeddedFiles All the embedded files defined by the connector object. (mandatory)
 	 * @param requestStats           Request statistics of the monitored resource, or {@code null} to count nothing.
 	 *
@@ -97,6 +98,7 @@ public class WinCommandService {
 		@NonNull final String commandLine,
 		@NonNull final String hostname,
 		final IWinConfiguration configuration,
+		final Long timeout,
 		@NonNull Map<Integer, EmbeddedFile> connectorEmbeddedFiles,
 		final RequestStats requestStats
 	) throws IOException, ClientException, NoCredentialProvidedException {
@@ -164,6 +166,7 @@ public class WinCommandService {
 				hostname,
 				configuration,
 				command,
+				timeout,
 				embeddedTempFiles.values().stream().map(File::getAbsolutePath).collect(Collectors.toList()), // NOSONAR
 				requestStats
 			);

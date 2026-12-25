@@ -323,7 +323,7 @@ class WinRmRequestExecutorTest {
 			assertEquals(
 				"output",
 				assertReturnsAtOnce(
-					() -> WinRmRequestExecutor.executeRemoteWinRmCommand("host", configuration("pass"), "cmd", null, null),
+					() -> WinRmRequestExecutor.executeRemoteWinRmCommand("host", configuration("pass"), "cmd", null, null, null),
 					release,
 					closed
 				)
@@ -343,7 +343,7 @@ class WinRmRequestExecutorTest {
 			statics.when(() -> WinRmRequestExecutor.newClient(eq("host"), any())).thenReturn(client);
 			final ClientException exception = assertThrows(
 				ClientException.class,
-				() -> WinRmRequestExecutor.executeRemoteWinRmCommand("host", configuration("pass"), "cmd", null, null)
+				() -> WinRmRequestExecutor.executeRemoteWinRmCommand("host", configuration("pass"), "cmd", null, null, null)
 			);
 			// The failure of the command is reported, the one of the close is attached to it
 			assertSame(failure, exception.getCause());

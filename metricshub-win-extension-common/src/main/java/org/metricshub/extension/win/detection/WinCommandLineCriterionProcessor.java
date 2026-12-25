@@ -112,6 +112,7 @@ public class WinCommandLineCriterionProcessor {
 				commandLineCriterion.getCommandLine(),
 				hostname,
 				configurationRetriever.apply(telemetryManager),
+				commandLineCriterion.getTimeout(),
 				telemetryManager.getEmbeddedFiles(connectorId),
 				telemetryManager.getRequestStats()
 			);
