@@ -56,8 +56,8 @@ public class WmiSourceProcessor {
 
 	/**
 	 * Processes a WMI source by executing its associated query using the configuration and hostname retrieved
-	 * from a given {@link TelemetryManager}. This method handles potential errors such as malformed WMI source data
-	 * or missing configuration and logs appropriate warnings or errors accordingly.
+	 * from a given {@link TelemetryManager}. This method handles potential errors such as a missing
+	 * configuration and logs appropriate warnings or errors accordingly.
 	 *
 	 * @param wmiSource        The WMI source containing the query to be executed.
 	 * @param telemetryManager The telemetry manager providing host configuration used to get
@@ -65,10 +65,6 @@ public class WmiSourceProcessor {
 	 * @return A {@link SourceResult} containing the results of the executed query or a failure.
 	 */
 	public SourceResult process(final WmiSource wmiSource, final TelemetryManager telemetryManager) {
-		if (wmiSource == null) {
-			return SourceResult.failed("Malformed WMI source.");
-		}
-
 		// Find the configured protocol (WinRM or WMI)
 		final IWinConfiguration winConfiguration = configurationRetriever.apply(telemetryManager);
 

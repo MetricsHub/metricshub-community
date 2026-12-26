@@ -170,17 +170,6 @@ class WinCommandLineCriterionProcessorTest {
 	}
 
 	@Test
-	void testProcessCommandLineCriterionNull() {
-		final CommandLineCriterion commandLineCriterion = null;
-
-		assertTrue(
-			winCommandLineCriterionProcessor.process(commandLineCriterion, TelemetryManager.builder().build())
-				.getMessage()
-				.contains("Malformed CommandLine criterion.")
-		);
-	}
-
-	@Test
 	void testProcessCommandLineCriterionExpectedResultNull() {
 		final CommandLineCriterion commandLineCriterion = new CommandLineCriterion();
 		commandLineCriterion.setCommandLine(COMMAND_LINE);

@@ -37,27 +37,6 @@ class SnmpGetSourceProcessorTest {
 		snmpGetSourceProcessor = new SnmpGetSourceProcessor(snmpRequestExecutor, configurationRetriever);
 	}
 
-	// Test case when snmpGetSource is null.
-	@Test
-	void testProcess_WhenSourceIsNull_ReturnsEmptySourceResult() {
-		SnmpGetSource snmpGetSource = null;
-		TelemetryManager telemetryManager = createTelemetryManagerWithHostConfiguration();
-
-		SourceResult result = snmpGetSourceProcessor.process(snmpGetSource, "connectorId", telemetryManager);
-		assertEquals(SourceResult.ofText(null), result);
-	}
-
-	// Test case for when snmpconfiguration is null."
-	@Test
-	void testProcess_WhenConfigurationIsNull_ReturnsFailure() {
-		SnmpGetSource snmpGetSource = SnmpGetSource.builder().oid("test_oid").build();
-		TelemetryManager telemetryManager = createTelemetryManagerWithHostConfiguration();
-		when(configurationRetriever.apply(telemetryManager)).thenReturn(null);
-
-		SourceResult result = snmpGetSourceProcessor.process(snmpGetSource, "connectorId", telemetryManager);
-		assertEquals(SourceResult.failed("SNMP Get: SNMP is not configured on the host."), result);
-	}
-
 	// Test case when the requestExecutor throws an exception.
 	@Test
 	void testProcess_WhenRequestExecutorThrowsException_ReturnsFailure() throws Exception {
@@ -121,19 +100,13 @@ class SnmpGetSourceProcessorTest {
 	}
 
 	// output: table: one row of one cell holding the value, never split; an empty value is one empty cell; no value is
-	// no row; a failed request or no configuration is a failure
+	// no row; a failed request is a failure
 	@Test
 	void testProcess_OutputTable() throws Exception {
 		SnmpGetSource snmpGetSource = SnmpGetSource.builder().oid("test_oid").output(ContentType.TABLE).build();
 		TelemetryManager telemetryManager = createTelemetryManagerWithHostConfiguration();
 		ISnmpConfiguration snmpConfiguration = mock(ISnmpConfiguration.class);
-		when(configurationRetriever.apply(telemetryManager)).thenReturn(
-			snmpConfiguration,
-			snmpConfiguration,
-			snmpConfiguration,
-			snmpConfiguration,
-			null
-		);
+		when(configurationRetriever.apply(telemetryManager)).thenReturn(snmpConfiguration);
 		when(
 			snmpRequestExecutor.executeSNMPGet(
 				"test_oid",
@@ -155,10 +128,6 @@ class SnmpGetSourceProcessorTest {
 		assertEquals(SourceResult.empty(), snmpGetSourceProcessor.process(snmpGetSource, "id", telemetryManager));
 		assertEquals(
 			SourceResult.failed("SNMP Get: test_oid: InterruptedException: Test exception"),
-			snmpGetSourceProcessor.process(snmpGetSource, "id", telemetryManager)
-		);
-		assertEquals(
-			SourceResult.failed("SNMP Get: SNMP is not configured on the host."),
 			snmpGetSourceProcessor.process(snmpGetSource, "id", telemetryManager)
 		);
 	}

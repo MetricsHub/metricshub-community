@@ -61,11 +61,6 @@ public class WinServiceCriterionProcessor {
 		final String connectorId,
 		final boolean logMode
 	) {
-		// Sanity checks
-		if (serviceCriterion == null) {
-			return CriterionTestResult.error(serviceCriterion, "Malformed Service criterion.");
-		}
-
 		// Find the configured protocol (WinRM or WMI)
 		final IWinConfiguration winConfiguration = configurationRetriever.apply(telemetryManager);
 

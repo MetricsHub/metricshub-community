@@ -70,9 +70,7 @@ class WinCommandLineSourceProcessorTest {
 					.build()
 			)
 			.build();
-
-		// Command line null
-		assertTrue((winCommandLineSourceProcessor.process(null, telemetryManager)).isFailed());
+		doReturn(wmiConfiguration).when(configurationRetrieverMock).apply(telemetryManager);
 
 		// Command line empty
 		final String commandLine = "";

@@ -61,11 +61,6 @@ public class ConnectorNamespace {
 	private static final String POLL = " poll";
 
 	/**
-	 * The end of the run state key of the cursor of an event log source.
-	 */
-	private static final String EVENT_LOG = " eventLog";
-
-	/**
 	 * The end of the run state key of the files of a readFile source with <code>log: true</code>.
 	 */
 	private static final String LOG_FILES = " logFiles";
@@ -98,7 +93,7 @@ public class ConnectorNamespace {
 	 * {@link #rollBackRunState}). A key ends with <code>#&lt;monitor id&gt;</code> when the job runs once per monitor. A
 	 * value is immutable: its owner replaces it, never changes it, and a rollback compares it with the one the poll left,
 	 * unless it is a {@link RunStateValue} with its own rule. The cursors and poll times of the incremental sources are
-	 * kept there (see {@link #beginPollAt}, {@link #getSourceCursor}, {@link #getEventLogCursor}, {@link #getLogFiles}),
+	 * kept there (see {@link #beginPollAt}, {@link #getSourceCursor}, {@link #getLogFiles}),
 	 * as are the globals of the <code>persistent</code> AWK scripts (see {@link #getAwkMemory}).
 	 */
 	@Default
@@ -180,26 +175,6 @@ public class ConnectorNamespace {
 	 */
 	public SourceResult getSourceResult(@NonNull String key) {
 		return sourceResults.get(key);
-	}
-
-	/**
-	 * Gets the event log cursor (RecordNumber) for the specified source.
-	 *
-	 * @param sourceKey the source key identifying the event log source
-	 * @return the cursor value, or null if not set
-	 */
-	public Integer getEventLogCursor(@NonNull String sourceKey) {
-		return (Integer) runState.get(sourceKey + EVENT_LOG);
-	}
-
-	/**
-	 * Sets the event log cursor (RecordNumber) for the specified source.
-	 *
-	 * @param sourceKey the source key identifying the event log source
-	 * @param cursor the cursor value to set.
-	 */
-	public void setEventLogCursor(@NonNull String sourceKey, @NonNull Integer cursor) {
-		runState.put(sourceKey + EVENT_LOG, cursor);
 	}
 
 	/**

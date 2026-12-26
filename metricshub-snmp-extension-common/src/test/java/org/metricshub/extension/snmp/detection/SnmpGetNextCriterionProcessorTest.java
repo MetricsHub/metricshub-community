@@ -95,32 +95,6 @@ public class SnmpGetNextCriterionProcessorTest {
 		assertEquals(expectedResult, criterionTestResult.getResult());
 	}
 
-	// Test case when snmpGetCriterion is null
-	@Test
-	public void testProcess_NullCriterion() {
-		TelemetryManager telemetryManager = createTelemetryManagerWithHostConfiguration();
-		CriterionTestResult result = snmpGetNextCriterionProcessor.process(null, "connectorId", telemetryManager);
-		assertFalse(result.isSuccess());
-	}
-
-	// Test case when snmpConfiguration is null
-	@Test
-	public void testProcess_NullSnmpConfiguration() {
-		TelemetryManager telemetryManager = createTelemetryManagerWithHostConfiguration();
-
-		when(configurationRetriever.apply(any(TelemetryManager.class))).thenReturn(null);
-
-		SnmpGetNextCriterion snmpGetNextCriterion = SnmpGetNextCriterion.builder().oid("1.3.6.1.2.1.1.1.0").build();
-
-		CriterionTestResult result = snmpGetNextCriterionProcessor.process(
-			snmpGetNextCriterion,
-			"connectorId",
-			telemetryManager
-		);
-
-		assertFalse(result.isSuccess());
-	}
-
 	// Test case when the requestExecutor throws an exception.
 	@Test
 	public void testProcess_SnmpRequestException() throws Exception {

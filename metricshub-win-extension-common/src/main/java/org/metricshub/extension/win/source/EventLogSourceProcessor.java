@@ -127,16 +127,8 @@ public class EventLogSourceProcessor {
 	public SourceResult process(final EventLogSource eventLogSource, final TelemetryManager telemetryManager) {
 		final String hostname = telemetryManager.getHostname();
 
-		if (eventLogSource == null) {
-			return SourceResult.failed("Malformed EventLog source.");
-		}
-
 		// Find the configured protocol (WinRM or WMI)
 		final IWinConfiguration winConfiguration = configurationRetriever.apply(telemetryManager);
-
-		if (winConfiguration == null) {
-			return SourceResult.failed("EventLog: neither WMI nor WinRM is configured on the host.");
-		}
 
 		// Retrieve the hostname from the IWinConfiguration, otherwise from the telemetryManager
 		final String resolvedHostname = telemetryManager.getHostname(List.of(winConfiguration.getClass()));
@@ -147,7 +139,9 @@ public class EventLogSourceProcessor {
 
 		final String sourceKey = eventLogSource.getKey();
 		// Get the stored cursor from the connector namespace
-		final Integer cursor = connectorNamespace.getEventLogCursor(sourceKey);
+		final Integer cursor = connectorNamespace.getSourceCursor(sourceKey) instanceof Integer recordNumber
+			? recordNumber
+			: null;
 
 		// Build the WQL query for Windows Event Logs
 		final String wqlQuery = buildEventLogQuery(eventLogSource, cursor);
@@ -188,7 +182,7 @@ public class EventLogSourceProcessor {
 			);
 
 			// Store the new marker in the telemetry manager to use in the next iteration.
-			connectorNamespace.setEventLogCursor(sourceKey, postProcessingResult.getCursor());
+			connectorNamespace.setSourceCursor(sourceKey, postProcessingResult.getCursor());
 
 			return SourceResult.ofTable(postProcessingResult.getResults());
 		} catch (Exception e) {
