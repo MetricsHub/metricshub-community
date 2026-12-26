@@ -26,6 +26,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
 
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import org.metricshub.agent.context.AgentContext;
 
@@ -82,5 +83,20 @@ class AgentContextHolderTest {
 		holder.republish(boot);
 		assertSame(next, holder.getAgentContext());
 		assertEquals(3L, holder.getGeneration());
+	}
+
+	@Test
+	void aFailingRepublishListenerDoesNotFailTheReload() {
+		final AgentContext boot = mock(AgentContext.class);
+		final AgentContextHolder holder = new AgentContextHolder(boot);
+		final AtomicInteger runs = new AtomicInteger();
+		holder.addRepublishListener(() -> {
+			throw new IllegalStateException("expected by the test");
+		});
+		holder.addRepublishListener(runs::incrementAndGet);
+
+		holder.republish(boot);
+		assertEquals(2L, holder.getGeneration());
+		assertEquals(1, runs.get());
 	}
 }

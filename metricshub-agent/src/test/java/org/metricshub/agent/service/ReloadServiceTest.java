@@ -3,6 +3,7 @@ package org.metricshub.agent.service;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -223,6 +224,49 @@ class ReloadServiceTest {
 			assertSame(before, runningService.getSchedules().get(groupJob));
 			assertFalse(before.isCancelled());
 		}
+	}
+
+	@Test
+	void testReload_modifiedGroupWithoutResources_shouldScheduleItsJob() throws IOException {
+		TestHelper.configureGlobalLogger();
+		try (
+			AgentContext runningContext = loadAgentContext("default-config");
+			AgentContext newContext = loadAgentContext("default-config")
+		) {
+			// A group may only report its own metrics
+			runningContext.getAgentConfig().getResourceGroups().get("paris").setResources(new HashMap<>());
+			final ResourceGroupConfig newGroup = newContext.getAgentConfig().getResourceGroups().get("paris");
+			newGroup.setResources(new HashMap<>());
+			newGroup.setMetrics(Map.of("hw.site.pue", 1.2));
+
+			final TaskSchedulingService runningService = runningContext.getTaskSchedulingService();
+			runningService.start();
+			final String groupJob = METRICSHUB_RESOURCE_GROUP_KEY_FORMAT.formatted("paris");
+			final ScheduledFuture<?> before = runningService.getSchedules().get(groupJob);
+			assertNotNull(before);
+
+			assertEquals(
+				ReloadService.ReloadResult.LOCAL_ONLY,
+				ReloadService.builder()
+					.withRunningAgentContext(runningContext)
+					.withReloadedAgentContext(newContext)
+					.build()
+					.reload()
+			);
+
+			assertTrue(before.isCancelled());
+			final ScheduledFuture<?> after = runningService.getSchedules().get(groupJob);
+			assertNotNull(after, "As at startup, a group has a job whatever its resources");
+			assertFalse(after.isCancelled());
+		}
+	}
+
+	@Test
+	void testTheJobOfAGroupIsNeverTakenForTheJobOfAResource() {
+		assertNotEquals(
+			METRICSHUB_RESOURCE_GROUP_KEY_FORMAT.formatted("paris"),
+			METRICSHUB_RESOURCE_KEY_FORMAT.formatted("group", "paris")
+		);
 	}
 
 	@Test
@@ -600,6 +644,11 @@ class ReloadServiceTest {
 	private static Stream<Arguments> provideChangedConfigs() {
 		return Stream.of(
 			Arguments.of(
+				"enrichments",
+				AgentConfig.builder().otelDestinations(noopOtel()).build(),
+				AgentConfig.builder().otelDestinations(noopOtel()).enrichments(List.of("bmchelix")).build()
+			),
+			Arguments.of(
 				"jobPoolSize",
 				AgentConfig.builder().otelDestinations(noopOtel()).jobPoolSize(10).build(),
 				AgentConfig.builder().otelDestinations(noopOtel()).jobPoolSize(11).build()
@@ -851,6 +900,11 @@ class ReloadServiceTest {
 
 	private static Stream<Arguments> provideChangedResourceGroupConfigs() {
 		return Stream.of(
+			Arguments.of(
+				"enrichments",
+				ResourceGroupConfig.builder().build(),
+				ResourceGroupConfig.builder().enrichments(List.of("bmchelix")).build()
+			),
 			Arguments.of(
 				"loggerLevel",
 				ResourceGroupConfig.builder().loggerLevel("INFO").build(),

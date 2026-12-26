@@ -48,7 +48,7 @@ import org.springframework.stereotype.Service;
 
 /**
  * Keeps the MCP servers' tool lists in step with {@link ToolCallbackProvider}. The servers take their tools once,
- * at startup; the connector and protocol tools change with every configuration reload, so after each restart the
+ * at startup; the connector and protocol tools change with every configuration reload, so after each of them the
  * tools that went away are removed and the new or changed ones added, which notifies the connected clients.
  * <p>
  * It also runs once the application is ready: Spring AI registered every tool with a specification that answers
@@ -84,7 +84,8 @@ public class McpToolRegistrySync {
 	 * @param servers               the Streamable HTTP MCP server, when enabled
 	 * @param legacySseServer       the legacy SSE MCP server, when enabled
 	 * @param agentLifecycleService where to register for the restarts
-	 * @param agentContextHolder    the running agent context, which a host's tools are looked up in
+	 * @param agentContextHolder    the running agent context, which a host's tools are looked up in, and where to
+	 *                              register for the reloads that only change resources
 	 * @param hostToolsAdvertised   whether every connector and protocol tool is advertised
 	 */
 	@Autowired
@@ -103,6 +104,7 @@ public class McpToolRegistrySync {
 			agentContextHolder::getAgentContext
 		);
 		agentLifecycleService.addPostRestartHook(_ -> refresh());
+		agentContextHolder.addRepublishListener(this::refresh);
 	}
 
 	McpToolRegistrySync(

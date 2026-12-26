@@ -33,6 +33,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
@@ -553,6 +554,31 @@ class AgentLifecycleServiceTest {
 
 		tracker.release(leased[0]);
 		Awaitility.await().atMost(Durations.FIVE_SECONDS).untilAsserted(() -> verify(m0, times(1)).close());
+	}
+
+	/**
+	 * A reload republishing the outgoing context between the two would leave its readers out of the wait.
+	 */
+	@Test
+	void testRestartReadsTheOutgoingGenerationUnderTheLockOfTheSwap() {
+		final AgentContext outgoing = mockContext();
+		final List<Boolean> locked = new ArrayList<>();
+		final AgentContextHolder holder = new AgentContextHolder(outgoing) {
+			@Override
+			public long getGeneration() {
+				if (getAgentContext() == outgoing) {
+					locked.add(Thread.holdsLock(this));
+				}
+				return super.getGeneration();
+			}
+		};
+		final AgentLifecycleService service = new AgentLifecycleService(holder);
+		try {
+			service.restart(outgoing, mockContext());
+			assertEquals(List.of(true), locked);
+		} finally {
+			service.shutdown();
+		}
 	}
 
 	@Test
