@@ -398,10 +398,6 @@ public class AgentLifecycleService {
 	public void restart(final AgentContext runningContext, final AgentContext reloadedContext) {
 		log.info("Restart requested. Restarting MetricsHub Agent...");
 
-		// Generation of the context being replaced: request-side readers that entered at or before
-		// it must complete before its extension class loaders can be retired.
-		final long outgoingGeneration = agentContextHolder.getGeneration();
-
 		// Fire pre-restart hooks (e.g. license guard stop). Any failure is logged but does
 		// not abort the restart.
 		runHooks(preRestartHooks, "pre-restart");
@@ -439,8 +435,15 @@ public class AgentLifecycleService {
 		// Start the new scheduler
 		reloadedContext.getTaskSchedulingService().start();
 
-		// Publish the new context so every service reads it on the next call
-		agentContextHolder.setAgentContext(reloadedContext);
+		// Publish the new context so every service reads it on the next call. The generation of the
+		// context being replaced is read under the holder's lock, as a reload may republish that context
+		// until then: request-side readers that entered at or before it must complete before its
+		// extension class loaders can be retired.
+		final long outgoingGeneration;
+		synchronized (agentContextHolder) {
+			outgoingGeneration = agentContextHolder.getGeneration();
+			agentContextHolder.setAgentContext(reloadedContext);
+		}
 
 		// Stop the previous context's services (idempotent). Its fields stay intact so any
 		// thread that grabbed the old context just before the swap sees a stopped-but-valid

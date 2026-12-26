@@ -21,7 +21,10 @@ package org.metricshub.web;
  * ╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱
  */
 
+import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.CopyOnWriteArrayList;
+import lombok.extern.slf4j.Slf4j;
 import org.metricshub.agent.context.AgentContext;
 
 /**
@@ -38,6 +41,7 @@ import org.metricshub.agent.context.AgentContext;
  * which context is currently being served after a reload.
  * </p>
  */
+@Slf4j
 public class AgentContextHolder {
 
 	/**
@@ -53,6 +57,11 @@ public class AgentContextHolder {
 	 * generation: two fields would let a reader see the new context while the generation still says the old one.
 	 */
 	private volatile Published published;
+
+	/**
+	 * What to run after {@link #republish(AgentContext)}.
+	 */
+	private final List<Runnable> republishListeners = new CopyOnWriteArrayList<>();
 
 	/**
 	 * Create a new holder pre-populated with the given (bootstrap) agent context.
@@ -86,9 +95,46 @@ public class AgentContextHolder {
 	}
 
 	/**
+	 * Publish the given context again after a reload changed its resources in place, so that what is built once per
+	 * {@link #getGeneration() generation} (the tools, the hosts sent to MetricsHub Central) is built again.
+	 * <p>
+	 * Does nothing when a restart replaced this context meanwhile: the old one must not come back.
+	 * </p>
+	 *
+	 * @param agentContext the context whose resources changed
+	 */
+	public void republish(final AgentContext agentContext) {
+		synchronized (this) {
+			if (published.agentContext() != agentContext) {
+				return;
+			}
+			setAgentContext(agentContext);
+		}
+		for (final Runnable listener : republishListeners) {
+			try {
+				listener.run();
+			} catch (Exception e) {
+				// The configuration is applied: the reload did not fail
+				log.error("Failed to refresh what is built from the agent context: {}", e.getMessage());
+				log.debug("Failed to refresh what is built from the agent context:", e);
+			}
+		}
+	}
+
+	/**
+	 * Registers what to run each time {@link #republish(AgentContext)} published the context again, for what does not
+	 * check the {@link #getGeneration() generation} by itself. It runs on the thread of the reload.
+	 *
+	 * @param listener what to run
+	 */
+	public void addRepublishListener(final Runnable listener) {
+		republishListeners.add(listener);
+	}
+
+	/**
 	 * @return the monotonically increasing generation of the currently held context. The
 	 *         bootstrap context has generation {@code 1}; each subsequent
-	 *         {@link #setAgentContext(AgentContext)} increments this value.
+	 *         {@link #setAgentContext(AgentContext)} or {@link #republish(AgentContext)} increments this value.
 	 */
 	public long getGeneration() {
 		return published.generation();

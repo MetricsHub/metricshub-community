@@ -65,8 +65,8 @@ public class RestartStatus {
 	private Instant endedAt;
 
 	@Schema(
-		description = "Generation of the currently active AgentContext. Increments on every context swap; useful to " +
-			"confirm from a client that a restart actually took effect."
+		description = "Generation of the active AgentContext when this status was recorded. Increments on every context " +
+			"swap, and on every configuration reload that only changes resources."
 	)
 	private long contextGeneration;
 

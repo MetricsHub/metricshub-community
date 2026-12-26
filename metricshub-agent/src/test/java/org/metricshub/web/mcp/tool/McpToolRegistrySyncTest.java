@@ -20,14 +20,19 @@ import io.modelcontextprotocol.spec.McpSchema.TextContent;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.metricshub.agent.context.AgentContext;
 import org.metricshub.engine.tool.ToolTable;
+import org.metricshub.web.AgentContextHolder;
+import org.metricshub.web.mcp.transport.LegacySseMcpServer;
+import org.metricshub.web.service.AgentLifecycleService;
 import org.mockito.ArgumentCaptor;
 import org.springframework.ai.mcp.McpToolUtils;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.ToolCallbackProvider;
 import org.springframework.ai.tool.definition.ToolDefinition;
+import org.springframework.beans.factory.ObjectProvider;
 
 class McpToolRegistrySyncTest {
 
@@ -239,5 +244,29 @@ class McpToolRegistrySyncTest {
 					.arguments(Map.of("name", "ipmi_sel", "hostname", List.of("host-01")))
 					.build()
 			);
+	}
+
+	@Test
+	void testAReloadThatOnlyChangesResourcesRefreshesTheTools() {
+		final ToolCallbackProvider provider = mock(ToolCallbackProvider.class);
+		final ToolCallback[] tools = { callback("ipmi_sel", "Reads the SEL.") };
+		when(provider.getToolCallbacks()).thenReturn(tools);
+		final McpSyncServer server = mock(McpSyncServer.class);
+		when(server.listTools()).thenReturn(List.of());
+		final ObjectProvider<McpSyncServer> servers = mock();
+		when(servers.stream()).thenReturn(Stream.of(server));
+		final ObjectProvider<LegacySseMcpServer> legacyServers = mock();
+		when(legacyServers.stream()).thenReturn(Stream.empty());
+		final AgentContext agentContext = mock(AgentContext.class);
+		final AgentContextHolder holder = new AgentContextHolder(agentContext);
+		new McpToolRegistrySync(provider, servers, legacyServers, mock(AgentLifecycleService.class), holder, true);
+		verify(server, never()).addTool(any());
+
+		// Another context's reload changes nothing here
+		holder.republish(mock(AgentContext.class));
+		verify(server, never()).addTool(any());
+
+		holder.republish(agentContext);
+		verify(server).addTool(argThat(specification -> "ipmi_sel".equals(specification.tool().name())));
 	}
 }

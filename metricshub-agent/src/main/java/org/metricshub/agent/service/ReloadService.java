@@ -75,7 +75,11 @@ public class ReloadService {
 	public enum ReloadResult {
 		/** The old and new configurations were identical; nothing was changed. */
 		NO_CHANGE,
-		/** Only resource-level differences were detected and applied in place on the running context. */
+		/**
+		 * Only resource-level differences were detected and applied in place on the running context. The caller must
+		 * publish that context again ({@code AgentContextHolder.republish(...)}), for the hosts and the tools built from
+		 * it to be refreshed.
+		 */
 		LOCAL_ONLY,
 		/**
 		 * Global configuration differences were detected. The caller must perform a full agent restart
@@ -227,6 +231,7 @@ public class ReloadService {
 			!Objects.equals(runningConf.getOtelDestinations(), newConf.getOtelDestinations()) ||
 			!Objects.equals(runningConf.getAttributes(), newConf.getAttributes()) ||
 			!Objects.equals(runningConf.getMetrics(), newConf.getMetrics()) ||
+			!Objects.equals(runningConf.getEnrichments(), newConf.getEnrichments()) ||
 			!Objects.equals(runningConf.getStateSetCompression(), newConf.getStateSetCompression()) ||
 			!Objects.equals(runningConf.getPatchDirectory(), newConf.getPatchDirectory()) ||
 			!Objects.equals(runningConf.getCentral(), newConf.getCentral()));
@@ -565,6 +570,7 @@ public class ReloadService {
 			) ||
 			!Objects.equals(runningResourceGroupConfig.getAttributes(), newResourceGroupConfig.getAttributes()) ||
 			!Objects.equals(runningResourceGroupConfig.getMetrics(), newResourceGroupConfig.getMetrics()) ||
+			!Objects.equals(runningResourceGroupConfig.getEnrichments(), newResourceGroupConfig.getEnrichments()) ||
 			!Objects.equals(
 				runningResourceGroupConfig.getStateSetCompression(),
 				newResourceGroupConfig.getStateSetCompression()
@@ -665,8 +671,8 @@ public class ReloadService {
 	 * Schedules the given resources for monitoring, respecting the provided quota.
 	 * <p>
 	 * Each resource is either scheduled or, if the maximum number of allowed resources
-	 * (quota) is reached, removed from the configuration. Resource groups with at least
-	 * one scheduled resource are also scheduled.
+	 * (quota) is reached, removed from the configuration. As at startup, the resource groups
+	 * are also scheduled whatever their resources, unless they already are.
 	 * </p>
 	 *
 	 * @param resourcesToSchedule a map of resource group keys and their resources to schedule
@@ -688,9 +694,6 @@ public class ReloadService {
 		// Store resources to delete later
 		final Map<String, Set<String>> resourcesToRemove = new HashMap<>();
 
-		// The set of resource groups that needs to be scheduled
-		final Set<String> scheduledResourceGroups = new HashSet<>();
-
 		for (Map.Entry<String, Map<String, ResourceConfig>> groupEntry : resourcesToSchedule.entrySet()) {
 			// Loop over each group and delegate scheduling
 			currentQuota = processResourceGroup(
@@ -698,19 +701,25 @@ public class ReloadService {
 				groupEntry.getValue(),
 				quota,
 				currentQuota,
-				resourcesToRemove,
-				scheduledResourceGroups
+				resourcesToRemove
 			);
 		}
 
-		// Schedule resource groups
-		scheduledResourceGroups.forEach(
-			resourceGroupKey -> runningAgentContext.getTaskSchedulingService()
-				.scheduleResourceGroup(
+		// Schedule resource groups. A group that still has its job keeps it: its own settings did not change
+		final TaskSchedulingService runningService = runningAgentContext.getTaskSchedulingService();
+		resourcesToSchedule.keySet()
+			.stream()
+			.filter(resourceGroupKey -> !resourceGroupKey.equals(TOP_LEVEL_VIRTUAL_RESOURCE_GROUP_KEY))
+			.filter(
+				resourceGroupKey -> !runningService.getSchedules()
+					.containsKey(METRICSHUB_RESOURCE_GROUP_KEY_FORMAT.formatted(resourceGroupKey))
+			)
+			.forEach(
+				resourceGroupKey -> runningService.scheduleResourceGroup(
 					resourceGroupKey,
 					runningAgentContext.getAgentConfig().getResourceGroups().get(resourceGroupKey)
 				)
-		);
+			);
 
 		// Now remove only the unscheduled resources
 		final AgentConfig agentConfig = runningAgentContext.getAgentConfig();
@@ -748,8 +757,7 @@ public class ReloadService {
 	 * <p>
 	 * Each resource in the group is evaluated:
 	 * <ul>
-	 *     <li>If the resource quota has not been reached (or quota is unlimited), the resource is scheduled, and the group's
-	 *     key is added to {@code scheduledResourceGroups}.</li>
+	 *     <li>If the resource quota has not been reached (or quota is unlimited), the resource is scheduled.</li>
 	 *     <li>If the resource quota is exceeded, the resource is marked for removal by adding it to {@code resourcesToRemove}.</li>
 	 * </ul>
 	 * </p>
@@ -759,7 +767,6 @@ public class ReloadService {
 	 * @param quota                   the maximum number of resources allowed to be scheduled (use {@code UNLIMITED_RESOURCE_QUOTA} for unlimited)
 	 * @param currentQuota            the current number of resources already scheduled
 	 * @param resourcesToRemove       a map of resources that could not be scheduled (will be updated by this method)
-	 * @param scheduledResourceGroups a set of resource groups that contain at least one successfully scheduled resource (will be updated by this method)
 	 * @return the updated count of scheduled resources after processing the group
 	 */
 	private int processResourceGroup(
@@ -767,8 +774,7 @@ public class ReloadService {
 		final Map<String, ResourceConfig> resourceGroup,
 		final Integer quota,
 		int currentQuota,
-		final Map<String, Set<String>> resourcesToRemove,
-		final Set<String> scheduledResourceGroups
+		final Map<String, Set<String>> resourcesToRemove
 	) {
 		for (Map.Entry<String, ResourceConfig> resourceEntry : resourceGroup.entrySet()) {
 			final String resourceKey = resourceEntry.getKey();
@@ -782,11 +788,6 @@ public class ReloadService {
 
 				// increment the current quota
 				currentQuota++;
-
-				// Add the resource group key to the resource group map to schedule
-				if (!resourceGroupKey.equals(TOP_LEVEL_VIRTUAL_RESOURCE_GROUP_KEY)) {
-					scheduledResourceGroups.add(resourceGroupKey);
-				}
 			} else {
 				// Quota exceeded, deleting the resource configuration
 				log.warn("Maximum number of resources '{}' reached. Deleting '{}' resource configuration", quota, resourceKey);

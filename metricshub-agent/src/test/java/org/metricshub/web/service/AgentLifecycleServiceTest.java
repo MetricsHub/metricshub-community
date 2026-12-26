@@ -33,6 +33,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
@@ -521,6 +522,63 @@ class AgentLifecycleServiceTest {
 		// Releasing the lease lets the next recheck retire the orphaned manager.
 		tracker.release(outgoingGeneration);
 		Awaitility.await().atMost(Durations.FIVE_SECONDS).untilAsserted(() -> verify(m0, times(1)).close());
+	}
+
+	@Test
+	void testRetirementWaitsForReadersOfAContextRepublishedDuringTheRestart() {
+		final ExtensionManager m0 = mock(ExtensionManager.class);
+		final ExtensionManager m1 = mock(ExtensionManager.class);
+
+		agentLifecycleService.setOrphanedLoaderCloseGraceMs(50L);
+		agentLifecycleService.setRetirementRecheckMs(50L);
+		final AgentContextReaderTracker tracker = new AgentContextReaderTracker(agentContextHolder);
+		agentLifecycleService.setReaderTracker(tracker);
+
+		// While the restart runs, a reload changes the outgoing context in place, then a request enters
+		final AgentContext outgoing = mockContext(m0);
+		agentContextHolder.setAgentContext(outgoing);
+		final long[] leased = new long[1];
+		agentLifecycleService.addPreRestartHook(() -> {
+			agentContextHolder.republish(outgoing);
+			leased[0] = agentContextHolder.getGeneration();
+			tracker.acquire(leased[0]);
+		});
+
+		agentLifecycleService.restart(outgoing, mockContext(m1)); // orphans m0
+
+		// That request still reads the outgoing context
+		Awaitility.await()
+			.pollDelay(Duration.ofMillis(300))
+			.atMost(Durations.FIVE_SECONDS)
+			.untilAsserted(() -> verify(m0, never()).close());
+
+		tracker.release(leased[0]);
+		Awaitility.await().atMost(Durations.FIVE_SECONDS).untilAsserted(() -> verify(m0, times(1)).close());
+	}
+
+	/**
+	 * A reload republishing the outgoing context between the two would leave its readers out of the wait.
+	 */
+	@Test
+	void testRestartReadsTheOutgoingGenerationUnderTheLockOfTheSwap() {
+		final AgentContext outgoing = mockContext();
+		final List<Boolean> locked = new ArrayList<>();
+		final AgentContextHolder holder = new AgentContextHolder(outgoing) {
+			@Override
+			public long getGeneration() {
+				if (getAgentContext() == outgoing) {
+					locked.add(Thread.holdsLock(this));
+				}
+				return super.getGeneration();
+			}
+		};
+		final AgentLifecycleService service = new AgentLifecycleService(holder);
+		try {
+			service.restart(outgoing, mockContext());
+			assertEquals(List.of(true), locked);
+		} finally {
+			service.shutdown();
+		}
 	}
 
 	@Test

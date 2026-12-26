@@ -56,7 +56,7 @@ public class AgentContextReaderTracker implements Filter {
 	private final AgentContextHolder agentContextHolder;
 
 	/**
-	 * Active reader count per context generation. Entries are few (one per restart) and tiny,
+	 * Active reader count per context generation. Entries are few (one per restart or reload) and tiny,
 	 * so drained generations are kept rather than pruned to stay race-free.
 	 */
 	private final Map<Long, AtomicLong> readersByGeneration = new ConcurrentHashMap<>();

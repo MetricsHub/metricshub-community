@@ -302,8 +302,11 @@ public class ProgrammableReEvaluationLauncher implements StartupHook {
 				return true;
 			})
 			// A resource-level reload does not rebuild the AgentContext, so nothing else will pick up
-			// the schedule a newly added template declares.
-			.withAfterLocalChanges(this::rediscoverSchedules)
+			// the changed resources, nor the schedule a newly added template declares.
+			.withAfterLocalChanges(() -> {
+				agentContextHolder.republish(currentContext);
+				rediscoverSchedules();
+			})
 			.build()
 			.reload();
 	}
