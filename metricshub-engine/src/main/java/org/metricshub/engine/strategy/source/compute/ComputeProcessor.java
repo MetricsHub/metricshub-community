@@ -1269,7 +1269,8 @@ public class ComputeProcessor {
 		final List<Integer> bitList = perBitTranslation.getBitList();
 
 		for (List<String> line : sourceResult.getTable()) {
-			if (columnIndex < line.size()) {
+			// A cell without a value has nothing to translate
+			if (columnIndex < line.size() && StringHelper.nonNullNonBlank(line.get(columnIndex))) {
 				long valueToBeReplacedLong;
 
 				try {
@@ -1277,7 +1278,7 @@ public class ComputeProcessor {
 					valueToBeReplacedLong = (long) Double.parseDouble(line.get(columnIndex));
 				} catch (NumberFormatException e) {
 					log.warn("Hostname {} - Data is not correctly formatted.", hostname);
-					return;
+					continue;
 				}
 
 				final String columnResult = bitList.stream()

@@ -141,6 +141,7 @@ public class EmulationWmiRequestExecutor implements IWinRequestExecutor {
 		final String hostname,
 		final IWinConfiguration winConfiguration,
 		final String command,
+		final Long timeout,
 		final List<String> embeddedFiles,
 		final RequestStats requestStats
 	) throws ClientException {

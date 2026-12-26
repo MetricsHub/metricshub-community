@@ -396,7 +396,7 @@ public class WinRmExtension implements IProtocolExtension, IFileTransportExtensi
 			case "wql", "wmi" ->
 				textTable(winRmRequestExecutor.executeWqlQuery(hostname, winRmConfiguration, query, namespace));
 			case "command", "winremote" ->
-				winRmRequestExecutor.executeWinRemoteCommand(hostname, winRmConfiguration, query, null, null);
+				winRmRequestExecutor.executeWinRemoteCommand(hostname, winRmConfiguration, query, null, null, null);
 			default ->
 				throw new IllegalArgumentException(
 					String.format("Query type %s is not supported over WinRM (supported: wql, command).", queryType)
@@ -461,6 +461,7 @@ public class WinRmExtension implements IProtocolExtension, IFileTransportExtensi
 						hostname,
 						winRmConfiguration,
 						arguments.get("commandLine").asText(),
+						null,
 						null,
 						null
 					)

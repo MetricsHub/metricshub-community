@@ -481,6 +481,7 @@ public class WmiRequestExecutor implements IWinRequestExecutor {
 		String hostname,
 		IWinConfiguration winConfiguration,
 		String command,
+		Long timeout,
 		List<String> embeddedFiles,
 		RequestStats requestStats
 	) throws ClientException {
@@ -497,7 +498,7 @@ public class WmiRequestExecutor implements IWinRequestExecutor {
 			hostname,
 			username,
 			password,
-			winConfiguration.getTimeout().intValue(),
+			(timeout != null ? timeout : winConfiguration.getTimeout()).intValue(),
 			embeddedFiles,
 			requestStats
 		);

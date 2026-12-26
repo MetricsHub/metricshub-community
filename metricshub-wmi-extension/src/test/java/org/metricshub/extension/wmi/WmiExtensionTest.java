@@ -313,6 +313,7 @@ class WmiExtensionTest {
 					commandLineCriterion.getCommandLine(),
 					HOST_NAME,
 					wmiConfiguration,
+					null,
 					Map.of(),
 					telemetryManager.getRequestStats()
 				);
@@ -405,7 +406,7 @@ class WmiExtensionTest {
 				Available Physical Memory:8192 MB
 				""";
 			doReturn(new OsCommandResult(expectedCommandLineResult, COMMAND_LINE)).when(winCommandServiceMock)
-				.runOsCommand(COMMAND_LINE, HOST_NAME, wmiConfiguration, Map.of(), telemetryManager.getRequestStats());
+				.runOsCommand(COMMAND_LINE, HOST_NAME, wmiConfiguration, null, Map.of(), telemetryManager.getRequestStats());
 
 			assertEquals(
 				SourceResult.ofText("16384 MB\n8192 MB"),
@@ -573,7 +574,7 @@ class WmiExtensionTest {
 
 		// "command", and its deprecated synonym "winremote", run a remote command
 		doReturn("output").when(wmiRequestExecutorMock)
-			.executeWinRemoteCommand(eq(HOST_NAME), any(WmiConfiguration.class), eq("ipconfig"), isNull(), any());
+			.executeWinRemoteCommand(eq(HOST_NAME), any(WmiConfiguration.class), eq("ipconfig"), isNull(), isNull(), any());
 		queryNode.set("query", new TextNode("ipconfig"));
 		queryNode.set("queryType", new TextNode("command"));
 		assertEquals("output", wmiExtension.executeQuery(configuration, queryNode));

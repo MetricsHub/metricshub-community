@@ -246,6 +246,7 @@ class WinCommandLineCriterionProcessorTest {
 
 		final CommandLineCriterion commandLineCriterion = new CommandLineCriterion();
 		commandLineCriterion.setCommandLine(COMMAND_LINE);
+		commandLineCriterion.setTimeout(300L);
 		commandLineCriterion.setExpectedResult(expectedResult);
 		commandLineCriterion.setExecuteLocally(false);
 		commandLineCriterion.setErrorMessage("Unable to connect using Navisphere");
@@ -276,6 +277,7 @@ class WinCommandLineCriterionProcessorTest {
 				commandLineCriterion.getCommandLine(),
 				HOST_NAME,
 				wmiConfiguration,
+				300L,
 				Map.of(),
 				telemetryManager.getRequestStats()
 			);
@@ -297,6 +299,7 @@ class WinCommandLineCriterionProcessorTest {
 	private CriterionTestResult processOnDetectedHost(final Set<DeviceKind> detectedHostTypes) throws Exception {
 		final CommandLineCriterion commandLineCriterion = new CommandLineCriterion();
 		commandLineCriterion.setCommandLine(COMMAND_LINE);
+		commandLineCriterion.setTimeout(300L);
 		commandLineCriterion.setExpectedResult("Agent Rev:");
 		commandLineCriterion.setExecuteLocally(false);
 
@@ -328,6 +331,7 @@ class WinCommandLineCriterionProcessorTest {
 				commandLineCriterion.getCommandLine(),
 				HOST_NAME,
 				wmiConfiguration,
+				300L,
 				Map.of(),
 				telemetryManager.getRequestStats()
 			);
@@ -370,6 +374,7 @@ class WinCommandLineCriterionProcessorTest {
 
 		final CommandLineCriterion commandLineCriterion = new CommandLineCriterion();
 		commandLineCriterion.setCommandLine(COMMAND_LINE);
+		commandLineCriterion.setTimeout(300L);
 		commandLineCriterion.setExpectedResult("Agent Rev:");
 		commandLineCriterion.setExecuteLocally(false);
 		commandLineCriterion.setErrorMessage("Unable to connect using Navisphere");
@@ -400,6 +405,7 @@ class WinCommandLineCriterionProcessorTest {
 				commandLineCriterion.getCommandLine(),
 				HOST_NAME,
 				wmiConfiguration,
+				300L,
 				Map.of(),
 				telemetryManager.getRequestStats()
 			);
@@ -423,6 +429,7 @@ class WinCommandLineCriterionProcessorTest {
 
 		final CommandLineCriterion commandLineCriterion = new CommandLineCriterion();
 		commandLineCriterion.setCommandLine(COMMAND_LINE);
+		commandLineCriterion.setTimeout(300L);
 		commandLineCriterion.setExpectedResult("Agent Rev:");
 		commandLineCriterion.setExecuteLocally(false);
 		commandLineCriterion.setErrorMessage("Unable to connect using Navisphere");
@@ -453,6 +460,7 @@ class WinCommandLineCriterionProcessorTest {
 				commandLineCriterion.getCommandLine(),
 				HOST_NAME,
 				wmiConfiguration,
+				300L,
 				Map.of(),
 				telemetryManager.getRequestStats()
 			);

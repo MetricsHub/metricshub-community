@@ -118,9 +118,8 @@ class WinRmExtensionToolsTest {
 	@Test
 	void testExecuteToolRunCommand() throws Exception {
 		final WinRmConfiguration configuration = configuration();
-		when(winRmRequestExecutorMock.executeWinRemoteCommand("host", configuration, "hostname", null, null)).thenReturn(
-			"WIN01"
-		);
+		when(winRmRequestExecutorMock.executeWinRemoteCommand("host", configuration, "hostname", null, null, null))
+			.thenReturn("WIN01");
 
 		assertEquals(
 			new ToolText("WIN01"),
