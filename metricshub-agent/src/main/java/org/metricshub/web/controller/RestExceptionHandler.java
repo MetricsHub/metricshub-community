@@ -37,6 +37,7 @@ import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.validation.BindException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -51,6 +52,11 @@ import org.springframework.web.server.ResponseStatusException;
 @ControllerAdvice
 @Slf4j
 public class RestExceptionHandler {
+
+	/**
+	 * What is wrong with a request body that cannot be read.
+	 */
+	static final String UNREADABLE_BODY_MESSAGE = "The request cannot be read: a value has the wrong type or is out of range.";
 
 	/**
 	 * Handle UnauthorizedException exceptions.
@@ -234,6 +240,19 @@ public class RestExceptionHandler {
 			message = status.getReasonPhrase();
 		}
 		return new ResponseEntity<>(ErrorResponse.builder().httpStatus(status).message(message).build(), status);
+	}
+
+	/**
+	 * Handle {@link HttpMessageNotReadableException}: a request body that is not valid JSON, or with a value that its
+	 * field does not accept.
+	 *
+	 * @param ex the exception to handle, whose message is not answered as the body may hold credentials
+	 * @return a ResponseEntity containing the error response
+	 */
+	@ExceptionHandler(HttpMessageNotReadableException.class)
+	public ResponseEntity<Object> handleUnreadableBody(final HttpMessageNotReadableException ex) {
+		return ResponseEntity.badRequest()
+			.body(ErrorResponse.builder().httpStatus(HttpStatus.BAD_REQUEST).message(UNREADABLE_BODY_MESSAGE).build());
 	}
 
 	/**

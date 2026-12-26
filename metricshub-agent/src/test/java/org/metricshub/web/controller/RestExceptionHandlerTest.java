@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -14,6 +15,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.metricshub.web.dto.ErrorResponse;
+import org.metricshub.web.dto.uiconfig.AddHostRequestDto;
 import org.metricshub.web.exception.TextPlainException;
 import org.metricshub.web.exception.UnauthorizedException;
 import org.springframework.http.HttpStatus;
@@ -24,6 +26,8 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -135,6 +139,22 @@ class RestExceptionHandlerTest {
 		void refuse(@PathVariable("status") final int status) {
 			throw new ResponseStatusException(HttpStatus.valueOf(status), "Invalid job pool size.");
 		}
+
+		@PostMapping("/hosts")
+		void add(@RequestBody final AddHostRequestDto request) {
+			// Its body is refused before the call
+		}
+	}
+
+	@Test
+	void testShouldAnswerAReasonForABodyThatCannotBeRead() throws Exception {
+		MockMvcBuilders.standaloneSetup(new RefusingController())
+			.setControllerAdvice(new RestExceptionHandler())
+			.build()
+			.perform(post("/hosts").contentType(MediaType.APPLICATION_JSON).content("{\"discoveryCycle\": 99999999999}"))
+			.andExpect(status().isBadRequest())
+			// Not the message of the parser: the body may hold credentials
+			.andExpect(jsonPath("$.message").value(RestExceptionHandler.UNREADABLE_BODY_MESSAGE));
 	}
 
 	@ParameterizedTest
