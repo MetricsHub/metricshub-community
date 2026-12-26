@@ -481,6 +481,21 @@ class IpmiExtensionTest {
 	}
 
 	@Test
+	void testProcessIpmiSelSourceAfterAnotherSourceType() {
+		initIpmi();
+		final ConnectorNamespace namespace = telemetryManager.getHostProperties().getConnectorNamespace(CONNECTOR_ID);
+		final IpmiSelSource source = IpmiSelSource.builder().key("sel").build();
+
+		// Before a configuration reload, the source with this key was an eventLog, whose cursor is a record number
+		namespace.setSourceCursor("sel", 100);
+
+		final Optional<SelEntry> end = Optional.of(IpmiResultConverterTest.psuFailure(5));
+		doReturn(end).when(ipmiRequestExecutorMock).executeIpmiSelEnd(HOST_NAME, configuration());
+		assertEquals(SourceResult.empty(), ipmiExtension.processSource(source, CONNECTOR_ID, telemetryManager));
+		assertSame(end, namespace.getSourceCursor("sel"));
+	}
+
+	@Test
 	void testProcessIpmiSelSourceEmptyLog() {
 		initIpmi();
 		final IpmiConfiguration configuration = configuration();

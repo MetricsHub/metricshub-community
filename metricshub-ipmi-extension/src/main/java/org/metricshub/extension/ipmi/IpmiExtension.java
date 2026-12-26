@@ -339,9 +339,12 @@ public class IpmiExtension implements IProtocolExtension {
 	) {
 		final ConnectorNamespace namespace = telemetryManager.getHostProperties().getConnectorNamespace(connectorId);
 		final String sourceKey = source.getKey();
-		// The last entry returned, empty when the log was empty, null before the first poll
+		// The last entry returned, empty when the log was empty, null before the first poll. The cursor of another type of
+		// source, which had this key before a configuration reload, is ignored
 		@SuppressWarnings("unchecked")
-		final Optional<SelEntry> cursor = (Optional<SelEntry>) namespace.getSourceCursor(sourceKey);
+		final Optional<SelEntry> cursor = namespace.getSourceCursor(sourceKey) instanceof Optional<?> last
+			? (Optional<SelEntry>) last
+			: null;
 
 		if (cursor == null) {
 			// The first poll locates the end of the log without reading it, and reports no backlog
