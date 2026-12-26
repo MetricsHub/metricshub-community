@@ -21,7 +21,6 @@ package org.metricshub.extension.oscommand.file;
  * ╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱
  */
 
-import com.trilead.ssh2.SFTPException;
 import java.io.File;
 import java.io.IOException;
 import java.io.InterruptedIOException;
@@ -49,12 +48,12 @@ import org.metricshub.engine.telemetry.TelemetryManager;
 import org.metricshub.extension.oscommand.OsCommandExtension;
 import org.metricshub.extension.oscommand.OsCommandRequestExecutor;
 import org.metricshub.extension.oscommand.OsCommandService;
+import org.metricshub.extension.oscommand.SshClient;
 import org.metricshub.extension.oscommand.SshConfiguration;
-import org.metricshub.ssh.SshClient;
 
 /**
- * The files of a host over the SFTP subsystem of an SSH connection: byte ranges are read through ssh-java, and path
- * patterns are resolved with SFTP directory listings, without running any command on the host.
+ * The files of a host over the SFTP subsystem of an SSH connection: byte ranges are read through {@link SshClient}, and
+ * path patterns are resolved with SFTP directory listings, without running any command on the host.
  * Windows paths ({@code C:\logs\app.log}, {@code \\server\share\app.log}) are translated to the form of the OpenSSH
  * SFTP subsystem ({@code /C:/logs/app.log}, {@code //server/share/app.log}). One instance serves a whole poll, over one
  * SFTP channel; {@link #close()} releases the connection.
@@ -183,8 +182,8 @@ public class SftpFileTransport implements FileTransport {
 	}
 
 	/**
-	 * Runs a call of ssh-java, which keeps waiting on an interrupt, on its own thread: an interrupted caller returns at
-	 * once and the call ends on its own, its result dropped. A caller already interrupted calls nothing.
+	 * Runs a call of the SSH client, which keeps waiting on an interrupt, on its own thread: an interrupted caller returns
+	 * at once and the call ends on its own, its result dropped. A caller already interrupted calls nothing.
 	 *
 	 * @param <T>  The type of the result.
 	 * @param call The call.
@@ -304,16 +303,16 @@ public class SftpFileTransport implements FileTransport {
 			0,
 			query.recursive() ? query.maxDepth() : 1,
 			(path, entry) -> {
-				if (since == null || entry.mtime >= since) {
+				if (since == null || entry.mtime() >= since) {
 					files.add(
 						new FileEntry(
 							path,
 							path.substring(path.lastIndexOf(isWindows() ? FileHelper.BACKSLASH : FileHelper.SLASH) + 1),
-							entry.size,
-							entry.mtime,
-							entry.atime > 0 ? entry.atime : null,
+							entry.size(),
+							entry.mtime(),
+							entry.atime() > 0 ? entry.atime() : null,
 							null,
-							entry.permissions >= 0 ? (entry.permissions & 0222) == 0 : null
+							entry.permissions() >= 0 ? (entry.permissions() & 0222) == 0 : null
 						)
 					);
 				}
@@ -329,33 +328,13 @@ public class SftpFileTransport implements FileTransport {
 	public Optional<ReadResult> read(final String path, final long offset, final int length) throws IOException {
 		final String sftpPath = toSftpPath(path);
 		// A missing file is an answer of the host: the request completed
-		final SshClient.ReadResult result = send(() -> {
+		return Optional.ofNullable(send(() -> {
 			try {
 				return sshClient.readBytes(sftpPath, offset, length);
 			} catch (NoSuchFileException e) {
 				return null;
 			}
-		});
-		return Optional.ofNullable(result).map(read -> new ReadResult(read.bytes, read.size));
-	}
-
-	/**
-	 * Lists a directory through SFTP: a directory the host cannot list (missing, denied) has no entry.
-	 *
-	 * @param <T>     The type of the entries.
-	 * @param listing The SFTP listing request.
-	 * @return The entries.
-	 * @throws IOException When the SFTP subsystem cannot be reached.
-	 */
-	private <T> List<T> listing(final SftpRequest<List<T>> listing) throws IOException {
-		return send(() -> {
-			try {
-				return listing.send();
-			} catch (SFTPException e) {
-				log.debug("Hostname {} - Unable to list a directory: {}", sshConfiguration.getHostname(), e.getMessage());
-				return List.of();
-			}
-		});
+		}));
 	}
 
 	/**
@@ -382,15 +361,15 @@ public class SftpFileTransport implements FileTransport {
 			// A literal file name keeps its configured case, which a Windows listing may not report
 			final String literal = FileHelper.containsWildcard(segment) || maxDepth > 1 ? null : join(directory, segment);
 			final String fileRegex = nameRegex(segment, false);
-			for (final SshClient.FileEntry entry : listing(() -> sshClient.listFiles(directory, fileRegex, maxDepth))) {
-				sink.accept(fromSftpPath(literal != null ? literal : entry.path), entry);
+			for (final SshClient.FileEntry entry : send(() -> sshClient.listFiles(directory, fileRegex, maxDepth))) {
+				sink.accept(fromSftpPath(literal != null ? literal : entry.path()), entry);
 			}
 			return;
 		}
 
 		// A literal segment needs no listing: a missing directory has no entry when it is listed itself
 		final List<String> subdirectories = FileHelper.containsWildcard(segment)
-			? listing(() -> sshClient.listSubdirectories(directory, nameRegex(segment, true)))
+			? send(() -> sshClient.listSubdirectories(directory, nameRegex(segment, true)))
 			: List.of(join(directory, segment));
 
 		for (final String subdirectory : subdirectories) {
@@ -399,8 +378,8 @@ public class SftpFileTransport implements FileTransport {
 	}
 
 	/**
-	 * Converts a path segment, where only {@code *} and {@code ?} are wildcards, into the regular expression ssh-java
-	 * matches entry names with ({@code Matcher.find()}, case-insensitive): anchored to the whole name, and
+	 * Converts a path segment, where only {@code *} and {@code ?} are wildcards, into the regular expression the SSH
+	 * client matches entry names with ({@code Matcher.find()}, case-insensitive): anchored to the whole name, and
 	 * case-sensitive on a Unix host. On a Unix host, a directory segment that does not start with a dot does not match
 	 * dot-prefixed names, like a shell glob; a file name segment does, like {@code find -name}.
 	 *
@@ -475,7 +454,7 @@ public class SftpFileTransport implements FileTransport {
 	}
 
 	/**
-	 * Closes the connection off the caller: ssh-java closes it under the monitor that a call cut short may still
+	 * Closes the connection off the caller: sshlib closes it under the monitor that a call cut short may still
 	 * hold, so an interrupted caller returns at once and the close completes in the background.
 	 */
 	@Override

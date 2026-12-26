@@ -55,7 +55,6 @@ import org.metricshub.engine.telemetry.RequestOutcome;
 import org.metricshub.engine.telemetry.RequestStats;
 import org.metricshub.engine.telemetry.SshSemaphoreFactory;
 import org.metricshub.engine.telemetry.TelemetryManager;
-import org.metricshub.ssh.SshClient;
 import org.mockito.MockedStatic;
 
 /**

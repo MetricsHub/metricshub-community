@@ -19,7 +19,6 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.trilead.ssh2.SFTPException;
 import java.io.IOException;
 import java.io.InterruptedIOException;
 import java.net.SocketTimeoutException;
@@ -51,8 +50,8 @@ import org.metricshub.engine.telemetry.RequestOutcome;
 import org.metricshub.engine.telemetry.RequestStats;
 import org.metricshub.engine.telemetry.TelemetryManager;
 import org.metricshub.extension.oscommand.OsCommandExtension;
+import org.metricshub.extension.oscommand.SshClient;
 import org.metricshub.extension.oscommand.SshConfiguration;
-import org.metricshub.ssh.SshClient;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -145,7 +144,7 @@ class SftpFileTransportTest {
 	}
 
 	private static SshClient.FileEntry entry(final String path) {
-		return new SshClient.FileEntry(path, 1, 1);
+		return new SshClient.FileEntry(path, 1, 1, 0, -1);
 	}
 
 	/**
@@ -167,7 +166,7 @@ class SftpFileTransportTest {
 	}
 
 	/**
-	 * Whether ssh-java lists a name with a mask: it matches names case-insensitively with {@code Matcher.find()}.
+	 * Whether {@link SshClient} lists a name with a mask: it matches names case-insensitively with {@code Matcher.find()}.
 	 */
 	private static boolean listed(final String mask, final String name) {
 		return Pattern.compile(mask, Pattern.CASE_INSENSITIVE).matcher(name).find();
@@ -186,7 +185,6 @@ class SftpFileTransportTest {
 	}
 
 	private void verifyNoCommandRun() throws IOException {
-		verify(sshClient, never()).executeCommand(anyString());
 		verify(sshClient, never()).executeCommand(anyString(), anyInt());
 	}
 
@@ -234,9 +232,7 @@ class SftpFileTransportTest {
 			List.of(entry("/opt/autosys/autouser02/out/event_demon_XPE2"))
 		);
 		// A matched directory without "out", or one that cannot be read, is skipped
-		when(sshClient.listFiles(eq("/opt/autosys/autouser03/out"), anyString(), eq(1))).thenThrow(
-			mock(SFTPException.class)
-		);
+		when(sshClient.listFiles(eq("/opt/autosys/autouser03/out"), anyString(), eq(1))).thenReturn(List.of());
 
 		assertEquals(
 			Set.of("/opt/autosys/autouser01/out/event_demon.PE2", "/opt/autosys/autouser02/out/event_demon_XPE2"),
@@ -375,7 +371,7 @@ class SftpFileTransportTest {
 	@Test
 	void list_recordsTheSubdirectoriesThatCannotBeListed() throws Exception {
 		when(sshClient.listSubdirectories(eq("/data"), anyString())).thenReturn(List.of("/data/a", "/data/b"));
-		when(sshClient.listFiles(eq("/data/a"), anyString(), eq(1))).thenThrow(mock(SFTPException.class));
+		when(sshClient.listFiles(eq("/data/a"), anyString(), eq(1))).thenReturn(List.of());
 		when(sshClient.listFiles(eq("/data/b"), anyString(), eq(1))).thenReturn(List.of(entry("/data/b/x.log")));
 
 		// The directory the host refuses to list is skipped, and its request completed
@@ -387,7 +383,7 @@ class SftpFileTransportTest {
 	void list_windowsLiteralFileNameKeepsItsConfiguredCase() throws Exception {
 		// The host reports the name as stored on disk
 		when(sshClient.listFiles(eq("/C:/Logs"), anyString(), eq(1))).thenReturn(
-			List.of(new SshClient.FileEntry("/C:/Logs/app.log", 42, 1))
+			List.of(new SshClient.FileEntry("/C:/Logs/app.log", 42, 1, 0, -1))
 		);
 
 		// Like Get-Item and the local resolver: the configured path is kept, so the single path output and the
@@ -423,7 +419,7 @@ class SftpFileTransportTest {
 	@SuppressWarnings("resource") // The transport wraps a mock: there is nothing to close
 	void withoutRequestStatsNothingIsRecorded() throws IOException {
 		final SftpFileTransport transport = new SftpFileTransport(sshClient, sshConfiguration(), DeviceKind.LINUX, null);
-		when(sshClient.readBytes("/a.log", 0, 5)).thenReturn(new SshClient.ReadResult(new byte[0], 0));
+		when(sshClient.readBytes("/a.log", 0, 5)).thenReturn(new ReadResult(new byte[0], 0));
 		doThrow(new IOException("refused")).when(sshClient).connect(anyInt(), anyInt());
 
 		assertTrue(transport.read("/a.log", 0, 5).isPresent());
@@ -485,7 +481,7 @@ class SftpFileTransportTest {
 		when(sshClient.readBytes("/a.log", 10L, 10)).thenAnswer(_ -> {
 			reading.countDown();
 			awaitUninterruptibly(end);
-			return new SshClient.ReadResult(new byte[0], 20);
+			return new ReadResult(new byte[0], 20);
 		});
 		doAnswer(_ -> {
 			awaitUninterruptibly(end);
@@ -541,7 +537,10 @@ class SftpFileTransportTest {
 			List.of(entry("/opt/app/n1/logs/a.log", 100, 50, 0100644))
 		);
 		when(sshClient.listFiles(eq("/opt/app/n2/logs"), anyString(), eq(1))).thenReturn(
-			List.of(entry("/opt/app/n2/logs/b.log", 200, 0, 0100444), new SshClient.FileEntry("/opt/app/n2/logs/c.log", 1, 2))
+			List.of(
+				entry("/opt/app/n2/logs/b.log", 200, 0, 0100444),
+				new SshClient.FileEntry("/opt/app/n2/logs/c.log", 1, 2, 0, -1)
+			)
 		);
 
 		assertEquals(
@@ -652,7 +651,7 @@ class SftpFileTransportTest {
 
 	@Test
 	void listSkipsADirectoryTheHostCannotListButFailsWhenTheConnectionFails() throws IOException {
-		when(sshClient.listFiles(eq("/missing"), anyString(), eq(1))).thenThrow(mock(SFTPException.class));
+		when(sshClient.listFiles(eq("/missing"), anyString(), eq(1))).thenReturn(List.of());
 
 		assertEquals(List.of(), list(DeviceKind.LINUX, "/missing/*.log", false, null));
 		// The host answered: the request completed
@@ -665,7 +664,7 @@ class SftpFileTransportTest {
 	@Test
 	void readReturnsTheRangeAndTheSizeOrNothingForAMissingFile() throws IOException {
 		final byte[] bytes = "hello".getBytes(StandardCharsets.UTF_8);
-		when(sshClient.readBytes("/C:/logs/a.log", 10, 5)).thenReturn(new SshClient.ReadResult(bytes, 100));
+		when(sshClient.readBytes("/C:/logs/a.log", 10, 5)).thenReturn(new ReadResult(bytes, 100));
 		when(sshClient.readBytes("/C:/logs/gone.log", 0, 5)).thenThrow(new NoSuchFileException("/C:/logs/gone.log"));
 
 		final SftpFileTransport transport = transport(DeviceKind.WINDOWS);
