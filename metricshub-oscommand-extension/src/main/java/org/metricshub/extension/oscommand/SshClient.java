@@ -21,27 +21,39 @@ package org.metricshub.extension.oscommand;
  * ╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱
  */
 
-import com.trilead.ssh2.ChannelCondition;
-import com.trilead.ssh2.Connection;
-import com.trilead.ssh2.InteractiveCallback;
-import com.trilead.ssh2.SCPClient;
-import com.trilead.ssh2.SFTPException;
-import com.trilead.ssh2.SFTPv3Client;
-import com.trilead.ssh2.SFTPv3DirectoryEntry;
-import com.trilead.ssh2.SFTPv3FileAttributes;
-import com.trilead.ssh2.SFTPv3FileHandle;
-import com.trilead.ssh2.Session;
-import com.trilead.ssh2.sftp.ErrorCodes;
+import com.jcraft.jsch.ChannelExec;
+import com.jcraft.jsch.ChannelSftp;
+import com.jcraft.jsch.ChannelSftp.LsEntry;
+import com.jcraft.jsch.DeferredUserAuth;
+import com.jcraft.jsch.JSch;
+import com.jcraft.jsch.JSchException;
+import com.jcraft.jsch.Logger;
+import com.jcraft.jsch.Session;
+import com.jcraft.jsch.SftpATTRS;
+import com.jcraft.jsch.SftpException;
+import com.jcraft.jsch.SftpFile;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InterruptedIOException;
 import java.io.OutputStream;
+import java.net.SocketTimeoutException;
 import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -49,20 +61,38 @@ import org.metricshub.engine.strategy.source.file.ReadResult;
 
 /**
  * One SSH connection to a host: {@link #connect(int, int)}, authenticate, then run commands and access files. The only
- * class that knows the SSH library: none of its types is in a signature.
+ * class of the extension that knows the SSH library, with {@link DeferredUserAuth}.
  * <p>
- * {@link #close()} is required, otherwise the listener thread of the connection runs forever.
+ * {@link #close()} is required, otherwise the threads of the connection run forever.
  */
 @Slf4j
 @RequiredArgsConstructor
 public class SshClient implements AutoCloseable {
 
-	private static final int READ_BUFFER_SIZE = 8192;
+	/**
+	 * What old SSH servers need and jsch does not propose by default. These names come after the defaults of jsch: a
+	 * recent server still negotiates a recent algorithm.
+	 */
+	private static final List<String> LEGACY_KEY_EXCHANGES = List.of(
+		"diffie-hellman-group-exchange-sha1",
+		"diffie-hellman-group14-sha1",
+		"diffie-hellman-group1-sha1"
+	);
+	private static final List<String> LEGACY_KEYS = List.of("ssh-rsa", "ssh-dss");
+	private static final List<String> LEGACY_CIPHERS = List.of(
+		"blowfish-ctr",
+		"aes256-cbc",
+		"aes128-cbc",
+		"blowfish-cbc",
+		"3des-ctr",
+		"3des-cbc"
+	);
+	private static final List<String> LEGACY_MACS = List.of("hmac-md5");
 
 	/**
-	 * Size of the SFTP read requests: 32 KiB, the largest read sshlib accepts
+	 * How long to wait for the exit status once the output of a command has ended, in milliseconds
 	 */
-	private static final int SFTP_READ_SIZE = 32768;
+	private static final int EXIT_STATUS_TIMEOUT = 5000;
 
 	/**
 	 * Hostname of the SSH server to connect to
@@ -74,17 +104,166 @@ public class SshClient implements AutoCloseable {
 	 */
 	private final Charset charset;
 
-	private Connection sshConnection;
+	private final JSch jsch = new JSch();
+
+	private Session session;
 
 	/**
-	 * Session object that needs to be closed when we disconnect
+	 * The progress of the connection and of the authentication
 	 */
-	private Session sshSession;
+	private Login login;
+
+	/**
+	 * Timeout of the connection, in milliseconds, also used to open the channels of the file operations
+	 */
+	private int connectionTimeout;
+
+	private boolean authenticated;
 
 	/**
 	 * SFTP client (one channel) shared by the file operations, opened on first use and closed by {@link #close()}
 	 */
-	private volatile SFTPv3Client sftpClient;
+	private volatile ChannelSftp sftpClient;
+
+	/**
+	 * Runs {@link Session#connect(int)}, which exchanges the keys and authenticates in one call, on its own thread: it
+	 * waits between the two for the credentials.
+	 */
+	private static class Login implements DeferredUserAuth.Credentials {
+
+		private final CompletableFuture<Void> keysExchanged = new CompletableFuture<>();
+		private final CompletableFuture<String> username = new CompletableFuture<>();
+		private final CompletableFuture<Void> authenticated = new CompletableFuture<>();
+
+		/**
+		 * Set before the username
+		 */
+		private String password;
+		private boolean passwordSent;
+
+		void start(final Session session, final int timeout) {
+			Thread.ofVirtual().name("ssh-login-" + session.getHost()).start(() -> {
+				try {
+					session.connect(timeout);
+					authenticated.complete(null);
+				} catch (Exception | LinkageError e) {
+					authenticated.completeExceptionally(e);
+				}
+			});
+		}
+
+		@Override
+		public String awaitUsername() {
+			keysExchanged.complete(null);
+			return username.join();
+		}
+
+		@Override
+		public String getPassword() {
+			return password;
+		}
+
+		@Override
+		public String[] promptKeyboardInteractive(
+			final String destination,
+			final String name,
+			final String instruction,
+			final String[] prompt,
+			final boolean[] echo
+		) {
+			final String[] challengeResponse = new String[prompt.length];
+			for (int i = 0; i < prompt.length; i++) {
+				// An echoed prompt is assumed to ask for the username, a hidden one for the password
+				if (echo[i]) {
+					challengeResponse[i] = username.join();
+				} else if (passwordSent) {
+					throw new IllegalStateException("The server asked for the password a second time");
+				} else {
+					challengeResponse[i] = password;
+					passwordSent = true;
+				}
+			}
+			return challengeResponse;
+		}
+
+		@Override
+		public String getPassphrase() {
+			return null;
+		}
+
+		@Override
+		public boolean promptPassword(final String message) {
+			return false;
+		}
+
+		@Override
+		public boolean promptPassphrase(final String message) {
+			return false;
+		}
+
+		@Override
+		public boolean promptYesNo(final String message) {
+			return false;
+		}
+
+		@Override
+		public void showMessage(final String message) {
+			// The banner of the server
+		}
+	}
+
+	/**
+	 * jsch reports the proposals and the negotiated algorithms at the INFO level: too much for each connection.
+	 */
+	private class DebugLogger implements Logger {
+
+		@Override
+		public boolean isEnabled(final int level) {
+			return log.isDebugEnabled();
+		}
+
+		@Override
+		public void log(final int level, final String message) {
+			log.debug("Hostname {} - {}", hostname, message);
+		}
+	}
+
+	/**
+	 * Configures a session: the algorithms, no verification of the key of the host, and a single authentication attempt.
+	 * The lists start with the defaults of jsch, which the system properties <code>jsch.kex</code>,
+	 * <code>jsch.server_host_key</code>, <code>jsch.cipher</code>, <code>jsch.mac</code> and
+	 * <code>jsch.client_pubkey</code> replace.
+	 *
+	 * @param session The session, not connected yet
+	 */
+	static void configure(final Session session) {
+		append(session, "kex", LEGACY_KEY_EXCHANGES);
+		append(session, "server_host_key", LEGACY_KEYS);
+		append(session, "PubkeyAcceptedAlgorithms", LEGACY_KEYS);
+		append(session, "cipher.c2s", LEGACY_CIPHERS);
+		append(session, "cipher.s2c", LEGACY_CIPHERS);
+		append(session, "mac.c2s", LEGACY_MACS);
+		append(session, "mac.s2c", LEGACY_MACS);
+		if (System.getProperty("jsch.dhgex_min") == null) {
+			// Old servers have no larger group. The preferred size stays the one of jsch
+			session.setConfig("dhgex_min", "1024");
+		}
+		session.setDaemonThread(true);
+		session.setConfig("StrictHostKeyChecking", "no");
+		// Each refused password counts for the lockout of the account
+		session.setConfig("MaxAuthTries", "1");
+		session.setConfig("userauth.none", DeferredUserAuth.class.getName());
+		session.setConfig("enable_auth_none", "yes");
+	}
+
+	/**
+	 * Appends algorithms to a list of the configuration, without those it already has.
+	 */
+	private static void append(final Session session, final String key, final List<String> algorithms) {
+		final Set<String> names = new LinkedHashSet<>(Arrays.asList(session.getConfig(key).split(",")));
+		names.addAll(algorithms);
+		session.setConfig(key, String.join(",", names));
+	}
 
 	/**
 	 * Connects to the SSH server: exchanges the versions and the keys, without sending any credentials. The key of the
@@ -95,8 +274,42 @@ public class SshClient implements AutoCloseable {
 	 * @throws IOException When the connection fails or when the server does not respond (SocketTimeoutException)
 	 */
 	public void connect(final int timeout, final int port) throws IOException {
-		sshConnection = new Connection(hostname, port);
-		sshConnection.connect(null, timeout, timeout);
+		connectionTimeout = timeout;
+		jsch.setInstanceLogger(new DebugLogger());
+		// Before the session: close() may run on another thread
+		login = new Login();
+		try {
+			// The username is set by the authentication
+			session = jsch.getSession("", hostname, port);
+		} catch (JSchException e) {
+			throw toIOException(e);
+		}
+		configure(session);
+		session.setUserInfo(login);
+		login.start(session, timeout);
+
+		final CompletableFuture<Object> connected = CompletableFuture.anyOf(login.keysExchanged, login.authenticated);
+		if (timeout > 0) {
+			// The timeout of jsch is the one of each read
+			connected.orTimeout(timeout, TimeUnit.MILLISECONDS);
+		}
+		try {
+			connected.join();
+		} catch (CompletionException e) {
+			close();
+			if (e.getCause() instanceof TimeoutException) {
+				throw new SocketTimeoutException("The SSH server did not exchange the keys within " + timeout + " ms");
+			}
+			throw toIOException(e.getCause());
+		}
+	}
+
+	/**
+	 * Converts an exception of jsch: the message, and the root cause as the cause. When no algorithm suits both sides,
+	 * the message has those that the server offers.
+	 */
+	private static IOException toIOException(final Throwable e) {
+		return new IOException(e.getMessage(), e.getCause() != null ? e.getCause() : e);
 	}
 
 	/**
@@ -105,16 +318,19 @@ public class SshClient implements AutoCloseable {
 	@Override
 	public void close() {
 		// Not synchronized: closing the channel is how another thread aborts a pending file operation
-		final SFTPv3Client sftp = sftpClient;
+		closeSftp();
+		if (session != null) {
+			session.disconnect();
+			// Ends the thread that waits for the credentials
+			login.username.completeExceptionally(new IOException("The connection is closed"));
+		}
+	}
+
+	private void closeSftp() {
+		final ChannelSftp sftp = sftpClient;
 		sftpClient = null;
 		if (sftp != null) {
-			sftp.close();
-		}
-		if (sshSession != null) {
-			sshSession.close();
-		}
-		if (sshConnection != null) {
-			sshConnection.close();
+			sftp.disconnect();
 		}
 	}
 
@@ -129,12 +345,20 @@ public class SshClient implements AutoCloseable {
 	 */
 	public boolean authenticate(final String username, final File privateKeyFile, final char[] password)
 		throws IOException {
-		return (sshConnection.isAuthMethodAvailable(username, "publickey") &&
-			sshConnection.authenticateWithPublicKey(
-				username,
-				privateKeyFile,
-				password != null ? String.valueOf(password) : null
-			));
+		try {
+			jsch.addIdentity(
+				privateKeyFile.getPath(),
+				Files.readAllBytes(privateKeyFile.toPath()),
+				null,
+				password != null ? String.valueOf(password).getBytes(StandardCharsets.UTF_8) : null
+			);
+			if (jsch.getIdentityRepository().getIdentities().get(0).isEncrypted()) {
+				throw new IOException("The private key is encrypted and there is no passphrase: " + privateKeyFile);
+			}
+		} catch (JSchException e) {
+			throw toIOException(e);
+		}
+		return authenticate(username, null, "publickey");
 	}
 
 	/**
@@ -153,43 +377,7 @@ public class SshClient implements AutoCloseable {
 	 *                     connection is then closed)
 	 */
 	public boolean authenticate(final String username, final char[] password) throws IOException {
-		final String passwordString = password != null ? String.valueOf(password) : null;
-
-		if (sshConnection.isAuthMethodAvailable(username, "password")) {
-			return sshConnection.authenticateWithPassword(username, passwordString);
-		}
-
-		if (sshConnection.isAuthMethodAvailable(username, "keyboard-interactive")) {
-			return sshConnection.authenticateWithKeyboardInteractive(username, new InteractiveCallback() {
-				private boolean passwordSent;
-
-				@Override
-				public String[] replyToChallenge(
-					final String name,
-					final String instruction,
-					final int numPrompts,
-					final String[] prompt,
-					final boolean[] echo
-				) {
-					final String[] challengeResponse = new String[numPrompts];
-					for (int i = 0; i < numPrompts; i++) {
-						// An echoed prompt is assumed to ask for the username, a hidden one for the password
-						if (echo[i]) {
-							challengeResponse[i] = username;
-						} else if (passwordSent) {
-							throw new IllegalStateException("The server asked for the password a second time");
-						} else {
-							challengeResponse[i] = passwordString;
-							passwordSent = true;
-						}
-					}
-					return challengeResponse;
-				}
-			});
-		}
-
-		// If none of the above methods are available, just quit
-		return false;
+		return authenticate(username, password != null ? String.valueOf(password) : null, "password,keyboard-interactive");
 	}
 
 	/**
@@ -200,7 +388,33 @@ public class SshClient implements AutoCloseable {
 	 * @throws IOException When the authentication fails for another reason than a refusal
 	 */
 	public boolean authenticate(final String username) throws IOException {
-		return sshConnection.authenticateWithNone(username);
+		return authenticate(username, null, "");
+	}
+
+	/**
+	 * Gives the credentials to the session, which waits for them.
+	 *
+	 * @param username The username
+	 * @param password The password, if any
+	 * @param methods  The authentication methods, comma-separated: only the first one that the server offers is tried
+	 * @return whether the server accepted the credentials
+	 * @throws IOException When the authentication fails for another reason than a refusal
+	 */
+	private boolean authenticate(final String username, final String password, final String methods) throws IOException {
+		session.setConfig("PreferredAuthentications", methods);
+		login.password = password;
+		login.username.complete(username);
+		try {
+			login.authenticated.join();
+		} catch (CompletionException e) {
+			if (e.getCause() instanceof DeferredUserAuth.RefusedException) {
+				log.debug("Hostname {} - {}", hostname, e.getCause().getMessage());
+				return false;
+			}
+			throw toIOException(e.getCause());
+		}
+		authenticated = true;
+		return true;
 	}
 
 	/**
@@ -211,15 +425,41 @@ public class SshClient implements AutoCloseable {
 	 * @throws IOException When the SFTP channel cannot be opened
 	 * @throws IllegalStateException When not connected and authenticated yet
 	 */
-	private SFTPv3Client sftp() throws IOException {
+	private ChannelSftp sftp() throws IOException {
 		checkIfAuthenticated();
 		// A local copy: close() may clear the field from another thread, without the lock
-		SFTPv3Client sftp = sftpClient;
+		ChannelSftp sftp = sftpClient;
 		if (sftp == null) {
-			sftp = new SFTPv3Client(sshConnection);
+			try {
+				sftp = (ChannelSftp) session.openChannel("sftp");
+				sftp.connect(connectionTimeout);
+			} catch (JSchException e) {
+				throw toIOException(e);
+			}
 			sftpClient = sftp;
 		}
 		return sftp;
+	}
+
+	/**
+	 * Escapes a path: jsch expands the wildcards of its paths.
+	 */
+	private static String quote(final String path) {
+		return path.replaceAll("[\\\\*?]", "\\\\$0");
+	}
+
+	/**
+	 * Throws a failure of the communication, which has a cause, but not an error status of the server. The channel may
+	 * still get the response of the request that failed: the next request opens another one.
+	 *
+	 * @param e The exception of an SFTP request
+	 * @throws IOException When the communication with the remote host failed
+	 */
+	private void throwIfNotRefused(final SftpException e) throws IOException {
+		if (e.getCause() != null) {
+			closeSftp();
+			throw toIOException(e);
+		}
 	}
 
 	/**
@@ -228,8 +468,8 @@ public class SshClient implements AutoCloseable {
 	 * @param path        Path of the file: the listed directory, a slash and the file name
 	 * @param size        Size of the file, in bytes
 	 * @param mtime       Last modification time of the file, in seconds since the epoch
-	 * @param atime       Last access time of the file, in seconds since the epoch, or 0 when the server did not report it
-	 * @param permissions Full mode of the file (st_mode, type bits included), or -1 when the server did not report it
+	 * @param atime       Last access time of the file, in seconds since the epoch
+	 * @param permissions Full mode of the file (st_mode, type bits included)
 	 */
 	public record FileEntry(String path, long size, long mtime, long atime, int permissions) {}
 
@@ -254,13 +494,23 @@ public class SshClient implements AutoCloseable {
 	 * @return The entries, "." and ".." excluded
 	 * @throws IOException When the communication with the remote host fails
 	 */
-	private List<SFTPv3DirectoryEntry> ls(final SFTPv3Client sftp, final String remoteDirectoryPath) throws IOException {
+	private List<LsEntry> ls(final ChannelSftp sftp, final String remoteDirectoryPath) throws IOException {
 		try {
-			return sftp.ls(remoteDirectoryPath)
+			final List<LsEntry> entries = sftp.ls(quote(remoteDirectoryPath))
 				.stream()
-				.filter(entry -> !entry.filename.equals(".") && !entry.filename.equals(".."))
+				.filter(entry -> !entry.getFilename().equals(".") && !entry.getFilename().equals(".."))
 				.toList();
-		} catch (SFTPException e) {
+			// jsch lists a file as a directory with a single entry: the file
+			if (
+				entries.size() == 1 &&
+					remoteDirectoryPath.endsWith("/" + entries.get(0).getFilename()) &&
+					!sftp.stat(quote(remoteDirectoryPath)).isDir()
+			) {
+				return List.of();
+			}
+			return entries;
+		} catch (SftpException e) {
+			throwIfNotRefused(e);
 			log.debug("Hostname {} - Unable to list a directory: {}", hostname, e.getMessage());
 			return List.of();
 		}
@@ -275,19 +525,27 @@ public class SshClient implements AutoCloseable {
 	 * @return The attributes, or null when the entry is a dangling symbolic link or its target cannot be read
 	 * @throws IOException When the communication with the remote host fails
 	 */
-	private static SFTPv3FileAttributes followSymlink(
-		final SFTPv3Client sftp,
-		final String path,
-		final SFTPv3DirectoryEntry entry
-	) throws IOException {
-		if (!entry.attributes.isSymlink()) {
-			return entry.attributes;
+	private SftpATTRS followSymlink(final ChannelSftp sftp, final String path, final LsEntry entry) throws IOException {
+		if (!entry.getAttrs().isLink()) {
+			return entry.getAttrs();
 		}
 		try {
-			return sftp.stat(path);
-		} catch (SFTPException e) {
+			return sftp.stat(quote(path));
+		} catch (SftpException e) {
+			throwIfNotRefused(e);
 			return null;
 		}
+	}
+
+	/**
+	 * Whether the server reported an attribute.
+	 *
+	 * @param attributes The attributes of a file
+	 * @param flag       The flag of the attribute
+	 * @return whether the attribute has a value
+	 */
+	private static boolean has(final SftpATTRS attributes, final int flag) {
+		return (attributes.getFlags() & flag) != 0;
 	}
 
 	/**
@@ -301,39 +559,43 @@ public class SshClient implements AutoCloseable {
 	 * @throws IOException When the communication with the remote host fails
 	 */
 	private void listSubDirectory(
-		final SFTPv3Client sftp,
+		final ChannelSftp sftp,
 		final String remoteDirectoryPath,
 		final Pattern fileMaskPattern,
 		final int maxDepth,
 		final List<FileEntry> entries
 	) throws IOException {
 		final String directoryPath = stripTrailingSlash(remoteDirectoryPath);
-		for (final SFTPv3DirectoryEntry entry : ls(sftp, remoteDirectoryPath)) {
-			final String filePath = directoryPath + "/" + entry.filename;
+		for (final LsEntry entry : ls(sftp, remoteDirectoryPath)) {
+			final String filePath = directoryPath + "/" + entry.getFilename();
 
 			// READDIR reports lstat attributes: a directory here is never a symbolic link to one, which could loop
-			if (entry.attributes.isDirectory()) {
+			if (entry.getAttrs().isDir()) {
 				if (maxDepth > 1) {
 					listSubDirectory(sftp, filePath, fileMaskPattern, maxDepth - 1, entries);
 				}
 				continue;
 			}
 
-			if (!fileMaskPattern.matcher(entry.filename).find()) {
+			if (!fileMaskPattern.matcher(entry.getFilename()).find()) {
 				continue;
 			}
 
-			final SFTPv3FileAttributes attributes = followSymlink(sftp, filePath, entry);
-			// The server may leave out the size or the times: an entry without size or mtime is skipped, a missing
-			// atime is 0
-			if (attributes != null && attributes.isRegularFile() && attributes.size != null && attributes.mtime != null) {
+			final SftpATTRS attributes = followSymlink(sftp, filePath, entry);
+			// The server may leave out the size or the times: such an entry is skipped
+			if (
+				attributes != null &&
+					attributes.isReg() &&
+					has(attributes, SftpATTRS.SSH_FILEXFER_ATTR_SIZE) &&
+					has(attributes, SftpATTRS.SSH_FILEXFER_ATTR_ACMODTIME)
+			) {
 				entries.add(
 					new FileEntry(
 						filePath,
-						attributes.size,
-						attributes.mtime,
-						attributes.atime != null ? attributes.atime : 0,
-						attributes.permissions
+						attributes.getSize(),
+						Integer.toUnsignedLong(attributes.getMTime()),
+						Integer.toUnsignedLong(attributes.getATime()),
+						attributes.getPermissions()
 					)
 				);
 			}
@@ -389,8 +651,8 @@ public class SshClient implements AutoCloseable {
 		final String directoryPath = stripTrailingSlash(remoteDirectoryPath);
 		// READDIR reports lstat attributes: a symbolic link to a directory is not a directory here
 		return ls(sftp(), remoteDirectoryPath).stream()
-			.filter(entry -> entry.attributes.isDirectory() && maskPattern.matcher(entry.filename).find())
-			.map(entry -> directoryPath + "/" + entry.filename)
+			.filter(entry -> entry.getAttrs().isDir() && maskPattern.matcher(entry.getFilename()).find())
+			.map(entry -> directoryPath + "/" + entry.getFilename())
 			.toList();
 	}
 
@@ -413,85 +675,37 @@ public class SshClient implements AutoCloseable {
 		if (offset < 0 || length < 0) {
 			throw new IllegalArgumentException("Negative offset or length: " + offset + ", " + length);
 		}
-		final SFTPv3Client sftp = sftp();
-		final SFTPv3FileHandle handle;
-		try {
-			handle = sftp.openFileRO(remoteFilePath);
-		} catch (SFTPException e) {
-			if (e.getServerErrorCode() == ErrorCodes.SSH_FX_NO_SUCH_FILE) {
+		try (SftpFile file = new SftpFile(sftp(), remoteFilePath)) {
+			final SftpATTRS attributes = file.stat();
+			// Some servers open a directory and read its raw entries
+			if (attributes.isDir()) {
+				throw new IOException(remoteFilePath + " is a directory");
+			}
+			if (!has(attributes, SftpATTRS.SSH_FILEXFER_ATTR_SIZE)) {
+				throw new IOException("Couldn't get the size of " + remoteFilePath);
+			}
+			final long size = attributes.getSize();
+
+			// procfs reports 0 for files that have data: read what is there, up to the requested length
+			final long available = size == 0 && attributes.isReg() ? length : Math.max(0, size - offset);
+			// Fewer bytes when the file shrank since it was opened
+			return new ReadResult(file.read(offset, (int) Math.min(length, available)), size);
+		} catch (SftpException e) {
+			// The server refused, but closing the file may have failed after that: see throwIfNotRefused
+			if (e.getSuppressed().length > 0) {
+				closeSftp();
+			}
+			if (e.id == ChannelSftp.SSH_FX_NO_SUCH_FILE) {
 				final NoSuchFileException notFound = new NoSuchFileException(remoteFilePath, null, e.getMessage());
 				notFound.initCause(e);
 				throw notFound;
 			}
+			throw toIOException(e);
+		} catch (IOException e) {
+			// See throwIfNotRefused
+			closeSftp();
 			throw e;
 		}
-
-		try {
-			final SFTPv3FileAttributes attributes = sftp.fstat(handle);
-			// Some servers open a directory and read its raw entries
-			if (attributes.isDirectory()) {
-				throw new IOException(remoteFilePath + " is a directory");
-			}
-			final Long size = attributes.size;
-			if (size == null) {
-				throw new IOException("Couldn't get the size of " + remoteFilePath);
-			}
-
-			if (size == 0 && attributes.isRegularFile()) {
-				// procfs reports 0 for files that have data: read what is there, up to the requested length
-				return new ReadResult(readToEnd(sftp, handle, offset, length), 0);
-			}
-
-			final byte[] bytes = new byte[(int) Math.max(0, Math.min(length, size - offset))];
-			int total = 0;
-			while (total < bytes.length) {
-				final int bytesRead = sftp.read(
-					handle,
-					offset + total,
-					bytes,
-					total,
-					Math.min(bytes.length - total, SFTP_READ_SIZE)
-				);
-				if (bytesRead <= 0) {
-					// The file shrank since it was opened
-					break;
-				}
-				total += bytesRead;
-			}
-			return new ReadResult(total == bytes.length ? bytes : Arrays.copyOf(bytes, total), size);
-		} finally {
-			sftp.closeFile(handle);
-		}
-	}
-
-	/**
-	 * Reads an open file from offset until its end or length bytes, whichever comes first.
-	 *
-	 * @param sftp   The SFTP client
-	 * @param handle Handle of the open file
-	 * @param offset Offset to read from
-	 * @param length Maximum number of bytes to read
-	 * @return The bytes read
-	 * @throws IOException When the file cannot be read
-	 */
-	private static byte[] readToEnd(
-		final SFTPv3Client sftp,
-		final SFTPv3FileHandle handle,
-		final long offset,
-		final int length
-	) throws IOException {
-		final ByteArrayOutputStream output = new ByteArrayOutputStream();
-		final byte[] buffer = new byte[SFTP_READ_SIZE];
-		int total = 0;
-		while (total < length) {
-			final int bytesRead = sftp.read(handle, offset + total, buffer, 0, Math.min(length - total, SFTP_READ_SIZE));
-			if (bytesRead <= 0) {
-				break;
-			}
-			total += bytesRead;
-			output.write(buffer, 0, bytesRead);
-		}
-		return output.toByteArray();
 	}
 
 	/**
@@ -503,30 +717,34 @@ public class SshClient implements AutoCloseable {
 	 */
 	public synchronized void removeFile(final String[] remoteFilePaths) throws IOException {
 		checkIfAuthenticated();
+		// A pending interrupt is dropped, see CommandOutput: jsch would fail to open a channel
+		Thread.interrupted();
 
 		try {
 			// Remove the files
-			final SFTPv3Client sftp = sftp();
+			final ChannelSftp sftp = sftp();
 			for (final String remoteFilePath : remoteFilePaths) {
-				sftp.rm(remoteFilePath);
+				sftp.rm(quote(toSftpPath(remoteFilePath)));
 			}
-		} catch (IOException e) {
+		} catch (IOException | SftpException e) {
 			// Okay, we got an issue here with the SFTP client
 			// We're going to try again but with a good old "rm" command...
-
-			Session rmSession = null;
-			try {
-				for (final String remoteFilePath : remoteFilePaths) {
-					rmSession = sshConnection.openSession();
-					rmSession.execCommand("/usr/bin/rm -f \"" + remoteFilePath + "\"");
-					rmSession.waitForCondition(ChannelCondition.CLOSED | ChannelCondition.EOF, 5000);
-				}
-			} finally {
-				if (rmSession != null) {
-					rmSession.close();
-				}
+			// The channel may still get a response, see throwIfNotRefused
+			closeSftp();
+			for (final String remoteFilePath : remoteFilePaths) {
+				executeCommand("/usr/bin/rm -f \"" + remoteFilePath + "\"", 5000);
 			}
 		}
+	}
+
+	/**
+	 * Converts the path of a file to remove: jsch takes a Windows path for a relative one.
+	 *
+	 * @param path The path of a file on the remote host
+	 * @return The path for the SFTP subsystem
+	 */
+	static String toSftpPath(final String path) {
+		return path.matches("[A-Za-z]:\\\\.*") ? "/" + path.replace('\\', '/') : path;
 	}
 
 	/**
@@ -552,6 +770,52 @@ public class SshClient implements AutoCloseable {
 	}
 
 	/**
+	 * The output of a command: jsch writes stdout and stderr to it in the order it receives them, and closes it when the
+	 * output or the channel ends.
+	 */
+	private static class CommandOutput extends ByteArrayOutputStream {
+
+		private final CountDownLatch end = new CountDownLatch(1);
+
+		@Override
+		public void close() {
+			end.countDown();
+		}
+
+		/**
+		 * Waits for the end of the output. An interrupt is dropped: the command ends on its own, then the files copied to
+		 * the host still have to be removed.
+		 *
+		 * @param deadline When to give up, in milliseconds since the epoch
+		 * @return whether the output ended before the deadline
+		 */
+		boolean awaitEnd(final long deadline) {
+			while (true) {
+				try {
+					return end.await(deadline - System.currentTimeMillis(), TimeUnit.MILLISECONDS);
+				} catch (InterruptedException e) {
+					// Dropped
+				}
+			}
+		}
+	}
+
+	/**
+	 * Creates the channel of a command, not connected yet. DO NOT request a PTY: the commands would hang on AIX. The
+	 * command is sent in ISO-8859-1, like the names of the files copied by {@link #scp}, which it refers to.
+	 */
+	private ChannelExec openExecChannel(final String command) throws IOException {
+		checkIfAuthenticated();
+		try {
+			final ChannelExec channel = (ChannelExec) session.openChannel("exec");
+			channel.setCommand(command.getBytes(StandardCharsets.ISO_8859_1));
+			return channel;
+		} catch (JSchException e) {
+			throw toIOException(e);
+		}
+	}
+
+	/**
 	 * Executes a command through the SSH connection
 	 *
 	 * @param command The command to be executed
@@ -561,57 +825,52 @@ public class SshClient implements AutoCloseable {
 	 * @throws IOException when there is a problem while communicating with the remote system
 	 */
 	public CommandResult executeCommand(final String command, final int timeout) throws IOException {
-		checkIfAuthenticated();
-		sshSession = sshConnection.openSession();
-
-		final InputStream stdout = sshSession.getStdout();
-		final InputStream stderr = sshSession.getStderr();
-		// DO NOT request for a PTY, as Trilead SSH's execCommand() would get stuck on AIX...
+		final ChannelExec channel = openExecChannel(command);
+		final CommandOutput output = new CommandOutput();
+		channel.setOutputStream(output);
+		channel.setErrStream(output);
 
 		final CommandResult commandResult = new CommandResult();
-		final ByteArrayOutputStream output = new ByteArrayOutputStream();
-
 		// If no timeout, we use the max long value for the time when we're supposed to stop
 		final long timeoutTime = timeout > 0 ? System.currentTimeMillis() + timeout : Long.MAX_VALUE;
-
-		// Run the command
-		sshSession.execCommand(command);
-
-		int condition = 0;
-		long currentTime;
-		while (
-			(condition & (ChannelCondition.CLOSED | ChannelCondition.EOF)) == 0 &&
-				(currentTime = System.currentTimeMillis()) < timeoutTime
-		) {
-			// Wait for new data (timeout = 5 seconds)
-			condition = sshSession.waitForCondition(
-				ChannelCondition.STDOUT_DATA | ChannelCondition.STDERR_DATA | ChannelCondition.EOF | ChannelCondition.CLOSED,
-				Math.min(timeoutTime - currentTime, 5000)
-			);
-
-			// Get the available data (if any)
-			if ((condition & ChannelCondition.STDOUT_DATA) != 0) {
-				transferAvailableBytes(stdout, output);
+		try {
+			// Run the command
+			channel.connect(timeout);
+			commandResult.success = output.awaitEnd(timeoutTime);
+			if (commandResult.success) {
+				commandResult.exitStatus = awaitExitStatus(channel);
+				commandResult.result = output.toString(charset);
 			}
-			if ((condition & ChannelCondition.STDERR_DATA) != 0) {
-				transferAvailableBytes(stderr, output);
+		} catch (JSchException e) {
+			if (System.currentTimeMillis() < timeoutTime) {
+				throw toIOException(e);
 			}
-		}
-
-		if (System.currentTimeMillis() >= timeoutTime) {
-			// If we exceeded the timeout, we're not successful
 			commandResult.success = false;
-			commandResult.result = "Timeout (" + timeout / 1000 + " seconds)";
-		} else {
-			// Read exit status, when available
-			condition = sshSession.waitForCondition(ChannelCondition.EXIT_STATUS, 5000);
-			if ((condition & ChannelCondition.EXIT_STATUS) != 0) {
-				commandResult.exitStatus = sshSession.getExitStatus();
-			}
-			commandResult.result = output.toString(charset);
+		} finally {
+			channel.disconnect();
 		}
-
+		if (!commandResult.success) {
+			commandResult.result = "Timeout (" + timeout / 1000 + " seconds)";
+		}
 		return commandResult;
+	}
+
+	/**
+	 * Waits for the exit status of a command, which may come after the end of its output.
+	 *
+	 * @param channel The channel of the command
+	 * @return The exit status, or null when the server closed the channel without it
+	 */
+	private static Integer awaitExitStatus(final ChannelExec channel) {
+		final long deadline = System.currentTimeMillis() + EXIT_STATUS_TIMEOUT;
+		while (channel.getExitStatus() == -1 && !channel.isClosed() && System.currentTimeMillis() < deadline) {
+			try {
+				Thread.sleep(10);
+			} catch (InterruptedException e) {
+				// Dropped, see CommandOutput
+			}
+		}
+		return channel.getExitStatus() == -1 ? null : channel.getExitStatus();
 	}
 
 	/**
@@ -630,32 +889,77 @@ public class SshClient implements AutoCloseable {
 		final String remoteDirectory,
 		final String fileMode
 	) throws IOException {
-		checkIfAuthenticated();
-		new SCPClient(sshConnection).put(localFilePath, remoteFilename, remoteDirectory, fileMode);
+		final byte[] content = Files.readAllBytes(Path.of(localFilePath));
+		final ChannelExec channel = openExecChannel("scp -t -d " + remoteDirectory);
+		try {
+			final InputStream input = channel.getInputStream();
+			final OutputStream output = channel.getOutputStream();
+			channel.connect(connectionTimeout);
+			checkScpResponse(input);
+			output.write(
+				("C" + fileMode + " " + content.length + " " + remoteFilename + "\n").getBytes(StandardCharsets.ISO_8859_1)
+			);
+			output.flush();
+			checkScpResponse(input);
+			output.write(content);
+			output.write(0);
+			output.flush();
+			checkScpResponse(input);
+			output.write("E\n".getBytes(StandardCharsets.ISO_8859_1));
+			output.flush();
+		} catch (IOException | JSchException e) {
+			throw new IOException("Error during SCP transfer: " + e.getMessage(), e);
+		} finally {
+			channel.disconnect();
+		}
+	}
+
+	/**
+	 * Reads a response of the remote scp command: 0, or 1 (error) followed by a line of text.
+	 *
+	 * @param input The output of the remote scp command
+	 * @throws IOException When the response is an error, or when the command ended
+	 */
+	private static void checkScpResponse(final InputStream input) throws IOException {
+		final int code = readScpByte(input);
+		if (code == 0) {
+			return;
+		}
+		if (code == -1) {
+			throw new IOException("Remote scp terminated unexpectedly.");
+		}
+		if (code != 1) {
+			// For example the text of a login script. No line to wait for: it may never end
+			throw new IOException("Remote scp sent an unexpected response (" + code + ").");
+		}
+		final ByteArrayOutputStream message = new ByteArrayOutputStream();
+		for (int c = readScpByte(input); c != -1 && c != '\n'; c = readScpByte(input)) {
+			message.write(c);
+		}
+		throw new IOException(
+			"Remote scp terminated with error (" + message.toString(StandardCharsets.UTF_8).trim() + ")."
+		);
+	}
+
+	/**
+	 * Reads a byte. An interrupt is dropped: the caller does not remove a file whose copy is cut short.
+	 */
+	private static int readScpByte(final InputStream input) throws IOException {
+		while (true) {
+			try {
+				return input.read();
+			} catch (InterruptedIOException e) {
+				// Dropped
+			}
+		}
 	}
 
 	/**
 	 * Checks that the connection is established and authenticated.
 	 */
 	private void checkIfAuthenticated() {
-		if (sshConnection == null || !sshConnection.isAuthenticationComplete()) {
+		if (!authenticated) {
 			throw new IllegalStateException("Authentication is required first");
-		}
-	}
-
-	/**
-	 * Copies the bytes available in the input stream to the output stream.
-	 *
-	 * @param inputStream  The input stream
-	 * @param outputStream The output stream
-	 * @throws IOException When an I/O error occurred
-	 */
-	private static void transferAvailableBytes(final InputStream inputStream, final OutputStream outputStream)
-		throws IOException {
-		final byte[] buffer = new byte[READ_BUFFER_SIZE];
-		int bytesRead;
-		while (inputStream.available() > 0 && (bytesRead = inputStream.read(buffer)) > 0) {
-			outputStream.write(buffer, 0, bytesRead);
 		}
 	}
 }

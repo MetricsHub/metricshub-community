@@ -293,9 +293,9 @@
 				<version>2.3.00</version>
 			</dependency>
 			<dependency>
-				<groupId>org.connectbot</groupId>
-				<artifactId>sshlib</artifactId>
-				<version>2.2.46</version>
+				<groupId>com.github.mwiede</groupId>
+				<artifactId>jsch</artifactId>
+				<version>2.28.10</version>
 			</dependency>
 			<dependency>
 				<groupId>org.metricshub</groupId>

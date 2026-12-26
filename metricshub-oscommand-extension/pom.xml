@@ -34,8 +34,8 @@
 			<artifactId>opentelemetry-instrumentation-annotations</artifactId>
 		</dependency>
 		<dependency>
-			<groupId>org.connectbot</groupId>
-			<artifactId>sshlib</artifactId>
+			<groupId>com.github.mwiede</groupId>
+			<artifactId>jsch</artifactId>
 		</dependency>
 		<dependency>
 			<groupId>com.fasterxml.jackson.core</groupId>
@@ -241,14 +241,15 @@
 							<artifactSet>
 								<includes>
 									<include>org.metricshub:metricshub-oscommand-extension</include>
-									<include>org.connectbot:sshlib</include>
-									<include>com.google.crypto.tink:tink</include>
+									<include>com.github.mwiede:jsch</include>
 								</includes>
 							</artifactSet>
 							<transformers>
 								<transformer implementation="org.apache.maven.plugins.shade.resource.ManifestResourceTransformer">
 									<manifestEntries>
 										<MetricsHub-Extension-Id>${project.artifactId}</MetricsHub-Extension-Id>
+										<!-- jsch has its Ed25519, X25519 and ML-KEM for the JDK in META-INF/versions -->
+										<Multi-Release>true</Multi-Release>
 									</manifestEntries>
 								</transformer>
 							</transformers>
