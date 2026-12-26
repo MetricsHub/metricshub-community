@@ -3227,7 +3227,8 @@ class ComputeProcessorTest {
 				Arrays.asList("ID1", "1"),
 				Arrays.asList("ID2", "N/A"),
 				Arrays.asList("ID3", ""),
-				Arrays.asList("ID4", "2")
+				Arrays.asList("ID4", null),
+				Arrays.asList("ID5", "2")
 			)
 		);
 
@@ -3240,7 +3241,13 @@ class ComputeProcessorTest {
 		);
 
 		assertEquals(
-			List.of(List.of("ID1", "Failed"), List.of("ID2", "N/A"), List.of("ID3", ""), List.of("ID4", "Degraded")),
+			List.of(
+				List.of("ID1", "Failed"),
+				List.of("ID2", "N/A"),
+				List.of("ID3", ""),
+				Arrays.asList("ID4", null),
+				List.of("ID5", "Degraded")
+			),
 			sourceResult.getTable()
 		);
 	}

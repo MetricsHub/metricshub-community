@@ -1269,7 +1269,8 @@ public class ComputeProcessor {
 		final List<Integer> bitList = perBitTranslation.getBitList();
 
 		for (List<String> line : sourceResult.getTable()) {
-			if (columnIndex < line.size()) {
+			// A cell without a value has nothing to translate
+			if (columnIndex < line.size() && StringHelper.nonNullNonBlank(line.get(columnIndex))) {
 				long valueToBeReplacedLong;
 
 				try {
