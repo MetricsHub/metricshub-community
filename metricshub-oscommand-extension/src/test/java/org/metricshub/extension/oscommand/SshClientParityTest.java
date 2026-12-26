@@ -73,11 +73,13 @@ import org.apache.sshd.server.auth.password.UserAuthPasswordFactory;
 import org.apache.sshd.server.auth.pubkey.RejectAllPublickeyAuthenticator;
 import org.apache.sshd.server.channel.ChannelSession;
 import org.apache.sshd.server.command.AbstractCommandSupport;
+import org.apache.sshd.server.command.Command;
 import org.apache.sshd.server.config.keys.AuthorizedKeysAuthenticator;
 import org.apache.sshd.server.session.ServerSession;
 import org.apache.sshd.sftp.server.DirectoryHandle;
 import org.apache.sshd.sftp.server.FileHandle;
 import org.apache.sshd.sftp.server.SftpFileSystemAccessor;
+import org.apache.sshd.sftp.server.SftpSubsystem;
 import org.apache.sshd.sftp.server.SftpSubsystemFactory;
 import org.apache.sshd.sftp.server.SftpSubsystemProxy;
 import org.junit.jupiter.api.AfterEach;
@@ -1020,6 +1022,34 @@ class SshClientParityTest {
 			.stream()
 			.map(org.metricshub.engine.strategy.source.file.FileEntry::path)
 			.toList();
+	}
+
+	/**
+	 * A log may be rotated once it is open: its size must be the one of the open file. The server of this test has no file
+	 * at that path anymore when it is asked for the attributes of the path instead.
+	 */
+	@Test
+	void theSizeIsTheOneOfTheOpenFileNotOfItsPath() throws Exception {
+		server.setSubsystemFactories(List.of(new SftpSubsystemFactory() {
+			@Override
+			public Command createSubsystem(final ChannelSession channel) {
+				return new SftpSubsystem(channel, this) {
+					@Override
+					protected Map<String, Object> doStat(final int id, final String path, final int flags) throws IOException {
+						throw new NoSuchFileException(path);
+					}
+
+					@Override
+					protected Map<String, Object> doLStat(final int id, final String path, final int flags) throws IOException {
+						throw new NoSuchFileException(path);
+					}
+				};
+			}
+		}));
+		file("logs/app.log", "12345", 1);
+		login();
+
+		assertRead("2345", 5, "/logs/app.log", 1, 10);
 	}
 
 	@Test

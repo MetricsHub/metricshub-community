@@ -31,6 +31,7 @@ import com.jcraft.jsch.Logger;
 import com.jcraft.jsch.Session;
 import com.jcraft.jsch.SftpATTRS;
 import com.jcraft.jsch.SftpException;
+import com.jcraft.jsch.SftpFile;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
@@ -674,10 +675,8 @@ public class SshClient implements AutoCloseable {
 		if (offset < 0 || length < 0) {
 			throw new IllegalArgumentException("Negative offset or length: " + offset + ", " + length);
 		}
-		final ChannelSftp sftp = sftp();
-		final String path = quote(remoteFilePath);
-		try (InputStream input = sftp.get(path, null, offset)) {
-			final SftpATTRS attributes = sftp.stat(path);
+		try (SftpFile file = new SftpFile(sftp(), remoteFilePath)) {
+			final SftpATTRS attributes = file.stat();
 			// Some servers open a directory and read its raw entries
 			if (attributes.isDir()) {
 				throw new IOException(remoteFilePath + " is a directory");
@@ -690,9 +689,12 @@ public class SshClient implements AutoCloseable {
 			// procfs reports 0 for files that have data: read what is there, up to the requested length
 			final long available = size == 0 && attributes.isReg() ? length : Math.max(0, size - offset);
 			// Fewer bytes when the file shrank since it was opened
-			return new ReadResult(input.readNBytes((int) Math.min(length, available)), size);
+			return new ReadResult(file.read(offset, (int) Math.min(length, available)), size);
 		} catch (SftpException e) {
-			throwIfNotRefused(e);
+			// The server refused, but closing the file may have failed after that: see throwIfNotRefused
+			if (e.getSuppressed().length > 0) {
+				closeSftp();
+			}
 			if (e.id == ChannelSftp.SSH_FX_NO_SUCH_FILE) {
 				final NoSuchFileException notFound = new NoSuchFileException(remoteFilePath, null, e.getMessage());
 				notFound.initCause(e);

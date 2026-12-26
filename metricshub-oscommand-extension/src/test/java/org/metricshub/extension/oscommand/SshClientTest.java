@@ -18,6 +18,8 @@ import java.util.List;
 import java.util.TreeSet;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import org.apache.sshd.common.cipher.BuiltinCiphers;
 import org.apache.sshd.common.config.keys.KeyUtils;
 import org.apache.sshd.common.file.virtualfs.VirtualFileSystemFactory;
@@ -25,6 +27,7 @@ import org.apache.sshd.common.kex.BuiltinDHFactories;
 import org.apache.sshd.common.kex.DHGroupData;
 import org.apache.sshd.common.keyprovider.KeyPairProvider;
 import org.apache.sshd.common.signature.BuiltinSignatures;
+import org.apache.sshd.common.util.buffer.Buffer;
 import org.apache.sshd.core.CoreModuleProperties;
 import org.apache.sshd.scp.server.ScpCommandFactory;
 import org.apache.sshd.server.Environment;
@@ -33,7 +36,9 @@ import org.apache.sshd.server.SshServer;
 import org.apache.sshd.server.auth.password.PasswordChangeRequiredException;
 import org.apache.sshd.server.channel.ChannelSession;
 import org.apache.sshd.server.command.AbstractCommandSupport;
+import org.apache.sshd.server.command.Command;
 import org.apache.sshd.server.config.keys.AuthorizedKeysAuthenticator;
+import org.apache.sshd.sftp.server.SftpSubsystem;
 import org.apache.sshd.sftp.server.SftpSubsystemFactory;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -189,6 +194,50 @@ class SshClientTest {
 
 		assertEquals(List.of(), client.listFiles("/logs/app.log", "", 1));
 		assertEquals(List.of("/same/same"), client.listSubdirectories("/same", ""));
+	}
+
+	@Test
+	@Timeout(30)
+	void aChannelThatBreaksWhileAFileIsClosedIsNotUsedAgain() throws Exception {
+		final AtomicBoolean failing = new AtomicBoolean(true);
+		server.setSubsystemFactories(List.of(new SftpSubsystemFactory() {
+			@Override
+			public Command createSubsystem(final ChannelSession channel) {
+				return new SftpSubsystem(channel, this) {
+					@Override
+					protected int doRead(
+						final int id,
+						final String handle,
+						final long offset,
+						final int length,
+						final byte[] data,
+						final int dataOffset,
+						final AtomicReference<Boolean> eof
+					) throws IOException {
+						if (failing.get()) {
+							throw new IOException("Cannot read");
+						}
+						return super.doRead(id, handle, offset, length, data, dataOffset, eof);
+					}
+
+					@Override
+					protected void doClose(final Buffer buffer, final int id) throws IOException {
+						if (failing.get()) {
+							// No response
+							channel.close(false);
+						} else {
+							super.doClose(buffer, id);
+						}
+					}
+				};
+			}
+		}));
+		Files.writeString(root.resolve("app.log"), "12345");
+		login();
+
+		assertThrows(IOException.class, () -> client.readBytes("/app.log", 0, 10));
+		failing.set(false);
+		assertEquals("12345", new String(client.readBytes("/app.log", 0, 10).bytes(), StandardCharsets.UTF_8));
 	}
 
 	@Test
