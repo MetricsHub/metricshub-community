@@ -28,10 +28,13 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.Set;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.metricshub.agent.context.AgentContext;
 import org.metricshub.agent.deserialization.DeserializationFailure;
 import org.metricshub.agent.deserialization.TrackingDeserializationProblemHandler;
@@ -223,6 +226,64 @@ class ConfigurationFilesServiceValidateTest {
 				),
 			validation.getErrors().toString()
 		);
+	}
+
+	/** A collect period below one second is reported wherever it is, each one named (#2001). */
+	@ParameterizedTest
+	@ValueSource(strings = { "-5", "0", "0s", "500ms", "''" })
+	void validateShouldReportTheCollectPeriodsBelowOneSecond(final String period, @TempDir Path tempDir)
+		throws Exception {
+		final String yaml = """
+			collectPeriod: %1$s
+			resources:
+			  refused:
+			    collectPeriod: %1$s
+			    attributes:
+			      host.name: [ server-1, server-2 ]
+			  valid:
+			    collectPeriod: 1s
+			    clockOffsetPeriod: 0
+			  empty:
+			resourceGroups:
+			  group:
+			    collectPeriod: %1$s
+			    resources:
+			      refused:
+			        collectPeriod: %1$s
+			      inherits: {}
+			  empty:
+			""".formatted(period);
+
+		final ConfigurationFilesService.Validation validation = newService(new LightweightAgentContext(tempDir)).validate(
+			yaml,
+			"periods.yaml"
+		);
+
+		assertFalse(validation.isValid());
+		final String value = "'" + period.replace("'", "") + "'.";
+		assertEquals(
+			Set.of(
+				"collectPeriod must be a duration of at least one second, not " + value,
+				"resources.refused.collectPeriod must be a duration of at least one second, not " + value,
+				"resourceGroups.group.collectPeriod must be a duration of at least one second, not " + value,
+				"resourceGroups.group.resources.refused.collectPeriod must be a duration of at least one second, not " + value
+			),
+			validation.getErrors().stream().map(DeserializationFailure.Error::getMessage).collect(Collectors.toSet())
+		);
+	}
+
+	/** A file without a bad period stays valid, whatever it leaves out. */
+	@ParameterizedTest
+	@ValueSource(
+		strings = { "null", "---", "resources:", "resourceGroups:", "resources:\n  empty:", "resourceGroups:\n  empty:" }
+	)
+	void validateShouldAcceptAFileWithoutCollectPeriod(final String yaml, @TempDir Path tempDir) throws Exception {
+		final ConfigurationFilesService.Validation validation = newService(new LightweightAgentContext(tempDir)).validate(
+			yaml,
+			"empty.yaml"
+		);
+
+		assertTrue(validation.isValid(), String.valueOf(validation.getErrors()));
 	}
 
 	/**
