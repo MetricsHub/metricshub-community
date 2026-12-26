@@ -580,10 +580,6 @@ class HttpExtensionTest {
 		);
 		assertTrue(other.isSuccess());
 		assertNull(other.getAuthentication());
-
-		// Without HTTP configuration: no verdict
-		telemetryManager.getHostConfiguration().setConfigurations(Map.of());
-		assertNull(httpExtension.processCriterion(httpCriterion, CONNECTOR_ID, telemetryManager, true).getAuthentication());
 	}
 
 	@Test

@@ -56,8 +56,8 @@ public class WmiSourceProcessor {
 
 	/**
 	 * Processes a WMI source by executing its associated query using the configuration and hostname retrieved
-	 * from a given {@link TelemetryManager}. This method handles potential errors such as malformed WMI source data
-	 * or missing configuration and logs appropriate warnings or errors accordingly.
+	 * from a given {@link TelemetryManager}. This method handles potential errors such as a missing
+	 * configuration and logs appropriate warnings or errors accordingly.
 	 *
 	 * @param wmiSource        The WMI source containing the query to be executed.
 	 * @param telemetryManager The telemetry manager providing host configuration used to get

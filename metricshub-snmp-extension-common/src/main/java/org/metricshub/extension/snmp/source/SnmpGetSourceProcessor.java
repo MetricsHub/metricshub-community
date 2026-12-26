@@ -56,7 +56,7 @@ public class SnmpGetSourceProcessor {
 	 * <code>;</code> or a line break in the value does not split it: as a text, or with <code>output: table</code> as a
 	 * table of one row of one cell.
 	 * An OID without a value gives an empty text, or an empty table (no row) with <code>output: table</code>. If the
-	 * request fails, the agent answers with an error, or SNMP is not configured, the source fails.
+	 * request fails or the agent answers with an error, the source fails.
 	 *
 	 * @param snmpGetSource    The {@link SnmpGetSource} defining the SNMP OID.
 	 * @param connectorId      The connector identifier used for logging purposes.

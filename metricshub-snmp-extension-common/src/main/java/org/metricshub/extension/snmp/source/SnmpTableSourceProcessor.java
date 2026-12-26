@@ -49,7 +49,7 @@ public class SnmpTableSourceProcessor {
 	/**
 	 * Fetches data from an SNMP device based on the provided {@link SnmpTableSource} connector's directive,
 	 * parses the data into a structured table format, and returns it.
-	 * If the request fails, the agent answers with an error, or SNMP is not configured, the source fails.
+	 * If the request fails or the agent answers with an error, the source fails.
 	 *
 	 * @param snmpTableSource      The {@link SnmpTableSource} defining the SNMP OID and the SNMP columns to request.
 	 * @param connectorId          The connector identifier used for logging purposes.
