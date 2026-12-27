@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.metricshub.agent.helper.ConfigHelper.TOP_LEVEL_VIRTUAL_RESOURCE_GROUP_KEY;
 import static org.metricshub.agent.service.scheduling.ResourceGroupScheduling.METRICSHUB_RESOURCE_GROUP_KEY_FORMAT;
 import static org.metricshub.agent.service.scheduling.ResourceScheduling.METRICSHUB_RESOURCE_KEY_FORMAT;
+import static org.metricshub.agent.service.scheduling.SelfScheduling.METRICSHUB_OVERALL_SELF_TASK_KEY;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -117,7 +118,7 @@ class ConfigurationReloadServiceTest {
 			.stream()
 			.filter(entry -> !entry.getValue().isCancelled())
 			.map(Map.Entry::getKey)
-			.filter(name -> name.startsWith("metricshub-resource-"))
+			.filter(name -> !METRICSHUB_OVERALL_SELF_TASK_KEY.equals(name))
 			.collect(Collectors.toSet());
 	}
 
