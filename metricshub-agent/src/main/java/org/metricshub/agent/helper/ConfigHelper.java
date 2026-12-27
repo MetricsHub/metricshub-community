@@ -30,6 +30,7 @@ import static org.metricshub.agent.helper.AgentConstants.LOG_DIRECTORY_NAME;
 import static org.metricshub.agent.helper.AgentConstants.PRODUCT_WIN_DIR_NAME;
 
 import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.MapperFeature;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.databind.json.JsonMapper;
@@ -80,6 +81,7 @@ import org.metricshub.engine.common.exception.InvalidConfigurationException;
 import org.metricshub.engine.common.helpers.LocalOsHandler;
 import org.metricshub.engine.common.helpers.MetricsHubConstants;
 import org.metricshub.engine.common.helpers.ResourceHelper;
+import org.metricshub.engine.common.helpers.StringHelper;
 import org.metricshub.engine.configuration.AdditionalConnector;
 import org.metricshub.engine.configuration.HostConfiguration;
 import org.metricshub.engine.configuration.IConfiguration;
@@ -99,6 +101,7 @@ import org.metricshub.engine.connector.model.monitor.task.Mapping;
 import org.metricshub.engine.connector.parser.AdditionalConnectorsParsingResult;
 import org.metricshub.engine.connector.parser.ConnectorParser;
 import org.metricshub.engine.connector.parser.ConnectorStoreComposer;
+import org.metricshub.engine.deserialization.TimeDeserializer;
 import org.metricshub.engine.extension.ExtensionLoader;
 import org.metricshub.engine.extension.ExtensionManager;
 import org.metricshub.engine.security.SecurityManager;
@@ -522,6 +525,45 @@ public class ConfigHelper {
 			}
 		}
 		return mappings;
+	}
+
+	/**
+	 * The collect periods below one second: the scheduler refuses a negative one, and polls without a pause with 0.
+	 *
+	 * @param configuration The configuration as written, so that each key is named as in the file
+	 * @return an error for each of them, with its key and value: the agent, then the resources and the groups
+	 */
+	public static List<String> invalidCollectPeriods(final JsonNode configuration) {
+		final List<String> errors = new ArrayList<>();
+		addInvalidCollectPeriods("", configuration, errors);
+		return errors;
+	}
+
+	/**
+	 * Adds the errors of the collect periods of the agent, a group or a resource, and of what it holds.
+	 *
+	 * @param location what precedes its keys in the errors
+	 * @param node     its configuration
+	 * @param errors   the errors, to complete
+	 */
+	private static void addInvalidCollectPeriods(final String location, final JsonNode node, final List<String> errors) {
+		final JsonNode period = node.path("collectPeriod");
+		try {
+			if (period.isValueNode() && !period.isNull() && TimeDeserializer.interpretValueOf(period.asText()) < 1) {
+				errors.add(
+					"%scollectPeriod must be a duration of at least one second, not '%s'.".formatted(location, period.asText())
+				);
+			}
+		} catch (IllegalArgumentException e) {
+			// Not a duration: the deserialization reports it
+		}
+		for (final String section : List.of("resources", "resourceGroups")) {
+			node.path(section)
+				.properties()
+				.forEach(
+					entry -> addInvalidCollectPeriods(location + section + "." + entry.getKey() + ".", entry.getValue(), errors)
+				);
+		}
 	}
 
 	/**
@@ -981,6 +1023,19 @@ public class ConfigHelper {
 		}
 
 		try {
+			// Its own period, or the one it inherits
+			final Long collectPeriod = resourceConfig.getCollectPeriod();
+			StringHelper.validateConfigurationAttribute(
+				collectPeriod,
+				period -> period != null && period < 1,
+				() -> String.format(
+					"Resource %s - The collect period must be at least one second. Collect period returned: %s." +
+						" This resource will not be monitored. Please verify the configured collectPeriod value.",
+					resourceKey,
+					collectPeriod
+				)
+			);
+
 			// Create a new connector store for this resource configuration
 			final ConnectorStore resourceConnectorStore = connectorStore.newConnectorStore();
 
