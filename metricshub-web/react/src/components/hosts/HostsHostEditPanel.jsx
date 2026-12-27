@@ -117,17 +117,22 @@ const HostsHostEditPanel = ({
 					encryptPasswords: true,
 				});
 
+				// Add first: it replaces the resource with the same ID and group, and a refused edit
+				// must not delete it. Only a renamed or moved resource leaves its previous entry.
+				let updated = await uiConfigApi.addHost(payload);
 				const previousHostId = formState.originalHostId || hostId;
-				if (formState.originalTargetType === "group") {
-					await uiConfigApi.deleteGroupedHost(
-						formState.originalResourceGroup || groupName,
-						previousHostId,
-					);
-				} else {
-					await uiConfigApi.deleteStandaloneHost(previousHostId);
+				const previousGroup =
+					formState.originalTargetType === "group"
+						? formState.originalResourceGroup || groupName
+						: null;
+				if (
+					payload.hostId !== previousHostId ||
+					(payload.resourceGroup || null) !== previousGroup
+				) {
+					updated = previousGroup
+						? await uiConfigApi.deleteGroupedHost(previousGroup, previousHostId)
+						: await uiConfigApi.deleteStandaloneHost(previousHostId);
 				}
-
-				const updated = await uiConfigApi.addHost(payload);
 				onSnapshotChange(updated);
 
 				const savedHostId = formState?.hostId || hostId;
