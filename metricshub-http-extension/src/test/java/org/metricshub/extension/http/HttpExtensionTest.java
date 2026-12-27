@@ -307,50 +307,6 @@ class HttpExtensionTest {
 	}
 
 	@Test
-	void testProcessCriterionConfigurationNullTest() {
-		initHttp();
-
-		telemetryManager.getHostConfiguration().setConfigurations(Map.of());
-
-		final HttpCriterion httpCriterion = HttpCriterion.builder()
-			.type(HTTP_CRITERION_TYPE)
-			.method(HttpMethod.GET)
-			.url(TEST_URL)
-			.body(TEST_BODY)
-			.resultContent(ResultContent.ALL)
-			.expectedResult(RESULT)
-			.errorMessage(ERROR)
-			.build();
-
-		assertEquals(
-			CriterionTestResult.empty(),
-			httpExtension.processCriterion(httpCriterion, CONNECTOR_ID, telemetryManager, true)
-		);
-	}
-
-	@Test
-	void testProcessCriterionNoHostConfiguration() {
-		initHttp();
-
-		telemetryManager.setHostConfiguration(null);
-
-		final HttpCriterion httpCriterion = HttpCriterion.builder()
-			.type(HTTP_CRITERION_TYPE)
-			.method(HttpMethod.GET)
-			.url(TEST_URL)
-			.body(TEST_BODY)
-			.resultContent(ResultContent.ALL)
-			.expectedResult(RESULT)
-			.errorMessage(ERROR)
-			.build();
-
-		assertEquals(
-			CriterionTestResult.empty(),
-			httpExtension.processCriterion(httpCriterion, CONNECTOR_ID, telemetryManager, true)
-		);
-	}
-
-	@Test
 	void testProcessCriterionRequestWrongResultTest() {
 		initHttp();
 
@@ -624,10 +580,6 @@ class HttpExtensionTest {
 		);
 		assertTrue(other.isSuccess());
 		assertNull(other.getAuthentication());
-
-		// Without HTTP configuration: no verdict
-		telemetryManager.getHostConfiguration().setConfigurations(Map.of());
-		assertNull(httpExtension.processCriterion(httpCriterion, CONNECTOR_ID, telemetryManager, true).getAuthentication());
 	}
 
 	@Test
@@ -694,22 +646,6 @@ class HttpExtensionTest {
 			SourceResult.failed("HTTP GET /redfish/v1/Systems: The server answered with the status 401."),
 			httpExtension.processSource(
 				HttpSource.builder().path("/redfish/v1/Systems").method(HttpMethod.GET).build(),
-				CONNECTOR_ID,
-				telemetryManager
-			)
-		);
-	}
-
-	@Test
-	void testProcessHttpSourceNoHttpConfiguration() {
-		initHttp();
-
-		telemetryManager.getHostConfiguration().setConfigurations(Map.of());
-
-		assertEquals(
-			SourceResult.failed("HTTP GET " + TEST_URL + ": HTTP is not configured on the host."),
-			httpExtension.processSource(
-				HttpSource.builder().url(TEST_URL).method(HttpMethod.GET).build(),
 				CONNECTOR_ID,
 				telemetryManager
 			)

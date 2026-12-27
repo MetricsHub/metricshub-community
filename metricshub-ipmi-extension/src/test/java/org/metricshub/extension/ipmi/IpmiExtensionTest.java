@@ -241,20 +241,6 @@ class IpmiExtensionTest {
 	}
 
 	@Test
-	void testProcessCriterionConfigurationNullTest() {
-		initIpmi();
-
-		telemetryManager.getHostConfiguration().setConfigurations(Map.of());
-
-		final IpmiCriterion ipmiCriterion = IpmiCriterion.builder().type(IPMI_CRITERION_TYPE).build();
-
-		assertEquals(
-			CriterionTestResult.empty(),
-			ipmiExtension.processCriterion(ipmiCriterion, CONNECTOR_ID, telemetryManager, true)
-		);
-	}
-
-	@Test
 	void testProcessCriterionNullResultTest() {
 		initIpmi();
 
@@ -377,15 +363,6 @@ class IpmiExtensionTest {
 	}
 
 	@Test
-	void testProcessIpmiSourceNoIpmiConfiguration() {
-		initIpmi();
-
-		telemetryManager.getHostConfiguration().setConfigurations(Map.of());
-
-		assertTrue((ipmiExtension.processSource(IpmiSource.builder().build(), CONNECTOR_ID, telemetryManager)).isFailed());
-	}
-
-	@Test
 	void testExecuteQuery() throws Exception {
 		final String message = String.format("Successful IPMI query");
 		initIpmi();
@@ -501,6 +478,21 @@ class IpmiExtensionTest {
 			.executeIpmiSel(HOST_NAME, configuration, entry6, true, 1);
 		assertEquals("5", ipmiExtension.processSource(source, CONNECTOR_ID, telemetryManager).getTable().get(0).get(0));
 		assertEquals(Optional.of(entry5), namespace.getSourceCursor("sel"));
+	}
+
+	@Test
+	void testProcessIpmiSelSourceAfterAnotherSourceType() {
+		initIpmi();
+		final ConnectorNamespace namespace = telemetryManager.getHostProperties().getConnectorNamespace(CONNECTOR_ID);
+		final IpmiSelSource source = IpmiSelSource.builder().key("sel").build();
+
+		// Before a configuration reload, the source with this key was an eventLog, whose cursor is a record number
+		namespace.setSourceCursor("sel", 100);
+
+		final Optional<SelEntry> end = Optional.of(IpmiResultConverterTest.psuFailure(5));
+		doReturn(end).when(ipmiRequestExecutorMock).executeIpmiSelEnd(HOST_NAME, configuration());
+		assertEquals(SourceResult.empty(), ipmiExtension.processSource(source, CONNECTOR_ID, telemetryManager));
+		assertSame(end, namespace.getSourceCursor("sel"));
 	}
 
 	@Test

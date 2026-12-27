@@ -43,14 +43,6 @@ public class InternalDbExtension implements ISourceComputationExtension {
 	public SourceResult processSource(Source source, String connectorId, TelemetryManager telemetryManager) {
 		final String hostname = telemetryManager.getHostname();
 
-		if (source == null) {
-			log.warn(
-				"Hostname {} - Internal DB Query Source cannot be null, the SQL operation will return an empty result.",
-				hostname
-			);
-			return SourceResult.empty();
-		}
-
 		if (!(source instanceof InternalDbQuerySource internalDbQuery)) {
 			log.warn(
 				"Hostname {} - Internal DB Query Source is invalid, the SQL operation will return an empty result.",
