@@ -198,6 +198,7 @@ public class MetricsHubAgentApplication implements Runnable {
 				lifecycle.restartAsync(reloadedContextSupplier);
 				return true;
 			})
+			.withAfterLocalChanges(() -> agentContextHolder.republish(currentContext))
 			.build()
 			.reload();
 	}
