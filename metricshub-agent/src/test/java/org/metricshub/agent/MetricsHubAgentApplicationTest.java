@@ -2,6 +2,7 @@ package org.metricshub.agent;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -35,6 +36,7 @@ class MetricsHubAgentApplicationTest {
 
 			assertSame(context, holder.getAgentContext());
 			assertEquals(2L, holder.getGeneration());
+			assertTrue(holder.isReloaded());
 		}
 	}
 }

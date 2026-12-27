@@ -59,6 +59,11 @@ public class AgentContextHolder {
 	private volatile Published published;
 
 	/**
+	 * Whether a reload read the context since the last {@link #resetReloaded()}.
+	 */
+	private volatile boolean reloaded;
+
+	/**
 	 * What to run after {@link #republish(AgentContext)}.
 	 */
 	private final List<Runnable> republishListeners = new CopyOnWriteArrayList<>();
@@ -77,6 +82,33 @@ public class AgentContextHolder {
 	 */
 	public AgentContext getAgentContext() {
 		return published.agentContext();
+	}
+
+	/**
+	 * Same as {@link #getAgentContext()}, for a reload that is about to change this context. A restart running at the
+	 * same time then knows that the context it publishes may miss what this reload applies.
+	 *
+	 * @return the currently active {@link AgentContext}.
+	 */
+	public AgentContext getAgentContextToReload() {
+		// Before the context is read: a restart that checks this after publishing its own context misses no reload
+		// of the previous one
+		reloaded = true;
+		return getAgentContext();
+	}
+
+	/**
+	 * Forgets the reloads started so far. A restart calls it before it reads the configuration.
+	 */
+	public void resetReloaded() {
+		reloaded = false;
+	}
+
+	/**
+	 * @return whether a reload started since the last {@link #resetReloaded()}.
+	 */
+	public boolean isReloaded() {
+		return reloaded;
 	}
 
 	/**
