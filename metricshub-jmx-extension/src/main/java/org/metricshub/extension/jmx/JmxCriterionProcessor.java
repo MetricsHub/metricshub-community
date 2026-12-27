@@ -94,13 +94,6 @@ public class JmxCriterionProcessor {
 		final String connectorId,
 		final TelemetryManager telemetryManager
 	) {
-		if (jmxCriterion == null) {
-			return CriterionTestResult.error(
-				jmxCriterion,
-				"Malformed criterion. Cannot perform detection. Connector ID: " + connectorId
-			);
-		}
-
 		final var jmxConfiguration = jmxConfigurationProvider.apply(telemetryManager);
 
 		if (jmxConfiguration == null) {

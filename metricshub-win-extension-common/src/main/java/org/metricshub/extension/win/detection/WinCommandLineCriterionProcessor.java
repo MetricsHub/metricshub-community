@@ -63,10 +63,6 @@ public class WinCommandLineCriterionProcessor {
 	 * @return {@link CriterionTestResult} reflecting the outcome of the evaluation.
 	 */
 	public CriterionTestResult process(CommandLineCriterion commandLineCriterion, TelemetryManager telemetryManager) {
-		if (commandLineCriterion == null) {
-			return CriterionTestResult.error(commandLineCriterion, "Malformed CommandLine criterion.");
-		}
-
 		if (
 			commandLineCriterion.getCommandLine().isEmpty() ||
 				commandLineCriterion.getExpectedResult() == null ||
@@ -103,15 +99,13 @@ public class WinCommandLineCriterionProcessor {
 		final IWinConfiguration winConfiguration = configurationRetriever.apply(telemetryManager);
 
 		// Retrieve the hostname from the IWinConfiguration, otherwise from the telemetryManager
-		final String hostname = winConfiguration == null
-			? telemetryManager.getHostname()
-			: telemetryManager.getHostname(List.of(winConfiguration.getClass()));
+		final String hostname = telemetryManager.getHostname(List.of(winConfiguration.getClass()));
 
 		try {
 			final OsCommandResult osCommandResult = winCommandService.runOsCommand(
 				commandLineCriterion.getCommandLine(),
 				hostname,
-				configurationRetriever.apply(telemetryManager),
+				winConfiguration,
 				commandLineCriterion.getTimeout(),
 				telemetryManager.getEmbeddedFiles(connectorId),
 				telemetryManager.getRequestStats()

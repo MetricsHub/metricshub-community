@@ -113,10 +113,6 @@ public class WmiCriterionProcessor {
 	 * @return A {@link CriterionTestResult} representing the outcome of the criterion evaluation.
 	 */
 	public CriterionTestResult process(final WmiCriterion wmiCriterion, final TelemetryManager telemetryManager) {
-		// Sanity check
-		if (wmiCriterion == null) {
-			return CriterionTestResult.error(wmiCriterion, "Malformed criterion. Cannot perform detection.");
-		}
 		// Find the configured Windows protocol (WMI or WinRM)
 		final IWinConfiguration winConfiguration = configurationRetriever.apply(telemetryManager);
 
