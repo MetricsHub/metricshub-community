@@ -63,6 +63,10 @@ import org.springframework.stereotype.Service;
  * itself is handed a lazy supplier rather than a pre-built context, so a request that gets coalesced
  * away leaks nothing.
  * </p>
+ * <p>
+ * A configuration reload that runs while a restart builds its context only changes the outgoing one,
+ * so the configuration is reloaded once more after that restart.
+ * </p>
  */
 @Service
 @Slf4j
@@ -117,6 +121,9 @@ public class ProgrammableReEvaluationLauncher implements StartupHook {
 			// for another reload meanwhile.
 			agentLifecycleService.addBeforeContextBuildHook(this::quiesce);
 
+			// The context built from now on reads what the reloads started so far have read
+			agentLifecycleService.addBeforeContextBuildHook(agentContextHolder::resetReloaded);
+
 			// Also before the services of the outgoing context are stopped, for a restart handed an
 			// already built context. Pausing twice is harmless.
 			agentLifecycleService.addPreRestartHook(this::quiesce);
@@ -128,6 +135,8 @@ public class ProgrammableReEvaluationLauncher implements StartupHook {
 			// After a full restart the extension manager (and its providers) is rebuilt, so re-discover
 			// the declared re-evaluations against the new context.
 			agentLifecycleService.addPostRestartHook(_ -> resync());
+
+			agentLifecycleService.addPostRestartHook(_ -> reloadAgainIfNeeded());
 		} catch (Exception e) {
 			log.error("Failed to start the programmable re-evaluation scheduler: {}", e.getMessage());
 			log.debug("Programmable re-evaluation scheduler startup error", e);
@@ -184,6 +193,18 @@ public class ProgrammableReEvaluationLauncher implements StartupHook {
 		} catch (Exception e) {
 			log.error("Failed to re-sync the programmable re-evaluation scheduler: {}", e.getMessage());
 			log.debug("Programmable re-evaluation scheduler re-sync error", e);
+		}
+	}
+
+	/**
+	 * Reloads the configuration after a restart, when a reload ran during that restart: it only changed
+	 * the outgoing context. Without such a reload, nothing is read again: a template whose output changes
+	 * each time could otherwise restart the agent endlessly.
+	 */
+	private void reloadAgainIfNeeded() {
+		if (agentContextHolder.isReloaded()) {
+			log.info("The configuration was reloaded during the restart; reloading it on the new context.");
+			reload();
 		}
 	}
 
@@ -283,13 +304,10 @@ public class ProgrammableReEvaluationLauncher implements StartupHook {
 	 * @throws IllegalStateException when the agent context is unavailable
 	 */
 	ReloadResult reload() {
-		final AgentContext currentContext = agentContextHolder.getAgentContext();
+		final AgentContext currentContext = agentContextHolder.getAgentContextToReload();
 		if (currentContext == null) {
 			throw new IllegalStateException("The agent context is not available.");
 		}
-		// Captured before the reload so the lazily built restart context does not read a context that
-		// is being replaced. The extension manager is loaded once at boot and carried across reloads,
-		// so the reference stays the one a restart would find anyway.
 		final String configDirectory = currentContext.getConfigDirectory().toString();
 		final ExtensionManager extensionManager = currentContext.getExtensionManager();
 
@@ -298,7 +316,10 @@ public class ProgrammableReEvaluationLauncher implements StartupHook {
 			.withComparisonContextSupplier(() -> buildContext(configDirectory, extensionManager))
 			.withRestartContextSupplier(restartContextSupplier(configDirectory, extensionManager))
 			.withRestartRequester(reloadedContextSupplier -> {
-				agentLifecycleService.restartAsync(reloadedContextSupplier);
+				// A queued restart will read this change too, and it may load the extensions again: keep it
+				if (!agentLifecycleService.isRestartQueued()) {
+					agentLifecycleService.restartAsync(reloadedContextSupplier);
+				}
 				return true;
 			})
 			// A resource-level reload does not rebuild the AgentContext, so nothing else will pick up
@@ -348,9 +369,13 @@ public class ProgrammableReEvaluationLauncher implements StartupHook {
 	 * Outside such a scope (a manual reload of the whole configuration, for instance) every provider
 	 * returns the supplier untouched and the restart rebuilds everything, as it should.
 	 * </p>
+	 * <p>
+	 * A restart that ran in between may have loaded the extensions again. The given manager, with the
+	 * scope tied to it, is then about to be closed: the context is built with the active manager.
+	 * </p>
 	 *
 	 * @param configDirectory  the configuration directory the context is built from
-	 * @param extensionManager the extension manager carried into the new context
+	 * @param extensionManager the extension manager of the context being reloaded
 	 * @return the supplier handed to the lifecycle service
 	 */
 	private Supplier<AgentContext> restartContextSupplier(
@@ -364,7 +389,13 @@ public class ProgrammableReEvaluationLauncher implements StartupHook {
 				supplier = provider.captureCachedFragmentsScope(supplier);
 			}
 		}
-		return supplier;
+		final Supplier<AgentContext> sameManagerSupplier = supplier;
+		return () -> {
+			final ExtensionManager activeManager = agentContextHolder.getAgentContext().getExtensionManager();
+			return activeManager == extensionManager
+				? sameManagerSupplier.get()
+				: buildContext(configDirectory, activeManager);
+		};
 	}
 
 	/**

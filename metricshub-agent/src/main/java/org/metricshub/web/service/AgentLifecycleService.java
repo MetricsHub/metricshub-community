@@ -731,6 +731,17 @@ public class AgentLifecycleService {
 	}
 
 	/**
+	 * Tells whether a restart waits for the running one to end. It has not read the configuration yet.
+	 *
+	 * @return {@code true} while a restart request is queued
+	 */
+	public boolean isRestartQueued() {
+		synchronized (queueLock) {
+			return pending != null;
+		}
+	}
+
+	/**
 	 * Returns a snapshot of the current or last-known restart status.
 	 *
 	 * @return the current {@link RestartStatus}
