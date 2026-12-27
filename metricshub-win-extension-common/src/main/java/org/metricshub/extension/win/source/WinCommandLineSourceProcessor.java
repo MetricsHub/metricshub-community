@@ -81,6 +81,7 @@ public class WinCommandLineSourceProcessor {
 				commandLineSource.getCommandLine(),
 				hostname,
 				winConfiguration,
+				commandLineSource.getTimeout(),
 				telemetryManager.getEmbeddedFiles(connectorId),
 				telemetryManager.getRequestStats()
 			);
