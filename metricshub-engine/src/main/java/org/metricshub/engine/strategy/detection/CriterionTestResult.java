@@ -21,6 +21,7 @@ package org.metricshub.engine.strategy.detection;
  * ╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱
  */
 
+import java.util.Objects;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -41,6 +42,11 @@ public class CriterionTestResult {
 	 * serialized as lines of cells, and the expected result is matched against that text.
 	 */
 	public static final String RESULT_SEPARATOR = ";";
+
+	/**
+	 * Displayed instead of the answer of a passed criterion that verifies the credentials.
+	 */
+	static final String HIDDEN_ANSWER = "Answer hidden: it may contain a session token";
 
 	private String result;
 
@@ -179,10 +185,12 @@ public class CriterionTestResult {
 	/**
 	 * Formats and displays the criterion message in a structured, readable format.
 	 * The output includes information about the executed criterion, its details,
-	 * the result, and an additional message, each presented in distinct sections.
+	 * the result, and an additional message, each presented in distinct sections. The answer of a passed criterion that
+	 * verifies the credentials is hidden, in the message too: the answer of a login is a session token.
 	 * @return a formatted string that displays the criterion name, details, result, and message.
 	 */
 	public String displayCriterionMessage() {
+		final boolean hidden = success && criterion.isAuthenticationCheck();
 		return String.format(
 			"Executed %s Criterion:\n" +
 				"%s\n" +
@@ -197,8 +205,8 @@ public class CriterionTestResult {
 				"\n",
 			criterion.getClass().getSimpleName(),
 			criterion.toString(),
-			result != null ? result : "N/A",
-			message != null ? message : "N/A"
+			hidden ? HIDDEN_ANSWER : Objects.requireNonNullElse(result, "N/A"),
+			hidden ? "The authentication check succeeded." : Objects.requireNonNullElse(message, "N/A")
 		);
 	}
 }
