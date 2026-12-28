@@ -59,11 +59,11 @@ describe("agent settings explicit/implicit serialization", () => {
 	});
 
 	it("writes a default value typed explicitly", () => {
-		const state = setAgentField(agentSettingsToState(), "collectPeriod", "2m");
-		expect(agentStateToSettings(state)).toEqual({ collectPeriod: "2m" });
+		const state = setAgentField(agentSettingsToState(), "collectPeriod", "1m");
+		expect(agentStateToSettings(state)).toEqual({ collectPeriod: "1m" });
 		const switched = setAgentField(agentSettingsToState(), "enableSelfMonitoring", true);
 		expect(agentStateToSettings(switched)).toEqual({ enableSelfMonitoring: true });
-		expect(agentSettingsToState({ collectPeriod: "2m" }).explicit.collectPeriod).toBe(true);
+		expect(agentSettingsToState({ collectPeriod: "1m" }).explicit.collectPeriod).toBe(true);
 	});
 
 	it("removes a cleared or reset field", () => {

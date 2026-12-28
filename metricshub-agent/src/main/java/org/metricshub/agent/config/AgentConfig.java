@@ -80,7 +80,7 @@ public class AgentConfig {
 	/**
 	 * Default job collect period in seconds
 	 */
-	public static final long DEFAULT_COLLECT_PERIOD = 120;
+	public static final long DEFAULT_COLLECT_PERIOD = 60;
 	/**
 	 * Default discovery cycle in minutes
 	 */

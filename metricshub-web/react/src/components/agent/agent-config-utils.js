@@ -10,7 +10,7 @@ export const AGENT_DEFAULTS = {
 	loggerLevel: "error",
 	outputDirectory: "",
 	logFileSourceDetails: false,
-	collectPeriod: "2m",
+	collectPeriod: "1m",
 	discoveryCycle: "30",
 	jobTimeout: "5m",
 	jobPoolSize: "20",
