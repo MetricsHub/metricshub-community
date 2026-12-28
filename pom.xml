@@ -304,11 +304,6 @@
 			</dependency>
 			<dependency>
 				<groupId>org.metricshub</groupId>
-				<artifactId>xflat</artifactId>
-				<version>1.0.03</version>
-			</dependency>
-			<dependency>
-				<groupId>org.metricshub</groupId>
 				<artifactId>winrm-java</artifactId>
 				<version>3.2.00-SNAPSHOT</version>
 			</dependency>
