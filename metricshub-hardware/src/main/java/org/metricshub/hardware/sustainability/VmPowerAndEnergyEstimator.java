@@ -139,7 +139,8 @@ public class VmPowerAndEnergyEstimator extends HardwarePowerAndEnergyEstimator {
 					);
 				}
 			} else if (KnownMonitorType.ENCLOSURE.getKey().equals(powerSourceMonitor.getType())) {
-				powerSourcePowerConsumption = CollectHelper.getNumberMetricValue(powerSourceMonitor, HW_ENCLOSURE_POWER, false);
+				// Only the power of the current collect: an old value is not in the host power either
+				powerSourcePowerConsumption = CollectHelper.getUpdatedNumberMetricValue(powerSourceMonitor, HW_ENCLOSURE_POWER);
 			} else {
 				powerSourcePowerConsumption = CollectHelper.getNumberMetricValue(
 					powerSourceMonitor,

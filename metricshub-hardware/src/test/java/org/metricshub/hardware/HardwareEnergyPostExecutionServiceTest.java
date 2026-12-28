@@ -1585,4 +1585,122 @@ class HardwareEnergyPostExecutionServiceTest {
 		assertEquals(5.0, CollectHelper.getNumberMetricValue(fan2, FAN_POWER_METRIC, false));
 		assertEquals(120.0, CollectHelper.getNumberMetricValue(host, HW_HOST_MEASURED_POWER, false));
 	}
+
+	/**
+	 * Add an enclosure reported by the given connector.
+	 *
+	 * @param power the measured power, <code>null</code> when the enclosure has no power meter
+	 */
+	private Monitor addEnclosure(final String id, final String connectorId, final Double power) {
+		final Monitor enclosure = buildMonitorWithIdAttribute(ENCLOSURE, id);
+		enclosure.addAttribute(MONITOR_ATTRIBUTE_CONNECTOR_ID, connectorId);
+		if (power != null) {
+			newMetricFactory().collectNumberMetric(enclosure, HW_ENCLOSURE_POWER, power, STRATEGY_TIME);
+		}
+		telemetryManager.addNewMonitor(enclosure, ENCLOSURE, id);
+		return enclosure;
+	}
+
+	/**
+	 * Add an online VM.
+	 *
+	 * @param parent the enclosure of the VM, <code>null</code> when the VM has no parent
+	 */
+	private Monitor addOnlineVm(final String id, final Monitor parent, final double vcpuCount) {
+		final Monitor vm = buildMonitorWithIdAttribute(KnownMonitorType.VM.getKey(), id);
+		vm.addMetric(HW_VM_POWER_STATE_METRIC, StateSetMetric.builder().value(ON).build());
+		newMetricFactory().collectNumberMetric(vm, HW_VM_VCPU_COUNT_METRIC, vcpuCount, STRATEGY_TIME);
+		if (parent != null) {
+			setParent(vm, parent);
+		}
+		telemetryManager.addNewMonitor(vm, KnownMonitorType.VM.getKey(), id);
+		return vm;
+	}
+
+	private static Double getVmPower(final Monitor vm) {
+		return CollectHelper.getNumberMetricValue(vm, HW_POWER_VM_METRIC, false);
+	}
+
+	@Test
+	void testRunVmsUseThePowerOfTheirEnclosure() {
+		final Monitor host = setUpMeasuredServer(newMetricFactory(), 200.0);
+		final Monitor server1 = telemetryManager.findMonitorsByType(ENCLOSURE).get(ENCLOSURE);
+		final Monitor server2 = addEnclosure("server2", TEST_CONNECTOR, 100.0);
+
+		// Server 1: one VM measured by the connector, two VMs to estimate
+		final Monitor measuredVm = addOnlineVm("vm1", server1, 8.0);
+		newMetricFactory().collectNumberMetric(measuredVm, HW_POWER_VM_METRIC, 80.0, STRATEGY_TIME);
+		final Monitor vm2 = addOnlineVm("vm2", server1, 1.0);
+		final Monitor vm3 = addOnlineVm("vm3", server1, 3.0);
+		// Server 2
+		final Monitor vm4 = addOnlineVm("vm4", server2, 2.0);
+		// No known server: the power of both servers already goes to their own VMs
+		final Monitor orphanVm = addOnlineVm("vm5", null, 2.0);
+
+		new HardwareEnergyPostExecutionService(telemetryManager).run();
+
+		assertEquals(300.0, CollectHelper.getNumberMetricValue(host, HW_HOST_MEASURED_POWER, false));
+		assertEquals(80.0, getVmPower(measuredVm));
+		assertEquals(30.0, getVmPower(vm2));
+		assertEquals(90.0, getVmPower(vm3));
+		assertEquals(0.45, CollectHelper.getNumberMetricValue(vm3, HW_VM_POWER_RATIO_METRIC, false), 1e-9);
+		assertEquals(100.0, getVmPower(vm4));
+		assertEquals(0.0, getVmPower(orphanVm));
+	}
+
+	@Test
+	void testRunNoVmPowerWhenOnlyTheOtherEnclosuresAreMeasured() {
+		setUpMeasuredServer(newMetricFactory(), 170.0);
+		final Monitor server1 = telemetryManager.findMonitorsByType(ENCLOSURE).get(ENCLOSURE);
+		final Monitor server2 = addEnclosure("server2", TEST_CONNECTOR, null);
+		final Monitor vm1 = addOnlineVm("vm1", server1, 2.0);
+		final Monitor vm2 = addOnlineVm("vm2", server2, 2.0);
+
+		new HardwareEnergyPostExecutionService(telemetryManager).run();
+
+		// Server 2 has no power meter: its VMs do not get the power of server 1
+		assertEquals(170.0, getVmPower(vm1));
+		assertNull(getVmPower(vm2));
+
+		// Next cycle, server 1 no longer reports its power: its last value is not used
+		telemetryManager.getMonitors()
+			.values()
+			.forEach(
+				monitors -> monitors.values().forEach(monitor -> monitor.getMetrics().values().forEach(metric -> metric.save()))
+			);
+		telemetryManager.setStrategyTime(NEXT_STRATEGY_TIME);
+		new HardwareEnergyPostExecutionService(telemetryManager).run();
+
+		assertNull(CollectHelper.getUpdatedNumberMetricValue(vm1, HW_POWER_VM_METRIC));
+		assertNull(getVmPower(vm2));
+	}
+
+	@Test
+	void testRunVmUsesHostPowerWhenItsEnclosureIsTheOnlyOneOfItsConnector() {
+		// The same server seen by two connectors: the one that reports the VMs does not know the power
+		setUpMeasuredServer(newMetricFactory(), 100.0);
+		final Monitor vmServer = addEnclosure("vmServer", "OtherConnector", null);
+		final Monitor vm = addOnlineVm("vm1", vmServer, 2.0);
+
+		new HardwareEnergyPostExecutionService(telemetryManager).run();
+
+		assertEquals(100.0, getVmPower(vm));
+	}
+
+	@Test
+	void testRunVmsShareTheEstimatedHostPowerWhenNoEnclosureIsMeasured() {
+		final Monitor host = buildMonitor(HOST, HOST);
+		host.setAsEndpoint();
+		telemetryManager.addNewMonitor(host, HOST, HOST);
+		final Monitor vm1 = addOnlineVm("vm1", addEnclosure("server1", TEST_CONNECTOR, null), 1.0);
+		final Monitor vm2 = addOnlineVm("vm2", addEnclosure("server2", TEST_CONNECTOR, null), 1.0);
+
+		// One disk, estimated at 11 W: 11 / 0.9 = 12.22 W for the host
+		telemetryManager.addNewMonitor(buildMonitorWithIdAttribute(PHYSICAL_DISK, "disk0"), PHYSICAL_DISK, "disk0");
+
+		new HardwareEnergyPostExecutionService(telemetryManager).run();
+
+		assertEquals(6.11, getVmPower(vm1));
+		assertEquals(6.11, getVmPower(vm2));
+	}
 }

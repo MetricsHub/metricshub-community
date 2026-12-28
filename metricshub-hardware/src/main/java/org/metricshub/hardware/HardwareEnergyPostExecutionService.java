@@ -21,10 +21,12 @@ package org.metricshub.hardware;
  * ╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱
  */
 
+import static org.metricshub.engine.common.helpers.MetricsHubConstants.MONITOR_ATTRIBUTE_CONNECTOR_ID;
 import static org.metricshub.hardware.constants.CpuConstants.HW_ENERGY_CPU_METRIC;
 import static org.metricshub.hardware.constants.CpuConstants.HW_POWER_CPU_METRIC;
 import static org.metricshub.hardware.constants.DiskControllerConstants.HW_ENERGY_DISK_CONTROLLER_METRIC;
 import static org.metricshub.hardware.constants.DiskControllerConstants.HW_POWER_DISK_CONTROLLER_METRIC;
+import static org.metricshub.hardware.constants.EnclosureConstants.HW_ENCLOSURE_POWER;
 import static org.metricshub.hardware.constants.FanConstants.HW_ENERGY_FAN_METRIC;
 import static org.metricshub.hardware.constants.FanConstants.HW_POWER_FAN_METRIC;
 import static org.metricshub.hardware.constants.MemoryConstants.HW_ENERGY_MEMORY_METRIC;
@@ -43,6 +45,7 @@ import static org.metricshub.hardware.constants.VmConstants.POWER_SOURCE_ID_ATTR
 import static org.metricshub.hardware.util.HwCollectHelper.connectorHasHardwareTag;
 
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -284,11 +287,11 @@ public class HardwareEnergyPostExecutionService implements IPostExecutionService
 
 	/**
 	 * Estimates and collects power and energy consumption for a VM
-	 * @param isPowerEstimated   whether the power consumption is estimated
+	 * @param isPowerMeasured    whether the power of the host is measured
 	 * @param measuredMonitorIds The ids of the monitors whose power or energy is collected by the connector
 	 */
 	private void estimateAndCollectPowerAndEnergyForVm(
-		final boolean isPowerEstimated,
+		final boolean isPowerMeasured,
 		final Set<String> measuredMonitorIds
 	) {
 		final Map<String, Monitor> vmMonitors = telemetryManager.findMonitorsByType(KnownMonitorType.VM.getKey());
@@ -299,12 +302,21 @@ public class HardwareEnergyPostExecutionService implements IPostExecutionService
 			return;
 		}
 
+		vmMonitors.values()
+			.forEach(vm -> vm.addAttribute(POWER_SOURCE_ID_ATTRIBUTE, findVmPowerSourceMonitorId(vm, isPowerMeasured)));
+
 		// The power ratios collected by the connector, by power source
 		final Map<String, Double> mappedPowerRatioByPowerSource = vmMonitors.values()
 			.stream()
 			.filter(monitor -> !measuredMonitorIds.contains(monitor.getId()))
 			.filter(monitor -> HwCollectHelper.getMappedVmPowerRatio(monitor) != null)
-			.collect(Collectors.toMap(this::getVmPowerSourceMonitorId, HwCollectHelper::getMappedVmPowerRatio, Double::sum));
+			.collect(
+				Collectors.toMap(
+					HardwareEnergyPostExecutionService::getVmPowerSourceMonitorId,
+					HwCollectHelper::getMappedVmPowerRatio,
+					Double::sum
+				)
+			);
 
 		// Only the VMs to estimate share the power source by vCPU count: the measured VMs keep their power,
 		// the VMs with a power ratio collected by the connector keep their ratio
@@ -312,7 +324,7 @@ public class HardwareEnergyPostExecutionService implements IPostExecutionService
 			.stream()
 			.collect(
 				Collectors.toMap(
-					this::getVmPowerSourceMonitorId,
+					HardwareEnergyPostExecutionService::getVmPowerSourceMonitorId,
 					monitor -> measuredMonitorIds.contains(monitor.getId()) ||
 						HwCollectHelper.getMappedVmPowerRatio(monitor) != null ? 0.0 : HwCollectHelper.getVmPowerShare(monitor),
 					Double::sum
@@ -326,8 +338,26 @@ public class HardwareEnergyPostExecutionService implements IPostExecutionService
 			.filter(monitor -> CollectHelper.getNumberMetricValue(monitor, HW_POWER_VM_METRIC, false) != null)
 			.collect(
 				Collectors.toMap(
-					this::getVmPowerSourceMonitorId,
+					HardwareEnergyPostExecutionService::getVmPowerSourceMonitorId,
 					monitor -> CollectHelper.getNumberMetricValue(monitor, HW_POWER_VM_METRIC, false),
+					Double::sum,
+					HashMap::new
+				)
+			);
+
+		// The power of the enclosures already shared among their own VMs is deducted from the host power, so that
+		// the VMs without a known enclosure do not get it a second time
+		telemetryManager.getMonitors()
+			.getOrDefault(KnownMonitorType.ENCLOSURE.getKey(), Map.of())
+			.values()
+			.stream()
+			.filter(enclosure -> totalPowerSharesByPowerSource.containsKey(enclosure.getId()))
+			.map(enclosure -> CollectHelper.getUpdatedNumberMetricValue(enclosure, HW_ENCLOSURE_POWER))
+			.filter(Objects::nonNull)
+			.forEach(
+				power -> measuredVmPowerByPowerSource.merge(
+					telemetryManager.getEndpointHostMonitor().getId(),
+					power,
 					Double::sum
 				)
 			);
@@ -352,7 +382,7 @@ public class HardwareEnergyPostExecutionService implements IPostExecutionService
 						monitor,
 						telemetryManager,
 						totalPowerSharesByPowerSource,
-						isPowerEstimated,
+						isPowerMeasured,
 						measuredVmPowerByPowerSource,
 						mappedPowerRatioByPowerSource
 					)
@@ -361,21 +391,58 @@ public class HardwareEnergyPostExecutionService implements IPostExecutionService
 	}
 
 	/**
-	 * @return The ID of the parent {@link Monitor} whose power source is consumed by the given VM.
+	 * Find the monitor whose power is shared among the given VM and its neighbors:
+	 * <ul>
+	 *   <li>The parent of the VM, if its power is known.</li>
+	 *   <li>The parent enclosure without power, if the measured host power is the power of other servers: the VM gets
+	 *   no power, rather than a share of the power of servers it does not run on.</li>
+	 *   <li>The endpoint host otherwise.</li>
+	 * </ul>
+	 *
+	 * @param vm                  The VM monitor
+	 * @param isHostPowerMeasured Whether the host power is the sum of the measured enclosures
+	 * @return The ID of the power source {@link Monitor}
 	 */
-	public String getVmPowerSourceMonitorId(final Monitor monitor) {
-		// If the parent has a power consumption, then we have the power source
-		final Monitor parent = telemetryManager.findParentMonitor(monitor);
+	private String findVmPowerSourceMonitorId(final Monitor vm, final boolean isHostPowerMeasured) {
+		// Without a parent id, there is no parent to find (and findParentMonitor would log a warning for each VM)
+		final Monitor parent = vm.getAttribute("hw.parent.id") != null ? telemetryManager.findParentMonitor(vm) : null;
 
-		if (parent != null && parent.getMetric(HW_POWER_VM_METRIC, NumberMetric.class) != null) {
-			monitor.addAttribute(POWER_SOURCE_ID_ATTRIBUTE, parent.getId());
-			return parent.getId();
+		if (parent != null) {
+			final boolean isPowerSource = KnownMonitorType.ENCLOSURE.getKey().equals(parent.getType())
+				? CollectHelper.getUpdatedNumberMetricValue(parent, HW_ENCLOSURE_POWER) != null ||
+					(isHostPowerMeasured && hasOtherEnclosureOnSameConnector(parent))
+				: parent.getMetric(HW_POWER_VM_METRIC, NumberMetric.class) != null;
+			if (isPowerSource) {
+				return parent.getId();
+			}
 		}
 
-		// If the parent does not have a power consumption, the power source is the host
-		final Monitor hostMonitor = telemetryManager.getEndpointHostMonitor();
-		monitor.addAttribute(POWER_SOURCE_ID_ATTRIBUTE, hostMonitor.getId());
-		return hostMonitor.getId();
+		return telemetryManager.getEndpointHostMonitor().getId();
+	}
+
+	/**
+	 * Whether the connector of the given enclosure reports several servers. The enclosures of the other connectors
+	 * do not count: they can be the same server, seen by another connector.
+	 *
+	 * @param enclosure The enclosure monitor
+	 * @return <code>true</code> if the same connector reports another enclosure that is not missing
+	 */
+	private boolean hasOtherEnclosureOnSameConnector(final Monitor enclosure) {
+		final String connectorId = enclosure.getAttribute(MONITOR_ATTRIBUTE_CONNECTOR_ID);
+		return telemetryManager.findMonitorsByType(KnownMonitorType.ENCLOSURE.getKey())
+			.values()
+			.stream()
+			.filter(other -> !enclosure.getId().equals(other.getId()))
+			.filter(other -> !HwCollectHelper.isMissing(other))
+			.anyMatch(other -> Objects.equals(connectorId, other.getAttribute(MONITOR_ATTRIBUTE_CONNECTOR_ID)));
+	}
+
+	/**
+	 * @param vm The VM monitor
+	 * @return The ID of the {@link Monitor} whose power source is consumed by the given VM.
+	 */
+	private static String getVmPowerSourceMonitorId(final Monitor vm) {
+		return vm.getAttribute(POWER_SOURCE_ID_ATTRIBUTE);
 	}
 
 	/**
