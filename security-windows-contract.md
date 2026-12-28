@@ -154,7 +154,7 @@ The account named in the installation log could read the master key. When it is 
 - A file that an account which is not an administrator created is moved to quarantine by the next installation or upgrade. On 3.9.08 and before, any user could create one.
 - What a configuration template (`.vm`) reads remotely, from a URL, a file share or a database, becomes configuration that the agent runs as SYSTEM. Protect that source like the `config` folder: only administrators may change it. Whoever can change it controls every agent that reads it.
 - Do not replace a file or a folder by a link: the installer moves it to quarantine.
-- Do not copy, link, edit or delete the files of the security directory by hand. A security directory that the product creates again, after it was deleted, inherits the read access of Users until the next installation.
+- Do not copy, link, edit or delete the files of the security directory by hand, except to keep a backup that only administrators may read. A security directory that the product creates again, after it was deleted, inherits the read access of Users until the next installation.
 
 ## When the installation fails
 
