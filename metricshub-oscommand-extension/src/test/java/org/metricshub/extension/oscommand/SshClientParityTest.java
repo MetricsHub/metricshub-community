@@ -818,6 +818,10 @@ class SshClientParityTest {
 		runEmbeddedFile(localDirectory);
 
 		assertEquals(List.of("sh /var/tmp/script.sh", "/usr/bin/rm -f \"/var/tmp/script.sh\""), commands);
+		assertEquals(
+			"cmd.exe /c del /f /q \"C:\\Windows\\Temp\\script.bat\"",
+			SshClient.removeCommand("C:\\Windows\\Temp\\script.bat")
+		);
 	}
 
 	/**

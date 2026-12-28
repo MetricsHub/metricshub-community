@@ -495,7 +495,7 @@ public class SshClient implements AutoCloseable {
 	}
 
 	/**
-	 * Removes files on the remote system, through SFTP or, when it fails, with the <code>rm</code> command.
+	 * Removes files on the remote system, through SFTP or, when it fails, with a command of the system.
 	 *
 	 * @param remoteFilePaths Paths to the files to be deleted on the remote host
 	 * @throws IOException When something bad happens while deleting the files
@@ -512,13 +512,13 @@ public class SshClient implements AutoCloseable {
 			}
 		} catch (IOException e) {
 			// Okay, we got an issue here with the SFTP client
-			// We're going to try again but with a good old "rm" command...
+			// We're going to try again but with a good old "rm" (or "del") command...
 
 			Session rmSession = null;
 			try {
 				for (final String remoteFilePath : remoteFilePaths) {
 					rmSession = sshConnection.openSession();
-					rmSession.execCommand("/usr/bin/rm -f \"" + remoteFilePath + "\"");
+					rmSession.execCommand(removeCommand(remoteFilePath));
 					rmSession.waitForCondition(ChannelCondition.CLOSED | ChannelCondition.EOF, 5000);
 				}
 			} finally {
@@ -527,6 +527,16 @@ public class SshClient implements AutoCloseable {
 				}
 			}
 		}
+	}
+
+	/**
+	 * The command that removes a file of the remote system.
+	 *
+	 * @param path The path of the file: a Windows one starts with the letter of its drive
+	 * @return The command
+	 */
+	static String removeCommand(final String path) {
+		return (path.matches("[A-Za-z]:.*") ? "cmd.exe /c del /f /q \"" : "/usr/bin/rm -f \"") + path + "\"";
 	}
 
 	/**
