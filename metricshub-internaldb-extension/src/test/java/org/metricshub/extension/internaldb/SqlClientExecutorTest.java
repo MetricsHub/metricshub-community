@@ -550,4 +550,62 @@ class SqlClientExecutorTest {
 		);
 		assertEquals(List.of(List.of("1000")), result);
 	}
+
+	@ParameterizedTest
+	@CsvSource(
+		{
+			"VARCHAR(5), too long",
+			"SMALLINT, 99999",
+			"'DECIMAL(5,0)', 12345678",
+			"INTEGER NOT NULL, ''",
+			"INTEGER PRIMARY KEY, ''" }
+	)
+	void testRejectedRowDoesNotStopTheNextBatches(final String type, final String rejectedValue) throws Exception {
+		// 2500 rows: two full batches and a partial one. Each of the three has a rejected row.
+		final List<Integer> rejectedRows = List.of(1, 1500, 2400);
+		final List<List<String>> rows = new ArrayList<>();
+		final List<List<String>> expected = new ArrayList<>();
+		for (int i = 0; i < 2500; i++) {
+			final String id = Integer.toString(i);
+			if (rejectedRows.contains(i)) {
+				rows.add(List.of(id, rejectedValue));
+			} else {
+				rows.add(List.of(id, id));
+				expected.add(List.of(id, id));
+			}
+		}
+
+		assertEquals(
+			expected,
+			executorWithSource(rows).executeQuery(
+				List.of(table("T1", TAB1_REF, column("ID", 1, "INTEGER"), column("COL1", 2, type))),
+				"SELECT ID, COL1 FROM T1 ORDER BY ID;"
+			)
+		);
+	}
+
+	@Test
+	void testShortRowIsCompletedWithNulls() throws Exception {
+		final SqlClientExecutor executor = executorWithSource(
+			List.of(List.of(LOWERCASE_A, ONE), List.of(LOWERCASE_B), List.of(LOWERCASE_C, THREE))
+		);
+
+		// The missing cell is a null, not the value of the previous row
+		assertEquals(
+			List.of(List.of(LOWERCASE_A, ONE), List.of(LOWERCASE_B, ""), List.of(LOWERCASE_C, THREE)),
+			executor.executeQuery(
+				List.of(table("T1", TAB1_REF, column("COL1", 1, "VARCHAR(255)"), column("COL2", 2, "INTEGER"))),
+				"SELECT COL1, COL2 FROM T1 ORDER BY COL1;"
+			)
+		);
+
+		// The column does not accept null: only the short row is rejected
+		assertEquals(
+			List.of(List.of(LOWERCASE_A, ONE), List.of(LOWERCASE_C, THREE)),
+			executor.executeQuery(
+				List.of(table("T1", TAB1_REF, column("COL1", 1, "VARCHAR(255)"), column("COL2", 2, "INTEGER NOT NULL"))),
+				"SELECT COL1, COL2 FROM T1 ORDER BY COL1;"
+			)
+		);
+	}
 }

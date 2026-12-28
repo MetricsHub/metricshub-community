@@ -21,6 +21,7 @@ package org.metricshub.extension.internaldb;
  * ╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱
  */
 
+import java.sql.BatchUpdateException;
 import java.sql.Connection;
 import java.sql.Driver;
 import java.sql.DriverManager;
@@ -30,6 +31,7 @@ import java.sql.ResultSetMetaData;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Enumeration;
 import java.util.List;
 import java.util.Map;
@@ -257,7 +259,9 @@ public class SqlClientExecutor {
 			for (final List<String> row : table) {
 				for (final SqlColumn sqlColumn : columns) {
 					final ColumnMetadata metadata = columnMetadataMap.get(sqlColumn.getName());
-					final String value = row.get(sqlColumn.getNumber() - 1);
+					// A row can be shorter than the declared columns: a missing cell is a null, like an empty one
+					final int cellIndex = sqlColumn.getNumber() - 1;
+					final String value = cellIndex < row.size() ? row.get(cellIndex) : null;
 					final boolean persisted = DatabaseHelper.set(value, metadata, preparedStatement);
 					if (!persisted) {
 						log.error(
@@ -274,22 +278,49 @@ public class SqlClientExecutor {
 
 				// Execute batch and clear cache periodically
 				if (count % batchSize == 0) {
-					preparedStatement.executeBatch();
-					preparedStatement.clearBatch(); // Clears PreparedStatement cache
-					connection.commit();
-					log.debug("Batch INSERT executed: {} rows committed.", batchSize);
+					executeBatch(preparedStatement, connection, alias);
 				}
 			}
 
 			// Execute remaining batch
-			preparedStatement.executeBatch();
-			preparedStatement.clearBatch(); // Clears final cache
-			connection.commit();
-			log.debug("Final batch INSERT completed for table: {}. Total rows committed: {}", alias, count);
+			executeBatch(preparedStatement, connection, alias);
+			log.debug("Final batch INSERT completed for table: {}. Total rows processed: {}", alias, count);
 		} catch (Exception exception) {
 			log.error("Error when batch inserting for table {}: {}", alias, exception.getMessage());
 			log.debug("Batch Insert SQL Exception: ", exception);
 		}
+	}
+
+	/**
+	 * Execute the current batch and commit it. The rows rejected by the database are logged and skipped: they do not
+	 * prevent the insertion of the other rows, nor of the next batches.
+	 *
+	 * @param preparedStatement The INSERT statement holding the batch.
+	 * @param connection        The connection to the database.
+	 * @param alias             The name of the SQL table, for the logs.
+	 * @throws SQLException When the batch cannot be executed or committed.
+	 */
+	private static void executeBatch(
+		final PreparedStatement preparedStatement,
+		final Connection connection,
+		final String alias
+	) throws SQLException {
+		try {
+			preparedStatement.executeBatch();
+		} catch (BatchUpdateException exception) {
+			final long rejectedRows = Arrays.stream(exception.getUpdateCounts())
+				.filter(updateCount -> updateCount == Statement.EXECUTE_FAILED)
+				.count();
+			log.error(
+				"{} row(s) rejected when batch inserting for table {}: {}",
+				rejectedRows,
+				alias,
+				exception.getMessage()
+			);
+			log.debug("Batch Insert SQL Exception: ", exception);
+		}
+		preparedStatement.clearBatch(); // Clears PreparedStatement cache
+		connection.commit();
 	}
 
 	/**
