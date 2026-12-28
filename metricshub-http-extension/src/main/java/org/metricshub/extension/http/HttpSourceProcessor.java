@@ -24,7 +24,6 @@ package org.metricshub.extension.http;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
-import lombok.extern.slf4j.Slf4j;
 import org.metricshub.engine.common.helpers.LoggingHelper;
 import org.metricshub.engine.common.helpers.StringHelper;
 import org.metricshub.engine.connector.model.common.EmbeddedFile;
@@ -40,7 +39,6 @@ import org.metricshub.extension.http.utils.HttpRequest;
  * outcome of the HTTP response. It utilizes an {@link HttpRequestExecutor} to perform
  * the actual HTTP requests.
  */
-@Slf4j
 public class HttpSourceProcessor {
 
 	private HttpRequestExecutor httpRequestExecutor;
@@ -84,7 +82,7 @@ public class HttpSourceProcessor {
 	/**
 	 * Fetches data using HTTP based on the provided {@link HttpSource} connector's directive,
 	 * and returns it as a text.
-	 * If the request fails, the server answers with an error status, or HTTP is not configured, the source fails.
+	 * If the request fails or the server answers with an error status, the source fails.
 	 *
 	 * @param httpSource       The {@link HttpSource} defining HTTP request.
 	 * @param connectorId      The connector identifier used for logging purposes.
@@ -104,9 +102,6 @@ public class HttpSourceProcessor {
 			httpRequest -> httpRequestExecutor.executeHttpSource(httpRequest, true, telemetryManager),
 			error -> SourceResult.failed(StringHelper.getStackMessages(error).strip())
 		);
-		if (result == null) {
-			return SourceResult.failed(request + ": HTTP is not configured on the host.");
-		}
 		return result.isFailed() ? SourceResult.failed(request + ": " + result.getError()) : result;
 	}
 
@@ -117,7 +112,7 @@ public class HttpSourceProcessor {
 	 * @param httpSource       The {@link HttpSource} defining HTTP request.
 	 * @param connectorId      The connector identifier used for logging purposes.
 	 * @param telemetryManager The telemetry manager providing access to host configuration and HTTP credentials.
-	 * @return The response, <code>null</code> when the request got none or when HTTP is not configured.
+	 * @return The response, <code>null</code> when the request got none.
 	 */
 	public HttpResult executeRequest(
 		final HttpSource httpSource,
@@ -142,7 +137,7 @@ public class HttpSourceProcessor {
 	 * @param telemetryManager The telemetry manager providing access to host configuration and HTTP credentials.
 	 * @param executor         Executes the request.
 	 * @param onError          What the request gives when it throws an exception, which is logged.
-	 * @return What the executor gives, <code>null</code> when HTTP is not configured.
+	 * @return What the executor gives.
 	 */
 	private <T> T execute(
 		final HttpSource httpSource,
@@ -152,16 +147,6 @@ public class HttpSourceProcessor {
 		final Function<Exception, T> onError
 	) {
 		final HttpConfiguration httpConfiguration = httpConfigurationProvider.apply(telemetryManager);
-
-		if (httpConfiguration == null) {
-			log.debug(
-				"Hostname {} - The HTTP credentials are not configured. Cannot process HttpSource {}.",
-				telemetryManager.getHostname(),
-				httpSource
-			);
-
-			return null;
-		}
 
 		// Retrieve the hostname from the HttpConfiguration, otherwise from the telemetryManager
 		final String hostname = telemetryManager.getHostname(List.of(HttpConfiguration.class));

@@ -56,9 +56,11 @@ public class ResourceGroupScheduling extends AbstractScheduling {
 
 	/**
 	 * Format for creating unique keys for identifying the scheduled tasks related
-	 * to a specific resource group.
+	 * to a specific resource group. Its prefix is not the one of the resources, whose keys are in the same map: the key
+	 * of the resource <code>paris</code> of a group named <code>group</code> must not be the one of the group
+	 * <code>paris</code>.
 	 */
-	public static final String METRICSHUB_RESOURCE_GROUP_KEY_FORMAT = "metricshub-resource-group-%s";
+	public static final String METRICSHUB_RESOURCE_GROUP_KEY_FORMAT = "metricshub-group-%s";
 
 	/**
 	 * Power Usage Effectiveness

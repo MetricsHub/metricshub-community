@@ -123,10 +123,6 @@ public class SqlCriterionProcessor {
 	 * @return {@link CriterionTestResult} instance.
 	 */
 	public CriterionTestResult process(final SqlCriterion sqlCriterion, final TelemetryManager telemetryManager) {
-		if (sqlCriterion == null) {
-			return CriterionTestResult.error(sqlCriterion, "Malformed criterion. Cannot perform detection.");
-		}
-
 		final JdbcConfiguration jdbcConfiguration = jdbcConfigurationProvider.apply(telemetryManager);
 
 		if (jdbcConfiguration == null) {

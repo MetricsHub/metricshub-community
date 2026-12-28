@@ -67,30 +67,8 @@ public class SnmpGetCriterionProcessor {
 		final String connectorId,
 		final TelemetryManager telemetryManager
 	) {
-		if (snmpGetCriterion == null) {
-			log.error(
-				"Hostname {} - Malformed SNMP Get criterion {}. Cannot process SNMP Get detection. Connector ID: {}.",
-				telemetryManager.getHostname(),
-				snmpGetCriterion,
-				connectorId
-			);
-			return CriterionTestResult.empty();
-		}
-
 		// Find the configured protocol (Snmp or SnmpV3)
 		final ISnmpConfiguration snmpConfiguration = configurationRetriever.apply(telemetryManager);
-
-		if (snmpConfiguration == null) {
-			if (logMode) {
-				log.debug(
-					"Hostname {} - The SNMP credentials are not configured. Cannot process SNMP Get criterion {}. Connector ID: {}.",
-					telemetryManager.getHostname(),
-					snmpGetCriterion,
-					connectorId
-				);
-			}
-			return CriterionTestResult.empty();
-		}
 
 		// Retrieve the hostname from the ISnmpConfiguration, otherwise from the telemetryManager
 		final String hostname = telemetryManager.getHostname(List.of(snmpConfiguration.getClass()));

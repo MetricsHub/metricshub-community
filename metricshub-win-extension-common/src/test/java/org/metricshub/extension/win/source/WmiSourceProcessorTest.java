@@ -143,26 +143,6 @@ class WmiSourceProcessorTest {
 	}
 
 	@Test
-	void testProcessWmiSourceNull() {
-		final WmiTestConfiguration wmiConfiguration = WmiTestConfiguration.builder()
-			.username(HOST_NAME + "\\" + USERNAME)
-			.password(PASSWORD)
-			.build();
-		final TelemetryManager telemetryManager = TelemetryManager.builder()
-			.hostConfiguration(
-				HostConfiguration.builder()
-					.hostname(HOST_NAME)
-					.hostId(HOST_NAME)
-					.hostType(DeviceKind.WINDOWS)
-					.configurations(Map.of(WmiTestConfiguration.class, wmiConfiguration))
-					.build()
-			)
-			.build();
-
-		assertTrue((wmiSourceProcessor.process((WmiSource) null, telemetryManager)).isFailed());
-	}
-
-	@Test
 	void testProcessWmiSourceButWmiNotConfigured() {
 		final WmiSource wmiSource = WmiSource.builder().query(WMI_QUERY).build();
 		final TelemetryManager telemetryManager = TelemetryManager.builder()

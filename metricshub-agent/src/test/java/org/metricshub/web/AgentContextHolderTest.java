@@ -26,6 +26,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
 
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import org.metricshub.agent.context.AgentContext;
 
@@ -65,5 +66,37 @@ class AgentContextHolderTest {
 		holder.setAgentContext(third);
 		assertSame(third, holder.getAgentContext());
 		assertEquals(3L, holder.getGeneration());
+	}
+
+	@Test
+	void republishIncrementsGenerationOfTheCurrentContextOnly() {
+		final AgentContext boot = mock(AgentContext.class);
+		final AgentContext next = mock(AgentContext.class);
+		final AgentContextHolder holder = new AgentContextHolder(boot);
+
+		holder.republish(boot);
+		assertSame(boot, holder.getAgentContext());
+		assertEquals(2L, holder.getGeneration());
+
+		// A restart replaced the context meanwhile: the old one must not come back
+		holder.setAgentContext(next);
+		holder.republish(boot);
+		assertSame(next, holder.getAgentContext());
+		assertEquals(3L, holder.getGeneration());
+	}
+
+	@Test
+	void aFailingRepublishListenerDoesNotFailTheReload() {
+		final AgentContext boot = mock(AgentContext.class);
+		final AgentContextHolder holder = new AgentContextHolder(boot);
+		final AtomicInteger runs = new AtomicInteger();
+		holder.addRepublishListener(() -> {
+			throw new IllegalStateException("expected by the test");
+		});
+		holder.addRepublishListener(runs::incrementAndGet);
+
+		holder.republish(boot);
+		assertEquals(2L, holder.getGeneration());
+		assertEquals(1, runs.get());
 	}
 }
