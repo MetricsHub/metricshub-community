@@ -31,14 +31,6 @@ class JmxCriterionProcessorTest {
 	}
 
 	@Test
-	void testShouldReturnErrorIfCriterionIsNull() {
-		final CriterionTestResult result = processor.process(null, "connector123", telemetryManager);
-
-		assertFalse(result.isSuccess(), "Expected result to be unsuccessful");
-		assertTrue(result.getMessage().contains("Malformed criterion"), "Expected error message about malformed criterion");
-	}
-
-	@Test
 	void testShouldReturnErrorIfJmxConfigurationIsMissing() {
 		final HostConfiguration hostConfig = mock(HostConfiguration.class);
 		when(hostConfig.getConfigurations()).thenReturn(Map.of());

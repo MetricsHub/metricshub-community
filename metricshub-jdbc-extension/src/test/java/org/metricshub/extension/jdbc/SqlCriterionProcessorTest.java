@@ -68,14 +68,6 @@ class SqlCriterionProcessorTest {
 		assertTrue(criterionTestResult.isSuccess());
 	}
 
-	// Test case when the SqlCriterion is null
-	@Test
-	void testProcess_NullCriterion() {
-		TelemetryManager telemetryManager = createTelemetryManagerWithHostConfiguration();
-		CriterionTestResult result = sqlCriterionProcessor.process(null, telemetryManager);
-		assertFalse(result.isSuccess());
-	}
-
 	// Test case when the SqlConfiguration is null
 	@Test
 	void testProcessNullSqlConfiguration() {

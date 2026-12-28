@@ -281,7 +281,8 @@ export const FormSection = ({
 					bgcolor: "transparent",
 					border: 1,
 					borderColor: "divider",
-					color: "primary.main",
+					color: (t) =>
+						t.palette.mode === "dark" ? t.palette.common.white : t.palette.primary.main,
 					"& .MuiSvgIcon-root": { fontSize: compact ? 18 : 22 },
 				}}
 			>

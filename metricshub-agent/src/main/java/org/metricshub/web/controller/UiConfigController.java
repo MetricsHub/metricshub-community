@@ -102,6 +102,16 @@ public class UiConfigController {
 		return uiProtocolCheckService.detectHostTypes(request);
 	}
 
+	@Operation(summary = "Tell which hostnames are the agent's own host")
+	@PostMapping(
+		value = "/localhost-check",
+		consumes = MediaType.APPLICATION_JSON_VALUE,
+		produces = MediaType.APPLICATION_JSON_VALUE
+	)
+	public Map<String, Boolean> checkLocalhost(@RequestBody final List<String> hostnames) {
+		return uiProtocolCheckService.checkLocalhost(hostnames);
+	}
+
 	@Operation(summary = "Static connector catalog for the resource configuration form (metadata only)")
 	@GetMapping(value = "/connectors/catalog", produces = MediaType.APPLICATION_JSON_VALUE)
 	public List<UiConnectorSummaryDto> getConnectorCatalog() {

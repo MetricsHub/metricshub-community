@@ -34,8 +34,8 @@ import org.metricshub.engine.common.helpers.LoggingHelper;
 import org.metricshub.engine.common.helpers.TextTableHelper;
 import org.metricshub.engine.common.helpers.ThreadHelper;
 import org.metricshub.engine.telemetry.TelemetryManager;
-import org.metricshub.xflat.XFlat;
-import org.metricshub.xflat.exceptions.XFlatException;
+import org.metricshub.engine.xflat.XFlat;
+import org.metricshub.engine.xflat.exceptions.XFlatException;
 
 /**
  * The ClientsExecutor class provides utility methods for executing
@@ -165,12 +165,7 @@ public class ClientsExecutor {
 			)
 		);
 
-		// XFlat reads the properties as one string, with a semicolon between them
-		List<List<String>> result = XFlat.parseXml(
-			xml,
-			properties == null ? null : String.join(";", properties),
-			recordTag
-		);
+		List<List<String>> result = XFlat.parseXml(xml, properties, recordTag);
 
 		LoggingHelper.trace(
 			() -> log.trace(

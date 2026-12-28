@@ -508,6 +508,11 @@ public class ConfigurationFilesService {
 					.withAttribute(MonitorJobsDeserializer.STRICT_CONTENT_TYPES, true)
 					.readValue(parser);
 			}
+			final List<String> invalidCollectPeriods = ConfigHelper.invalidCollectPeriods(mapper.readTree(content));
+			if (!invalidCollectPeriods.isEmpty()) {
+				invalidCollectPeriods.forEach(deserializationFailure::addError);
+				return Validation.fail(fileName, deserializationFailure);
+			}
 			return Validation.ok(fileName);
 		} catch (JsonProcessingException e) {
 			enrichErrors(deserializationFailure, e);

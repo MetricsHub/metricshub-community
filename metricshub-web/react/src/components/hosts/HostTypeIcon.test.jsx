@@ -23,6 +23,11 @@ describe("HostTypeIcon", () => {
 		expect(container.querySelector("img, svg")).not.toBeNull();
 	});
 
+	it.each(["light", "dark"])("names the logo in %s mode", (paletteMode) => {
+		const { getByRole } = renderIcon("linux", paletteMode);
+		expect(getByRole("img", { name: "Linux" })).toHaveAttribute("title", "Linux");
+	});
+
 	it("draws other from the DevicesOther glyph rather than a themed SVG", () => {
 		const { container } = renderIcon("other");
 		expect(container.querySelector("img")).toBeNull();

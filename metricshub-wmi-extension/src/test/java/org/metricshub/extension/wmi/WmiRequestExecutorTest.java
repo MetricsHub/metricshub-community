@@ -476,8 +476,25 @@ class WmiRequestExecutorTest {
 		when(result.getStdout()).thenReturn("output");
 		final WmiRequestExecutor executor = spy(new WmiRequestExecutor());
 		doReturn(result).when(executor).executeRemoteCommand(any(), any(), any(), any(), anyLong(), any());
-		assertEquals("output", executor.executeWinRemoteCommand(HOSTNAME, CONFIGURATION, COMMAND, null, requestStats));
+		assertEquals(
+			"output",
+			executor.executeWinRemoteCommand(HOSTNAME, CONFIGURATION, COMMAND, null, null, requestStats)
+		);
 		assertEquals(List.of(1L, 0L, 0L), wmiCounts(requestStats));
+	}
+
+	@Test
+	void testExecuteWinRemoteCommandTimeout() throws Exception {
+		final WinRemoteCommandExecutor result = mock(WinRemoteCommandExecutor.class);
+		final WmiRequestExecutor executor = spy(new WmiRequestExecutor());
+		doReturn(result).when(executor).executeRemoteCommand(any(), any(), any(), any(), anyLong(), any());
+
+		// The timeout of the command wins over the timeout of the configuration
+		executor.executeWinRemoteCommand(HOSTNAME, CONFIGURATION, COMMAND, 300L, null, null);
+		verify(executor).executeRemoteCommand(any(), any(), any(), any(), eq(300_000L), any());
+
+		executor.executeWinRemoteCommand(HOSTNAME, CONFIGURATION, COMMAND, null, null, null);
+		verify(executor).executeRemoteCommand(any(), any(), any(), any(), eq(30_000L), any());
 	}
 
 	@Test

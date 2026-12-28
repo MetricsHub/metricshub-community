@@ -94,17 +94,19 @@ public class DatabaseHelper {
 
 	/**
 	 * Set values in a PreparedStatement dynamically based on column metadata.
+	 * A value that cannot be converted to the type of the column is replaced with a SQL null.
 	 *
 	 * @param value             The value to set.
 	 * @param columnMetadata    The column metadata (position, Java type, SQL type).
 	 * @param preparedStatement The prepared statement.
-	 * @return true if setting was successful, false otherwise.
+	 * @return true if setting was successful, false if the value is replaced with a SQL null.
+	 * @throws SQLException If the SQL null cannot be set: the parameter still has its previous value.
 	 */
 	public static boolean set(
 		final String value,
 		final ColumnMetadata columnMetadata,
 		final PreparedStatement preparedStatement
-	) {
+	) throws SQLException {
 		final int position = columnMetadata.getPosition();
 		final Class<?> javaType = columnMetadata.getJavaType();
 		final int sqlType = columnMetadata.getSqlType();
@@ -149,6 +151,8 @@ public class DatabaseHelper {
 			return true;
 		} catch (Exception ex) {
 			log.error("Error setting value '{}' at position {}: {}", value, position, ex.getMessage());
+			// JDBC keeps the last value of a parameter: without this, the row takes the value of the previous row
+			preparedStatement.setNull(position, sqlType);
 			return false;
 		}
 	}

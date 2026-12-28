@@ -68,10 +68,6 @@ public class JawkSourceExtension implements ICompositeSourceScriptExtension {
 	) {
 		final String hostname = telemetryManager.getHostname();
 
-		if (source == null) {
-			return SourceResult.failed("Malformed Awk source.");
-		}
-
 		if (!(source instanceof JawkSource jawkSource)) {
 			return SourceResult.failed("Malformed Awk source.");
 		}

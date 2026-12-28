@@ -29,7 +29,6 @@ import java.util.Map;
 import java.util.function.Function;
 import java.util.regex.Pattern;
 import lombok.extern.slf4j.Slf4j;
-import org.metricshub.engine.configuration.HostConfiguration;
 import org.metricshub.engine.connector.model.common.EmbeddedFile;
 import org.metricshub.engine.connector.model.identity.criterion.HttpCriterion;
 import org.metricshub.engine.extension.HttpResult;
@@ -104,40 +103,10 @@ public class HttpCriterionProcessor {
 		final String connectorId,
 		final TelemetryManager telemetryManager
 	) {
-		final HostConfiguration hostConfiguration = telemetryManager.getHostConfiguration();
-
-		if (hostConfiguration == null) {
-			if (logMode) {
-				log.debug("There is no host configuration. Cannot process HTTP detection {}.", httpCriterion);
-			}
-			return CriterionTestResult.empty();
-		}
-
 		// Retrieve the hostname from the HttpConfiguration, otherwise from the telemetryManager
 		final String hostname = telemetryManager.getHostname(List.of(HttpConfiguration.class));
 
-		if (httpCriterion == null) {
-			log.error(
-				"Hostname {} - Malformed SNMP Get criterion {}. Cannot process SNMP Get detection. Connector ID: {}.",
-				hostname,
-				httpCriterion,
-				connectorId
-			);
-			return CriterionTestResult.empty();
-		}
-
 		final HttpConfiguration httpConfiguration = httpConfigurationProvider.apply(telemetryManager);
-
-		if (httpConfiguration == null) {
-			if (logMode) {
-				log.debug(
-					"Hostname {} - The HTTP credentials are not configured for this host. Cannot process HTTP detection {}.",
-					hostname,
-					httpCriterion
-				);
-			}
-			return CriterionTestResult.empty();
-		}
 
 		final Map<Integer, EmbeddedFile> connectorEmbeddedFiles = telemetryManager.getEmbeddedFiles(connectorId);
 

@@ -1,8 +1,10 @@
 import { describe, it, expect } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
+import { Provider } from "react-redux";
 import AppBreadcrumbs from "./AppBreadcrumbs";
 import { paths } from "../../paths";
+import { createTestStore } from "../../test/test-utils";
 
 /**
  * Helper function to render AppBreadcrumbs with a specific route
@@ -12,7 +14,9 @@ import { paths } from "../../paths";
  */
 function renderWithPath(initialPath, options = {}) {
 	const Wrapper = ({ children }) => (
-		<MemoryRouter initialEntries={[initialPath]}>{children}</MemoryRouter>
+		<Provider store={createTestStore()}>
+			<MemoryRouter initialEntries={[initialPath]}>{children}</MemoryRouter>
+		</Provider>
 	);
 	return render(<AppBreadcrumbs {...options} />, { wrapper: Wrapper });
 }

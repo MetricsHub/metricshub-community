@@ -13,10 +13,13 @@ import {
 	Stack,
 	Typography,
 } from "@mui/material";
+import CloseIcon from "@mui/icons-material/Close";
 import SaveIcon from "@mui/icons-material/Save";
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutlined";
 import SaveAsOutlinedIcon from "@mui/icons-material/SaveAsOutlined";
+import UndoIcon from "@mui/icons-material/Undo";
 import NodeTypeIcons from "../explorer/tree/icons/NodeTypeIcons";
+import { useResourceHostType } from "../../hooks/use-resource-host-type";
 import { useSnackbar } from "../../hooks/use-snackbar";
 import { deleteHostConfigDraft, saveHostConfigDraft } from "./host-config-drafts";
 import { useHostConfig } from "./useHostConfig";
@@ -26,6 +29,7 @@ import {
 	normalizeHostFormState,
 } from "./host-config-state";
 import { getHostNames } from "./host-config-utils";
+import FormPageHeader, { FormHeaderButton } from "./FormPageHeader";
 import HostConfigFormBody from "./HostConfigFormBody";
 import HostConfigSectionNav from "./HostConfigSectionNav";
 import AboutConnectorsCard from "./AboutConnectorsCard";
@@ -33,7 +37,8 @@ import { guidedConfigSectionFlashSx } from "./guided-config-form-primitives";
 import {
 	HOST_CONFIG_CREATE_FORM_CONTENT_PR,
 	HOST_CONFIG_CREATE_FORM_STEPPER_GAP,
-	HOST_CONFIG_STEP_RAIL_WIDTH,
+	HOST_CONFIG_FORM_GRID_SX,
+	HOST_CONFIG_STEP_RAIL_SX,
 } from "./host-config-form-layout";
 import { getFormSectionPageSubtitle } from "./host-config-sections";
 import { useHostConfigSectionScrollSpy } from "./useHostConfigSectionScrollSpy";
@@ -56,7 +61,7 @@ import { scrollbarThumbSx } from "../split-screen/SplitScreen";
  * @param {boolean} [props.busy]
  * @param {string} [props.sessionPathname]
  * @param {(dirty: boolean) => void} [props.onUnsavedChangesChange]
- * @param {React.ReactNode} [props.headerEndAction] optional control above the step rail (edit mode)
+ * @param {React.ReactNode} [props.headerAction] optional link before the buttons of the form (edit mode), hidden when the form is narrow
  * @param {(draftId: string) => void} [props.onSaveAsDraft] create-mode: open the saved draft
  */
 const HostConfigPage = ({
@@ -73,13 +78,14 @@ const HostConfigPage = ({
 	busy = false,
 	sessionPathname = "",
 	onUnsavedChangesChange,
-	headerEndAction,
+	headerAction,
 	draftId = null,
 	onSaveAsDraft,
 	onCreateResourceGroup,
 }) => {
 	const isEdit = mode === "edit";
 	const { show: showSnackbar } = useSnackbar();
+	const getMonitoredHostType = useResourceHostType();
 	const [cancelDialogOpen, setCancelDialogOpen] = React.useState(false);
 	const [cancelEditDialogOpen, setCancelEditDialogOpen] = React.useState(false);
 	const [deleteDraftDialogOpen, setDeleteDraftDialogOpen] = React.useState(false);
@@ -394,6 +400,9 @@ const HostConfigPage = ({
 
 	const isMultiHostResource = hostNames.length > 1;
 	const resourceIconType = isMultiHostResource ? "multi-host-resource" : "resource";
+	const resourceHostType =
+		form.effectiveHostType ||
+		(isEdit ? getMonitoredHostType(initialState?.resourceGroup, editHostId) : "");
 
 	const pageTitle = React.useMemo(() => {
 		if (!isEdit) {
@@ -425,10 +434,7 @@ const HostConfigPage = ({
 					height: "100%",
 					width: "100%",
 					display: "grid",
-					gridTemplateColumns: {
-						xs: "minmax(0, 1fr)",
-						md: `minmax(0, 1fr) ${HOST_CONFIG_STEP_RAIL_WIDTH}px`,
-					},
+					...HOST_CONFIG_FORM_GRID_SX,
 					gridTemplateRows: "auto minmax(0, 1fr)",
 					columnGap: { xs: 2.5, md: HOST_CONFIG_CREATE_FORM_STEPPER_GAP },
 					rowGap: 2.5,
@@ -443,118 +449,78 @@ const HostConfigPage = ({
 						pr: { md: HOST_CONFIG_CREATE_FORM_CONTENT_PR },
 					}}
 				>
-					<Stack
-						direction="row"
-						spacing={2}
-						useFlexGap
-						sx={{ alignItems: "flex-start", justifyContent: "space-between", flexWrap: "wrap" }}
+					<FormPageHeader
+						icon={
+							<NodeTypeIcons type={resourceIconType} hostType={resourceHostType} fontSize="large" />
+						}
+						title={pageTitle}
+						subtitle={[
+							`Step ${scrollActiveStep + 1} of ${form.steps.length}`,
+							getFormSectionPageSubtitle(currentStep),
+						]
+							.filter(Boolean)
+							.join(" — ")}
+						link={isEdit ? headerAction : null}
 					>
-						<Box sx={{ minWidth: 0, flex: "1 1 320px" }}>
-							<Stack direction="row" spacing={0.5} sx={{ alignItems: "center" }}>
-								<NodeTypeIcons type={resourceIconType} fontSize="large" />
-								<Typography
-									variant="h4"
-									sx={{
-										fontWeight: 700,
-										lineHeight: 1.2,
-										minWidth: 0,
-										flex: 1,
-										overflowWrap: "anywhere",
-									}}
-								>
-									{pageTitle}
-								</Typography>
-							</Stack>
-							{/* One line whatever the step: a header that grows would shrink the scrolled form, move
-							    the active step, and change this line again, in a loop */}
-							<Typography
-								variant="body2"
-								noWrap
-								title={getFormSectionPageSubtitle(currentStep)}
-								sx={{ color: "text.secondary", mt: 0.5 }}
-							>
-								Step {scrollActiveStep + 1} of {form.steps.length}
-								{getFormSectionPageSubtitle(currentStep)
-									? ` — ${getFormSectionPageSubtitle(currentStep)}`
-									: ""}
-							</Typography>
-						</Box>
-						<Stack
-							direction="row"
-							spacing={1}
-							useFlexGap
-							sx={{ alignItems: "center", flexWrap: "wrap", maxWidth: "100%", pt: 0.25 }}
-						>
-							{isEdit && onDelete ? (
-								<Button
-									size="small"
-									variant="contained"
-									startIcon={<DeleteOutlineIcon />}
-									onClick={() => {
-										// A successful delete redirects away; the guard must not block it.
-										allowNavigationRef.current = true;
-										onDelete();
-									}}
-									disabled={busy}
-									color="error"
-								>
-									Delete
-								</Button>
-							) : null}
-							{isEdit ? (
-								<Button
-									size="small"
-									onClick={() => setCancelEditDialogOpen(true)}
-									disabled={busy || !form.isDirty}
-								>
-									Cancel
-								</Button>
-							) : draftId ? (
-								<Button
-									size="small"
-									color="error"
-									onClick={() => setDeleteDraftDialogOpen(true)}
-									disabled={busy}
-								>
-									Delete draft
-								</Button>
-							) : (
-								<Button size="small" onClick={handleCancel} disabled={busy}>
-									Cancel
-								</Button>
-							)}
-							{!isEdit ? (
-								<Button
-									size="small"
-									variant="outlined"
-									startIcon={<SaveAsOutlinedIcon />}
-									onClick={handleSaveAsDraftClick}
-									disabled={busy || !canSaveDraft}
-								>
-									Save as draft
-								</Button>
-							) : null}
-							<Button
-								size="small"
+						{isEdit && onDelete ? (
+							<FormHeaderButton
+								label="Delete"
+								icon={<DeleteOutlineIcon />}
 								variant="contained"
-								startIcon={<SaveIcon />}
-								onClick={() => void handleSubmit()}
-								disabled={busy || !canSave}
-							>
-								{busy ? "Saving..." : submitLabel}
-							</Button>
-						</Stack>
-					</Stack>
+								onClick={() => {
+									// A successful delete redirects away; the guard must not block it.
+									allowNavigationRef.current = true;
+									onDelete();
+								}}
+								disabled={busy}
+								color="error"
+							/>
+						) : null}
+						{isEdit ? (
+							<FormHeaderButton
+								label="Cancel"
+								icon={<UndoIcon />}
+								onClick={() => setCancelEditDialogOpen(true)}
+								disabled={busy || !form.isDirty}
+							/>
+						) : draftId ? (
+							<FormHeaderButton
+								label="Delete draft"
+								icon={<DeleteOutlineIcon />}
+								color="error"
+								onClick={() => setDeleteDraftDialogOpen(true)}
+								disabled={busy}
+							/>
+						) : (
+							<FormHeaderButton
+								label="Cancel"
+								icon={<CloseIcon />}
+								onClick={handleCancel}
+								disabled={busy}
+							/>
+						)}
+						{!isEdit ? (
+							<FormHeaderButton
+								label="Save as draft"
+								icon={<SaveAsOutlinedIcon />}
+								variant="outlined"
+								onClick={handleSaveAsDraftClick}
+								disabled={busy || !canSaveDraft}
+							/>
+						) : null}
+						<FormHeaderButton
+							label={busy ? "Saving..." : submitLabel}
+							icon={<SaveIcon />}
+							variant="contained"
+							onClick={() => void handleSubmit()}
+							disabled={busy || !canSave}
+						/>
+					</FormPageHeader>
 					{form.submitError && (
 						<Alert severity="error" sx={{ mt: 2 }}>
 							{form.submitError}
 						</Alert>
 					)}
-					{isEdit && headerEndAction ? (
-						<Box sx={{ display: { xs: "flex", md: "none" }, justifyContent: "flex-end", mt: 2 }}>
-							{headerEndAction}
-						</Box>
-					) : null}
 				</Box>
 
 				<Box
@@ -582,24 +548,8 @@ const HostConfigPage = ({
 				</Box>
 
 				<Box
-					sx={{
-						gridColumn: { xs: 1, md: 2 },
-						gridRow: 1,
-						display: { xs: "none", md: isEdit && headerEndAction ? "block" : "none" },
-						minWidth: 0,
-						alignSelf: "start",
-						"& > span": { display: "block", width: "100%" },
-						"& .MuiButton-root": { width: "100%" },
-					}}
-				>
-					{headerEndAction}
-				</Box>
-
-				<Box
 					sx={(t) => ({
-						gridColumn: { xs: 1, md: 2 },
-						gridRow: { xs: "auto", md: 2 },
-						display: { xs: "none", md: "flex" },
+						...HOST_CONFIG_STEP_RAIL_SX,
 						flexDirection: "column",
 						gap: 2,
 						minHeight: 0,
