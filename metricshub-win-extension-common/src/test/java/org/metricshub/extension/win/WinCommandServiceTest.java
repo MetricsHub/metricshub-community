@@ -64,12 +64,13 @@ class WinCommandServiceTest {
 			.build();
 		final String expectedToBeReturned = "value";
 		doReturn(expectedToBeReturned).when(winRequestExecutorMock)
-			.executeWinRemoteCommand(HOST_NAME, wmiConfiguration, COMMAND_LINE, Collections.emptyList(), null);
+			.executeWinRemoteCommand(HOST_NAME, wmiConfiguration, COMMAND_LINE, 300L, Collections.emptyList(), null);
 
 		final OsCommandResult result = winCommandService.runOsCommand(
 			COMMAND_LINE,
 			HOST_NAME,
 			wmiConfiguration,
+			300L,
 			Map.of(),
 			null
 		);
@@ -82,7 +83,7 @@ class WinCommandServiceTest {
 		final WmiTestConfiguration wmiConfiguration = WmiTestConfiguration.builder().password(PASSWORD).build();
 
 		assertThrows(NoCredentialProvidedException.class, () -> {
-			winCommandService.runOsCommand(COMMAND_LINE, HOST_NAME, wmiConfiguration, Map.of(), null);
+			winCommandService.runOsCommand(COMMAND_LINE, HOST_NAME, wmiConfiguration, 300L, Map.of(), null);
 		});
 	}
 
@@ -95,10 +96,10 @@ class WinCommandServiceTest {
 
 		// Mocking ClientException to be thrown by the executor
 		doThrow(new ClientException("Client error")).when(winRequestExecutorMock)
-			.executeWinRemoteCommand(HOST_NAME, wmiConfiguration, COMMAND_LINE, Collections.emptyList(), null);
+			.executeWinRemoteCommand(HOST_NAME, wmiConfiguration, COMMAND_LINE, 300L, Collections.emptyList(), null);
 
 		assertThrows(ClientException.class, () -> {
-			winCommandService.runOsCommand(COMMAND_LINE, HOST_NAME, wmiConfiguration, Map.of(), null);
+			winCommandService.runOsCommand(COMMAND_LINE, HOST_NAME, wmiConfiguration, 300L, Map.of(), null);
 		});
 	}
 }

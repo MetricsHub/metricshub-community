@@ -34,7 +34,6 @@ class ConnectorNamespaceCursorRollbackTest {
 	@Test
 	void carriesOverTheCursorsOfEveryIncrementalSource() {
 		final ConnectorNamespace previous = new ConnectorNamespace();
-		previous.setEventLogCursor(KEY, 10);
 		previous.setSourceCursor(KEY, "sel-10");
 		previous.updateLogFiles(KEY, files -> files.withCursor("a.log", cursor(100)));
 		previous.beginPoll(KEY);
@@ -43,7 +42,6 @@ class ConnectorNamespaceCursorRollbackTest {
 		final ConnectorNamespace next = new ConnectorNamespace();
 		next.carryOverSourceCursors(previous);
 
-		assertEquals(10, next.getEventLogCursor(KEY));
 		assertEquals("sel-10", next.getSourceCursor(KEY));
 		assertEquals(Map.of("a.log", cursor(100)), next.getFileCursors(KEY));
 		// The next poll is not a first poll
@@ -124,14 +122,12 @@ class ConnectorNamespaceCursorRollbackTest {
 	@Test
 	void rollsBackTheCursorsThePollMoved() {
 		final ConnectorNamespace namespace = new ConnectorNamespace();
-		namespace.setEventLogCursor(KEY, 10);
 		namespace.setSourceCursor(KEY, "sel-10");
 		namespace.updateLogFiles(KEY, files -> files.withCursor("a.log", cursor(100)));
 		final long poll = namespace.beginPoll(KEY);
 		final Map<String, Object> before = namespace.getRunState(KEY);
 
 		// The poll moves every cursor, and polls a new file
-		namespace.setEventLogCursor(KEY, 20);
 		namespace.setSourceCursor(KEY, "sel-20");
 		namespace.updateLogFiles(KEY, files -> files.withCursor("a.log", cursor(200)));
 		namespace.updateLogFiles(KEY, files -> files.withCursor("b.log", cursor(50)));
@@ -139,7 +135,6 @@ class ConnectorNamespaceCursorRollbackTest {
 
 		namespace.rollBackRunState(KEY, poll, before, after);
 
-		assertEquals(10, namespace.getEventLogCursor(KEY));
 		assertEquals("sel-10", namespace.getSourceCursor(KEY));
 		assertEquals(Map.of("a.log", cursor(100)), namespace.getFileCursors(KEY));
 	}
@@ -179,65 +174,65 @@ class ConnectorNamespaceCursorRollbackTest {
 	@Test
 	void leavesTheCursorsAnotherRunMoved() {
 		final ConnectorNamespace namespace = new ConnectorNamespace();
-		namespace.setEventLogCursor(KEY, 10);
+		namespace.setSourceCursor(KEY, 10);
 		namespace.updateLogFiles(KEY, files -> files.withCursor("a.log", cursor(100)));
 		final long poll = namespace.beginPoll(KEY);
 		final Map<String, Object> before = namespace.getRunState(KEY);
-		namespace.setEventLogCursor(KEY, 20);
+		namespace.setSourceCursor(KEY, 20);
 		namespace.updateLogFiles(KEY, files -> files.withCursor("a.log", cursor(200)));
 		final Map<String, Object> after = namespace.getRunState(KEY);
 
 		// Another run moved the cursors before the rollback: its entries were mapped, its cursors stay
-		namespace.setEventLogCursor(KEY, 30);
+		namespace.setSourceCursor(KEY, 30);
 		namespace.updateLogFiles(KEY, files -> files.withCursor("a.log", cursor(300)));
 
 		namespace.rollBackRunState(KEY, poll, before, after);
 
-		assertEquals(30, namespace.getEventLogCursor(KEY));
+		assertEquals(30, namespace.getSourceCursor(KEY));
 		assertEquals(Map.of("a.log", cursor(300)), namespace.getFileCursors(KEY));
 	}
 
 	@Test
 	void refusesTheRollbackOnceANewerPollBeganEvenWithTheSameValues() {
 		final ConnectorNamespace namespace = new ConnectorNamespace();
-		namespace.setEventLogCursor(KEY, 10);
+		namespace.setSourceCursor(KEY, 10);
 		final long poll = namespace.beginPoll(KEY);
 		final Map<String, Object> before = namespace.getRunState(KEY);
-		namespace.setEventLogCursor(KEY, 20);
+		namespace.setSourceCursor(KEY, 20);
 		final Map<String, Object> after = namespace.getRunState(KEY);
 
 		// A newer poll found nothing new: it leaves the cursor at 20, the very value the older poll left
 		namespace.beginPoll(KEY);
-		namespace.setEventLogCursor(KEY, 20);
+		namespace.setSourceCursor(KEY, 20);
 
 		namespace.rollBackRunState(KEY, poll, before, after);
 
-		assertEquals(20, namespace.getEventLogCursor(KEY));
+		assertEquals(20, namespace.getSourceCursor(KEY));
 	}
 
 	@Test
 	void aRollbackBeforeTheNewerPollIsReadByIt() {
 		final ConnectorNamespace namespace = new ConnectorNamespace();
-		namespace.setEventLogCursor(KEY, 10);
+		namespace.setSourceCursor(KEY, 10);
 		final long poll = namespace.beginPoll(KEY);
 		final Map<String, Object> before = namespace.getRunState(KEY);
-		namespace.setEventLogCursor(KEY, 20);
+		namespace.setSourceCursor(KEY, 20);
 		final Map<String, Object> after = namespace.getRunState(KEY);
 
 		namespace.rollBackRunState(KEY, poll, before, after);
 		namespace.beginPoll(KEY);
 
-		assertEquals(10, namespace.getEventLogCursor(KEY));
+		assertEquals(10, namespace.getSourceCursor(KEY));
 	}
 
 	@Test
 	void aLateRollbackNeverClobbersANewerPoll() throws Exception {
 		for (int i = 0; i < 500; i++) {
 			final ConnectorNamespace namespace = new ConnectorNamespace();
-			namespace.setEventLogCursor(KEY, 10);
+			namespace.setSourceCursor(KEY, 10);
 			final long poll = namespace.beginPoll(KEY);
 			final Map<String, Object> before = namespace.getRunState(KEY);
-			namespace.setEventLogCursor(KEY, 20);
+			namespace.setSourceCursor(KEY, 20);
 			final Map<String, Object> after = namespace.getRunState(KEY);
 
 			// The newer poll reads the cursor after it began, and leaves it where it read it (nothing new)
@@ -246,8 +241,8 @@ class ConnectorNamespaceCursorRollbackTest {
 			final Thread newerPoll = Thread.ofPlatform().start(() -> {
 				awaitQuietly(go);
 				namespace.beginPoll(KEY);
-				read.set(namespace.getEventLogCursor(KEY));
-				namespace.setEventLogCursor(KEY, read.get());
+				read.set((Integer) namespace.getSourceCursor(KEY));
+				namespace.setSourceCursor(KEY, read.get());
 			});
 			final Thread lateRollback = Thread.ofPlatform().start(() -> {
 				awaitQuietly(go);
@@ -257,7 +252,7 @@ class ConnectorNamespaceCursorRollbackTest {
 			newerPoll.join();
 			lateRollback.join();
 
-			assertEquals(read.get(), namespace.getEventLogCursor(KEY), "Iteration " + i);
+			assertEquals(read.get(), namespace.getSourceCursor(KEY), "Iteration " + i);
 		}
 	}
 

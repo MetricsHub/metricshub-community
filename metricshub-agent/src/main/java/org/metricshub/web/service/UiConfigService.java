@@ -810,7 +810,8 @@ public class UiConfigService {
 
 	/**
 	 * Deserializes the UI configuration into {@link AgentConfig} to ensure schema validity, and refuses the agent
-	 * settings the schedulers reject, as the agent would no longer start.
+	 * settings the schedulers reject, as the agent would no longer start, and a new collect period below one second on a
+	 * resource or a group, as the agent would leave it out.
 	 *
 	 * @param root the configuration root node to validate
 	 * @throws ResponseStatusException with {@link HttpStatus#BAD_REQUEST} if Jackson cannot map the tree to
@@ -847,6 +848,16 @@ public class UiConfigService {
 				HttpStatus.BAD_REQUEST,
 				"Invalid configuration: " + String.valueOf(message).replaceFirst("^line -1, column -1: ", ""),
 				e
+			);
+		}
+		// Except the ones the file already holds, same key and value: the agent leaves these resources out, and the user can
+		// correct them one by one
+		final List<String> invalidCollectPeriods = ConfigHelper.invalidCollectPeriods(substituted);
+		invalidCollectPeriods.removeAll(ConfigHelper.invalidCollectPeriods(readUiConfigAsObjectNode()));
+		if (!invalidCollectPeriods.isEmpty()) {
+			throw new ResponseStatusException(
+				HttpStatus.BAD_REQUEST,
+				"Invalid configuration: " + String.join(" ", invalidCollectPeriods)
 			);
 		}
 		final Map<String, Long> positive = Map.of(

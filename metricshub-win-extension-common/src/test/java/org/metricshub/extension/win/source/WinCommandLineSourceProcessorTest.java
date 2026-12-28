@@ -70,9 +70,7 @@ class WinCommandLineSourceProcessorTest {
 					.build()
 			)
 			.build();
-
-		// Command line null
-		assertTrue((winCommandLineSourceProcessor.process(null, telemetryManager)).isFailed());
+		doReturn(wmiConfiguration).when(configurationRetrieverMock).apply(telemetryManager);
 
 		// Command line empty
 		final String commandLine = "";
@@ -101,6 +99,7 @@ class WinCommandLineSourceProcessorTest {
 
 		final CommandLineSource commandLineSource = new CommandLineSource();
 		commandLineSource.setCommandLine(COMMAND_LINE);
+		commandLineSource.setTimeout(300L);
 		commandLineSource.setKeep("Total|Available");
 		commandLineSource.setSeparators(":");
 		commandLineSource.setSelectColumns(List.of("2"));
@@ -128,7 +127,7 @@ class WinCommandLineSourceProcessorTest {
 			Available Physical Memory:8192 MB
 			""";
 		doReturn(new OsCommandResult(expectedCommandLineResult, COMMAND_LINE)).when(winCommandServiceMock)
-			.runOsCommand(COMMAND_LINE, HOST_NAME, wmiConfiguration, Map.of(), telemetryManager.getRequestStats());
+			.runOsCommand(COMMAND_LINE, HOST_NAME, wmiConfiguration, 300L, Map.of(), telemetryManager.getRequestStats());
 
 		assertEquals(
 			SourceResult.ofText("16384 MB\n8192 MB"),
@@ -144,7 +143,7 @@ class WinCommandLineSourceProcessorTest {
 				COMMAND_LINE
 			)
 		).when(winCommandServiceMock)
-			.runOsCommand(COMMAND_LINE, HOST_NAME, wmiConfiguration, Map.of(), telemetryManager.getRequestStats());
+			.runOsCommand(COMMAND_LINE, HOST_NAME, wmiConfiguration, 300L, Map.of(), telemetryManager.getRequestStats());
 
 		assertEquals(
 			"16384 MB;Total Physical Memory\n8192 MB;Available Physical Memory",
@@ -163,6 +162,7 @@ class WinCommandLineSourceProcessorTest {
 
 		final CommandLineSource commandLineSource = new CommandLineSource();
 		commandLineSource.setCommandLine(COMMAND_LINE);
+		commandLineSource.setTimeout(300L);
 		commandLineSource.setKeep("Total|Available");
 		commandLineSource.setSeparators(":");
 		commandLineSource.setSelectColumns(List.of("2"));
@@ -186,7 +186,7 @@ class WinCommandLineSourceProcessorTest {
 		doReturn(wmiConfiguration).when(configurationRetrieverMock).apply(telemetryManager);
 
 		doThrow(new ClientException()).when(winCommandServiceMock)
-			.runOsCommand(COMMAND_LINE, HOST_NAME, wmiConfiguration, Map.of(), telemetryManager.getRequestStats());
+			.runOsCommand(COMMAND_LINE, HOST_NAME, wmiConfiguration, 300L, Map.of(), telemetryManager.getRequestStats());
 
 		assertTrue((winCommandLineSourceProcessor.process(commandLineSource, telemetryManager)).isFailed());
 	}

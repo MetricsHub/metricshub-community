@@ -155,7 +155,7 @@ class EventLogSourceProcessorTest {
 		SourceResult results = processor.process(source, telemetryManagerMock);
 		assertEquals(
 			8,
-			connectorNamespace.getEventLogCursor("sourceKey"),
+			connectorNamespace.getSourceCursor("sourceKey"),
 			"Cursor should be set to 8 after first iteration."
 		);
 		assertTrue(results.getTable().isEmpty(), "First iteration should not return any data (avoid backlog).");
@@ -225,7 +225,7 @@ class EventLogSourceProcessorTest {
 		List<List<String>> resultTable = results.getTable();
 		assertEquals(
 			11,
-			connectorNamespace.getEventLogCursor("sourceKey"),
+			connectorNamespace.getSourceCursor("sourceKey"),
 			"Cursor should be set to 11 after processing iteration 2."
 		);
 		assertEquals(2, resultTable.size(), "Result size should be equal to maxEventsPerPoll=2.");
@@ -248,7 +248,7 @@ class EventLogSourceProcessorTest {
 		results = processor.process(source, telemetryManagerMock);
 		assertEquals(
 			11,
-			connectorNamespace.getEventLogCursor("sourceKey"),
+			connectorNamespace.getSourceCursor("sourceKey"),
 			"Cursor should remain unchanged when an exception occurs."
 		);
 		assertTrue(results.getTable().isEmpty(), "Result table should be empty when an exception is thrown.");
@@ -339,7 +339,7 @@ class EventLogSourceProcessorTest {
 		SourceResult results = processor.process(source, telemetryManagerMock);
 		assertEquals(
 			8,
-			connectorNamespace.getEventLogCursor("sourceKey"),
+			connectorNamespace.getSourceCursor("sourceKey"),
 			"Cursor should be set to 8 after first iteration (even with max=-1)."
 		);
 		assertTrue(
@@ -412,7 +412,7 @@ class EventLogSourceProcessorTest {
 		List<List<String>> resultTable = results.getTable();
 		assertEquals(
 			15,
-			connectorNamespace.getEventLogCursor("sourceKey"),
+			connectorNamespace.getSourceCursor("sourceKey"),
 			"Cursor should be set to the highest RecordNumber when max=-1."
 		);
 		assertEquals(3, resultTable.size(), "Result size should be equal to the number of returned events when max=-1.");

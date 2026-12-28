@@ -188,6 +188,9 @@ class DeviceKindSetDeserializerTest {
 			assertEquals(Set.of(DeviceKind.NETWORK), DEVICE_KIND_DESERIALIZER.deserialize(yamlParser, null));
 			doReturn("storage").when(yamlParser).getValueAsString();
 			assertEquals(Set.of(DeviceKind.STORAGE), DEVICE_KIND_DESERIALIZER.deserialize(yamlParser, null));
+			// The tape library connectors apply to Other
+			doReturn("library").when(yamlParser).getValueAsString();
+			assertEquals(Set.of(DeviceKind.OTHER), DEVICE_KIND_DESERIALIZER.deserialize(yamlParser, null));
 			doReturn("vms").when(yamlParser).getValueAsString();
 			assertEquals(Set.of(DeviceKind.VMS), DEVICE_KIND_DESERIALIZER.deserialize(yamlParser, null));
 			doReturn("tru64").when(yamlParser).getValueAsString();

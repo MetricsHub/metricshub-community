@@ -177,7 +177,7 @@ public class MetricsHubAgentApplication implements Runnable {
 	 * @param agentContextHolder the shared holder, always read to get the freshest context
 	 */
 	private void doOnConfigurationChange(final AgentContextHolder agentContextHolder) {
-		final AgentContext currentContext = agentContextHolder.getAgentContext();
+		final AgentContext currentContext = agentContextHolder.getAgentContextToReload();
 
 		ConfigurationReloadService.builder()
 			.withRunningAgentContext(currentContext)
@@ -198,6 +198,7 @@ public class MetricsHubAgentApplication implements Runnable {
 				lifecycle.restartAsync(reloadedContextSupplier);
 				return true;
 			})
+			.withAfterLocalChanges(() -> agentContextHolder.republish(currentContext))
 			.build()
 			.reload();
 	}

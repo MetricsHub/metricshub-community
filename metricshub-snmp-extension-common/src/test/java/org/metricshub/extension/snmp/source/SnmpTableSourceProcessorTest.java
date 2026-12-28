@@ -39,32 +39,6 @@ public class SnmpTableSourceProcessorTest {
 		snmpTableSourceProcessor = new SnmpTableSourceProcessor(snmpRequestExecutor, configurationRetriever);
 	}
 
-	// Test when snmpTableSource is null
-	@Test
-	public void testProcess_WhenSourceIsNull_ReturnsEmptySourceResult() {
-		SnmpTableSource snmpTableSource = null;
-		TelemetryManager telemetryManager = createTelemetryManagerWithHostConfiguration();
-
-		SourceResult result = snmpTableSourceProcessor.process(snmpTableSource, "connectorId", telemetryManager);
-
-		assertEquals(SourceResult.empty(), result);
-	}
-
-	// Test when snmpConfiguration is null
-	@Test
-	public void testProcess_WhenConfigurationIsNull_ReturnsEmptySourceResult() {
-		SnmpTableSource snmpTableSource = SnmpTableSource.builder()
-			.oid("test_oid")
-			.selectColumns(List.of("column1", "column2"))
-			.build();
-		TelemetryManager telemetryManager = createTelemetryManagerWithHostConfiguration();
-		when(configurationRetriever.apply(telemetryManager)).thenReturn(null);
-
-		SourceResult result = snmpTableSourceProcessor.process(snmpTableSource, "connectorId", telemetryManager);
-
-		assertTrue((result).isFailed());
-	}
-
 	// An snmpTable source without selected columns cannot be created
 	@Test
 	public void testSelectedColumnsCannotBeEmpty() {

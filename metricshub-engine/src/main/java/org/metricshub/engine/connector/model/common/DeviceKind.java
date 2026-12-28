@@ -101,7 +101,7 @@ public enum DeviceKind {
 			Pattern.compile("^management$|^mgmt$|^management\\s*card$|^out-of-band$|^out\\s*of\\s*band$|^oob$")
 		),
 		new SimpleEntry<>(NETWORK, Pattern.compile("^network$|^switch$")),
-		new SimpleEntry<>(STORAGE, Pattern.compile("^storage$|^san$|^library$|^array$")),
+		new SimpleEntry<>(STORAGE, Pattern.compile("^storage$|^san$|^array$")),
 		new SimpleEntry<>(VMS, Pattern.compile("^vms$|^(hp\\s*)?open\\s*vms$")),
 		new SimpleEntry<>(TRU64, Pattern.compile("^tru64$|^osf1$|^hp\\s*tru64\\s*unix$")),
 		new SimpleEntry<>(HPUX, Pattern.compile("^hp-ux$|^hpux$|^hp$")),
@@ -111,7 +111,7 @@ public enum DeviceKind {
 			Pattern.compile("^ibm\\s*i$|^ibmi$|^i5\\s*/?\\s*os$|^os\\s*/?\\s*400$|^iseries$|^as\\s*/?\\s*400$")
 		),
 		new SimpleEntry<>(SOLARIS, Pattern.compile("^((sun|oracle)\\s*)?solaris$|^sunos$")),
-		new SimpleEntry<>(OTHER, Pattern.compile("^other$"))
+		new SimpleEntry<>(OTHER, Pattern.compile("^other$|^library$"))
 	);
 
 	/**

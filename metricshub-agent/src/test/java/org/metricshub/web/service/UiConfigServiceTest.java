@@ -40,9 +40,11 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -608,6 +610,59 @@ class UiConfigServiceTest {
 		if (!hostname.contains("${env::")) {
 			assertFalse(host.containsKey("originalHostnames"));
 		}
+	}
+
+	/** A blank period is not written: the resource or the group then inherits it (#2001). */
+	@ParameterizedTest
+	@ValueSource(strings = { "-5", "0", "0s", "500ms" })
+	void testCollectPeriodBelowOneSecondIsRefused(final String period) {
+		final AddHostRequestDto host = new AddHostRequestDto();
+		host.setHostId("server");
+		host.setCollectPeriod(period);
+		assertRefused("resources.server.collectPeriod", () -> service.addHost(host));
+
+		host.setResourceGroup("Paris");
+		assertRefused("resourceGroups.Paris.resources.server.collectPeriod", () -> service.addHost(host));
+
+		final CreateResourceGroupRequestDto group = new CreateResourceGroupRequestDto();
+		group.setName("Paris");
+		group.setCollectPeriod(period);
+		assertRefused("resourceGroups.Paris.collectPeriod", () -> service.createResourceGroup(group));
+
+		assertFalse(Files.exists(tempDir.resolve("metricshub-ui.yaml")), "Nothing written");
+	}
+
+	/** Periods saved before they were refused can be corrected one by one, and do not prevent another edit (#2001). */
+	@Test
+	void testCollectPeriodsAlreadyBelowOneSecondCanBeCorrected() throws Exception {
+		Files.writeString(tempDir.resolve("metricshub-ui.yaml"), """
+			resources:
+			  first:
+			    collectPeriod: 0s
+			  second:
+			    collectPeriod: 0s
+			""");
+		final AddHostRequestDto host = new AddHostRequestDto();
+		host.setHostId("first");
+		host.setCollectPeriod("500ms");
+		assertRefused("resources.first.collectPeriod", () -> service.addHost(host));
+		host.setCollectPeriod("2m");
+		service.addHost(host);
+		service.deleteTopLevelHost("second");
+		assertEquals(Set.of("first"), service.getSnapshot().getResources().keySet());
+
+		host.setCollectPeriod("0s");
+		assertRefused("resources.first.collectPeriod", () -> service.addHost(host));
+	}
+
+	/**
+	 * @param named what the message names
+	 * @param edit  an edit refused as the user's error
+	 */
+	private static void assertRefused(final String named, final Executable edit) {
+		final ResponseStatusException refused = assertThrows(ResponseStatusException.class, edit);
+		assertEquals(400, refused.getStatusCode().value());
+		assertTrue(refused.getReason().contains(" " + named + " "), refused.getReason());
 	}
 
 	@Test
