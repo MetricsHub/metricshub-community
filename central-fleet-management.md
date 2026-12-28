@@ -622,6 +622,8 @@ Concurrency contracts:
 
 On Windows, the MSI protects `%ProgramData%\MetricsHub` at each install and upgrade, as SYSTEM, before the service starts: Users may only read it, the security directory is for SYSTEM and Administrators only, and the KeyStore is created by SYSTEM. A file there that an account which is not an administrator of the computer owns, and any link, is moved to a quarantine folder that the agent never reads; a KeyStore such an account owns is copied to a new file. [security-windows-contract.md](security-windows-contract.md) is the contract.
 
+The keystore does not protect what it holds: its password is a constant of the product, the same for every agent (`SecurityManager`). Whoever can read `metricshub-keystore.p12` can read the agent's secret and the master key that decrypts the passwords of the configuration: only the access to the security directory protects them, a deviation accepted for now. On Linux, the `enroll` command and the enrolled agent set `0700` on the directory, and `0600` on the files they write there. Protect a backup of the directory in the same way, and keep one: without the keystore, the encrypted passwords of the configuration must be encrypted again.
+
 Staging directory (`UpgradeDirectories.resolveStagingDirectory()`):
 
 * Windows — `%ProgramData%\MetricsHub\upgrade`
@@ -718,6 +720,7 @@ METRICSHUB_ENROLLMENT_KEY=<KEY> /opt/metricshub/bin/enroll --issuer-url https://
           mountPath: /opt/metricshub/lib/security
   ```
 * **Re-attaching after a revocation.** A revoked agent stops connecting, and the command exits `4`. Stop the service, then delete these files of the security directory: `metricshub-agent-uid`, `metricshub-enrollment-state.json`, `metricshub-agent-token` and `bootstrap.json`. The keystore aliases `metricshub-agent-secret` and `metricshub-enrollment-recovery` need no manual step: the next attempt removes the first and replaces the second. Then run a new Install New Agent command: the agent gets a new uid. Never delete the whole security directory or `metricshub-keystore.p12`: the keystore also holds the master key that decrypts the passwords of the configuration.
+* **Images and copies.** Never put the security directory or the enrollment key in an image: container image, virtual machine template or disk clone. The machines started from it are the same agent for Central, with the same uid and secret, and their tunnels close each other (`4001`, [§13.2](#132-connection-lifecycle)). The `enroll` command does not separate them: it finds an identity and does not use the key. On a copy, follow *Re-attaching after a revocation* before its agent starts. On Kubernetes, the security volume is persistent and belongs to one agent: a volume claim per pod of a StatefulSet, or a directory of the node for a DaemonSet, never an `emptyDir`.
 
 #### 9.1.3 `central.metrics`: the Central metrics destination
 
