@@ -59,11 +59,7 @@ public class CommandLineSourceProcessor {
 	) {
 		final String hostname = telemetryManager.getHostname();
 
-		if (
-			commandLineSource == null ||
-				commandLineSource.getCommandLine() == null ||
-				commandLineSource.getCommandLine().isEmpty()
-		) {
+		if (commandLineSource.getCommandLine() == null || commandLineSource.getCommandLine().isEmpty()) {
 			return SourceResult.failed("Malformed OS command source: no command line.");
 		}
 

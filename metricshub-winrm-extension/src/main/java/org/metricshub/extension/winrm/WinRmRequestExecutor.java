@@ -494,11 +494,12 @@ public class WinRmRequestExecutor implements IWinRequestExecutor {
 		String hostname,
 		IWinConfiguration winConfiguration,
 		String command,
+		Long timeout,
 		List<String> embeddedFiles,
 		RequestStats requestStats
 	) throws ClientException {
 		if (winConfiguration instanceof WinRmConfiguration winRmConfiguration) {
-			return executeRemoteWinRmCommand(hostname, winRmConfiguration, command, embeddedFiles, requestStats);
+			return executeRemoteWinRmCommand(hostname, winRmConfiguration, command, timeout, embeddedFiles, requestStats);
 		}
 
 		throw new IllegalStateException("Windows commands can be executed only in WMI and WinRM protocols.");
@@ -511,6 +512,7 @@ public class WinRmRequestExecutor implements IWinRequestExecutor {
 	 * @param hostname           The hostname of the device where the WinRM service is running (<code>null</code> for localhost)
 	 * @param winRmConfiguration WinRM Protocol configuration (credentials, timeout)
 	 * @param command            The command to execute
+	 * @param commandTimeout     The timeout of the command in seconds, or {@code null} for the timeout of the configuration
 	 * @param embeddedFiles      The local files referenced by the command, to copy to the host; may be null or empty
 	 * @param requestStats       The request statistics of the monitored resource, where the outcome of the command
 	 *                           is counted (completed whatever its exit code), or {@code null} to count nothing
@@ -522,6 +524,7 @@ public class WinRmRequestExecutor implements IWinRequestExecutor {
 		@SpanAttribute("host.hostname") @NonNull final String hostname,
 		@SpanAttribute("winrm.config") @NonNull final WinRmConfiguration winRmConfiguration,
 		@SpanAttribute("winrm.command") @NonNull final String command,
+		@SpanAttribute("winrm.command_timeout") final Long commandTimeout,
 		@SpanAttribute("winrm.embedded_files") final List<String> embeddedFiles,
 		final RequestStats requestStats
 	) throws ClientException {
@@ -531,7 +534,7 @@ public class WinRmRequestExecutor implements IWinRequestExecutor {
 			: WinRMHttpProtocolEnum.HTTPS;
 		final Integer port = winRmConfiguration.getPort();
 		final List<AuthenticationEnum> authentications = winRmConfiguration.getAuthentications();
-		final Long timeout = winRmConfiguration.getTimeout();
+		final Long timeout = commandTimeout != null ? commandTimeout : winRmConfiguration.getTimeout();
 
 		LoggingHelper.trace(
 			() -> log.trace(
@@ -557,6 +560,9 @@ public class WinRmRequestExecutor implements IWinRequestExecutor {
 			// the command, as when the client itself was the resource
 			try (ThreadHelper.InterruptibleClose _ = () -> ThreadHelper.closeInterruptibly(client::close)) {
 				CommandRequest request = client.command(command);
+				if (commandTimeout != null) {
+					request = request.timeout(Duration.ofSeconds(commandTimeout));
+				}
 				if (embeddedFiles != null && !embeddedFiles.isEmpty()) {
 					request = request.upload(embeddedFiles.stream().map(Path::of).toArray(Path[]::new));
 				}

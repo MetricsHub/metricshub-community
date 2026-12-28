@@ -192,29 +192,6 @@ class WmiCriterionProcessorTest {
 	}
 
 	@Test
-	void testProcessWmiCriterionMalformed() throws Exception {
-		final WmiTestConfiguration wmiConfiguration = WmiTestConfiguration.builder()
-			.username(USERNAME)
-			.password(PASSWORD)
-			.timeout(15L)
-			.build();
-
-		final TelemetryManager telemetryManager = TelemetryManager.builder()
-			.hostConfiguration(
-				HostConfiguration.builder()
-					.hostname(HOST_NAME)
-					.hostId(HOST_NAME)
-					.configurations(Map.of(WmiTestConfiguration.class, wmiConfiguration))
-					.build()
-			)
-			.build();
-
-		final CriterionTestResult result = wmiCriterionProcessor.process(null, telemetryManager);
-		assertFalse(result.isSuccess());
-		assertTrue(result.getMessage().contains("Malformed criterion. Cannot perform detection."));
-	}
-
-	@Test
 	void testProcessWmiCriterionWithNullWmiTestConfiguration() throws Exception {
 		final TelemetryManager telemetryManager = TelemetryManager.builder()
 			.hostConfiguration(

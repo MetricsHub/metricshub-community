@@ -432,11 +432,6 @@ public class WbemCriterionProcessor {
 	 * @return {@link CriterionTestResult} instance
 	 */
 	public CriterionTestResult process(WbemCriterion wbemCriterion, TelemetryManager telemetryManager) {
-		// Sanity check
-		if (wbemCriterion == null) {
-			return CriterionTestResult.error(wbemCriterion, "Malformed criterion. Cannot perform detection.");
-		}
-
 		// Gather the necessary info on the test that needs to be performed
 		final WbemConfiguration wbemConfiguration = wbemConfigurationProvider.apply(telemetryManager);
 		if (wbemConfiguration == null) {

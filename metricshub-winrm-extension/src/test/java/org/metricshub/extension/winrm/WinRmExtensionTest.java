@@ -312,6 +312,7 @@ class WinRmExtensionTest {
 					commandLineCriterion.getCommandLine(),
 					HOST_NAME,
 					winRmConfiguration,
+					null,
 					Map.of(),
 					telemetryManager.getRequestStats()
 				);
@@ -382,7 +383,7 @@ class WinRmExtensionTest {
 				Available Physical Memory:8192 MB
 				""";
 			doReturn(new OsCommandResult(expectedCommandLineResult, COMMAND_LINE)).when(winCommandServiceMock)
-				.runOsCommand(COMMAND_LINE, HOST_NAME, winRmConfiguration, Map.of(), telemetryManager.getRequestStats());
+				.runOsCommand(COMMAND_LINE, HOST_NAME, winRmConfiguration, null, Map.of(), telemetryManager.getRequestStats());
 
 			assertEquals(
 				SourceResult.ofText("16384 MB\n8192 MB"),
@@ -542,7 +543,7 @@ class WinRmExtensionTest {
 
 		// "command", and its deprecated synonym "winremote", run a remote command
 		doReturn("output").when(winRmRequestExecutorMock)
-			.executeWinRemoteCommand(eq(HOST_NAME), any(WinRmConfiguration.class), eq("ipconfig"), isNull(), any());
+			.executeWinRemoteCommand(eq(HOST_NAME), any(WinRmConfiguration.class), eq("ipconfig"), isNull(), isNull(), any());
 		final ObjectNode commandNode = JsonNodeFactory.instance.objectNode();
 		commandNode.set("query", new TextNode("ipconfig"));
 		commandNode.set("queryType", new TextNode("command"));

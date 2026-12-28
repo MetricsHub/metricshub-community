@@ -3221,6 +3221,38 @@ class ComputeProcessorTest {
 	}
 
 	@Test
+	void testPerBitTranslationSkipsValuesThatAreNotNumbers() {
+		sourceResult.setTable(
+			Arrays.asList(
+				Arrays.asList("ID1", "1"),
+				Arrays.asList("ID2", "N/A"),
+				Arrays.asList("ID3", ""),
+				Arrays.asList("ID4", null),
+				Arrays.asList("ID5", "2")
+			)
+		);
+
+		computeProcessor.process(
+			PerBitTranslation.builder()
+				.column(2)
+				.bitList(List.of(0, 1))
+				.translationTable(TranslationTable.builder().translations(Map.of("0,1", "Failed", "1,1", "Degraded")).build())
+				.build()
+		);
+
+		assertEquals(
+			List.of(
+				List.of("ID1", "Failed"),
+				List.of("ID2", "N/A"),
+				List.of("ID3", ""),
+				Arrays.asList("ID4", null),
+				List.of("ID5", "Degraded")
+			),
+			sourceResult.getTable()
+		);
+	}
+
+	@Test
 	void testValidateSizeAndIndices() {
 		assertTrue(
 			computeProcessor.validateSizeAndIndices(5, 2, 3, 4),

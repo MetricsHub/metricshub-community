@@ -192,6 +192,11 @@ public class AgentContext implements AutoCloseable {
 		// A central.metrics the agent cannot run with refuses the startup
 		MetricsExporter.checkConfiguration(agentConfig.getCentral());
 
+		// So does a collect period the scheduler cannot run with. A bad one on a resource only leaves that resource out
+		if (agentConfig.getCollectPeriod() < 1) {
+			throw new IllegalStateException("collectPeriod must be a duration of at least one second.");
+		}
+
 		logProductInformation();
 
 		// The legacy mapping syntax is deprecated in the monitors: of the resources (#1684)

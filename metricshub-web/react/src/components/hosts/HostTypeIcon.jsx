@@ -42,8 +42,8 @@ const HOST_TYPE_COMPONENT_ICONS = {
 };
 
 /**
- * Icon for a host.type value: a palette-aware OS/brand logo when one exists,
- * otherwise an MUI glyph, always in a uniform box.
+ * Icon for a host.type value: the OS/brand logo when one exists, otherwise an MUI glyph,
+ * always in a uniform box. In dark mode, every icon is white.
  *
  * @param {object} props
  * @param {string} props.hostType
@@ -64,6 +64,7 @@ const HostTypeIcon = ({ hostType = "", size = 20 }) => {
 		flexShrink: 0,
 	};
 
+	const label = formatHostTypeLabel(hostType);
 	const brandSrc = HOST_TYPE_THEMED_ICONS[hostType]?.[mode];
 	if (brandSrc) {
 		return (
@@ -71,7 +72,8 @@ const HostTypeIcon = ({ hostType = "", size = 20 }) => {
 				<Box
 					component="img"
 					src={brandSrc}
-					alt={formatHostTypeLabel(hostType)}
+					alt={label}
+					title={label}
 					sx={{
 						maxWidth: "100%",
 						maxHeight: "100%",
@@ -88,8 +90,7 @@ const HostTypeIcon = ({ hostType = "", size = 20 }) => {
 		return (
 			<Box sx={slotSx}>
 				<IconComponent
-					titleAccess={formatHostTypeLabel(hostType)}
-					// Same treatment as the themed SVGs: brand blue in light mode, white in dark.
+					titleAccess={label}
 					sx={{ fontSize: size, color: mode === "dark" ? "common.white" : "primary.main" }}
 				/>
 			</Box>

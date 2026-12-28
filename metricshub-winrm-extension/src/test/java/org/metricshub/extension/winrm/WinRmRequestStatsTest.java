@@ -13,6 +13,8 @@ import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.sun.net.httpserver.HttpHandler;
@@ -303,7 +305,14 @@ class WinRmRequestStatsTest {
 		when(client.command(COMMAND)).thenReturn(request);
 		try (MockedStatic<WinRmRequestExecutor> statics = mockStatic(WinRmRequestExecutor.class, CALLS_REAL_METHODS)) {
 			statics.when(() -> WinRmRequestExecutor.newClient(eq(HOSTNAME), any())).thenReturn(client);
-			return new WinRmRequestExecutor().executeWinRemoteCommand(HOSTNAME, CONFIGURATION, COMMAND, null, requestStats);
+			return new WinRmRequestExecutor().executeWinRemoteCommand(
+				HOSTNAME,
+				CONFIGURATION,
+				COMMAND,
+				null,
+				null,
+				requestStats
+			);
 		}
 	}
 
@@ -315,6 +324,27 @@ class WinRmRequestStatsTest {
 		// A non-zero exit code is an answer: its output is returned, as over WMI and SSH
 		assertEquals("output", runCommand(1, null, requestStats));
 		assertEquals(List.of(2L, 0L, 0L), winRmCounts(requestStats));
+	}
+
+	@Test
+	void testCommandTimeout() throws Exception {
+		final CommandResult result = mock(CommandResult.class);
+		final CommandRequest request = mock(CommandRequest.class);
+		when(request.timeout(any())).thenReturn(request);
+		when(request.execute()).thenReturn(result);
+		final WinRMClient client = mock(WinRMClient.class);
+		when(client.command(COMMAND)).thenReturn(request);
+		try (MockedStatic<WinRmRequestExecutor> statics = mockStatic(WinRmRequestExecutor.class, CALLS_REAL_METHODS)) {
+			statics.when(() -> WinRmRequestExecutor.newClient(eq(HOSTNAME), any())).thenReturn(client);
+			final WinRmRequestExecutor executor = new WinRmRequestExecutor();
+
+			// No timeout of its own: the client applies the timeout of the configuration
+			executor.executeWinRemoteCommand(HOSTNAME, CONFIGURATION, COMMAND, null, null, null);
+			verify(request, never()).timeout(any());
+
+			executor.executeWinRemoteCommand(HOSTNAME, CONFIGURATION, COMMAND, 300L, null, null);
+			verify(request).timeout(Duration.ofSeconds(300));
+		}
 	}
 
 	@Test
@@ -339,7 +369,14 @@ class WinRmRequestStatsTest {
 				.thenThrow(new IllegalStateException("credentials"));
 			assertThrows(
 				ClientException.class,
-				() -> new WinRmRequestExecutor().executeWinRemoteCommand(HOSTNAME, CONFIGURATION, COMMAND, null, requestStats)
+				() -> new WinRmRequestExecutor().executeWinRemoteCommand(
+					HOSTNAME,
+					CONFIGURATION,
+					COMMAND,
+					null,
+					null,
+					requestStats
+				)
 			);
 		}
 		assertEquals(Map.of(), requestStats.snapshot());

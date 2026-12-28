@@ -31,6 +31,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.metricshub.engine.configuration.HostConfiguration;
 import org.metricshub.engine.connector.model.common.DeviceKind;
 import org.metricshub.engine.connector.model.common.SqlColumn;
@@ -447,7 +449,7 @@ class SqlClientExecutorTest {
 	}
 
 	@Test
-	void testInsertSkipsMissingOrEmptySourceAndBadValues() throws Exception {
+	void testInsertSkipsMissingOrEmptySource() throws Exception {
 		final SqlTable sqlTable = table("T1", TAB1_REF, column("COL1", 1, "VARCHAR(255)"));
 		final String query = "SELECT COL1 FROM T1;";
 
@@ -464,15 +466,73 @@ class SqlClientExecutorTest {
 		// Empty source table: INSERT is skipped, SELECT returns no rows.
 		final SqlClientExecutor emptySource = executorWithSource(new ArrayList<>());
 		assertEquals(new ArrayList<>(), emptySource.executeQuery(List.of(sqlTable), query));
+	}
 
-		// A value that cannot be converted to the column type exercises the non-persisted branch
-		// and makes the batch INSERT fail: the table is created but stays empty.
-		final SqlClientExecutor badValue = executorWithSource(List.of(List.of("not-a-number")));
-		final List<List<String>> result = badValue.executeQuery(
-			List.of(table("T1", TAB1_REF, column("COL1", 1, "INT"))),
-			"SELECT COUNT(*) FROM T1;"
+	/**
+	 * Inserts the rows in a table with a VARCHAR column and a column of the given type, then reads them back.
+	 * A SQL null is read back as an empty string.
+	 */
+	private static List<List<String>> insertAndSelect(final String type, final List<List<String>> rows)
+		throws SQLException {
+		return executorWithSource(rows).executeQuery(
+			List.of(table("T1", TAB1_REF, column("COL1", 1, "VARCHAR(255)"), column("COL2", 2, type))),
+			"SELECT COL1, COL2 FROM T1 ORDER BY COL1;"
 		);
-		assertEquals(List.of(List.of("0")), result);
+	}
+
+	@Test
+	void testInsertSetsNullWhenValueCannotBeConverted() throws Exception {
+		// The rows must not take the value of the previous row
+		assertEquals(
+			List.of(List.of(LOWERCASE_A, "5281"), List.of(LOWERCASE_B, ""), List.of(LOWERCASE_C, "")),
+			insertAndSelect(
+				"BIGINT",
+				List.of(List.of(LOWERCASE_A, "5281"), List.of(LOWERCASE_B, "11.5"), List.of(LOWERCASE_C, "NULL"))
+			)
+		);
+
+		// In the first row, the value must not prevent the insertion of the rows
+		assertEquals(
+			List.of(List.of(LOWERCASE_A, ""), List.of(LOWERCASE_B, "5281")),
+			insertAndSelect("BIGINT", List.of(List.of(LOWERCASE_A, "NULL"), List.of(LOWERCASE_B, "5281")))
+		);
+	}
+
+	@ParameterizedTest
+	@CsvSource(
+		{
+			"TINYINT, 1",
+			"SMALLINT, 1",
+			"INTEGER, 1",
+			"NUMERIC, 1",
+			"REAL, 1.5",
+			"DOUBLE, 1.5",
+			"DATE, " + DATE,
+			"TIME, " + TIME,
+			"TIMESTAMP, " + TIMESTAMP }
+	)
+	void testInsertSetsNullForEachConvertedType(final String type, final String value) throws Exception {
+		assertEquals(
+			List.of(List.of(LOWERCASE_A, value), List.of(LOWERCASE_B, ""), List.of(LOWERCASE_C, value)),
+			insertAndSelect(
+				type,
+				List.of(List.of(LOWERCASE_A, value), List.of(LOWERCASE_B, "invalid"), List.of(LOWERCASE_C, value))
+			)
+		);
+	}
+
+	@Test
+	void testInsertRejectsRowWhenNotNullValueCannotBeConverted() throws Exception {
+		// The column does not accept null: the row is rejected, like a row with an empty value
+		for (final String value : new String[] { "invalid", "" }) {
+			assertEquals(
+				List.of(List.of(LOWERCASE_A, ONE), List.of(LOWERCASE_C, THREE)),
+				insertAndSelect(
+					"BIGINT NOT NULL",
+					List.of(List.of(LOWERCASE_A, ONE), List.of(LOWERCASE_B, value), List.of(LOWERCASE_C, THREE))
+				)
+			);
+		}
 	}
 
 	@Test
@@ -489,5 +549,63 @@ class SqlClientExecutorTest {
 			"SELECT COUNT(*) FROM T1;"
 		);
 		assertEquals(List.of(List.of("1000")), result);
+	}
+
+	@ParameterizedTest
+	@CsvSource(
+		{
+			"VARCHAR(5), too long",
+			"SMALLINT, 99999",
+			"'DECIMAL(5,0)', 12345678",
+			"INTEGER NOT NULL, ''",
+			"INTEGER PRIMARY KEY, ''" }
+	)
+	void testRejectedRowDoesNotStopTheNextBatches(final String type, final String rejectedValue) throws Exception {
+		// 2500 rows: two full batches and a partial one. Each of the three has a rejected row.
+		final List<Integer> rejectedRows = List.of(1, 1500, 2400);
+		final List<List<String>> rows = new ArrayList<>();
+		final List<List<String>> expected = new ArrayList<>();
+		for (int i = 0; i < 2500; i++) {
+			final String id = Integer.toString(i);
+			if (rejectedRows.contains(i)) {
+				rows.add(List.of(id, rejectedValue));
+			} else {
+				rows.add(List.of(id, id));
+				expected.add(List.of(id, id));
+			}
+		}
+
+		assertEquals(
+			expected,
+			executorWithSource(rows).executeQuery(
+				List.of(table("T1", TAB1_REF, column("ID", 1, "INTEGER"), column("COL1", 2, type))),
+				"SELECT ID, COL1 FROM T1 ORDER BY ID;"
+			)
+		);
+	}
+
+	@Test
+	void testShortRowIsCompletedWithNulls() throws Exception {
+		final SqlClientExecutor executor = executorWithSource(
+			List.of(List.of(LOWERCASE_A, ONE), List.of(LOWERCASE_B), List.of(LOWERCASE_C, THREE))
+		);
+
+		// The missing cell is a null, not the value of the previous row
+		assertEquals(
+			List.of(List.of(LOWERCASE_A, ONE), List.of(LOWERCASE_B, ""), List.of(LOWERCASE_C, THREE)),
+			executor.executeQuery(
+				List.of(table("T1", TAB1_REF, column("COL1", 1, "VARCHAR(255)"), column("COL2", 2, "INTEGER"))),
+				"SELECT COL1, COL2 FROM T1 ORDER BY COL1;"
+			)
+		);
+
+		// The column does not accept null: only the short row is rejected
+		assertEquals(
+			List.of(List.of(LOWERCASE_A, ONE), List.of(LOWERCASE_C, THREE)),
+			executor.executeQuery(
+				List.of(table("T1", TAB1_REF, column("COL1", 1, "VARCHAR(255)"), column("COL2", 2, "INTEGER NOT NULL"))),
+				"SELECT COL1, COL2 FROM T1 ORDER BY COL1;"
+			)
+		);
 	}
 }

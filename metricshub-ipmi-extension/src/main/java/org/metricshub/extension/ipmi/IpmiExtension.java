@@ -266,10 +266,6 @@ public class IpmiExtension implements IProtocolExtension {
 			.getConfigurations()
 			.get(IpmiConfiguration.class);
 
-		if (ipmiConfiguration == null) {
-			return SourceResult.failed("IPMI-over-LAN: IPMI is not configured on the host.");
-		}
-
 		// Retrieve the hostname from the IpmiConfiguration, otherwise from the telemetryManager
 		final String hostname = telemetryManager.getHostname(List.of(IpmiConfiguration.class));
 
@@ -343,9 +339,12 @@ public class IpmiExtension implements IProtocolExtension {
 	) {
 		final ConnectorNamespace namespace = telemetryManager.getHostProperties().getConnectorNamespace(connectorId);
 		final String sourceKey = source.getKey();
-		// The last entry returned, empty when the log was empty, null before the first poll
+		// The last entry returned, empty when the log was empty, null before the first poll. The cursor of another type of
+		// source, which had this key before a configuration reload, is ignored
 		@SuppressWarnings("unchecked")
-		final Optional<SelEntry> cursor = (Optional<SelEntry>) namespace.getSourceCursor(sourceKey);
+		final Optional<SelEntry> cursor = namespace.getSourceCursor(sourceKey) instanceof Optional<?> last
+			? (Optional<SelEntry>) last
+			: null;
 
 		if (cursor == null) {
 			// The first poll locates the end of the log without reading it, and reports no backlog
@@ -507,16 +506,6 @@ public class IpmiExtension implements IProtocolExtension {
 		final IpmiConfiguration configuration = (IpmiConfiguration) telemetryManager.getHostConfiguration()
 			.getConfigurations()
 			.get(IpmiConfiguration.class);
-
-		if (configuration == null) {
-			if (logMode) {
-				log.debug(
-					"Hostname {} - The IPMI credentials are not configured for this host. Cannot process IPMI-over-LAN detection.",
-					telemetryManager.getHostname()
-				);
-			}
-			return CriterionTestResult.empty();
-		}
 
 		// Retrieve the hostname from the IpmiConfiguration, otherwise from the telemetryManager
 		final String hostname = telemetryManager.getHostname(List.of(IpmiConfiguration.class));
