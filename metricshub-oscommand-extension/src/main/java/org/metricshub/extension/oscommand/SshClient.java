@@ -138,7 +138,7 @@ public class SshClient implements AutoCloseable {
 		/**
 		 * Set before the username
 		 */
-		private String password;
+		private char[] password;
 		private boolean passwordSent;
 
 		void start(final Session session, final int timeout) {
@@ -158,9 +158,12 @@ public class SshClient implements AutoCloseable {
 			return username.join();
 		}
 
+		/**
+		 * jsch only takes a String
+		 */
 		@Override
 		public String getPassword() {
-			return password;
+			return password != null ? String.valueOf(password) : null;
 		}
 
 		@Override
@@ -179,7 +182,7 @@ public class SshClient implements AutoCloseable {
 				} else if (passwordSent) {
 					throw new IllegalStateException("The server asked for the password a second time");
 				} else {
-					challengeResponse[i] = password;
+					challengeResponse[i] = getPassword();
 					passwordSent = true;
 				}
 			}
@@ -377,7 +380,7 @@ public class SshClient implements AutoCloseable {
 	 *                     connection is then closed)
 	 */
 	public boolean authenticate(final String username, final char[] password) throws IOException {
-		return authenticate(username, password != null ? String.valueOf(password) : null, "password,keyboard-interactive");
+		return authenticate(username, password, "password,keyboard-interactive");
 	}
 
 	/**
@@ -400,7 +403,7 @@ public class SshClient implements AutoCloseable {
 	 * @return whether the server accepted the credentials
 	 * @throws IOException When the authentication fails for another reason than a refusal
 	 */
-	private boolean authenticate(final String username, final String password, final String methods) throws IOException {
+	private boolean authenticate(final String username, final char[] password, final String methods) throws IOException {
 		session.setConfig("PreferredAuthentications", methods);
 		login.password = password;
 		login.username.complete(username);
