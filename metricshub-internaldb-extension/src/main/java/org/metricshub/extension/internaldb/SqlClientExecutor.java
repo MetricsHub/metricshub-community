@@ -261,7 +261,7 @@ public class SqlClientExecutor {
 					final boolean persisted = DatabaseHelper.set(value, metadata, preparedStatement);
 					if (!persisted) {
 						log.error(
-							"Error when setting value {} for column {} in lookup source table {}",
+							"Error when setting value {} for column {} in lookup source table {}. Using null instead.",
 							value,
 							sqlColumn.getName(),
 							sqlTable.getSource()
