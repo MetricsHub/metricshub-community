@@ -188,7 +188,7 @@ const HostsHostEditPanel = ({
 				onCancel={handleCancel}
 				onSubmit={handleSubmit}
 				onDelete={handleDelete}
-				headerEndAction={
+				headerAction={
 					<ShowInExplorerButton
 						resourceGroup={isStandalone ? null : groupName}
 						hostId={hostId}

@@ -14,51 +14,51 @@ import DatabaseIcon from "./DatabaseIcon";
 export const PROTOCOL_PICKER_METADATA = {
 	http: {
 		Icon: HttpIcon,
-		summary: "REST and web endpoints over HTTP or HTTPS",
+		summary: "REST APIs and web services",
 	},
 	ipmi: {
 		Icon: SensorsIcon,
-		summary: "Out-of-band hardware management (BMC)",
+		summary: "Hardware health from the management card (BMC)",
 	},
 	jdbc: {
 		Icon: DatabaseIcon,
-		summary: "Database metrics through JDBC",
+		summary: "SQL queries on a database",
 	},
 	jmx: {
 		Icon: MemoryIcon,
-		summary: "Java application metrics via JMX",
+		summary: "MBeans of a Java application",
 	},
 	oscommand: {
 		Icon: CodeIcon,
-		summary: "Local or remote shell commands",
+		summary: "Commands run on the agent's own host",
 	},
 	ping: {
 		Icon: NetworkPingIcon,
-		summary: "ICMP reachability checks",
+		summary: "Reachability check",
 	},
 	snmp: {
 		Icon: RouterIcon,
-		summary: "SNMP v1 and v2 community polling",
+		summary: "SNMP queries with a community string",
 	},
 	snmpv3: {
 		Icon: RouterIcon,
-		summary: "SNMP v3 with authentication and privacy",
+		summary: "SNMP queries with authentication and encryption",
 	},
 	ssh: {
 		Icon: TerminalIcon,
-		summary: "Secure shell commands and file transfer",
+		summary: "Commands and files on a remote host",
 	},
 	wbem: {
 		Icon: HubIcon,
-		summary: "Web-Based Enterprise Management (CIM)",
+		summary: "CIM queries to a WBEM server",
 	},
 	winrm: {
 		Icon: WindowIcon,
-		summary: "Windows Remote Management over HTTP(S)",
+		summary: "WMI queries and commands on a remote Windows host",
 	},
 	wmi: {
 		Icon: WindowIcon,
-		summary: "Windows Management Instrumentation queries",
+		summary: "WMI queries on a Windows host, from a Windows agent",
 	},
 };
 

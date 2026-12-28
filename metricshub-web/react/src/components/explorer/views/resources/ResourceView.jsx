@@ -14,8 +14,9 @@ import {
 	selectResourceUiState,
 	setResourceScrollTop,
 } from "../../../../store/slices/explorer-slice";
+import NodeTypeIcons from "../../tree/icons/NodeTypeIcons";
 import EntityHeader from "../common/EntityHeader";
-import { formatResourceHostType } from "../../../hosts/protocol-definitions";
+import { formatResourceHostType, getResourceHostType } from "../../../hosts/protocol-definitions";
 import MetricsAccordion from "../common/MetricsAccordion";
 import MonitorsView from "../monitors/MonitorsView";
 import HoverInfo from "../monitors/components/HoverInfo";
@@ -31,7 +32,7 @@ import { useResourceFetcher } from "../../../../hooks/use-resource-fetcher";
  * @param {object} props - Component props
  * @param {string} [props.resourceName] - The name of the resource
  * @param {string} [props.resourceGroupName] - The name of the resource group
- * @param {boolean} [props.isPaused] - Whether collection is paused
+ * @param {boolean} [props.isPaused] - Whether the automatic refresh of the page is paused
  * @param {() => void} [props.onTogglePause] - Callback to toggle pause
  * @returns {JSX.Element | null}
  */
@@ -240,10 +241,20 @@ const ResourceView = ({ resourceName, resourceGroupName, isPaused, onTogglePause
 
 	return (
 		<Box ref={rootRef} sx={{ p: 2, display: "flex", flexDirection: "column", gap: 2 }}>
-			<EntityHeader title={resourceTitle} iconType="resource" attributes={resource.attributes}>
-				<Typography variant="body2" color="text.secondary">
-					Host type: {formatResourceHostType(resource)}
-				</Typography>
+			<EntityHeader
+				title={resourceTitle}
+				icon={
+					// The generic icon has no name: its tooltip gives the possible host types
+					<Box component="span" title={formatResourceHostType(resource)} sx={{ display: "flex" }}>
+						<NodeTypeIcons
+							type="resource"
+							hostType={getResourceHostType(resource)}
+							fontSize="large"
+						/>
+					</Box>
+				}
+				attributes={resource.attributes}
+			>
 				<Box sx={{ display: "flex", gap: 1 }}>
 					<Button
 						size="small"
@@ -252,7 +263,7 @@ const ResourceView = ({ resourceName, resourceGroupName, isPaused, onTogglePause
 						startIcon={isPaused ? <PlayArrowIcon /> : <PauseIcon />}
 						onClick={onTogglePause}
 					>
-						{isPaused ? "Resume Collect" : "Pause Collect"}
+						{isPaused ? "Resume Auto-Refresh" : "Pause Auto-Refresh"}
 					</Button>
 					<Button
 						size="small"
@@ -260,9 +271,8 @@ const ResourceView = ({ resourceName, resourceGroupName, isPaused, onTogglePause
 						color="inherit"
 						startIcon={<RefreshIcon />}
 						onClick={fetchData}
-						disabled={isPaused}
 					>
-						Collect Now
+						Refresh
 					</Button>
 				</Box>
 			</EntityHeader>

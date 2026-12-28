@@ -63,6 +63,15 @@ class UiProtocolCheckServiceTest {
 	}
 
 	@Test
+	void testCheckLocalhost() {
+		// 192.0.2.1 is reserved for documentation (RFC 5737): never an address of this machine, and no DNS query
+		assertEquals(
+			Map.of("localhost", true, "127.0.0.1", true, "192.0.2.1", false),
+			uiProtocolCheckService.checkLocalhost(List.of("localhost", "127.0.0.1", "192.0.2.1", "localhost", " "))
+		);
+	}
+
+	@Test
 	void testHostUpWhenReachable() {
 		when(protocolHealthCheckService.checkWithInlineConfiguration(eq("server1"), eq("ssh"), any())).thenReturn(
 			ProtocolCheckResponse.builder().hostname("server1").isReachable(true).responseTime(42.0).build()

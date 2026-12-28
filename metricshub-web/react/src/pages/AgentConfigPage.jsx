@@ -19,11 +19,13 @@ import {
 } from "@mui/material";
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
 import SaveIcon from "@mui/icons-material/Save";
+import UndoIcon from "@mui/icons-material/Undo";
 import { uiConfigApi } from "../api/ui-config";
 import { useAuth } from "../hooks/use-auth";
 import { useSnackbar } from "../hooks/use-snackbar";
 import { paths } from "../paths";
 import NodeTypeIcons from "../components/explorer/tree/icons/NodeTypeIcons";
+import FormPageHeader, { FormHeaderButton } from "../components/hosts/FormPageHeader";
 import HostConfigSectionHeader from "../components/hosts/HostConfigSectionHeader";
 import HostConfigSectionNav from "../components/hosts/HostConfigSectionNav";
 import KeyValueRowsEditor from "../components/hosts/KeyValueRowsEditor";
@@ -39,7 +41,8 @@ import {
 	HOST_CONFIG_CREATE_FORM_CONTENT_PR,
 	HOST_CONFIG_CREATE_FORM_STEPPER_GAP,
 	HOST_CONFIG_FORM_CONTENT_MAX_WIDTH,
-	HOST_CONFIG_STEP_RAIL_WIDTH,
+	HOST_CONFIG_FORM_GRID_SX,
+	HOST_CONFIG_STEP_RAIL_SX,
 	hostConfigSectionId,
 } from "../components/hosts/host-config-form-layout";
 import {
@@ -369,6 +372,7 @@ const AgentConfigPage = () => {
 	return (
 		<Box
 			sx={{
+				containerType: "inline-size",
 				height: "calc(100vh - 76px)",
 				display: "flex",
 				flexDirection: "column",
@@ -395,10 +399,7 @@ const AgentConfigPage = () => {
 						flex: 1,
 						minHeight: 0,
 						display: "grid",
-						gridTemplateColumns: {
-							xs: "minmax(0, 1fr)",
-							md: `minmax(0, 1fr) ${HOST_CONFIG_STEP_RAIL_WIDTH}px`,
-						},
+						...HOST_CONFIG_FORM_GRID_SX,
 						gridTemplateRows: "auto minmax(0, 1fr)",
 						columnGap: { xs: 2.5, md: HOST_CONFIG_CREATE_FORM_STEPPER_GAP },
 						rowGap: 2.5,
@@ -413,38 +414,25 @@ const AgentConfigPage = () => {
 							pr: { md: HOST_CONFIG_CREATE_FORM_CONTENT_PR },
 						}}
 					>
-						<Stack
-							direction="row"
-							spacing={2}
-							useFlexGap
-							sx={{ alignItems: "flex-start", justifyContent: "space-between", flexWrap: "wrap" }}
+						<FormPageHeader
+							icon={<NodeTypeIcons type="agent" fontSize="large" />}
+							title="Agent configuration"
+							subtitle={`Step ${activeStep + 1} of ${STEPS.length} — ${STEPS[activeStep]?.description}`}
 						>
-							<Box sx={{ minWidth: 0, flex: "1 1 320px" }}>
-								<Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
-									<NodeTypeIcons type="agent" fontSize="large" />
-									<Typography variant="h4" sx={{ fontWeight: 700, lineHeight: 1.2 }}>
-										Agent configuration
-									</Typography>
-								</Stack>
-								<Typography variant="body2" sx={{ color: "text.secondary", mt: 0.5 }}>
-									Step {activeStep + 1} of {STEPS.length} — {STEPS[activeStep]?.description}
-								</Typography>
-							</Box>
-							<Stack direction="row" spacing={1} sx={{ alignItems: "center", pt: 0.25 }}>
-								<Button size="small" onClick={handleCancel} disabled={saving || !dirty}>
-									Cancel
-								</Button>
-								<Button
-									size="small"
-									variant="contained"
-									startIcon={<SaveIcon />}
-									onClick={() => void handleSave()}
-									disabled={saving || !dirty || isReadOnly}
-								>
-									{saving ? "Saving..." : "Save"}
-								</Button>
-							</Stack>
-						</Stack>
+							<FormHeaderButton
+								label="Cancel"
+								icon={<UndoIcon />}
+								onClick={handleCancel}
+								disabled={saving || !dirty}
+							/>
+							<FormHeaderButton
+								label={saving ? "Saving..." : "Save"}
+								icon={<SaveIcon />}
+								variant="contained"
+								onClick={() => void handleSave()}
+								disabled={saving || !dirty || isReadOnly}
+							/>
+						</FormPageHeader>
 						{error && (
 							<Alert severity="error" sx={{ mt: 2 }} onClose={() => setError(null)}>
 								{error}
@@ -484,9 +472,7 @@ const AgentConfigPage = () => {
 
 					<Box
 						sx={(t) => ({
-							gridColumn: { xs: 1, md: 2 },
-							gridRow: { xs: "auto", md: 2 },
-							display: { xs: "none", md: "flex" },
+							...HOST_CONFIG_STEP_RAIL_SX,
 							flexDirection: "column",
 							minHeight: 0,
 							overflowY: "auto",

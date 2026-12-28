@@ -6,6 +6,7 @@ import { paths } from "../../paths";
 import NodeTypeIcons from "../explorer/tree/icons/NodeTypeIcons";
 import MonitorTypeIcon from "../explorer/views/monitors/icons/MonitorTypeIcon";
 import { NO_RESOURCE_GROUP } from "../hosts/hosts-labels";
+import { useResourceHostType } from "../../hooks/use-resource-host-type";
 
 /**
  * Configuration for Explorer routes to generate breadcrumbs.
@@ -192,6 +193,7 @@ const GUIDED_CONFIG_ROUTES = [
 const AppBreadcrumbs = ({ sx, action, pathname, embedded = false }) => {
 	const location = useLocation();
 	const currentPath = pathname || location.pathname;
+	const getHostType = useResourceHostType();
 
 	const crumbs = React.useMemo(() => {
 		const items = [];
@@ -230,6 +232,9 @@ const AppBreadcrumbs = ({ sx, action, pathname, embedded = false }) => {
 		return null;
 	}
 
+	const groupName = crumbs.find((crumb) => crumb.iconType === "resource-group")?.label;
+	const resourceGroup = groupName === NO_RESOURCE_GROUP ? null : groupName;
+
 	const breadcrumbsEl = (
 		<Breadcrumbs
 			separator={<NavigateNextIcon fontSize="small" />}
@@ -249,7 +254,7 @@ const AppBreadcrumbs = ({ sx, action, pathname, embedded = false }) => {
 				const icon = crumb.monitorType ? (
 					<MonitorTypeIcon type={crumb.monitorType} />
 				) : crumb.iconType ? (
-					<NodeTypeIcons type={crumb.iconType} />
+					<NodeTypeIcons type={crumb.iconType} hostType={getHostType(resourceGroup, crumb.label)} />
 				) : null;
 
 				const content = (

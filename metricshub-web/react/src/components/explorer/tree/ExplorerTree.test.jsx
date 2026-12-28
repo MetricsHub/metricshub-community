@@ -3,9 +3,10 @@
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import * as React from "react";
-import { screen, waitFor, fireEvent } from "@testing-library/react";
+import { act, screen, waitFor, fireEvent } from "@testing-library/react";
 import ExplorerTree from "./ExplorerTree";
 import { renderWithReduxAndRouter } from "../../../test/test-utils";
+import { fetchExplorerHierarchy } from "../../../store/thunks/explorer-thunks";
 
 const mockHierarchySimple = {
 	name: "RootGroup",
@@ -107,6 +108,31 @@ describe("ExplorerTree", () => {
 		expect(screen.getByText("RootGroup")).toBeInTheDocument();
 		expect(screen.getByText("Res-1")).toBeInTheDocument();
 		expect(screen.getByText("SubGroupA")).toBeInTheDocument();
+	});
+
+	it("shows what a refresh adds, and keeps collapsed what the user collapsed", async () => {
+		const group = (name, resource) => ({
+			name,
+			type: "resource-group",
+			resources: [{ name: resource, type: "resource" }],
+		});
+		const hierarchy = { name: "Agent", type: "agent", resourceGroups: [group("Paris", "web")] };
+		const { store } = renderWithReduxAndRouter(<ExplorerTree />, {
+			initialState: { explorer: { hierarchy, loading: false, error: null } },
+		});
+		const paris = () => screen.getByText("Paris").closest("[role=treeitem]");
+		fireEvent.click(paris().querySelector(".MuiTreeItem-iconContainer"));
+		expect(paris()).toHaveAttribute("aria-expanded", "false");
+
+		act(() => {
+			store.dispatch({
+				type: fetchExplorerHierarchy.fulfilled.type,
+				payload: { ...hierarchy, resourceGroups: [group("Paris", "web"), group("Rome", "db")] },
+			});
+		});
+
+		expect(screen.getByText("db")).toBeInTheDocument();
+		expect(paris()).toHaveAttribute("aria-expanded", "false");
 	});
 
 	it("accepts selectedNodeId prop without errors", async () => {

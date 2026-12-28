@@ -10,6 +10,7 @@ import ResourceAdvancedOptionsSection from "./ResourceAdvancedOptionsSection";
 import { createEmptyResourceAdvancedState } from "./resource-config-fields";
 import { getHostNames } from "./host-config-utils";
 import { useAgentOsType } from "../../hooks/use-agent-os-type";
+import { useHostLocation } from "../../hooks/use-host-location";
 import { FormSection, LabeledTextField } from "./guided-config-form-primitives";
 import { HOST_TYPE_UI } from "./protocol-definitions";
 
@@ -39,6 +40,7 @@ const HostConfigBasicsSection = ({
 	const manualHostIdRef = React.useRef(false);
 	const [autoSuffixMessage, setAutoSuffixMessage] = React.useState("");
 	const agentOsType = useAgentOsType();
+	const hostLocation = useHostLocation(values.hostName);
 
 	// A resource ID only has to be unique within its placement scope: the selected
 	// resource group, or the standalone section. The same ID in another group is fine.
@@ -197,6 +199,8 @@ const HostConfigBasicsSection = ({
 				<Stack spacing={2}>
 					<ProtocolSelectionPanel
 						agentOsType={agentOsType}
+						hostLocation={hostLocation}
+						protocolConfigs={values.protocols}
 						value={values.selectedProtocols || []}
 						onChange={(selectedProtocols) => onChange({ selectedProtocols })}
 						error={Boolean(errors.selectedProtocols)}

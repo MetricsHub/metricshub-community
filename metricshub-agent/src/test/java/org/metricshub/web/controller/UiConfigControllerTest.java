@@ -94,6 +94,21 @@ class UiConfigControllerTest {
 	}
 
 	@Test
+	void testCheckLocalhost() throws Exception {
+		when(uiProtocolCheckService.checkLocalhost(List.of("localhost", "server1"))).thenReturn(
+			Map.of("localhost", true, "server1", false)
+		);
+
+		mockMvc.perform(
+			post("/api/ui-config/localhost-check").contentType(MediaType.APPLICATION_JSON)
+				.content("[\"localhost\",\"server1\"]")
+		)
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.localhost").value(true))
+			.andExpect(jsonPath("$.server1").value(false));
+	}
+
+	@Test
 	void testCheckProtocolReturnsHostUp() throws Exception {
 		final ProtocolCheckRequestDto request = new ProtocolCheckRequestDto();
 		request.setHostname("server1");
