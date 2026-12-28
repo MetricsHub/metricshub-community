@@ -2,7 +2,6 @@ import * as React from "react";
 import { Link as RouterLink } from "react-router-dom";
 import { Button, CircularProgress, ListItemText, Menu, MenuItem, Tooltip } from "@mui/material";
 import ArrowDropDownIcon from "@mui/icons-material/ArrowDropDown";
-import ArrowForwardIcon from "@mui/icons-material/ArrowForward";
 import { useExplorerResourceReadiness } from "../../hooks/use-explorer-resource-readiness";
 
 /**
@@ -57,7 +56,7 @@ const ShowInExplorerButton = ({ resourceGroup, hostId, hostConfig, disabled = fa
 				<span>
 					<Button
 						size="small"
-						endIcon={multiHost ? <ArrowDropDownIcon /> : <ArrowForwardIcon />}
+						endIcon={multiHost ? <ArrowDropDownIcon /> : null}
 						disabled={disabled}
 						{...(multiHost
 							? { onClick: (event) => setMenuAnchor(event.currentTarget) }

@@ -593,14 +593,14 @@ export const PROTOCOL_FIELDS = {
 			name: "password",
 			label: "Password",
 			type: "password",
-			helperText: "Leave blank when authenticating with a private key",
+			helperText: "Or the passphrase of the private key, if the key is encrypted",
 		},
 		{
 			name: "privateKey",
 			label: "Private Key Path",
 			type: "text",
 			placeholder: "/path/to/private/key",
-			helperText: "Path to the private key file, used instead of the password when provided",
+			helperText: "Authenticates with this key file; the password above then only decrypts the key",
 		},
 		{
 			name: "port",
