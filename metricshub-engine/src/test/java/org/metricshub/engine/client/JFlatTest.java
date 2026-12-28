@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.fasterxml.jackson.core.StreamReadConstraints;
 import java.io.IOException;
 import java.lang.reflect.Field;
 import java.text.ParseException;
@@ -154,6 +155,38 @@ class JFlatTest {
 				List.of("/items[2]/status", "{object}", "NULL", "TRUE", "15.0")
 			),
 			table(POD_LIST, eventParsing, "/items/status", ".", "phase", "ready", "restarts")
+		);
+	}
+
+	/**
+	 * The parser neither rounds a number nor drops its trailing zeros, and has no limit on the length of a value
+	 */
+	@ParameterizedTest
+	@ValueSource(booleans = { false, true })
+	void exactValues(boolean eventParsing) throws Exception {
+		String digits = "1".repeat(2000);
+		String text = "x".repeat(StreamReadConstraints.DEFAULT_MAX_STRING_LEN + 1);
+		assertEquals(
+			List.of(
+				List.of("/items[0]", "1.50", "0", "0.0", "1E+400", "3.14159265358979323846264338327950288", digits, text)
+			),
+			table(
+				"{\"items\":[{\"a\":1.50,\"b\":-0,\"c\":-0.0,\"d\":1e400,\"e\":3.14159265358979323846264338327950288," +
+					"\"f\":" +
+					digits +
+					",\"g\":\"" +
+					text +
+					"\"}]}",
+				eventParsing,
+				"/items",
+				"a",
+				"b",
+				"c",
+				"d",
+				"e",
+				"f",
+				"g"
+			)
 		);
 	}
 

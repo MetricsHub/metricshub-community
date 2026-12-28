@@ -21,8 +21,19 @@ package org.metricshub.engine.client;
  * ╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱
  */
 
+import com.fasterxml.jackson.core.JsonFactory;
+import com.fasterxml.jackson.core.JsonLocation;
+import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.JsonToken;
+import com.fasterxml.jackson.core.StreamReadConstraints;
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.cfg.JsonNodeFeature;
+import com.fasterxml.jackson.databind.json.JsonMapper;
 import java.io.IOException;
-import java.io.StringReader;
+import java.math.BigDecimal;
 import java.text.ParseException;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -33,19 +44,6 @@ import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Set;
 import java.util.TreeMap;
-import javax.json.JsonArray;
-import javax.json.JsonException;
-import javax.json.JsonNumber;
-import javax.json.JsonObject;
-import javax.json.JsonReader;
-import javax.json.JsonString;
-import javax.json.JsonStructure;
-import javax.json.JsonValue;
-import javax.json.spi.JsonProvider;
-import javax.json.stream.JsonLocation;
-import javax.json.stream.JsonParser;
-import javax.json.stream.JsonParser.Event;
-import javax.json.stream.JsonParsingException;
 
 /**
  * Flattens a JSON document into a table (see {@link #toTable(String, String[])}).
@@ -59,9 +57,18 @@ import javax.json.stream.JsonParsingException;
 class JFlat {
 
 	/**
-	 * Looked up once: Json.createReader() and Json.createParser() run a ServiceLoader scan of the classpath on every call
+	 * Keeps the digits of the numbers, and reads strings and numbers of any length
 	 */
-	private static final JsonProvider JSON_PROVIDER = JsonProvider.provider();
+	private static final ObjectMapper MAPPER = JsonMapper.builder(
+		JsonFactory.builder()
+			.streamReadConstraints(
+				StreamReadConstraints.builder().maxStringLength(Integer.MAX_VALUE).maxNumberLength(Integer.MAX_VALUE).build()
+			)
+			.build()
+	)
+		.enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+		.disable(JsonNodeFeature.STRIP_TRAILING_BIGDECIMAL_ZEROES)
+		.build();
 
 	private TreeMap<String, String> map = new TreeMap<>(String.CASE_INSENSITIVE_ORDER); // IMPORTANT: The map is case iNsEnSiTiVe!
 	private ArrayList<String> arrayPaths = new ArrayList<>();
@@ -109,26 +116,28 @@ class JFlat {
 			eventParsing = false;
 		}
 
-		// Read the JSON source
-		JsonReader reader = JSON_PROVIDER.createReader(new StringReader(source));
-		JsonStructure root;
+		// Read the JSON source. What follows the root value is ignored
+		JsonNode root;
 
-		try {
-			root = reader.read();
-		} catch (JsonParsingException e) {
-			JsonLocation location = e.getLocation();
+		try (JsonParser parser = MAPPER.createParser(source)) {
+			JsonToken first = parser.nextToken();
+			if (first == null) {
+				throw new ParseException("The specified JSON source is empty", 0);
+			}
+			if (!first.isStructStart()) {
+				throw new IOException("The specified JSON source is not an object or an array");
+			}
+			root = MAPPER.readTree(parser);
+		} catch (JsonProcessingException e) {
+			// Not the message of Jackson, which quotes the document
+			JsonLocation location = e.getLocation() != null ? e.getLocation() : JsonLocation.NA;
 			throw new ParseException(
 				"JSON syntax error in the specified source at line " +
-					location.getLineNumber() +
+					location.getLineNr() +
 					", column " +
-					location.getColumnNumber(),
-				(int) location.getStreamOffset()
+					location.getColumnNr(),
+				(int) location.getCharOffset()
 			);
-		} catch (JsonException e) {
-			throw new IOException(e.getCause());
-		} finally {
-			// In any case, close the reader
-			reader.close();
 		}
 
 		// Parse it and build the hash map
@@ -150,29 +159,21 @@ class JFlat {
 	 * @return true when the document can be read by events
 	 */
 	private static boolean isEventParsable(String json) {
-		JsonParser parser = JSON_PROVIDER.createParser(new StringReader(json));
-		try {
-			Event event = parser.next();
-			if (event != Event.START_OBJECT && event != Event.START_ARRAY) {
+		try (JsonParser parser = MAPPER.createParser(json)) {
+			JsonToken token = parser.nextToken();
+			if (token == null || !token.isStructStart()) {
 				return false;
 			}
-			int depth = 1;
-			while (depth > 0) {
-				event = parser.next();
-				if (event == Event.START_OBJECT || event == Event.START_ARRAY) {
-					depth++;
-				} else if (event == Event.END_OBJECT || event == Event.END_ARRAY) {
-					depth--;
-				} else if (event == Event.VALUE_NUMBER) {
+			// A truncated document throws
+			while (!parser.getParsingContext().inRoot()) {
+				if (parser.nextToken().isNumeric()) {
 					// The default mode converts every number, which fails on an out-of-range exponent
-					parser.getValue();
+					parser.getDecimalValue();
 				}
 			}
 			return true;
-		} catch (RuntimeException e) {
+		} catch (IOException | RuntimeException e) {
 			return false;
-		} finally {
-			parser.close();
 		}
 	}
 
@@ -202,32 +203,26 @@ class JFlat {
 	 * @param tree Root of the JSON object to be parsed (can be an object or an array)
 	 * @param path Current path of the object (when originally called, the path is "" (root). Recursive call will specify where we are in the tree.
 	 */
-	private void navigateTree(JsonValue tree, String path) {
+	private void navigateTree(JsonNode tree, String path) {
 		// Depending on the type of the value where we are...
-		switch (tree.getValueType()) {
+		switch (tree.getNodeType()) {
 			case OBJECT:
-				// We have an object, we will parse all of its attributes
-				JsonObject object = (JsonObject) tree;
-
-				// Add it to the map as an object
+				// We have an object: add it to the map as an object
 				map.put(path, "{object}");
 
 				// Go through each property of the object
-				for (Entry<String, JsonValue> entry : object.entrySet()) {
+				for (Entry<String, JsonNode> entry : tree.properties()) {
 					// The syntax of the path is object.propertyA
 					navigateTree(entry.getValue(), path + "/" + entry.getKey());
 				}
 				break;
 			case ARRAY:
-				// We have an array, that's the interesting case
-				JsonArray array = (JsonArray) tree;
-
-				// Add it to the map as an array
+				// We have an array, that's the interesting case: add it to the map as an array
 				map.put(path, "{array}");
 
 				// Go through each entry in the array
 				int i = 0;
-				for (JsonValue val : array) {
+				for (JsonNode val : tree) {
 					// Go through
 					navigateTree(val, path + "[" + i + "]");
 					i++;
@@ -239,21 +234,16 @@ class JFlat {
 
 				break;
 			case STRING:
-				// We got a string
-				JsonString st = (JsonString) tree;
-
-				// If so, add it to the map
-				map.put(path, st.getString());
-
+				map.put(path, tree.textValue());
 				break;
 			case NUMBER:
-				JsonNumber num = (JsonNumber) tree;
-				map.put(path, num.toString());
+				map.put(path, tree.decimalValue().toString());
 				break;
-			case TRUE:
-			case FALSE:
+			case BOOLEAN:
+				map.put(path, tree.booleanValue() ? "TRUE" : "FALSE");
+				break;
 			case NULL:
-				map.put(path, tree.getValueType().toString());
+				map.put(path, "NULL");
 				break;
 			default:
 				break;
@@ -279,7 +269,7 @@ class JFlat {
 	 * <ul>
 	 * <li><code>{object}</code> and <code>{array}</code> for an object and an array</li>
 	 * <li>the string itself for a string, unescaped and whole (line feeds included)</li>
-	 * <li>the number as {@link JsonNumber#toString()} writes it (<code>1.50e1</code> gives <code>15.0</code>,
+	 * <li>the number as {@link BigDecimal#toString()} writes it (<code>1.50e1</code> gives <code>15.0</code>,
 	 * <code>-0</code> gives <code>0</code>)</li>
 	 * <li><code>TRUE</code>, <code>FALSE</code> and <code>NULL</code> for <code>true</code>, <code>false</code> and
 	 * <code>null</code></li>
@@ -357,6 +347,9 @@ class JFlat {
 				// The rows of the units read so far are built again from the whole document
 				rows.clear();
 				buildFullMap();
+			} catch (IOException e) {
+				// The document was checked by parse()
+				throw new IllegalStateException("JSON document cannot be parsed again", e);
 			}
 		}
 
@@ -664,9 +657,10 @@ class JFlat {
 	 * @param csvProperties The cleaned properties
 	 * @param rows Receives the rows, unit after unit
 	 * @throws DefaultModeRequiredException when the event parsing cannot give the exact result
+	 * @throws IOException when the document cannot be read
 	 */
 	private void eventParsingRows(String csvEntryKey, String[] csvProperties, List<List<String>> rows)
-		throws DefaultModeRequiredException {
+		throws DefaultModeRequiredException, IOException {
 		// Same entry key as the default mode
 		String entryKey = csvEntryKey.isEmpty() ? "/" : csvEntryKey;
 		if (!entryKey.startsWith("/")) {
@@ -693,22 +687,20 @@ class JFlat {
 		// What the units must keep, null to keep everything
 		PathNode needed = neededPaths(pathElementArray, first + 1, csvProperties);
 
-		JsonParser parser = JSON_PROVIDER.createParser(new StringReader(source));
-		try {
-			if (parser.next() != Event.START_OBJECT) {
+		try (JsonParser parser = MAPPER.createParser(source)) {
+			if (parser.nextToken() != JsonToken.START_OBJECT) {
 				throw new DefaultModeRequiredException();
 			}
 
 			boolean found = false;
-			Event event;
-			while ((event = parser.next()) != Event.END_OBJECT) {
-				String key = parser.getString();
+			while (parser.nextToken() != JsonToken.END_OBJECT) {
+				String key = parser.currentName();
 				if (key.indexOf('/') >= 0 || key.indexOf('[') >= 0) {
 					throw new DefaultModeRequiredException();
 				}
-				event = parser.next();
+				JsonToken token = parser.nextToken();
 				if (!key.equalsIgnoreCase(firstElement)) {
-					skipValue(parser, event);
+					parser.skipChildren();
 					continue;
 				}
 
@@ -720,9 +712,9 @@ class JFlat {
 
 				String documentPath = "/" + key;
 				String entryPath = "/" + firstElement;
-				if (event == Event.START_ARRAY) {
-					event = parser.next();
-					if (event == Event.END_ARRAY) {
+				if (token == JsonToken.START_ARRAY) {
+					token = parser.nextToken();
+					if (token == JsonToken.END_ARRAY) {
 						// An empty array is its own unit, as in the default mode
 						JFlat unit = new JFlat();
 						unit.map.put(documentPath, "{array}");
@@ -734,26 +726,24 @@ class JFlat {
 
 					// One unit per element of the array
 					int index = 0;
-					while (event != Event.END_ARRAY) {
+					while (token != JsonToken.END_ARRAY) {
 						JFlat unit = new JFlat();
-						unit.flatten(parser, event, documentPath + "[" + index + "]", needed);
+						unit.flatten(parser, documentPath + "[" + index + "]", needed);
 						// The parent array, for the wildcard that follows an array expansion
 						unit.arrayPaths.add(documentPath);
 						unit.arrayLengths.add(0);
 						String unitEntry = entryPath + "[" + index + "]";
 						unit.appendUnitRows(unitEntry, unitEntry, pathElementArray, first, csvProperties, rows);
 						index++;
-						event = parser.next();
+						token = parser.nextToken();
 					}
 				} else {
 					// Any other value is a single unit
 					JFlat unit = new JFlat();
-					unit.flatten(parser, event, documentPath, needed);
+					unit.flatten(parser, documentPath, needed);
 					unit.appendUnitRows(entryPath, entryPath, pathElementArray, first, csvProperties, rows);
 				}
 			}
-		} finally {
-			parser.close();
 		}
 	}
 
@@ -780,20 +770,6 @@ class JFlat {
 		entries.add(unitEntry);
 		entries = expandEntries(entries, pathElementArray, first + 1);
 		appendRows(entries, csvProperties, unitPath, rows);
-	}
-
-	/**
-	 * Skip the value that starts with the specified event
-	 *
-	 * @param parser The parser
-	 * @param event The first event of the value
-	 */
-	private static void skipValue(JsonParser parser, Event event) {
-		if (event == Event.START_OBJECT) {
-			parser.skipObject();
-		} else if (event == Event.START_ARRAY) {
-			parser.skipArray();
-		}
 	}
 
 	/**
@@ -899,29 +875,28 @@ class JFlat {
 	}
 
 	/**
-	 * Flatten the value that starts with the specified event into the map of this unit, as navigateTree() does
+	 * Flatten the value that starts with the current token into the map of this unit, as navigateTree() does
 	 * for a value of a parsed document
 	 *
-	 * @param parser The parser, positioned on the first event of the value
-	 * @param event The first event of the value
+	 * @param parser The parser, positioned on the first token of the value
 	 * @param path The path of the value
 	 * @param needed The node of the needed paths that matches the value, null to keep everything
 	 * @throws DefaultModeRequiredException when an object has a duplicate key
+	 * @throws IOException when the document cannot be read
 	 */
-	private void flatten(JsonParser parser, Event event, String path, PathNode needed)
-		throws DefaultModeRequiredException {
-		switch (event) {
+	private void flatten(JsonParser parser, String path, PathNode needed) throws DefaultModeRequiredException,
+		IOException {
+		switch (parser.currentToken()) {
 			case START_OBJECT:
 				map.put(path, "{object}");
 				Set<String> keys = new HashSet<>();
-				Event child;
-				while ((child = parser.next()) != Event.END_OBJECT) {
-					String key = parser.getString();
+				while (parser.nextToken() != JsonToken.END_OBJECT) {
+					String key = parser.currentName();
 					// The default mode keeps the last value of a duplicate key
 					if (!keys.add(key)) {
 						throw new DefaultModeRequiredException();
 					}
-					child = parser.next();
+					parser.nextToken();
 					PathNode childNeeded = null;
 					if (needed != null) {
 						// A key with a "/" or an index, or with non-ASCII characters, is kept entirely
@@ -931,41 +906,40 @@ class JFlat {
 						if (name != null) {
 							childNeeded = needed.children.get(name);
 							if (childNeeded == null) {
-								skipValue(parser, child);
+								parser.skipChildren();
 								continue;
 							}
 						}
 					}
-					flatten(parser, child, path + "/" + key, childNeeded);
+					flatten(parser, path + "/" + key, childNeeded);
 				}
 				break;
 			case START_ARRAY:
 				map.put(path, "{array}");
 				int i = 0;
-				Event element;
-				while ((element = parser.next()) != Event.END_ARRAY) {
+				while (parser.nextToken() != JsonToken.END_ARRAY) {
 					// The elements of an array have the path of the array, without index
-					flatten(parser, element, path + "[" + i + "]", needed);
+					flatten(parser, path + "[" + i + "]", needed);
 					i++;
 				}
 				arrayPaths.add(path);
 				arrayLengths.add(i);
 				break;
 			case VALUE_STRING:
-				map.put(path, parser.getString());
+				map.put(path, parser.getText());
 				break;
-			case VALUE_NUMBER:
-				// Same JsonNumber, hence the same string, as in the parsed document
-				map.put(path, parser.getValue().toString());
+			case VALUE_NUMBER_INT:
+			case VALUE_NUMBER_FLOAT:
+				map.put(path, parser.getDecimalValue().toString());
 				break;
 			case VALUE_TRUE:
-				map.put(path, JsonValue.ValueType.TRUE.toString());
+				map.put(path, "TRUE");
 				break;
 			case VALUE_FALSE:
-				map.put(path, JsonValue.ValueType.FALSE.toString());
+				map.put(path, "FALSE");
 				break;
 			case VALUE_NULL:
-				map.put(path, JsonValue.ValueType.NULL.toString());
+				map.put(path, "NULL");
 				break;
 			default:
 				break;

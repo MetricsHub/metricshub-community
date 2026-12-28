@@ -298,16 +298,6 @@
 				<version>1.1.01</version>
 			</dependency>
 			<dependency>
-				<groupId>javax.json</groupId>
-				<artifactId>javax.json-api</artifactId>
-				<version>1.1.4</version>
-			</dependency>
-			<dependency>
-				<groupId>org.glassfish</groupId>
-				<artifactId>javax.json</artifactId>
-				<version>1.1.4</version>
-			</dependency>
-			<dependency>
 				<groupId>org.metricshub</groupId>
 				<artifactId>xflat</artifactId>
 				<version>1.0.03</version>
