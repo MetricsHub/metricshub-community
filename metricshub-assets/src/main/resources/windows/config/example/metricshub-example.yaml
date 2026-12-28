@@ -183,10 +183,10 @@ resourceGroups:
       #       password: password
       #       timeout: 120
       #   additionalConnectors:
-      #     HttpdService:
+      #     ApacheService:
       #       uses: WindowsService
       #       variables:
-      #         serviceNames: httpd
+      #         serviceNames: Apache2.4
 
       #═══════════════════════════════════════════════════
       # SNMP v1 protocol configuration
