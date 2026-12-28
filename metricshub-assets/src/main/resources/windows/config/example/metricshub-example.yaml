@@ -26,7 +26,8 @@ collectPeriod: 1m
 # MetricsHub Central: the server that manages this agent. Two channels reach it -- OpAMP polling
 # for status, health and package offers, and the tunnel Central invokes this agent's
 # tools through -- so the server, the credential and the trusted certificate are written ONCE here.
-# Disabled by default.
+# Disabled by default, except for an enrolled agent (the Install New Agent command), which needs neither url nor
+# headers, and does not start with an Authorization header here.
 # central:
 #   enabled: true
 #   url: https://central.example.com:4320
@@ -37,7 +38,7 @@ collectPeriod: 1m
 #   # credential then travels unencrypted. Off by default (loopback only); for a lab, never production.
 #   # insecure: false
 #   # Attributes reported as this agent's identity. Merged last, so they override both the
-#   # pre-built agent attributes and the agent-level attributes above. Both channels report them.
+#   # pre-built agent attributes and the top-level attributes of this file. Both channels report them.
 #   # attributes:
 #   #   site: data-center-1
 #
@@ -182,12 +183,10 @@ resourceGroups:
       #       password: password
       #       timeout: 120
       #   additionalConnectors:
-      #     ConnectorId:
+      #     ApacheService:
       #       uses: WindowsService
-      #       force: true
       #       variables:
-      #         var1: value1
-      #         var2: value2
+      #         serviceNames: Apache2.4
 
       #═══════════════════════════════════════════════════
       # SNMP v1 protocol configuration
@@ -203,7 +202,7 @@ resourceGroups:
       #       community: public
       #       port: 161
       #       timeout: 120
-      #   connectors: [ "!SunF15K" ]
+      #   # connectors: [ "!MIB2Linux" ] # Optional: excludes this connector
 
       #═══════════════════════════════════════════════════
       # SNMP v2c protocol configuration
@@ -243,15 +242,14 @@ resourceGroups:
       # server-7:
       #   attributes:
       #     host.name: server-7
-      #     host.type: storage
+      #     host.type: oob
       #   protocols:
       #     http:
       #       https: true
       #       port: 443
       #       username: username
       #       password: password
-      #   connectors:
-      #   - +PureStorageREST
+      #   # connectors: [ +Redfish ] # Optional: uses this connector only
 
       #═══════════════════════════════════════════════════
       # SSH protocol configuration     
@@ -265,27 +263,10 @@ resourceGroups:
       #     ssh:
       #       timeout: 120
       #       port: 22
-      #       useSudo: true
-      #       useSudoCommands: [ isi, isi_for_array ]
-      #       sudoCommand: sudo
+      #       useSudo: true # Runs with sudo the commands that the connectors elevate (your sudoers file must allow them)
       #       username: myusername
       #       password: mypwd
-      #       privateKey: /tmp/ssh-key.txt
-
-      #═══════════════════════════════════════════════════
-      # OSCommand configuration        
-      #═══════════════════════════════════════════════════
-
-      # server-9:
-      #   attributes:
-      #     host.name: server-9
-      #     host.type: linux
-      #   protocols:
-      #     osCommand:
-      #       timeout: 120
-      #       useSudo: true
-      #       useSudoCommands: [ ]
-      #       sudoCommand: sudo
+      #       # privateKey: /path/to/private-key # Logs in with this key instead: password is then its passphrase
 
       #═══════════════════════════════════════════════════
       # WinRM configuration            
@@ -462,11 +443,11 @@ resourceGroups:
       #     jdbc:
       #       username: dbuser
       #       password: dbpassword
-      #       url: jdbc:mysql://server-19:3306/mydatabase
       #       timeout: 120s
-      #       port: 3306
       #       type: mysql
+      #       port: 3306
       #       database: mydatabase
+      #       # url: jdbc:mysql://server-19:3306/mydatabase # Instead of type, port and database
 
       #═══════════════════════════════════════════════════
       # Host Group SNMP v1 protocol configuration
