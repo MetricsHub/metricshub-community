@@ -206,12 +206,12 @@ class MetricsHubExtensionForJawkTest {
 
 	/**
 	 * A number that is not an integer prints with the digits of the document, where a double would print with 6
-	 * significant digits, and still computes and compares as a number. The result of a computation is a double.
+	 * significant digits, and still computes and compares as a number. The result of a computation is exact too.
 	 */
 	@Test
 	void testExecuteHttpJsonRequestDecimals() throws Exception {
 		assertEquals(
-			"1234567.891 12.50 1234567.891;x 2.46914e+06 1 1 1E+3\n",
+			"1234567.891 12.50 1234567.891;x 2469135.782 1 1 1E+3\n",
 			run(
 				"""
 					BEGIN {
