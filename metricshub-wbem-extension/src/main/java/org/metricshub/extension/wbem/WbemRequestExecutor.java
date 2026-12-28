@@ -240,7 +240,7 @@ public class WbemRequestExecutor {
 		final String ticket;
 		try {
 			ticket = ThreadHelper.execute(
-				() -> VCenterClient.requestCertificate(vCenter, username, new String(password), hostname),
+				() -> VCenterClient.requestCertificate(vCenter, username, password, hostname),
 				timeout
 			);
 		} catch (Exception e) {

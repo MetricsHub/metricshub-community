@@ -67,7 +67,7 @@ final class VCenterClient {
 	static String requestCertificate(
 		final String vCenterName,
 		final String username,
-		final String password,
+		final char[] password,
 		final String hostname
 	) throws InvalidLogin, Exception {
 		ServiceInstance serviceInstance = null;
@@ -78,7 +78,7 @@ final class VCenterClient {
 			@SuppressWarnings("deprecation")
 			URL vCenterURL = new URL("https://" + vCenterName + "/sdk");
 			log.debug("Connecting to {}...", vCenterURL);
-			serviceInstance = new ServiceInstance(vCenterURL, username, password, true);
+			serviceInstance = new ServiceInstance(vCenterURL, username, new String(password), true);
 
 			// Try to find the specified host in VCenter
 

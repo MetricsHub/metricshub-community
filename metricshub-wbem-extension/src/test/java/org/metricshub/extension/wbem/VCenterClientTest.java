@@ -19,6 +19,7 @@ import com.vmware.vim25.mo.SearchIndex;
 import com.vmware.vim25.mo.ServerConnection;
 import com.vmware.vim25.mo.ServiceInstance;
 import java.net.MalformedURLException;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockedConstruction;
 
@@ -57,6 +58,7 @@ class VCenterClientTest {
 		final Folder rootFolder = mock(Folder.class);
 		final ManagedEntity[] datacenters = { mock(Datacenter.class) };
 		try (MockedConstruction<ServiceInstance> services = mockConstruction(ServiceInstance.class, (service, context) -> {
+			assertEquals(List.of("user", "password"), context.arguments().subList(1, 3));
 			when(service.getRootFolder()).thenReturn(rootFolder);
 			when(service.getServerConnection()).thenReturn(connection);
 			when(service.getSearchIndex()).thenReturn(searchIndex);
@@ -69,7 +71,7 @@ class VCenterClientTest {
 				}
 			)
 		) {
-			return VCenterClient.requestCertificate("vcenter", "user", "password", hostname);
+			return VCenterClient.requestCertificate("vcenter", "user", "password".toCharArray(), hostname);
 		} finally {
 			verify(connection).logout();
 		}
@@ -104,7 +106,7 @@ class VCenterClientTest {
 		// WbemRequestExecutor counts no request for a MalformedURLException
 		assertThrows(
 			MalformedURLException.class,
-			() -> VCenterClient.requestCertificate("vcenter:port", "user", "password", "esx1")
+			() -> VCenterClient.requestCertificate("vcenter:port", "user", "password".toCharArray(), "esx1")
 		);
 	}
 }
