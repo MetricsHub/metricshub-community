@@ -98,6 +98,7 @@ import org.metricshub.engine.telemetry.Monitor;
 import org.metricshub.engine.telemetry.RequestOutcome;
 import org.metricshub.engine.telemetry.TelemetryManager;
 import org.metricshub.engine.telemetry.metric.AbstractMetric;
+import org.metricshub.engine.telemetry.metric.NumberMetric;
 import org.metricshub.engine.telemetry.metric.StateSetMetric;
 import org.slf4j.event.Level;
 
@@ -1136,7 +1137,8 @@ public abstract class AbstractStrategy implements IStrategy {
 	 * <code>metricshub.host.up{protocol, check="authentication", connector_id}</code>, the protocol being the one that
 	 * the extension which processed the criterion gave the verdict: 1 when they are accepted, 0 when they are refused. When the criteria that ran verify the credentials but gave no verdict this
 	 * time (no answer, an earlier criterion failed), the verdict of a previous run is removed, so that it is not read as
-	 * the current one. Criteria that do not verify them (health checks without the flag) leave it as it is.
+	 * the current one. Criteria that do not verify them (health checks without the flag) leave it as it is: the verdict
+	 * of the detection is then exported at each collect, up to the next detection.
 	 *
 	 * @param connectorTestResult The criteria results of the connector
 	 * @param criteria            The criteria that ran
@@ -1160,18 +1162,33 @@ public abstract class AbstractStrategy implements IStrategy {
 			result -> authenticationVerdictKey(result.getAuthenticationProtocol(), connectorId)
 		).orElse(null);
 		removeAuthenticationVerdicts(endpointHostMonitor, connectorId, verdictKey);
-		authenticationResult.ifPresent(
-			result -> setServerPort(
-				new MetricFactory(telemetryManager.getHostname(), telemetryManager.getConnectorStore()).collectNumberMetric(
-					endpointHostMonitor,
-					verdictKey,
-					result.getAuthentication() ? ProtocolHealthCheckStrategy.UP : ProtocolHealthCheckStrategy.DOWN,
-					telemetryManager.getStrategyTime()
-				),
-				// None for a command run on the collector: the configurations of local commands have no port
-				protocolPort(result.getAuthenticationProtocol())
-			)
-		);
+		authenticationResult.ifPresent(result -> {
+			final NumberMetric verdict = new MetricFactory(
+				telemetryManager.getHostname(),
+				telemetryManager.getConnectorStore()
+			).collectNumberMetric(
+				endpointHostMonitor,
+				verdictKey,
+				result.getAuthentication() ? ProtocolHealthCheckStrategy.UP : ProtocolHealthCheckStrategy.DOWN,
+				telemetryManager.getStrategyTime()
+			);
+			// None for a command run on the collector: the configurations of local commands have no port
+			setServerPort(verdict, protocolPort(result.getAuthenticationProtocol()));
+			// No collect gives this verdict again: it is exported at each of them, up to the next detection
+			verdict.setResetMetricTime(isVerifiedAtDetectionOnly(connectorTestResult.getConnector().getConnectorIdentity()));
+		});
+	}
+
+	/**
+	 * @param connectorIdentity The identity of a connector whose criteria verify the credentials
+	 * @return whether its collects run health checks that do not verify them, instead of its detection criteria: a login
+	 *         that opens a session on the device is sent at each detection, not at each collect
+	 */
+	private static boolean isVerifiedAtDetectionOnly(final ConnectorIdentity connectorIdentity) {
+		final List<Criterion> healthChecks = connectorIdentity.getHealthChecks();
+		return healthChecks != null &&
+			!healthChecks.isEmpty() &&
+			healthChecks.stream().noneMatch(Criterion::isAuthenticationCheck);
 	}
 
 	/**

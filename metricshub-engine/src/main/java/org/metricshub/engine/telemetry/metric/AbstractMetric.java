@@ -49,9 +49,10 @@ public abstract class AbstractMetric {
 
 	/**
 	 * Whether the collect time of this metric must be refreshed by the {@code PrepareCollectStrategy} at the start of
-	 * each collect cycle. Set for discovery metrics only, which are never re-collected by the collect jobs but must keep
-	 * being exported. Metrics collected by the collect and simple jobs must not carry this flag, otherwise a metric that
-	 * is no longer collected would be exported with a stale value.
+	 * each collect cycle. Set for discovery metrics, and for the authentication verdict of a connector that verifies the
+	 * credentials at detection only: they are never re-collected by the collect jobs but must keep being exported.
+	 * Metrics collected by the collect and simple jobs must not carry this flag, otherwise a metric that is no longer
+	 * collected would be exported with a stale value.
 	 */
 	private boolean resetMetricTime;
 
