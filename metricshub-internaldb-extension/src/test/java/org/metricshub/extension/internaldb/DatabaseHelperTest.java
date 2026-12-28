@@ -1,7 +1,9 @@
 package org.metricshub.extension.internaldb;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -211,12 +213,22 @@ class DatabaseHelperTest {
 	}
 
 	@Test
-	void testSetInvalidInteger() {
+	void testSetInvalidInteger() throws SQLException {
 		final ColumnMetadata metadata = new ColumnMetadata(15, Integer.class, Types.INTEGER);
 		boolean result = DatabaseHelper.set("invalid", metadata, preparedStatement);
 
-		// Exception should be caught and return false
+		// The exception is caught, the parameter is set to null and the method returns false
+		verify(preparedStatement).setNull(15, Types.INTEGER);
 		assertFalse(result);
+	}
+
+	@Test
+	void testSetInvalidValueWhenSetNullFails() throws SQLException {
+		final ColumnMetadata metadata = new ColumnMetadata(17, Integer.class, Types.INTEGER);
+		doThrow(new SQLException("closed")).when(preparedStatement).setNull(17, Types.INTEGER);
+
+		// The parameter keeps its previous value: the caller must not insert the row
+		assertThrows(SQLException.class, () -> DatabaseHelper.set("invalid", metadata, preparedStatement));
 	}
 
 	@Test
