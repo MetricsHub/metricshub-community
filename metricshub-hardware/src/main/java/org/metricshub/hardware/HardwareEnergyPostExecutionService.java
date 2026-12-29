@@ -45,7 +45,6 @@ import static org.metricshub.hardware.constants.VmConstants.POWER_SOURCE_ID_ATTR
 import static org.metricshub.hardware.util.HwCollectHelper.connectorHasHardwareTag;
 
 import java.util.Collection;
-import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -340,27 +339,21 @@ public class HardwareEnergyPostExecutionService implements IPostExecutionService
 				Collectors.toMap(
 					HardwareEnergyPostExecutionService::getVmPowerSourceMonitorId,
 					monitor -> CollectHelper.getNumberMetricValue(monitor, HW_POWER_VM_METRIC, false),
-					Double::sum,
-					HashMap::new
+					Double::sum
 				)
 			);
 
 		// The power of the enclosures already shared among their own VMs is deducted from the host power, so that
 		// the VMs without a known enclosure do not get it a second time
-		telemetryManager.getMonitors()
+		final double enclosuresPower = telemetryManager.getMonitors()
 			.getOrDefault(KnownMonitorType.ENCLOSURE.getKey(), Map.of())
 			.values()
 			.stream()
 			.filter(enclosure -> totalPowerSharesByPowerSource.containsKey(enclosure.getId()))
 			.map(enclosure -> CollectHelper.getUpdatedNumberMetricValue(enclosure, HW_ENCLOSURE_POWER))
 			.filter(Objects::nonNull)
-			.forEach(
-				power -> measuredVmPowerByPowerSource.merge(
-					telemetryManager.getEndpointHostMonitor().getId(),
-					power,
-					Double::sum
-				)
-			);
+			.mapToDouble(Double::doubleValue)
+			.sum();
 
 		// For each vm monitor, estimate and collect power and energy consumption metrics
 		vmMonitors.values()
@@ -384,7 +377,8 @@ public class HardwareEnergyPostExecutionService implements IPostExecutionService
 						totalPowerSharesByPowerSource,
 						isPowerMeasured,
 						measuredVmPowerByPowerSource,
-						mappedPowerRatioByPowerSource
+						mappedPowerRatioByPowerSource,
+						enclosuresPower
 					)
 				);
 			});

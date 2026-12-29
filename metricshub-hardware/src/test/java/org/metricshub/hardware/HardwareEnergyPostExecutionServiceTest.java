@@ -1649,6 +1649,29 @@ class HardwareEnergyPostExecutionServiceTest {
 	}
 
 	@Test
+	void testRunMappedPowerRatioAppliesToThePowerLeftByTheEnclosures() {
+		final Monitor host = setUpMeasuredServer(newMetricFactory(), 100.0);
+		final Monitor server1 = telemetryManager.findMonitorsByType(ENCLOSURE).get(ENCLOSURE);
+		// No VM is known to run on this server
+		addEnclosure("server2", TEST_CONNECTOR, 60.0);
+
+		final Monitor vm1 = addOnlineVm("vm1", server1, 2.0);
+		// No known server: one VM with a power ratio collected by the connector, one VM to estimate
+		final Monitor mappedOrphanVm = addOnlineVm("vm2", null, 2.0);
+		newMetricFactory().collectNumberMetric(mappedOrphanVm, HW_VM_POWER_RATIO_METRIC, 0.5, STRATEGY_TIME);
+		final Monitor orphanVm = addOnlineVm("vm3", null, 2.0);
+
+		new HardwareEnergyPostExecutionService(telemetryManager).run();
+
+		// The power of server 1 goes to its own VM: only the 60 W of server 2 are left to the other VMs
+		assertEquals(160.0, CollectHelper.getNumberMetricValue(host, HW_HOST_MEASURED_POWER, false));
+		assertEquals(100.0, getVmPower(vm1));
+		assertEquals(30.0, getVmPower(mappedOrphanVm));
+		assertEquals(0.5, CollectHelper.getNumberMetricValue(mappedOrphanVm, HW_VM_POWER_RATIO_METRIC, false));
+		assertEquals(30.0, getVmPower(orphanVm));
+	}
+
+	@Test
 	void testRunNoVmPowerWhenOnlyTheOtherEnclosuresAreMeasured() {
 		setUpMeasuredServer(newMetricFactory(), 170.0);
 		final Monitor server1 = telemetryManager.findMonitorsByType(ENCLOSURE).get(ENCLOSURE);
