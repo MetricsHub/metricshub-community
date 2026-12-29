@@ -30,6 +30,7 @@ class HostMonitorThermalCalculatorTest {
 	private static final String HW_HOST_CPU_THERMAL_DISSIPATION_RATE = "__hw.host.cpu.thermal_dissipation_rate";
 	private static final String TRUE_STRING = "true";
 	private static final String HW_HOST_HEATING_MARGIN = "hw.host.heating_margin";
+	private static final String HEATING_MARGIN_METRIC = "hw.heating_margin";
 	private static final String TEMPERATURE_WARNING_THRESHOLD = "hw.temperature.limit{limit_type=\"high.degraded\"}";
 	private static final String TEMPERATURE_ALARM_THRESHOLD = "hw.temperature.limit{limit_type=\"high.critical\"}";
 
@@ -150,5 +151,44 @@ class HostMonitorThermalCalculatorTest {
 		assertNotNull(host.getMetric(HW_HOST_HEATING_MARGIN, NumberMetric.class));
 		// Heating margin is 30.0 - 10.0 = 20.0
 		assertEquals(20.0, host.getMetric(HW_HOST_HEATING_MARGIN, NumberMetric.class).getValue());
+	}
+
+	@Test
+	void testHeatingMarginReportedBySensors() {
+		final Monitor host = Monitor.builder().id(HOST_ID).type(KnownMonitorType.HOST.getKey()).build();
+		host.setAsEndpoint();
+		telemetryManager.addNewMonitor(host, KnownMonitorType.HOST.getKey(), HOST_ID);
+
+		final Monitor marginMonitor = Monitor.builder().id("margin").type(KnownMonitorType.TEMPERATURE.getKey()).build();
+		telemetryManager.addNewMonitor(marginMonitor, KnownMonitorType.TEMPERATURE.getKey(), "margin");
+
+		// The sensor reports no temperature: its margin is the margin of the host, and it is not an ambient temperature
+		final MetricFactory metricFactory = new MetricFactory(HOST_ID, new ConnectorStore());
+		final Long strategyTime = telemetryManager.getStrategyTime();
+		metricFactory.collectNumberMetric(marginMonitor, HEATING_MARGIN_METRIC, 15.0, strategyTime);
+		hostMonitorThermalCalculator.computeHostTemperatureMetrics();
+		assertEquals(15.0, host.getMetric(HW_HOST_HEATING_MARGIN, NumberMetric.class).getValue());
+		assertNull(host.getMetric(HW_HOST_AMBIENT_TEMPERATURE, NumberMetric.class));
+
+		// Another sensor is closer to its threshold: 30.0 - 20.0 = 10.0
+		final Monitor temperatureMonitor = Monitor.builder()
+			.id(TEMPERATURE_MONITOR_ID)
+			.type(KnownMonitorType.TEMPERATURE.getKey())
+			.build();
+		telemetryManager.addNewMonitor(temperatureMonitor, KnownMonitorType.TEMPERATURE.getKey(), TEMPERATURE_MONITOR_ID);
+		metricFactory.collectNumberMetric(temperatureMonitor, TEMPERATURE_METRIC, 20.0, strategyTime);
+		metricFactory.collectNumberMetric(temperatureMonitor, TEMPERATURE_WARNING_THRESHOLD, 30.0, strategyTime);
+		hostMonitorThermalCalculator.computeHostTemperatureMetrics();
+		assertEquals(10.0, host.getMetric(HW_HOST_HEATING_MARGIN, NumberMetric.class).getValue());
+
+		// The reported margin is the smallest again
+		metricFactory.collectNumberMetric(marginMonitor, HEATING_MARGIN_METRIC, 4.0, strategyTime);
+		hostMonitorThermalCalculator.computeHostTemperatureMetrics();
+		assertEquals(4.0, host.getMetric(HW_HOST_HEATING_MARGIN, NumberMetric.class).getValue());
+
+		// No margin left: never less than 0
+		metricFactory.collectNumberMetric(marginMonitor, HEATING_MARGIN_METRIC, -3.0, strategyTime);
+		hostMonitorThermalCalculator.computeHostTemperatureMetrics();
+		assertEquals(0.0, host.getMetric(HW_HOST_HEATING_MARGIN, NumberMetric.class).getValue());
 	}
 }
