@@ -85,7 +85,15 @@ public class HttpClient {
 	private static final String AUTHORIZATION = "Authorization";
 	private static final Set<String> CLIENT_HEADERS = Set.of("connection", "content-length", "expect", "host", "upgrade");
 	private static final Pattern NOT_IN_URI_REGEX = Pattern.compile("[^\\w\\-.~:/?#\\[\\]@!$&'()*+,;=%]");
-	private static final Pattern BASIC_CHALLENGE_REGEX = Pattern.compile("(?im)^www-authenticate: *basic\\b.*$");
+
+	/**
+	 * A <code>Basic</code> challenge and its parameters, wherever it is in the list of a <code>WWW-Authenticate</code>
+	 * header, and not in a quoted value
+	 */
+	private static final Pattern BASIC_CHALLENGE_REGEX = Pattern.compile(
+		"(?im)^www-authenticate:(?:(?:[^\",\\n]++|\"[^\"\\n]*+\")*+,)* *basic\\b(?! *=)(?: *[\\w-]+ *= *(?:\"[^\"\\n]*+\"|[^\\s\",]+) *,?)*"
+	);
+
 	private static final Pattern LOCATION_REGEX = Pattern.compile("(?im)^location: (.+)$");
 
 	/**
@@ -251,22 +259,20 @@ public class HttpClient {
 	) throws IOException {
 		final boolean patch = PATCH.equals(method);
 		if (!patch && (!sendOnce || !("PUT".equals(method) || "DELETE".equals(method)))) {
-			return send(url, method, username, password, addHeaderMap, body, timeout, followRedirects, false);
+			return send(url, method, username, password, addHeaderMap, body, timeout, followRedirects);
 		}
 
-		HttpResponse response = patch
-			? sendPatch(url, null, addHeaderMap, body, timeout)
-			: send(url, method, username, password, addHeaderMap, body, timeout, false, true);
+		HttpResponse response = sendWithoutRetry(url, method, null, addHeaderMap, body, timeout);
 		if (patch) {
 			final String authorization = basicAuthorization(response, username, password, addHeaderMap);
 			if (authorization != null) {
-				response = sendPatch(url, authorization, addHeaderMap, body, timeout);
+				response = sendWithoutRetry(url, method, authorization, addHeaderMap, body, timeout);
 			}
 		} else if (response.getStatusCode() == HttpURLConnection.HTTP_UNAUTHORIZED && username != null) {
-			// The JDK does not authenticate in streaming mode. The server refused the request: it is sent again without it.
+			// The server refused the request: it is sent again with HttpURLConnection, which also knows Digest and NTLM
 			// ponytail: the JDK may send that second request twice, if its connection closes before the response. PUT and
 			// DELETE are idempotent, and most APIs take a token instead. Otherwise, authenticate here instead of in the JDK
-			response = send(url, method, username, password, addHeaderMap, body, timeout, false, false);
+			response = send(url, method, username, password, addHeaderMap, body, timeout, false);
 		}
 
 		final URL source = parseUrl(url);
@@ -342,8 +348,6 @@ public class HttpClient {
 	 * @param body Body of the HTTP request to be sent
 	 * @param timeout Timeout in seconds before the operation is canceled
 	 * @param followRedirects Whether the JDK follows a redirection (3xx), or it is itself the response
-	 * @param streamed Whether to use the streaming mode, in which the JDK never sends the request again, for a lost
-	 *                 connection as for an authentication challenge
 	 * @return the response
 	 * @throws IOException when the URL is invalid or anything wrong happens during the connection and while reading the response
 	 */
@@ -355,8 +359,7 @@ public class HttpClient {
 		final Map<String, String> addHeaderMap,
 		final String body,
 		final int timeout,
-		final boolean followRedirects,
-		final boolean streamed
+		final boolean followRedirects
 	) throws IOException {
 		final HttpURLConnection httpURL = (HttpURLConnection) parseUrl(url).openConnection();
 
@@ -378,9 +381,6 @@ public class HttpClient {
 		httpURL.setInstanceFollowRedirects(followRedirects);
 
 		final byte[] bodyToSend = body == null ? new byte[0] : body.getBytes(UTF8_CHARSET);
-		if (streamed) {
-			httpURL.setFixedLengthStreamingMode(bodyToSend.length);
-		}
 
 		// User agent
 		httpURL.addRequestProperty("User-Agent", DEFAULT_USER_AGENT);
@@ -493,26 +493,28 @@ public class HttpClient {
 	}
 
 	/**
-	 * Sends a PATCH, which {@link HttpURLConnection} refuses, with the other HTTP client of the JDK. It follows no
-	 * redirection, and never sends a PATCH again.
+	 * Sends a request with the other HTTP client of the JDK, which accepts a PATCH and sends no request again, except a
+	 * GET. It follows no redirection and answers no authentication challenge.
 	 *
 	 * @param url The URL to be requested
+	 * @param method PATCH, PUT or DELETE
 	 * @param authorization The value of the <code>Authorization</code> header, <code>null</code> for none
 	 * @param addHeaderMap Additional headers to be added to the HTTP request (pairs of key and value)
 	 * @param body Body of the HTTP request to be sent
-	 * @param timeout Timeout in seconds of the whole exchange
+	 * @param timeout Timeout in seconds of the whole exchange, 0 for none
 	 * @return the response
 	 * @throws IOException when the URL is invalid or anything wrong happens during the connection and while reading the response
 	 */
-	private static HttpResponse sendPatch(
+	private static HttpResponse sendWithoutRetry(
 		final String url,
+		final String method,
 		final String authorization,
 		final Map<String, String> addHeaderMap,
 		final String body,
 		final int timeout
 	) throws IOException {
 		final HttpRequest.Builder request = HttpRequest.newBuilder(toUri(url))
-			.method(PATCH, BodyPublishers.ofString(body == null ? "" : body, UTF8_CHARSET))
+			.method(method, BodyPublishers.ofString(body == null ? "" : body, UTF8_CHARSET))
 			.header("User-Agent", DEFAULT_USER_AGENT);
 		if (addHeaderMap != null) {
 			addHeaderMap.forEach((header, value) -> {
@@ -531,10 +533,13 @@ public class HttpClient {
 			.sslContext(LOUSY_SSL_CONTEXT)
 			.build();
 		try {
-			final java.net.http.HttpResponse<byte[]> answer = client.sendAsync(
+			final var exchange = client.sendAsync(
 				request.build(),
 				BodyHandlers.limiting(BodyHandlers.ofByteArray(), MAX_CONTENT_LENGTH)
-			).get(timeout, TimeUnit.SECONDS);
+			);
+			final java.net.http.HttpResponse<byte[]> answer = timeout == 0
+				? exchange.get()
+				: exchange.get(timeout, TimeUnit.SECONDS);
 
 			final HttpResponse response = new HttpResponse();
 			response.setStatusCode(answer.statusCode());

@@ -44,6 +44,8 @@ import org.metricshub.engine.strategy.source.SourceResult;
 import org.metricshub.engine.strategy.tool.ToolStrategy;
 import org.metricshub.engine.telemetry.MonitorFactory;
 import org.metricshub.engine.telemetry.TelemetryManager;
+import org.metricshub.extension.http.client.HttpClient;
+import org.metricshub.extension.http.client.HttpResponse;
 import org.metricshub.engine.tool.ToolText;
 
 /**
@@ -399,6 +401,29 @@ class HttpSentOnceTest {
 		assertTrue(request.endsWith("{\"é\":1}"), request);
 	}
 
+	@ParameterizedTest
+	@CsvSource({ "PUT", "DELETE", "PATCH" })
+	void testUnauthorizedAnswerKeepsItsBody(final String method) throws Exception {
+		// Without a username: a token in a header, for example. Without a timeout too
+		answer = _ -> "401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"test\"";
+
+		final HttpResponse response = HttpClient.sendRequest(
+			"http://127.0.0.1:" + server.getLocalPort() + OPERATION,
+			method,
+			null,
+			null,
+			Map.of("X-Auth-Token", "token"),
+			"{}",
+			0,
+			true,
+			true
+		);
+
+		assertEquals(401, response.getStatusCode());
+		assertEquals("done", response.getBody());
+		assertEquals(1, requests.size());
+	}
+
 	@Test
 	void testPatchIsSentOnce() {
 		answer = _ -> UNAVAILABLE;
@@ -425,9 +450,17 @@ class HttpSentOnceTest {
 		assertThrows(IllegalStateException.class, () -> runHttpTool("request", "PATCH", "body"));
 		assertEquals(1, requests.stream().filter(request -> request.contains("Authorization: ")).count());
 
+		// Basic after another scheme of the same header
+		requests.clear();
+		answer = request -> request.contains("Authorization: Basic dXNlcjpwYXNz")
+			? "200 OK"
+			: "401 Unauthorized\r\nWWW-Authenticate: Bearer realm=\"a, b\", error=\"none\", Basic realm=\"test\"";
+		assertEquals("done", runHttpTool("request", "PATCH", "body"));
+		assertEquals(2, requests.size());
+
 		// No password for a scheme that is not supported
 		requests.clear();
-		answer = _ -> "401 Unauthorized\r\nWWW-Authenticate: Digest realm=\"Basic\", nonce=\"1\"";
+		answer = _ -> "401 Unauthorized\r\nWWW-Authenticate: Digest realm=\"a, Basic b\", basic=\"1\", nonce=\"1\"";
 		assertThrows(IllegalStateException.class, () -> runHttpTool("request", "PATCH", "body"));
 		assertEquals(1, requests.size());
 	}
