@@ -819,11 +819,12 @@ class SshClientParityTest {
 	void embeddedFileIsRemovedWithACommandWithoutSftp(@TempDir final Path localDirectory) throws Exception {
 		runEmbeddedFile(localDirectory);
 
-		assertEquals(List.of("sh /var/tmp/script.sh", "/usr/bin/rm -f \"/var/tmp/script.sh\""), commands);
+		assertEquals(List.of("sh /var/tmp/script.sh", "/usr/bin/rm -f '/var/tmp/script.sh'"), commands);
 		assertEquals(
 			"cmd.exe /c del /f /q \"C:\\Windows\\Temp\\script.bat\"",
 			SshClient.removeCommand("C:\\Windows\\Temp\\script.bat")
 		);
+		assertEquals("/usr/bin/rm -f '/var/tmp/a $(id) '\\''b.sh'", SshClient.removeCommand("/var/tmp/a $(id) 'b.sh"));
 	}
 
 	/**

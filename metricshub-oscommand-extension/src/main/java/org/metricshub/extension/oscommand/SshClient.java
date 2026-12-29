@@ -530,13 +530,16 @@ public class SshClient implements AutoCloseable {
 	}
 
 	/**
-	 * The command that removes a file of the remote system.
+	 * The command that removes a file of the remote system. The path is quoted: a UNIX shell expands nothing between
+	 * single quotes, and a Windows path cannot contain the double quote that would close the string.
 	 *
 	 * @param path The path of the file: a Windows one starts with the letter of its drive
 	 * @return The command
 	 */
 	static String removeCommand(final String path) {
-		return (path.matches("[A-Za-z]:.*") ? "cmd.exe /c del /f /q \"" : "/usr/bin/rm -f \"") + path + "\"";
+		return path.matches("[A-Za-z]:.*")
+			? "cmd.exe /c del /f /q \"" + path + "\""
+			: "/usr/bin/rm -f '" + path.replace("'", "'\\''") + "'";
 	}
 
 	/**
