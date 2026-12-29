@@ -21,6 +21,7 @@ package org.metricshub.extension.http;
  * ╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱
  */
 
+import static java.net.HttpURLConnection.HTTP_BAD_REQUEST;
 import static org.metricshub.engine.common.helpers.JsonHelper.isNotNull;
 
 import com.fasterxml.jackson.databind.DeserializationFeature;
@@ -387,18 +388,40 @@ public class HttpExtension implements IProtocolExtension, IHttpRequestExtension 
 
 	@Override
 	public String executeQuery(final IConfiguration configuration, final JsonNode query) {
-		return executeQuery(configuration, query, false);
+		return httpRequestExecutor.executeHttp(
+			buildRequest(configuration, query),
+			false,
+			buildTelemetryManager(configuration, false)
+		);
 	}
 
 	/**
-	 * Sends the request described by a query.
+	 * Builds the telemetry manager of a request sent outside the monitoring.
 	 *
 	 * @param configuration   The HTTP configuration of the host
-	 * @param query           The request: its method, URL or path, header, body and result content
 	 * @param destructiveTool Whether the request is the operation of a destructive tool, sent at most once
-	 * @return The text of the response, <code>null</code> when the request got none
+	 * @return The telemetry manager
 	 */
-	private String executeQuery(final IConfiguration configuration, final JsonNode query, final boolean destructiveTool) {
+	private static TelemetryManager buildTelemetryManager(
+		final IConfiguration configuration,
+		final boolean destructiveTool
+	) {
+		return TelemetryManager.builder()
+			.hostConfiguration(
+				HostConfiguration.builder().configurations(Map.of(HttpConfiguration.class, configuration)).build()
+			)
+			.destructiveTool(destructiveTool)
+			.build();
+	}
+
+	/**
+	 * Builds the request described by a query.
+	 *
+	 * @param configuration The HTTP configuration of the host
+	 * @param query         The request: its method, URL or path, header, body and result content
+	 * @return The request
+	 */
+	private static HttpRequest buildRequest(final IConfiguration configuration, final JsonNode query) {
 		final String hostname = configuration.getHostname();
 		final String method = query.get("method").asText();
 		final JsonNode url = query.get("url");
@@ -407,15 +430,7 @@ public class HttpExtension implements IProtocolExtension, IHttpRequestExtension 
 		final JsonNode body = query.get("body");
 		final JsonNode resultContent = query.get("resultContent");
 
-		final HostConfiguration hostConfiguration = HostConfiguration.builder()
-			.configurations(Map.of(HttpConfiguration.class, configuration))
-			.build();
-		final TelemetryManager telemetryManager = TelemetryManager.builder()
-			.hostConfiguration(hostConfiguration)
-			.destructiveTool(destructiveTool)
-			.build();
-
-		final HttpRequest httpRequest = HttpRequest.builder()
+		return HttpRequest.builder()
 			.hostname(hostname)
 			.httpConfiguration((HttpConfiguration) configuration)
 			.method(method)
@@ -427,8 +442,6 @@ public class HttpExtension implements IProtocolExtension, IHttpRequestExtension 
 				isNotNull(resultContent) ? ResultContent.detect(resultContent.asText()) : ResultContent.ALL_WITH_STATUS
 			)
 			.build();
-
-		return httpRequestExecutor.executeHttp(httpRequest, false, telemetryManager);
 	}
 
 	/**
@@ -493,11 +506,27 @@ public class HttpExtension implements IProtocolExtension, IHttpRequestExtension 
 		if (!query.hasNonNull("resultContent")) {
 			query.put("resultContent", "body");
 		}
-		final String response = executeQuery(configuration, query, "request".equals(toolName));
+		final HttpRequest httpRequest = buildRequest(configuration, query);
+		final HttpResult response = httpRequestExecutor.executeHttpResponse(
+			httpRequest,
+			false,
+			buildTelemetryManager(configuration, "request".equals(toolName))
+		);
 		if (response == null) {
 			// The executor returns nothing when the host gave no response: an error for the host, not a text
 			throw new IllegalStateException("The HTTP request got no response");
 		}
-		return new ToolText(response);
+		final ResultContent resultContent = httpRequest.getResultContent();
+		if (
+			response.statusCode() >= HTTP_BAD_REQUEST &&
+				resultContent != ResultContent.HTTP_STATUS &&
+				resultContent != ResultContent.ALL_WITH_STATUS
+		) {
+			// An error for the host too, with its body: it often says what the host refused
+			throw new IllegalStateException(
+				("The server answered with the status " + response.statusCode() + ".\n" + response.body()).strip()
+			);
+		}
+		return new ToolText(response.toText(resultContent));
 	}
 }

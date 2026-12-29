@@ -4,18 +4,29 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.sun.net.httpserver.HttpServer;
+import com.sun.net.httpserver.HttpsConfigurator;
+import com.sun.net.httpserver.HttpsServer;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.MalformedURLException;
+import java.net.ServerSocket;
+import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.security.KeyStore;
 import java.util.zip.GZIPOutputStream;
+import javax.net.ssl.KeyManagerFactory;
+import javax.net.ssl.SSLContext;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /**
- * Reading of the response body, against a local server
+ * Reading of the response body, and sending of a PATCH, against a local server
  */
 class HttpClientTest {
 
@@ -96,6 +107,77 @@ class HttpClientTest {
 
 	private static HttpResponse get(String path) throws IOException {
 		return HttpClient.sendRequest(baseUrl + path, "GET", null, null, null, null, 10);
+	}
+
+	@Test
+	void testPatchOverHttpsWithAnyCertificate(@TempDir final Path directory) throws Exception {
+		// Self-signed, and for another hostname
+		final Path keystore = directory.resolve("test.p12");
+		final Process keytool = new ProcessBuilder(
+			Path.of(System.getProperty("java.home"), "bin", "keytool").toString(),
+			"-genkeypair",
+			"-keyalg",
+			"EC",
+			"-dname",
+			"CN=other",
+			"-storetype",
+			"PKCS12",
+			"-storepass",
+			"changeit",
+			"-keystore",
+			keystore.toString()
+		).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
+		assertEquals(0, keytool.waitFor());
+		final KeyStore store = KeyStore.getInstance(keystore.toFile(), "changeit".toCharArray());
+		final KeyManagerFactory keys = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
+		keys.init(store, "changeit".toCharArray());
+		final SSLContext context = SSLContext.getInstance("TLS");
+		context.init(keys.getKeyManagers(), null, null);
+
+		final HttpsServer httpsServer = HttpsServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+		httpsServer.setHttpsConfigurator(new HttpsConfigurator(context));
+		httpsServer.createContext("/", exchange -> {
+			// The answer: the request, compressed
+			exchange.getResponseHeaders().set("Content-Encoding", "gzip");
+			exchange.sendResponseHeaders(200, 0);
+			try (OutputStream output = new GZIPOutputStream(exchange.getResponseBody())) {
+				output.write(
+					(exchange.getRequestMethod() + " " + exchange.getRequestURI() + "\r\n").getBytes(StandardCharsets.UTF_8)
+				);
+				exchange.getRequestBody().transferTo(output);
+			}
+		});
+		httpsServer.start();
+		try {
+			final HttpResponse response = HttpClient.sendRequest(
+				// Characters that a URI refuses, and one already encoded
+				"https://127.0.0.1:" + httpsServer.getAddress().getPort() + "/a b?filter={c|d}&e=%20",
+				"PATCH",
+				null,
+				null,
+				null,
+				"body",
+				10
+			);
+			assertEquals(200, response.getStatusCode());
+			assertEquals("PATCH /a%20b?filter=%7Bc%7Cd%7D&e=%20\nbody", response.getBody());
+		} finally {
+			httpsServer.stop(0);
+		}
+	}
+
+	@Test
+	void testPatchTimesOut() throws IOException {
+		// A server that accepts the connection and never answers
+		try (ServerSocket silent = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
+			final String url = "http://127.0.0.1:" + silent.getLocalPort() + "/";
+			assertThrows(SocketTimeoutException.class, () -> HttpClient.sendRequest(url, "PATCH", null, null, null, null, 1));
+		}
+	}
+
+	@Test
+	void testPatchRefusesAnInvalidUrl() {
+		assertThrows(MalformedURLException.class, () -> HttpClient.sendRequest("nope", "PATCH", null, null, null, null, 1));
 	}
 
 	@Test
