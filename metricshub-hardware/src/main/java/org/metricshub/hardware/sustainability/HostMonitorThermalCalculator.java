@@ -50,6 +50,7 @@ public class HostMonitorThermalCalculator {
 
 	private TelemetryManager telemetryManager;
 	private static final String TEMPERATURE_METRIC = "hw.temperature";
+	private static final String HEATING_MARGIN_METRIC = "hw.heating_margin";
 	private static final String IS_CPU_SENSOR = "__is_cpu_sensor";
 	private static final String HW_HOST_AVERAGE_CPU_TEMPERATURE = "__hw.host.average_cpu_temperature";
 	private static final String HW_HOST_AMBIENT_TEMPERATURE = "hw.host.ambient_temperature";
@@ -65,6 +66,8 @@ public class HostMonitorThermalCalculator {
 	 * <li><b>{@value #HW_HOST_AVERAGE_CPU_TEMPERATURE}</b>: the average CPU temperatures</li>
 	 * <li><b>{@link CpuConstants#HW_HOST_CPU_THERMAL_DISSIPATION_RATE }</b>: the heat dissipation rate of the
 	 * processors (as a fraction of the maximum heat/power they can emit)</li>
+	 * <li><b>{@value #HW_HOST_HEATING_MARGIN}</b>: the smallest number of degrees left, computed from the temperatures and
+	 * their thresholds, or reported by the sensors as {@value #HEATING_MARGIN_METRIC}</li>
 	 * </ul>
 	 */
 	public void computeHostTemperatureMetrics() {
@@ -93,6 +96,15 @@ public class HostMonitorThermalCalculator {
 
 		// Loop over all the temperature monitors to compute the ambient temperature, cpuTemperatureCount and cpuTemperatureAverage
 		for (final Monitor temperatureMonitor : temperatureMonitors.values()) {
+			// Some sensors report the margin itself, and usually no temperature
+			final Double reportedMargin = CollectHelper.getUpdatedNumberMetricValue(
+				temperatureMonitor,
+				HEATING_MARGIN_METRIC
+			);
+			if (reportedMargin != null) {
+				heatingMargin = MathOperationsHelper.min(heatingMargin, Math.max(reportedMargin, 0.0));
+			}
+
 			// Get the temperature value
 			final Double temperature = CollectHelper.getUpdatedNumberMetricValue(temperatureMonitor, TEMPERATURE_METRIC);
 
