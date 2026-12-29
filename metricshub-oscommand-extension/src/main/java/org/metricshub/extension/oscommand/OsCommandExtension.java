@@ -704,14 +704,14 @@ public class OsCommandExtension implements IProtocolExtension, IFileTransportExt
 				.destructive()
 				.build()
 		);
-		tools.addAll(FileTools.definitions("through SSH (SFTP)", "/var/log/messages", "/var/log/*.log"));
+		tools.addAll(FileTools.definitions("through SSH (SFTP)", "/var/log/*.log"));
 		return tools;
 	}
 
 	@Override
 	public ToolResult executeTool(final String toolName, final IConfiguration configuration, final JsonNode arguments)
 		throws Exception {
-		if (FileTools.READ_FILE.equals(toolName) || FileTools.LIST_FILES.equals(toolName)) {
+		if (FileTools.LIST_FILES.equals(toolName)) {
 			return executeFileTool(toolName, (SshConfiguration) configuration, arguments);
 		}
 		// runCommand takes the arguments of the query
@@ -719,14 +719,14 @@ public class OsCommandExtension implements IProtocolExtension, IFileTransportExt
 	}
 
 	/**
-	 * Runs a file tool through SFTP, within the timeout of the configuration: an SFTP request has no timeout of its own,
+	 * Runs the file tool through SFTP, within the timeout of the configuration: an SFTP request has no timeout of its own,
 	 * the call is interrupted when the timeout expires.
 	 *
-	 * @param toolName         {@link FileTools#READ_FILE} or {@link FileTools#LIST_FILES}
+	 * @param toolName         {@link FileTools#LIST_FILES}
 	 * @param sshConfiguration The configuration of the host
 	 * @param arguments        The arguments of the tool
-	 * @return the text of the file, or the table of the files
-	 * @throws Exception When the host cannot be reached, the file cannot be read, or the timeout expires
+	 * @return the table of the files
+	 * @throws Exception When the host cannot be reached, or the timeout expires
 	 */
 	private ToolResult executeFileTool(
 		final String toolName,

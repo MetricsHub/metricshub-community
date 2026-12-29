@@ -428,13 +428,7 @@ public class WinRmExtension implements IProtocolExtension, IFileTransportExtensi
 				"Runs a Windows command (CMD) on a Windows host through WinRM and returns its output."
 			).requiredParameter("commandLine", "The command line to run").destructive().build()
 		);
-		tools.addAll(
-			FileTools.definitions(
-				"through WinRM",
-				"C:\\Windows\\System32\\drivers\\etc\\hosts",
-				"C:\\inetpub\\logs\\LogFiles\\*\\*.log"
-			)
-		);
+		tools.addAll(FileTools.definitions("through WinRM", "C:\\inetpub\\logs\\LogFiles\\*\\*.log"));
 		return tools;
 	}
 
@@ -466,19 +460,19 @@ public class WinRmExtension implements IProtocolExtension, IFileTransportExtensi
 						null
 					)
 				);
-			case FileTools.READ_FILE, FileTools.LIST_FILES -> executeFileTool(toolName, winRmConfiguration, arguments);
+			case FileTools.LIST_FILES -> executeFileTool(toolName, winRmConfiguration, arguments);
 			default -> throw new IllegalArgumentException("Unknown WinRM tool: " + toolName);
 		};
 	}
 
 	/**
-	 * Runs a file tool over one WinRM connection.
+	 * Runs the file tool over one WinRM connection.
 	 *
-	 * @param toolName           {@link FileTools#READ_FILE} or {@link FileTools#LIST_FILES}
+	 * @param toolName           {@link FileTools#LIST_FILES}
 	 * @param winRmConfiguration The configuration of the host
 	 * @param arguments          The arguments of the tool
-	 * @return the text of the file, or the table of the files
-	 * @throws IOException When the host cannot be reached, or the file does not exist or cannot be read
+	 * @return the table of the files
+	 * @throws IOException When the host cannot be reached
 	 */
 	private ToolResult executeFileTool(
 		final String toolName,

@@ -551,7 +551,7 @@ class WinRmExtensionTest {
 		commandNode.set("queryType", new TextNode("winremote"));
 		assertEquals("output", winRmExtension.executeQuery(configuration, commandNode));
 
-		// The file queries of winremotecli are gone: the readFile and listFiles tools remain
+		// The file queries of winremotecli are gone: the listFiles tool remains
 		commandNode.set("queryType", new TextNode("file"));
 		assertThrows(IllegalArgumentException.class, () -> winRmExtension.executeQuery(configuration, commandNode));
 	}
