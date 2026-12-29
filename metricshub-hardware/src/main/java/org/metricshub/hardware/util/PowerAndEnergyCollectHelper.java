@@ -67,7 +67,8 @@ public class PowerAndEnergyCollectHelper {
 		// Estimate power consumption
 		final Double estimatedPower = hardwarePowerAndEnergyEstimator.estimatePower();
 		if (estimatedPower == null) {
-			log.warn(
+			// Not a warning: it would be logged for each monitor (e.g. hundreds of VMs) at each collect
+			log.debug(
 				"Hostname {} - Received null value for power consumption. Consequently, the metric '{}' will not be collected on monitor '{}' (ID: {})",
 				telemetryManager.getHostname(),
 				powerMetricName,

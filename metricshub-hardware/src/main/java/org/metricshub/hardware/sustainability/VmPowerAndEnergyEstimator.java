@@ -62,6 +62,12 @@ public class VmPowerAndEnergyEstimator extends HardwarePowerAndEnergyEstimator {
 	 */
 	private Map<String, Double> mappedPowerRatioByPowerSource = Map.of();
 
+	/**
+	 * The power of the VMs that use the power of their enclosure. This power is deducted from the host power before it
+	 * is shared among the VMs without a known enclosure, including those with a power ratio collected by the connector.
+	 */
+	private double enclosuresVmPower;
+
 	public VmPowerAndEnergyEstimator(
 		final Monitor monitor,
 		final TelemetryManager telemetryManager,
@@ -80,6 +86,7 @@ public class VmPowerAndEnergyEstimator extends HardwarePowerAndEnergyEstimator {
 	 * @param isPowerMeasured               Whether the host power is measured
 	 * @param measuredVmPowerByPowerSource  The power of the VMs measured by the connector, by power source
 	 * @param mappedPowerRatioByPowerSource The power ratios collected by the connector, summed by power source
+	 * @param enclosuresVmPower             The power of the VMs that use the power of their enclosure
 	 */
 	public VmPowerAndEnergyEstimator(
 		final Monitor monitor,
@@ -87,11 +94,13 @@ public class VmPowerAndEnergyEstimator extends HardwarePowerAndEnergyEstimator {
 		final Map<String, Double> totalPowerSharesByPowerSource,
 		final boolean isPowerMeasured,
 		final Map<String, Double> measuredVmPowerByPowerSource,
-		final Map<String, Double> mappedPowerRatioByPowerSource
+		final Map<String, Double> mappedPowerRatioByPowerSource,
+		final double enclosuresVmPower
 	) {
 		this(monitor, telemetryManager, totalPowerSharesByPowerSource, isPowerMeasured);
 		this.measuredVmPowerByPowerSource = measuredVmPowerByPowerSource;
 		this.mappedPowerRatioByPowerSource = mappedPowerRatioByPowerSource;
+		this.enclosuresVmPower = enclosuresVmPower;
 	}
 
 	/**
@@ -103,7 +112,8 @@ public class VmPowerAndEnergyEstimator extends HardwarePowerAndEnergyEstimator {
 	protected Double doPowerEstimation() {
 		final String powerSourceId = monitor.getAttribute(POWER_SOURCE_ID_ATTRIBUTE);
 
-		// A power ratio collected by the connector wins: it applies to the whole power of the power source
+		// A power ratio collected by the connector wins: it applies to the whole power of the power source (for the
+		// host, without the power of the VMs that use the power of their enclosure)
 		final Double mappedPowerRatio = HwCollectHelper.getMappedVmPowerRatio(monitor);
 
 		final double powerShareRatio;
@@ -139,7 +149,8 @@ public class VmPowerAndEnergyEstimator extends HardwarePowerAndEnergyEstimator {
 					);
 				}
 			} else if (KnownMonitorType.ENCLOSURE.getKey().equals(powerSourceMonitor.getType())) {
-				powerSourcePowerConsumption = CollectHelper.getNumberMetricValue(powerSourceMonitor, HW_ENCLOSURE_POWER, false);
+				// Only the power of the current collect: an old value is not in the host power either
+				powerSourcePowerConsumption = CollectHelper.getUpdatedNumberMetricValue(powerSourceMonitor, HW_ENCLOSURE_POWER);
 			} else {
 				powerSourcePowerConsumption = CollectHelper.getNumberMetricValue(
 					powerSourceMonitor,
@@ -156,11 +167,14 @@ public class VmPowerAndEnergyEstimator extends HardwarePowerAndEnergyEstimator {
 		if (powerSourcePowerConsumption != null && powerSourcePowerConsumption >= 0.0) {
 			// The VMs measured by the connector, or with a power ratio collected by the connector, keep their power:
 			// only what remains is shared among the other VMs
+			final double availablePower = KnownMonitorType.HOST.getKey().equals(powerSourceMonitor.getType())
+				? Math.max(0.0, powerSourcePowerConsumption - enclosuresVmPower)
+				: powerSourcePowerConsumption;
 			final double sharedPowerConsumption = mappedPowerRatio != null
-				? powerSourcePowerConsumption
+				? availablePower
 				: Math.max(
 					0.0,
-					powerSourcePowerConsumption * sharedFraction - measuredVmPowerByPowerSource.getOrDefault(powerSourceId, 0.0)
+					availablePower * sharedFraction - measuredVmPowerByPowerSource.getOrDefault(powerSourceId, 0.0)
 				);
 			estimatedPower = NumberHelper.round(sharedPowerConsumption * powerShareRatio, 2, RoundingMode.HALF_UP);
 			if (powerSourcePowerConsumption > 0.0) {
