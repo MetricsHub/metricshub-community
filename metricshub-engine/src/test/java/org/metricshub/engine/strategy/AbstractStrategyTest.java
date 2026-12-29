@@ -96,6 +96,7 @@ import org.metricshub.engine.extension.ExtensionManager;
 import org.metricshub.engine.extension.IProtocolExtension;
 import org.metricshub.engine.extension.TestConfiguration;
 import org.metricshub.engine.strategy.collect.CollectStrategy;
+import org.metricshub.engine.strategy.collect.PrepareCollectStrategy;
 import org.metricshub.engine.strategy.detection.ConnectorSelection;
 import org.metricshub.engine.strategy.detection.ConnectorTestResult;
 import org.metricshub.engine.strategy.detection.CriterionTestResult;
@@ -787,6 +788,70 @@ class AbstractStrategyTest {
 		answer.set(CriterionTestResult.builder().success(false).build());
 		strategy.validateConnectorDetectionCriteria(connector, HOST_NAME, "collect");
 		assertNull(hostMonitor.getMetric(key));
+	}
+
+	/**
+	 * A connector whose detection verifies the credentials with a login, and whose health checks do not (HPESynergy):
+	 * the verdict of the detection is exported at each collect. A connector that verifies them at each collect exports
+	 * only the verdicts of its collects.
+	 */
+	@Test
+	void testVerdictOfTheDetectionIsExportedAtEachCollect() {
+		final List<Criterion> login = List.of(
+			HttpCriterion.builder().type("http").url("/login").authenticationCheck(true).build()
+		);
+		final List<Criterion> anonymous = List.of(HttpCriterion.builder().type("http").url("/version").build());
+
+		assertTrue(isVerdictExportedAtNextCollect(login, anonymous));
+		assertFalse(isVerdictExportedAtNextCollect(login, login));
+		assertFalse(isVerdictExportedAtNextCollect(login, null));
+		assertFalse(isVerdictExportedAtNextCollect(login, List.of()));
+	}
+
+	private boolean isVerdictExportedAtNextCollect(final List<Criterion> criteria, final List<Criterion> healthChecks) {
+		final Connector connector = Connector.builder()
+			.connectorIdentity(
+				ConnectorIdentity.builder()
+					.compiledFilename(TEST_CONNECTOR_ID)
+					.detection(Detection.builder().appliesTo(Set.of(DeviceKind.LINUX)).criteria(criteria).build())
+					.healthChecks(healthChecks)
+					.build()
+			)
+			.build();
+		final TelemetryManager telemetryManager = newTelemetryManager(connector);
+		telemetryManager.setStrategyTime(STRATEGY_TIME);
+		final Monitor hostMonitor = Monitor.builder().type(KnownMonitorType.HOST.getKey()).isEndpoint(true).build();
+		telemetryManager.getMonitors().put(HOST, new HashMap<>(Map.of(MONITOR_ID_ATTRIBUTE_VALUE, hostMonitor)));
+		final ClientsExecutor clientsExecutor = new ClientsExecutor(telemetryManager);
+
+		newValidationStrategy(telemetryManager, clientsExecutor).collectAuthenticationVerdict(
+			ConnectorTestResult.builder()
+				.connector(connector)
+				.criterionTestResults(
+					List.of(
+						CriterionTestResult.builder().success(true).authentication(true).authenticationProtocol("http").build()
+					)
+				)
+				.build(),
+			criteria
+		);
+		final NumberMetric verdict = hostMonitor.getMetric(
+			"metricshub.host.up{protocol=\"http\", check=\"authentication\", connector_id=\"" + TEST_CONNECTOR_ID + "\"}",
+			NumberMetric.class
+		);
+		assertTrue(verdict.isUpdated());
+
+		// Two collects later: the time is refreshed at each of them
+		for (int collect = 1; collect <= 2; collect++) {
+			new PrepareCollectStrategy(
+				telemetryManager,
+				STRATEGY_TIME + collect * 60_000L,
+				clientsExecutor,
+				new ExtensionManager()
+			).run();
+		}
+		assertEquals(1.0, verdict.getValue());
+		return verdict.isUpdated();
 	}
 
 	/**
