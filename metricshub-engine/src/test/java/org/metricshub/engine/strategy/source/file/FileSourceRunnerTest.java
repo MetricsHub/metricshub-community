@@ -19,7 +19,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.metricshub.engine.connector.model.common.DeviceKind;
 import org.metricshub.engine.connector.model.monitor.task.source.ListFilesSource;
 import org.metricshub.engine.connector.model.monitor.task.source.ReadFileSource;
@@ -484,6 +487,67 @@ class FileSourceRunnerTest {
 		assertEquals("3\n", poll(ROTATED, 2000));
 		assertNotNull(cursor(APP).orphan());
 		assertEquals(6, cursor(ROTATED).offset());
+	}
+
+	/**
+	 * SFTP opens a file, then gives the size of its path: another file may take its place in between. The rotation comes
+	 * at each read of a poll, with and without a previous rotated file, whose place the log takes.
+	 */
+	@ParameterizedTest
+	@CsvSource({ "true, false", "true, true", "false, false", "false, true" })
+	void fileReplacedBetweenItsOpeningAndItsSizeLosesNoLine(final boolean rotatedFirst, final boolean rotatedExists) {
+		final List<String> paths = rotatedFirst ? List.of(ROTATED, APP) : List.of(APP, ROTATED);
+		for (final String fresh : List.of("", "new\n", "new, and longer than the previous file\n")) {
+			for (int rotation = 1; rotation <= 8; rotation++) {
+				final AtomicInteger untilRotation = new AtomicInteger();
+				final MemoryTransport rotating = new MemoryTransport() {
+					@Override
+					public Optional<ReadResult> read(final String path, final long offset, final int length) throws IOException {
+						final Optional<ReadResult> open = super.read(path, offset, length);
+						if (untilRotation.decrementAndGet() != 0) {
+							return open;
+						}
+						rename(APP, ROTATED);
+						write(APP, fresh);
+						if (open.isEmpty()) {
+							return open;
+						}
+						// The bytes of the open file, up to the size of the one that took its place
+						final long size = super.read(path, 0, 0).orElseThrow().size();
+						final byte[] bytes = open.get().bytes();
+						final int count = (int) Math.min(bytes.length, Math.max(0, size - offset));
+						return Optional.of(new ReadResult(Arrays.copyOf(bytes, count), size));
+					}
+				};
+				final ConnectorNamespace cursors = new ConnectorNamespace();
+				final StringBuilder lines = new StringBuilder();
+				rotating.write(APP, "1\n2\n3\n4\n5\n");
+				if (rotatedExists) {
+					rotating.write(ROTATED, "0\n");
+				}
+				for (int time = 1000; time <= 6000; time += 1000) {
+					if (time == 2000) {
+						rotating.append(APP, "6\n");
+						untilRotation.set(rotation);
+					}
+					for (final String path : paths) {
+						lines.append(
+							FileSourceRunner.readFile(log(path, null, 0), rotating, DeviceKind.LINUX, cursors, time, 0, "host")
+								.getText()
+						);
+					}
+				}
+				final String context = "Rotation at read " + rotation + ", new file: " + fresh + ", lines: " + lines;
+				assertTrue(untilRotation.get() < 0, context);
+				final List<String> read = lines.toString().lines().toList();
+				assertTrue(read.contains("6"), context);
+				assertTrue(read.containsAll(fresh.lines().toList()), context);
+				// Between the polls of the log and of the rotated file, a rotation gives lines again: not specific to SFTP
+				if (rotatedFirst) {
+					assertEquals(1 + fresh.lines().count(), read.size(), context);
+				}
+			}
+		}
 	}
 
 	@Test

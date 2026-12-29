@@ -424,7 +424,7 @@ class OsCommandRequestStatsTest {
 	void testSshConnectionTimeoutWrappedBySshLibraryIsATimeout() throws Exception {
 		final TelemetryManager telemetryManager = remoteTelemetryManager(null);
 		final SshClient sshClient = mock(SshClient.class);
-		// sshlib wraps a connect timeout: the root cause is kept as the cause, as before
+		// SshClient wraps a connect timeout: the root cause is kept as the cause, as before
 		final SocketTimeoutException timeout = new SocketTimeoutException("connect timed out");
 		doThrow(new IOException("There was a problem while connecting to resource-host:22", timeout)).when(sshClient)
 			.connect(anyInt(), anyInt());
@@ -500,7 +500,7 @@ class OsCommandRequestStatsTest {
 		final Semaphore permits = SshSemaphoreFactory.getInstance().createOrGetSempahore(hostname);
 		final CountDownLatch accepted = new CountDownLatch(1);
 		try (ServerSocket server = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
-			// An SSH server that accepts the connection and never answers: sshlib waits for its identification
+			// An SSH server that accepts the connection and never answers: the client waits for its identification
 			final List<Socket> connections = new CopyOnWriteArrayList<>();
 			final Thread acceptor = new Thread(() -> {
 				try {

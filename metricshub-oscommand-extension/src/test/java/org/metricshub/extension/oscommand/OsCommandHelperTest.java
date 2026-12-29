@@ -1299,7 +1299,7 @@ class OsCommandHelperTest {
 		final Semaphore semaphore = SshSemaphoreFactory.getInstance().createOrGetSempahore(hostname);
 		final CountDownLatch started = new CountDownLatch(1);
 		final CountDownLatch end = new CountDownLatch(1);
-		// Like sshlib: the command swallows the interrupt and runs to its end, at most 5 seconds so that a caller that
+		// Like SshClient: the command swallows the interrupt and runs to its end, at most 5 seconds so that a caller that
 		// stays blocked in it fails the test instead of hanging it
 		final Supplier<String> command = () -> {
 			started.countDown();
