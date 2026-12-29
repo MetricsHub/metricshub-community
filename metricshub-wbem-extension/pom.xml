@@ -52,9 +52,14 @@
 				</exclusion>
 			</exclusions>
 		</dependency>
+		<!-- Required by vijava, whose pom does not declare it. Before vijava: the shaded jar keeps the first LICENSE.txt, and dom4j has one too -->
 		<dependency>
-			<groupId>org.metricshub</groupId>
-			<artifactId>vcenter-java</artifactId>
+			<groupId>javax.xml.bind</groupId>
+			<artifactId>jaxb-api</artifactId>
+		</dependency>
+		<dependency>
+			<groupId>com.vmware</groupId>
+			<artifactId>vijava</artifactId>
 		</dependency>
 		<dependency>
 			<groupId>com.fasterxml.jackson.core</groupId>
@@ -179,7 +184,6 @@
 							<artifactSet>
 								<includes>
 									<include>org.metricshub:wbem-java</include>
-									<include>org.metricshub:vcenter-java</include>
 									<include>com.vmware:vijava</include>
 									<include>dom4j:dom4j</include>
 									<include>org.metricshub:metricshub-wbem-extension</include>
