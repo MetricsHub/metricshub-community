@@ -40,7 +40,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.metricshub.engine.common.exception.ClientException;
 import org.metricshub.engine.common.helpers.LoggingHelper;
 import org.metricshub.engine.connector.model.common.DeviceKind;
-import org.metricshub.ssh.SshClient;
 
 /**
  * Provides functionality to execute remote SSH commands, manage SSH authentication, and transfer files to remote hosts.
@@ -156,7 +155,7 @@ public class OsCommandRequestExecutor {
 					commandResult.result
 				);
 				log.error(message);
-				// ssh-java reports a timeout of the execution, its only failure, with success = false
+				// SshClient reports a timeout of the execution, its only failure, with success = false
 				throw new ClientException(message, new TimeoutException(commandResult.result));
 			}
 
