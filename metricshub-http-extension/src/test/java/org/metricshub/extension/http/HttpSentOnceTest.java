@@ -287,6 +287,63 @@ class HttpSentOnceTest {
 		assertTrue(accepted.get(0).endsWith("{}"), accepted.get(0));
 	}
 
+	@ParameterizedTest
+	@CsvSource(
+		{ "PUT, 301", "PUT, 302", "PUT, 303", "DELETE, 301", "DELETE, 302", "DELETE, 303", "POST, 302", "POST, 303" }
+	)
+	void testRedirectionAfterTheOperationIsReadWithGet(final HttpMethod method, final int status) {
+		// The server executed the operation, once authenticated, and redirects to its result
+		answer = request -> {
+			if (!request.contains("Authorization: ")) {
+				return "401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"test\"";
+			}
+			return request.contains(" " + OPERATION + " ") ? status + " Redirect\r\nLocation: /result" : "200 OK";
+		};
+
+		assertEquals("done", httpExtension.processSource(source(method, "{}"), CONNECTOR_ID, host(true)).asText());
+
+		final List<String> accepted = requests.stream().filter(request -> request.contains("Authorization: ")).toList();
+		assertEquals(2, accepted.size());
+		assertTrue(accepted.get(0).startsWith(method + " " + OPERATION + " "), accepted.get(0));
+		assertTrue(accepted.get(1).startsWith("GET /result "), accepted.get(1));
+	}
+
+	@ParameterizedTest
+	@CsvSource(
+		{ // To itself, without a location, to another protocol, not a redirection: the last answer is the response
+			"307, Location: /operation, 2",
+			"307, X-Test: none, 1",
+			"307, Location: https://127.0.0.1/operation, 1",
+			"303, Location: nope://result, 1",
+			"304, Location: /result, 1" }
+	)
+	void testRedirectionThatIsNotFollowed(final int status, final String header, final int expected) {
+		answer = _ -> status + " Redirect\r\n" + header;
+
+		assertEquals(
+			status,
+			httpExtension.executeHttpRequest(source(HttpMethod.DELETE, null), CONNECTOR_ID, host(true)).statusCode()
+		);
+		assertEquals(expected, requests.size());
+	}
+
+	@Test
+	void testRedirectionToAnotherHostGetsNoSecret() {
+		// The same server under another name
+		answer = request -> request.contains("Host: 127.0.0.1")
+			? "307 Temporary Redirect\r\nLocation: http://localhost:" + server.getLocalPort() + "/other"
+			: "401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"test\"";
+		final HttpSource source = source(HttpMethod.PUT, "{}");
+		source.setHeader("X-Auth-Token: secret");
+
+		assertEquals(401, httpExtension.executeHttpRequest(source, CONNECTOR_ID, host(true)).statusCode());
+
+		assertEquals(2, requests.size());
+		assertTrue(requests.get(0).contains("X-Auth-Token: secret"), requests.get(0));
+		assertTrue(requests.get(1).startsWith("PUT /other "), requests.get(1));
+		assertFalse(requests.get(1).contains("secret"), requests.get(1));
+	}
+
 	@Test
 	void testRequestToolSendsOnceAndGetToolIsRetried() throws Exception {
 		answer = _ -> UNAVAILABLE;
