@@ -148,6 +148,16 @@ class MCPConfigHelperTest {
 	}
 
 	@Test
+	void testNewFromKeepsTheLocalhostFlag() {
+		final TelemetryManager telemetryManager = TelemetryManager.builder()
+			.hostConfiguration(HostConfiguration.builder().hostname("host").build())
+			.build();
+		telemetryManager.getHostProperties().setLocalhost(true);
+
+		assertTrue(MCPConfigHelper.newFrom(telemetryManager, "Connector").getHostProperties().isLocalhost());
+	}
+
+	@Test
 	void testNewFromStagesTheConnectorOnly() {
 		final ConnectorStore connectorStore = new ConnectorStore();
 		connectorStore.setStore(Map.of("Connector", new Connector(), "lfTest", new Connector(), "Other", new Connector()));
