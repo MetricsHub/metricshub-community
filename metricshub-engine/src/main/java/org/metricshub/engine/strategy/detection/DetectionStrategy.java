@@ -162,16 +162,18 @@ public class DetectionStrategy extends AbstractStrategy {
 		final List<ConnectorTestResult> connectorTestResults = new ArrayList<>();
 
 		// Process forced connectors
+		boolean forcedComplete = true;
 		if (stagedConnectorIdentifiers.isForcedStaging()) {
-			connectorTestResults.addAll(
-				new ConnectorSelection(
-					telemetryManager,
-					clientsExecutor,
-					stagedConnectorIdentifiers.getForcedConnectorIds(),
-					extensionManager,
-					true
-				).run()
-			);
+			final List<ConnectorTestResult> forcedResults = new ConnectorSelection(
+				telemetryManager,
+				clientsExecutor,
+				stagedConnectorIdentifiers.getForcedConnectorIds(),
+				extensionManager,
+				true
+			).run();
+			connectorTestResults.addAll(forcedResults);
+			// A forced connector without a result: the timeout of the threads pool
+			forcedComplete = forcedResults.size() == stagedConnectorIdentifiers.getForcedConnectorIds().size();
 		}
 
 		// Process automatic detection if connectors are staged for automatic detection.
@@ -283,7 +285,7 @@ public class DetectionStrategy extends AbstractStrategy {
 		// Collect per-host request metrics (completed/timeout by operation type)
 		collectRequestMetrics();
 
-		this.complete = complete && !Thread.currentThread().isInterrupted();
+		this.complete = complete && forcedComplete && !Thread.currentThread().isInterrupted();
 	}
 
 	/**
