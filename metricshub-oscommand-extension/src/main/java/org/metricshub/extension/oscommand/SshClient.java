@@ -41,6 +41,7 @@ import java.net.SocketTimeoutException;
 import java.nio.ByteBuffer;
 import java.nio.CharBuffer;
 import java.nio.charset.Charset;
+import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
@@ -379,8 +380,12 @@ public class SshClient implements AutoCloseable {
 		if (password == null) {
 			return null;
 		}
-		final ByteBuffer buffer = StandardCharsets.UTF_8.encode(CharBuffer.wrap(password));
-		final byte[] bytes = Arrays.copyOf(buffer.array(), buffer.limit());
+		// At most 3 bytes per char: Charset.encode may need a larger buffer on the way, and leaves the first one in memory
+		final ByteBuffer buffer = ByteBuffer.allocate(password.length * 3);
+		StandardCharsets.UTF_8.newEncoder()
+			.onMalformedInput(CodingErrorAction.REPLACE)
+			.encode(CharBuffer.wrap(password), buffer, true);
+		final byte[] bytes = Arrays.copyOf(buffer.array(), buffer.position());
 		Arrays.fill(buffer.array(), (byte) 0);
 		return bytes;
 	}
@@ -456,6 +461,8 @@ public class SshClient implements AutoCloseable {
 		if (sftp == null) {
 			try {
 				sftp = (ChannelSftp) session.openChannel("sftp");
+				// One read at a time: jsch would ask for up to 16 blocks, most of them not needed at the end of a log
+				sftp.setBulkRequests(1);
 				sftp.connect(connectionTimeout);
 			} catch (JSchException e) {
 				throw toIOException(e);
@@ -688,7 +695,7 @@ public class SshClient implements AutoCloseable {
 	 * @param offset         Offset to read from
 	 * @param length         Maximum number of bytes to read
 	 * @return The bytes read (fewer than length at the end of the file, none when offset is beyond the size)
-	 * and the size of the file, taken just before it was opened
+	 * and the size of the file, taken just after it was opened
 	 * @throws NoSuchFileException When the file does not exist
 	 * @throws IOException When something bad happens while reading the file, or when the path is a directory
 	 * @throws IllegalArgumentException When offset or length is negative
@@ -701,7 +708,8 @@ public class SshClient implements AutoCloseable {
 		}
 		final ChannelSftp sftp = sftp();
 		final String path = quote(remoteFilePath);
-		try {
+		// The size comes after the opening: a file replaced in between by a log rotation keeps its cursor
+		try (InputStream input = sftp.get(path, null, offset)) {
 			final SftpATTRS attributes = sftp.stat(path);
 			// Some servers open a directory and read its raw entries
 			if (attributes.isDir()) {
@@ -714,37 +722,26 @@ public class SshClient implements AutoCloseable {
 
 			// procfs reports 0 for files that have data: read what is there, up to the requested length
 			final long available = size == 0 && attributes.isReg() ? length : Math.max(0, size - offset);
-			// Fewer bytes when the file shrank, or was replaced, since then
-			return new ReadResult(read(sftp, path, offset, (int) Math.min(length, available)), size);
+			final byte[] bytes = new byte[(int) Math.min(length, available)];
+			int total = 0;
+			int count;
+			// Fewer bytes when the file shrank. Some servers end a file with an empty answer: readNBytes would never stop
+			while (total < bytes.length && (count = input.read(bytes, total, bytes.length - total)) > 0) {
+				total += count;
+			}
+			return new ReadResult(Arrays.copyOf(bytes, total), size);
 		} catch (SftpException e) {
 			throwIfNotRefused(e);
+			// The server refused, but closing the file may have failed after that
+			if (e.getSuppressed().length > 0) {
+				closeSftp();
+			}
 			if (e.id == ChannelSftp.SSH_FX_NO_SUCH_FILE) {
 				final NoSuchFileException notFound = new NoSuchFileException(remoteFilePath, null, e.getMessage());
 				notFound.initCause(e);
 				throw notFound;
 			}
 			throw toIOException(e);
-		}
-	}
-
-	/**
-	 * Reads bytes of a file.
-	 *
-	 * @param sftp   The SFTP client
-	 * @param path   The path of the file, escaped
-	 * @param offset Offset to read from
-	 * @param length Maximum number of bytes to read
-	 * @return The bytes read, fewer than length at the end of the file
-	 * @throws SftpException When the file cannot be opened
-	 * @throws IOException   When the read fails
-	 */
-	private byte[] read(final ChannelSftp sftp, final String path, final long offset, final int length)
-		throws SftpException, IOException {
-		if (length == 0) {
-			return new byte[0];
-		}
-		try (InputStream input = sftp.get(path, null, offset)) {
-			return input.readNBytes(length);
 		} catch (IOException e) {
 			// A refusal or a failure of the communication, see throwIfNotRefused
 			closeSftp();

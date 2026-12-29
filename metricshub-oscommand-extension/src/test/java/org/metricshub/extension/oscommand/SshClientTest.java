@@ -240,6 +240,39 @@ class SshClientTest {
 		assertEquals("12345", new String(client.readBytes("/app.log", 0, 10).bytes(), StandardCharsets.UTF_8));
 	}
 
+	/**
+	 * Some servers end a file with an empty answer instead of the end-of-file status.
+	 */
+	@Test
+	@Timeout(10)
+	void anEmptyAnswerIsTheEndOfTheFile() throws Exception {
+		server.setSubsystemFactories(List.of(new SftpSubsystemFactory() {
+			@Override
+			public Command createSubsystem(final ChannelSession channel) {
+				return new SftpSubsystem(channel, this) {
+					@Override
+					protected int doRead(
+						final int id,
+						final String handle,
+						final long offset,
+						final int length,
+						final byte[] data,
+						final int dataOffset,
+						final AtomicReference<Boolean> eof
+					) throws IOException {
+						return Math.max(0, super.doRead(id, handle, offset, length, data, dataOffset, eof));
+					}
+				};
+			}
+		}));
+		Files.writeString(root.resolve("empty.log"), "");
+		Files.writeString(root.resolve("app.log"), "12345");
+		login();
+
+		assertEquals(0, client.readBytes("/empty.log", 0, 3).bytes().length);
+		assertEquals("345", new String(client.readBytes("/app.log", 2, 10).bytes(), StandardCharsets.UTF_8));
+	}
+
 	@Test
 	void windowsPathsAreAbsoluteForSftp() {
 		assertEquals("/C:/Windows/Temp/script.bat", SshClient.toSftpPath("C:\\Windows\\Temp\\script.bat"));

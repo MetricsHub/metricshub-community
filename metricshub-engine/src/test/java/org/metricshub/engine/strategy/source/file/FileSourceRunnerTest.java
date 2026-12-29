@@ -21,6 +21,8 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.metricshub.engine.connector.model.common.DeviceKind;
 import org.metricshub.engine.connector.model.monitor.task.source.ListFilesSource;
 import org.metricshub.engine.connector.model.monitor.task.source.ReadFileSource;
@@ -488,50 +490,62 @@ class FileSourceRunnerTest {
 	}
 
 	/**
-	 * SFTP gives the size of a path, then opens it: the file may be replaced in between, or between two reads of a poll.
+	 * SFTP opens a file, then gives the size of its path: another file may take its place in between. The rotation comes
+	 * at each read of a poll, with and without a previous rotated file, whose place the log takes.
 	 */
-	@Test
-	void fileReplacedBetweenItsSizeAndItsOpeningLosesNoLine() {
-		for (final String fresh : List.of("", "4\n", "4\nlonger than the previous file\n")) {
+	@ParameterizedTest
+	@CsvSource({ "true, false", "true, true", "false, false", "false, true" })
+	void fileReplacedBetweenItsOpeningAndItsSizeLosesNoLine(final boolean rotatedFirst, final boolean rotatedExists) {
+		final List<String> paths = rotatedFirst ? List.of(ROTATED, APP) : List.of(APP, ROTATED);
+		for (final String fresh : List.of("", "new\n", "new, and longer than the previous file\n")) {
 			for (int rotation = 1; rotation <= 8; rotation++) {
-				// Not during the first poll
-				final AtomicInteger untilRotation = new AtomicInteger(0);
+				final AtomicInteger untilRotation = new AtomicInteger();
 				final MemoryTransport rotating = new MemoryTransport() {
 					@Override
 					public Optional<ReadResult> read(final String path, final long offset, final int length) throws IOException {
-						final Optional<ReadResult> before = super.read(path, offset, length);
+						final Optional<ReadResult> open = super.read(path, offset, length);
 						if (untilRotation.decrementAndGet() != 0) {
-							return before;
+							return open;
 						}
 						rename(APP, ROTATED);
 						write(APP, fresh);
-						return before.isEmpty()
-							? before
-							: super.read(path, offset, length).map(after -> new ReadResult(after.bytes(), before.get().size()));
+						if (open.isEmpty()) {
+							return open;
+						}
+						// The bytes of the open file, up to the size of the one that took its place
+						final long size = super.read(path, 0, 0).orElseThrow().size();
+						final byte[] bytes = open.get().bytes();
+						final int count = (int) Math.min(bytes.length, Math.max(0, size - offset));
+						return Optional.of(new ReadResult(Arrays.copyOf(bytes, count), size));
 					}
 				};
 				final ConnectorNamespace cursors = new ConnectorNamespace();
 				final StringBuilder lines = new StringBuilder();
-				rotating.write(APP, "1\n2\n");
-				// The first poll starts at the end of the file, before the rotation
-				FileSourceRunner.readFile(log(APP, null, 0), rotating, DeviceKind.LINUX, cursors, 1000, 0, "host");
-				untilRotation.set(rotation);
-				rotating.append(APP, "3\n");
-				for (int time = 2000; time <= 6000; time += 1000) {
-					for (final String path : List.of(APP, ROTATED)) {
+				rotating.write(APP, "1\n2\n3\n4\n5\n");
+				if (rotatedExists) {
+					rotating.write(ROTATED, "0\n");
+				}
+				for (int time = 1000; time <= 6000; time += 1000) {
+					if (time == 2000) {
+						rotating.append(APP, "6\n");
+						untilRotation.set(rotation);
+					}
+					for (final String path : paths) {
 						lines.append(
 							FileSourceRunner.readFile(log(path, null, 0), rotating, DeviceKind.LINUX, cursors, time, 0, "host")
 								.getText()
 						);
 					}
 				}
-				final List<String> expected = new ArrayList<>(List.of("3"));
-				fresh.lines().forEach(expected::add);
-				assertEquals(
-					expected.stream().sorted().toList(),
-					lines.toString().lines().sorted().toList(),
-					"Rotation at read " + rotation + ", new file: " + fresh
-				);
+				final String context = "Rotation at read " + rotation + ", new file: " + fresh + ", lines: " + lines;
+				assertTrue(untilRotation.get() < 0, context);
+				final List<String> read = lines.toString().lines().toList();
+				assertTrue(read.contains("6"), context);
+				assertTrue(read.containsAll(fresh.lines().toList()), context);
+				// Between the polls of the log and of the rotated file, a rotation gives lines again: not specific to SFTP
+				if (rotatedFirst) {
+					assertEquals(1 + fresh.lines().count(), read.size(), context);
+				}
 			}
 		}
 	}
