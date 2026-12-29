@@ -45,10 +45,13 @@ import static org.metricshub.hardware.constants.VmConstants.POWER_SOURCE_ID_ATTR
 import static org.metricshub.hardware.util.HwCollectHelper.connectorHasHardwareTag;
 
 import java.util.Collection;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.BiConsumer;
 import java.util.function.BiFunction;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -343,45 +346,57 @@ public class HardwareEnergyPostExecutionService implements IPostExecutionService
 				)
 			);
 
-		// The power of the enclosures already shared among their own VMs is deducted from the host power, so that
-		// the VMs without a known enclosure do not get it a second time
-		final double enclosuresPower = telemetryManager.getMonitors()
+		// Estimation: never overwrite the VM power or energy collected by the connector
+		final List<Monitor> vmsToEstimate = vmMonitors.values()
+			.stream()
+			.filter(monitor -> !measuredMonitorIds.contains(monitor.getId()))
+			.filter(monitor -> !HwCollectHelper.isMissing(monitor))
+			.filter(monitor -> telemetryManager.isConnectorStatusOk(monitor))
+			.filter(monitor -> connectorHasHardwareTag(monitor, telemetryManager))
+			.toList();
+
+		// Estimate and collect the power and energy consumption metrics of a VM
+		final BiConsumer<Monitor, Double> estimator = (monitor, enclosuresVmPower) -> PowerAndEnergyCollectHelper
+			.collectPowerAndEnergy(
+				monitor,
+				HW_POWER_VM_METRIC,
+				HW_ENERGY_VM_METRIC,
+				telemetryManager,
+				new VmPowerAndEnergyEstimator(
+					monitor,
+					telemetryManager,
+					totalPowerSharesByPowerSource,
+					isPowerMeasured,
+					measuredVmPowerByPowerSource,
+					mappedPowerRatioByPowerSource,
+					enclosuresVmPower
+				)
+			);
+
+		final Set<String> measuredEnclosureIds = telemetryManager.getMonitors()
 			.getOrDefault(KnownMonitorType.ENCLOSURE.getKey(), Map.of())
 			.values()
 			.stream()
-			.filter(enclosure -> totalPowerSharesByPowerSource.containsKey(enclosure.getId()))
-			.map(enclosure -> CollectHelper.getUpdatedNumberMetricValue(enclosure, HW_ENCLOSURE_POWER))
+			.filter(enclosure -> CollectHelper.getUpdatedNumberMetricValue(enclosure, HW_ENCLOSURE_POWER) != null)
+			.map(Monitor::getId)
+			.collect(Collectors.toSet());
+		final Predicate<Monitor> isOnMeasuredEnclosure = vm -> measuredEnclosureIds.contains(getVmPowerSourceMonitorId(vm));
+
+		// The VMs of the measured enclosures come first: the power they get is deducted from the host power, so that
+		// the VMs without a known enclosure do not get it a second time
+		vmsToEstimate.stream().filter(isOnMeasuredEnclosure).forEach(vm -> estimator.accept(vm, 0.0));
+
+		final double enclosuresVmPower = vmMonitors.values()
+			.stream()
+			.filter(isOnMeasuredEnclosure)
+			.map(vm -> CollectHelper.getUpdatedNumberMetricValue(vm, HW_POWER_VM_METRIC))
 			.filter(Objects::nonNull)
 			.mapToDouble(Double::doubleValue)
 			.sum();
 
-		// For each vm monitor, estimate and collect power and energy consumption metrics
-		vmMonitors.values()
-			.stream()
-			.filter(monitor -> !HwCollectHelper.isMissing(monitor))
-			.filter(monitor -> telemetryManager.isConnectorStatusOk(monitor))
-			.filter(monitor -> connectorHasHardwareTag(monitor, telemetryManager))
-			.forEach(monitor -> {
-				// Estimation: never overwrite the VM power or energy collected by the connector
-				if (measuredMonitorIds.contains(monitor.getId())) {
-					return;
-				}
-				PowerAndEnergyCollectHelper.collectPowerAndEnergy(
-					monitor,
-					HW_POWER_VM_METRIC,
-					HW_ENERGY_VM_METRIC,
-					telemetryManager,
-					new VmPowerAndEnergyEstimator(
-						monitor,
-						telemetryManager,
-						totalPowerSharesByPowerSource,
-						isPowerMeasured,
-						measuredVmPowerByPowerSource,
-						mappedPowerRatioByPowerSource,
-						enclosuresPower
-					)
-				);
-			});
+		vmsToEstimate.stream()
+			.filter(isOnMeasuredEnclosure.negate())
+			.forEach(vm -> estimator.accept(vm, enclosuresVmPower));
 	}
 
 	/**

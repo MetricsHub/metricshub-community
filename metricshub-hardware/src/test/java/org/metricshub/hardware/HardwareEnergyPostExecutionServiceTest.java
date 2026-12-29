@@ -1672,6 +1672,28 @@ class HardwareEnergyPostExecutionServiceTest {
 	}
 
 	@Test
+	void testRunPowerNotUsedByTheVmsOfTheEnclosuresIsLeftToTheOtherVms() {
+		setUpMeasuredServer(newMetricFactory(), 100.0);
+		final Monitor server1 = telemetryManager.findMonitorsByType(ENCLOSURE).get(ENCLOSURE);
+		final Monitor server2 = addEnclosure("server2", TEST_CONNECTOR, 60.0);
+
+		// Server 1: its only VM is measured by the connector
+		final Monitor measuredVm = addOnlineVm("vm1", server1, 2.0);
+		newMetricFactory().collectNumberMetric(measuredVm, HW_POWER_VM_METRIC, 20.0, STRATEGY_TIME);
+		// Server 2: its only VM is offline
+		final Monitor offlineVm = addOnlineVm("vm2", server2, 2.0);
+		offlineVm.addMetric(HW_VM_POWER_STATE_METRIC, StateSetMetric.builder().value("off").build());
+		// No known server
+		final Monitor orphanVm = addOnlineVm("vm3", null, 2.0);
+
+		new HardwareEnergyPostExecutionService(telemetryManager).run();
+
+		assertEquals(20.0, getVmPower(measuredVm));
+		assertEquals(0.0, getVmPower(offlineVm));
+		assertEquals(140.0, getVmPower(orphanVm));
+	}
+
+	@Test
 	void testRunNoVmPowerWhenOnlyTheOtherEnclosuresAreMeasured() {
 		setUpMeasuredServer(newMetricFactory(), 170.0);
 		final Monitor server1 = telemetryManager.findMonitorsByType(ENCLOSURE).get(ENCLOSURE);
