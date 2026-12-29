@@ -96,6 +96,12 @@ public class TelemetryManager {
 	private Boolean toolSudo;
 
 	/**
+	 * Whether a destructive tool runs on this telemetry manager: a request that got no answer, or an error, may have
+	 * changed the host, so it is never sent again.
+	 */
+	private boolean destructiveTool;
+
+	/**
 	 * Executes the given {@link IStrategy} instances.
 	 *
 	 * @param strategies	The {@link IStrategy} instances to be executed.

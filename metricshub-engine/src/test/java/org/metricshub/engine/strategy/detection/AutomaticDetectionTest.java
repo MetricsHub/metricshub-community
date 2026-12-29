@@ -126,7 +126,8 @@ class AutomaticDetectionTest {
 			connectorStore,
 			STRATEGY_TIME,
 			null,
-			null
+			null,
+			false
 		);
 		final ClientsExecutor clientsExecutor = new ClientsExecutor(telemetryManager);
 		final StagedConnectorIdentifiers stagedConnectorIdentifiers = new ConnectorStagingManager(LOCALHOST).stage(
@@ -189,7 +190,8 @@ class AutomaticDetectionTest {
 			connectorStore,
 			STRATEGY_TIME,
 			null,
-			null
+			null,
+			false
 		);
 		final ClientsExecutor clientsExecutor = new ClientsExecutor(telemetryManager);
 		final StagedConnectorIdentifiers stagedConnectorIdentifiers = new ConnectorStagingManager(LOCALHOST).stage(
@@ -252,7 +254,8 @@ class AutomaticDetectionTest {
 			connectorStore,
 			STRATEGY_TIME,
 			null,
-			null
+			null,
+			false
 		);
 		final ClientsExecutor clientsExecutor = new ClientsExecutor(telemetryManager);
 		final StagedConnectorIdentifiers stagedConnectorIdentifiers = new ConnectorStagingManager(LOCALHOST).stage(
@@ -315,7 +318,8 @@ class AutomaticDetectionTest {
 			connectorStore,
 			STRATEGY_TIME,
 			null,
-			null
+			null,
+			false
 		);
 		final ClientsExecutor clientsExecutor = new ClientsExecutor(telemetryManager);
 		final StagedConnectorIdentifiers stagedConnectorIdentifiers = new ConnectorStagingManager(LOCALHOST).stage(
@@ -381,7 +385,8 @@ class AutomaticDetectionTest {
 			connectorStore,
 			STRATEGY_TIME,
 			null,
-			null
+			null,
+			false
 		);
 		final ClientsExecutor clientsExecutor = new ClientsExecutor(telemetryManager);
 

@@ -157,6 +157,8 @@ public class ToolStrategy extends AbstractStrategy {
 			// choice for the monitoring, and a tool's commands (du, kill...) are approved call by call. The connector's
 			// beforeAll and afterAll, its monitoring prerequisites, keep the rules of the monitoring
 			telemetryManager.setToolSudo(Boolean.parseBoolean(resolvedArguments.get(ConnectorTool.USE_SUDO)));
+			// The requests of a destructive tool are sent once. A login or a logout is retried as usual
+			telemetryManager.setDestructiveTool(tool.isDestructive());
 			try {
 				processSourcesAndComputes(orderedSources.getSources(), resolvedArguments, jobInfo, cursorRollbacks);
 				// A cancelled tool skipped its sources: the table found would be the one of an earlier call. Its incremental
@@ -170,6 +172,7 @@ public class ToolStrategy extends AbstractStrategy {
 				result = SourceResult.failed(e.getMessage());
 			} finally {
 				telemetryManager.setToolSudo(null);
+				telemetryManager.setDestructiveTool(false);
 			}
 		} finally {
 			// Whatever beforeAll opened, afterAll closes: a tool must not leave a session behind on a host that

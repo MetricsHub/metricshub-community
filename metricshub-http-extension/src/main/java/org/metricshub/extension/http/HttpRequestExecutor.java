@@ -311,10 +311,14 @@ public class HttpRequestExecutor {
 		// What the server answered when it asked for a retry
 		final AtomicReference<HttpResult> retriedResponse = new AtomicReference<>();
 
+		// The operation of a destructive tool is sent once: the server may have executed it before the error, for
+		// example behind a proxy that answers 503 or 504
+		final boolean sendOnce = telemetryManager.isDestructiveTool();
+
 		final HttpResult retried = RetryOperation.<HttpResult>builder()
 			.withDescription(String.format("%s %s", method, fullUrl))
 			.withWaitStrategy((int) telemetryManager.getHostConfiguration().getRetryDelay())
-			.withMaxRetries(1)
+			.withMaxRetries(sendOnce ? 0 : 1)
 			.withHostname(hostname)
 			.build()
 			.run(
@@ -336,7 +340,8 @@ public class HttpRequestExecutor {
 					fullUrl,
 					retriedResponse,
 					telemetryManager.getRequestStats(),
-					httpRequest.isConnectivityCheck()
+					httpRequest.isConnectivityCheck(),
+					sendOnce
 				)
 			);
 
@@ -399,6 +404,7 @@ public class HttpRequestExecutor {
 	 * @param requestStats           The request counters of the monitored resource, which receive the outcome of the
 	 *                               attempt
 	 * @param connectivityCheck      Whether the request is the connectivity probe, sent without credentials
+	 * @param sendOnce               Whether the request is never sent again after a lost connection
 	 * @return The response
 	 * @throws UncheckedIOException When the attempt got no response
 	 */
@@ -420,7 +426,8 @@ public class HttpRequestExecutor {
 		final String fullUrl,
 		final AtomicReference<HttpResult> retriedResponse,
 		final RequestStats requestStats,
-		final boolean connectivityCheck
+		final boolean connectivityCheck,
+		final boolean sendOnce
 	) {
 		// The response of a previous attempt is not the response of this one
 		retriedResponse.set(null);
@@ -437,7 +444,8 @@ public class HttpRequestExecutor {
 				bodyContent,
 				httpConfiguration.getTimeout().intValue(),
 				requestStats,
-				connectivityCheck
+				connectivityCheck,
+				sendOnce
 			);
 
 			// Compute the response time
@@ -519,6 +527,7 @@ public class HttpRequestExecutor {
 	 * @param timeout       The timeout of the request.
 	 * @param requestStats  The request counters of the monitored resource, which receive the outcome of the attempt.
 	 * @param connectivityCheck Whether the request is the connectivity probe, whose 401 counts as completed.
+	 * @param sendOnce      Whether the request is never sent again after a lost connection.
 	 * @return The {@link HttpResponse} returned by the server.
 	 * @throws IOException If a reading or writing operation fails, an {@link InterruptedIOException} when the caller
 	 *                     is interrupted.
@@ -532,7 +541,8 @@ public class HttpRequestExecutor {
 		String bodyContent,
 		int timeout,
 		final RequestStats requestStats,
-		final boolean connectivityCheck
+		final boolean connectivityCheck,
+		final boolean sendOnce
 	) throws IOException {
 		// A thread already interrupted (an expired deadline of its job) sends nothing and counts nothing:
 		// HttpURLConnection connects and sends without looking at the interrupt
@@ -551,7 +561,8 @@ public class HttpRequestExecutor {
 				headerContent,
 				bodyContent,
 				timeout,
-				!connectivityCheck
+				!connectivityCheck,
+				sendOnce
 			);
 		} catch (MalformedURLException e) {
 			// The URL is invalid: nothing was sent
@@ -587,6 +598,7 @@ public class HttpRequestExecutor {
 	 * @param bodyContent   The body as a plain text.
 	 * @param timeout       The timeout of the request.
 	 * @param followRedirects Whether a redirection is followed, or is itself the response.
+	 * @param sendOnce      Whether the request is never sent again after a lost connection.
 	 * @return The {@link HttpResponse} returned by the server.
 	 * @throws IOException If a reading or writing operation fails, an {@link InterruptedIOException} when the caller
 	 *                     is interrupted (its interrupt status is kept).
@@ -599,11 +611,12 @@ public class HttpRequestExecutor {
 		final Map<String, String> headerContent,
 		final String bodyContent,
 		final int timeout,
-		final boolean followRedirects
+		final boolean followRedirects,
+		final boolean sendOnce
 	) throws IOException {
 		try {
 			return ThreadHelper.executeInterruptibly(
-				() -> send(url, method, username, password, headerContent, bodyContent, timeout, followRedirects)
+				() -> send(url, method, username, password, headerContent, bodyContent, timeout, followRedirects, sendOnce)
 			);
 		} catch (InterruptedException e) {
 			final InterruptedIOException interrupted = new InterruptedIOException("HTTP request interrupted");
@@ -635,6 +648,7 @@ public class HttpRequestExecutor {
 	 * @param bodyContent   The body as a plain text.
 	 * @param timeout       The timeout of the request.
 	 * @param followRedirects Whether a redirection is followed, or is itself the response.
+	 * @param sendOnce      Whether the request is never sent again after a lost connection.
 	 * @return The {@link HttpResponse} returned by the server.
 	 * @throws IOException If a reading or writing operation fails.
 	 */
@@ -646,7 +660,8 @@ public class HttpRequestExecutor {
 		final Map<String, String> headerContent,
 		final String bodyContent,
 		final int timeout,
-		final boolean followRedirects
+		final boolean followRedirects,
+		final boolean sendOnce
 	) throws IOException {
 		return HttpClient.sendRequest(
 			url,
@@ -656,7 +671,8 @@ public class HttpRequestExecutor {
 			headerContent,
 			bodyContent,
 			timeout,
-			followRedirects
+			followRedirects,
+			sendOnce
 		);
 	}
 

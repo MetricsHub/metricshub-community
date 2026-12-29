@@ -50,8 +50,7 @@ import javax.net.ssl.X509TrustManager;
  */
 public class HttpClient {
 	static {
-		// Fix JDK-8208526 issue
-		System.setProperty("jdk.tls.acknowledgeCloseNotify", "true");
+		configureJdk();
 	}
 
 	/**
@@ -105,6 +104,17 @@ public class HttpClient {
 	}
 
 	/**
+	 * Sets the system properties of the HTTP client of the JDK, which reads them once, at the first HTTP connection of
+	 * the JVM: to be called before it.
+	 */
+	public static void configureJdk() {
+		// Fix JDK-8208526 issue
+		System.setProperty("jdk.tls.acknowledgeCloseNotify", "true");
+		// A POST whose connection closes before the response may have been executed: the JDK would send it again
+		System.setProperty("sun.net.http.retryPost", "false");
+	}
+
+	/**
 	 * Returns the InputStream that will be properly decoded, according to the
 	 * content encoding of the HTTP response.
 	 *
@@ -151,7 +161,7 @@ public class HttpClient {
 		String body,
 		int timeout
 	) throws IOException {
-		return sendRequest(url, method, username, password, addHeaderMap, body, timeout, true);
+		return sendRequest(url, method, username, password, addHeaderMap, body, timeout, true, false);
 	}
 
 	/**
@@ -165,6 +175,8 @@ public class HttpClient {
 	 * @param body Body of the HTTP request to be sent
 	 * @param timeout Timeout in seconds before the operation is canceled
 	 * @param followRedirects Whether a redirection (3xx) is followed, or is itself the response
+	 * @param sendOnce Whether a PUT or a DELETE is never sent again when the connection closes before the response, as
+	 *                 a POST never is. A GET, which changes nothing, still is: the JDK has no option for it
 	 * @return an HttpResponse, which itself contains the HTTP status code, the headers and the body of the response
 	 * @throws IOException when the URL is invalid or anything wrong happens during the connection and while reading the response
 	 */
@@ -176,7 +188,8 @@ public class HttpClient {
 		final Map<String, String> addHeaderMap,
 		final String body,
 		final int timeout,
-		final boolean followRedirects
+		final boolean followRedirects,
+		final boolean sendOnce
 	) throws IOException {
 		// Not URI.create(url).toURL(): it refuses characters that the URLs of the connectors may contain
 		@SuppressWarnings("deprecation")
@@ -200,6 +213,13 @@ public class HttpClient {
 		httpURL.setAllowUserInteraction(false);
 		httpURL.setInstanceFollowRedirects(followRedirects);
 
+		// The JDK sends a PUT or a DELETE again when the connection closes before the response, except in streaming mode
+		final byte[] bodyToSend = body == null ? new byte[0] : body.getBytes(UTF8_CHARSET);
+		final boolean streamed = sendOnce && ("PUT".equals(method) || "DELETE".equals(method));
+		if (streamed) {
+			httpURL.setFixedLengthStreamingMode(bodyToSend.length);
+		}
+
 		// User agent
 		httpURL.addRequestProperty("User-Agent", DEFAULT_USER_AGENT);
 
@@ -220,9 +240,9 @@ public class HttpClient {
 			httpURL.connect();
 
 			// Send our request
-			if (body != null && !body.isEmpty()) {
+			if (bodyToSend.length > 0) {
 				try (OutputStream os = httpURL.getOutputStream()) {
-					os.write(body.getBytes(UTF8_CHARSET));
+					os.write(bodyToSend);
 				}
 			}
 
@@ -231,7 +251,20 @@ public class HttpClient {
 
 			// Get the HTTP response code
 			// Note: this may fail and trigger an IOException with JRE1.6 on some 401 (Unauthorized) responses
-			response.setStatusCode(httpURL.getResponseCode());
+			final int statusCode = httpURL.getResponseCode();
+			response.setStatusCode(statusCode);
+
+			// In streaming mode, the JDK neither authenticates nor follows a redirection. With such an answer, the server
+			// did not execute the request: it is sent again without streaming.
+			// ponytail: that second request may be sent twice if its connection closes before the response. PUT and
+			// DELETE are idempotent, and most APIs take a token instead. Otherwise, authenticate here instead of in the JDK
+			if (
+				streamed &&
+					(statusCode == HttpURLConnection.HTTP_UNAUTHORIZED ||
+						(followRedirects && statusCode >= 300 && statusCode < 400))
+			) {
+				return sendRequest(url, method, username, password, addHeaderMap, body, timeout, followRedirects, false);
+			}
 
 			// Read the response headers
 			httpURL.getHeaderFields()

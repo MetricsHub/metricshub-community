@@ -1,0 +1,47 @@
+connector:
+  displayName: Destructive HTTP tool test connector
+  platforms: Test platform
+  reliesOn: Nothing
+  version: 1.0
+  information: Declares a tool that changes the host and one that does not, with a login and a logout
+  detection:
+    appliesTo:
+      - Linux
+    criteria:
+      - type: http
+        method: GET
+        path: /
+beforeAll:
+  login:
+    type: http
+    method: POST
+    path: /login
+    resultContent: all_with_status
+afterAll:
+  logout:
+    type: http
+    method: POST
+    path: /logout
+    resultContent: all_with_status
+tools:
+  reset:
+    description: Resets the host.
+    destructive: true
+    sources:
+      operation:
+        type: http
+        method: POST
+        path: /operation
+        body: "{}"
+    result:
+      source: ${source::operation}
+  search:
+    description: Searches the host, with a POST that changes nothing.
+    sources:
+      operation:
+        type: http
+        method: POST
+        path: /operation
+        body: "{}"
+    result:
+      source: ${source::operation}
