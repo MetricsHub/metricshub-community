@@ -19,6 +19,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import org.metricshub.engine.connector.model.common.DeviceKind;
 import org.metricshub.engine.connector.model.monitor.task.source.ListFilesSource;
@@ -484,6 +485,55 @@ class FileSourceRunnerTest {
 		assertEquals("3\n", poll(ROTATED, 2000));
 		assertNotNull(cursor(APP).orphan());
 		assertEquals(6, cursor(ROTATED).offset());
+	}
+
+	/**
+	 * SFTP gives the size of a path, then opens it: the file may be replaced in between, or between two reads of a poll.
+	 */
+	@Test
+	void fileReplacedBetweenItsSizeAndItsOpeningLosesNoLine() {
+		for (final String fresh : List.of("", "4\n", "4\nlonger than the previous file\n")) {
+			for (int rotation = 1; rotation <= 8; rotation++) {
+				// Not during the first poll
+				final AtomicInteger untilRotation = new AtomicInteger(0);
+				final MemoryTransport rotating = new MemoryTransport() {
+					@Override
+					public Optional<ReadResult> read(final String path, final long offset, final int length) throws IOException {
+						final Optional<ReadResult> before = super.read(path, offset, length);
+						if (untilRotation.decrementAndGet() != 0) {
+							return before;
+						}
+						rename(APP, ROTATED);
+						write(APP, fresh);
+						return before.isEmpty()
+							? before
+							: super.read(path, offset, length).map(after -> new ReadResult(after.bytes(), before.get().size()));
+					}
+				};
+				final ConnectorNamespace cursors = new ConnectorNamespace();
+				final StringBuilder lines = new StringBuilder();
+				rotating.write(APP, "1\n2\n");
+				// The first poll starts at the end of the file, before the rotation
+				FileSourceRunner.readFile(log(APP, null, 0), rotating, DeviceKind.LINUX, cursors, 1000, 0, "host");
+				untilRotation.set(rotation);
+				rotating.append(APP, "3\n");
+				for (int time = 2000; time <= 6000; time += 1000) {
+					for (final String path : List.of(APP, ROTATED)) {
+						lines.append(
+							FileSourceRunner.readFile(log(path, null, 0), rotating, DeviceKind.LINUX, cursors, time, 0, "host")
+								.getText()
+						);
+					}
+				}
+				final List<String> expected = new ArrayList<>(List.of("3"));
+				fresh.lines().forEach(expected::add);
+				assertEquals(
+					expected.stream().sorted().toList(),
+					lines.toString().lines().sorted().toList(),
+					"Rotation at read " + rotation + ", new file: " + fresh
+				);
+			}
+		}
 	}
 
 	@Test

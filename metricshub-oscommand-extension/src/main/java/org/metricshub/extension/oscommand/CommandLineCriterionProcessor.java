@@ -54,10 +54,6 @@ public class CommandLineCriterionProcessor {
 	 * @return {@link CriterionTestResult} instance.
 	 */
 	public CriterionTestResult process(CommandLineCriterion commandLineCriterion, TelemetryManager telemetryManager) {
-		if (commandLineCriterion == null) {
-			return CriterionTestResult.error(commandLineCriterion, "Malformed OSCommand criterion.");
-		}
-
 		if (
 			commandLineCriterion.getCommandLine().isEmpty() ||
 				commandLineCriterion.getExpectedResult() == null ||

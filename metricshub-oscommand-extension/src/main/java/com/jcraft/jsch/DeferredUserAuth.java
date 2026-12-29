@@ -49,6 +49,11 @@ public class DeferredUserAuth extends UserAuthNone {
 		 * @return The username
 		 */
 		String awaitUsername();
+
+		/**
+		 * @return The password in UTF-8, erased once used, or null
+		 */
+		byte[] getPasswordBytes();
 	}
 
 	/**
@@ -92,7 +97,12 @@ public class DeferredUserAuth extends UserAuthNone {
 				case "password" -> {
 					// Without UserInfo, a server that asks for a new password gets no answer
 					session.setUserInfo(null);
-					session.setPassword(credentials.getPassword());
+					final byte[] password = credentials.getPasswordBytes();
+					session.setPassword(password);
+					// Both setPassword and UserAuthPassword leave no copy
+					if (password != null) {
+						Util.bzero(password);
+					}
 					yield new UserAuthPassword().start(session);
 				}
 				case "keyboard-interactive" -> new UserAuthKeyboardInteractive().start(session);

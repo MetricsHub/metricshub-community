@@ -150,6 +150,7 @@ public interface IWinRequestExecutor {
 	 * @param hostname         The hostname of the device where the WMI or WinRm service is running.
 	 * @param winConfiguration Windows Protocol configuration (credentials, timeout). E.g. WMI or WinRm.
 	 * @param command          Windows remote command to execute.
+	 * @param timeout          The timeout of the command in seconds, or {@code null} for the timeout of the configuration.
 	 * @param embeddedFiles    The list of embedded files used in the wql remote command query.
 	 * @param requestStats     The request statistics of the monitored resource, where the outcome of the
 	 *                         command is counted, or {@code null} to count nothing.
@@ -160,6 +161,7 @@ public interface IWinRequestExecutor {
 		String hostname,
 		IWinConfiguration winConfiguration,
 		String command,
+		Long timeout,
 		List<String> embeddedFiles,
 		RequestStats requestStats
 	) throws ClientException;

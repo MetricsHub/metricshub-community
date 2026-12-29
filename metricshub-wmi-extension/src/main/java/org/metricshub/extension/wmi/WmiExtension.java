@@ -396,7 +396,7 @@ public class WmiExtension implements IProtocolExtension {
 				yield TextTableHelper.generateTextTable(table.columns(), table.rows());
 			}
 			case "command", "winremote" ->
-				wmiRequestExecutor.executeWinRemoteCommand(hostname, wmiConfiguration, query, null, null);
+				wmiRequestExecutor.executeWinRemoteCommand(hostname, wmiConfiguration, query, null, null, null);
 			default ->
 				throw new IllegalArgumentException(
 					String.format("Query type %s is not supported over WMI (supported: wql, command).", queryType)
@@ -444,6 +444,7 @@ public class WmiExtension implements IProtocolExtension {
 						hostname,
 						wmiConfiguration,
 						arguments.get("commandLine").asText(),
+						null,
 						null,
 						null
 					)

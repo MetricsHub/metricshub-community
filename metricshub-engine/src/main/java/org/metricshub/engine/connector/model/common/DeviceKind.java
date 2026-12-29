@@ -111,7 +111,7 @@ public enum DeviceKind {
 			Pattern.compile("^ibm\\s*i$|^ibmi$|^i5\\s*/?\\s*os$|^os\\s*/?\\s*400$|^iseries$|^as\\s*/?\\s*400$")
 		),
 		new SimpleEntry<>(SOLARIS, Pattern.compile("^((sun|oracle)\\s*)?solaris$|^sunos$")),
-		new SimpleEntry<>(OTHER, Pattern.compile("^other$|^library$"))
+		new SimpleEntry<>(OTHER, Pattern.compile("^other$"))
 	);
 
 	/**

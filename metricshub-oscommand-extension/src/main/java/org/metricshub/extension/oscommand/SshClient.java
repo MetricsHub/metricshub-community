@@ -31,7 +31,6 @@ import com.jcraft.jsch.Logger;
 import com.jcraft.jsch.Session;
 import com.jcraft.jsch.SftpATTRS;
 import com.jcraft.jsch.SftpException;
-import com.jcraft.jsch.SftpFile;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
@@ -39,6 +38,8 @@ import java.io.InputStream;
 import java.io.InterruptedIOException;
 import java.io.OutputStream;
 import java.net.SocketTimeoutException;
+import java.nio.ByteBuffer;
+import java.nio.CharBuffer;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -158,12 +159,14 @@ public class SshClient implements AutoCloseable {
 			return username.join();
 		}
 
-		/**
-		 * jsch only takes a String
-		 */
+		@Override
+		public byte[] getPasswordBytes() {
+			return toBytes(password);
+		}
+
 		@Override
 		public String getPassword() {
-			return password != null ? String.valueOf(password) : null;
+			return null;
 		}
 
 		@Override
@@ -182,7 +185,8 @@ public class SshClient implements AutoCloseable {
 				} else if (passwordSent) {
 					throw new IllegalStateException("The server asked for the password a second time");
 				} else {
-					challengeResponse[i] = getPassword();
+					// jsch only takes a String here
+					challengeResponse[i] = password != null ? String.valueOf(password) : null;
 					passwordSent = true;
 				}
 			}
@@ -348,20 +352,37 @@ public class SshClient implements AutoCloseable {
 	 */
 	public boolean authenticate(final String username, final File privateKeyFile, final char[] password)
 		throws IOException {
+		final byte[] passphrase = toBytes(password);
 		try {
-			jsch.addIdentity(
-				privateKeyFile.getPath(),
-				Files.readAllBytes(privateKeyFile.toPath()),
-				null,
-				password != null ? String.valueOf(password).getBytes(StandardCharsets.UTF_8) : null
-			);
+			jsch.addIdentity(privateKeyFile.getPath(), Files.readAllBytes(privateKeyFile.toPath()), null, passphrase);
 			if (jsch.getIdentityRepository().getIdentities().get(0).isEncrypted()) {
 				throw new IOException("The private key is encrypted and there is no passphrase: " + privateKeyFile);
 			}
 		} catch (JSchException e) {
 			throw toIOException(e);
+		} finally {
+			if (passphrase != null) {
+				Arrays.fill(passphrase, (byte) 0);
+			}
 		}
 		return authenticate(username, null, "publickey");
+	}
+
+	/**
+	 * Encodes a password without a String, which would stay in memory until the garbage collection. The caller erases the
+	 * result once used.
+	 *
+	 * @param password The password, or null
+	 * @return The password in UTF-8, or null
+	 */
+	private static byte[] toBytes(final char[] password) {
+		if (password == null) {
+			return null;
+		}
+		final ByteBuffer buffer = StandardCharsets.UTF_8.encode(CharBuffer.wrap(password));
+		final byte[] bytes = Arrays.copyOf(buffer.array(), buffer.limit());
+		Arrays.fill(buffer.array(), (byte) 0);
+		return bytes;
 	}
 
 	/**
@@ -660,14 +681,14 @@ public class SshClient implements AutoCloseable {
 	}
 
 	/**
-	 * Reads up to length bytes of the specified file from offset through SFTP, without going past the size of the file
-	 * when it was opened.
+	 * Reads up to length bytes of the specified file from offset through SFTP, without going past the size of the
+	 * file.
 	 *
 	 * @param remoteFilePath Path to the file to be read on the remote host
 	 * @param offset         Offset to read from
 	 * @param length         Maximum number of bytes to read
 	 * @return The bytes read (fewer than length at the end of the file, none when offset is beyond the size)
-	 * and the size of the file when it was opened
+	 * and the size of the file, taken just before it was opened
 	 * @throws NoSuchFileException When the file does not exist
 	 * @throws IOException When something bad happens while reading the file, or when the path is a directory
 	 * @throws IllegalArgumentException When offset or length is negative
@@ -678,8 +699,10 @@ public class SshClient implements AutoCloseable {
 		if (offset < 0 || length < 0) {
 			throw new IllegalArgumentException("Negative offset or length: " + offset + ", " + length);
 		}
-		try (SftpFile file = new SftpFile(sftp(), remoteFilePath)) {
-			final SftpATTRS attributes = file.stat();
+		final ChannelSftp sftp = sftp();
+		final String path = quote(remoteFilePath);
+		try {
+			final SftpATTRS attributes = sftp.stat(path);
 			// Some servers open a directory and read its raw entries
 			if (attributes.isDir()) {
 				throw new IOException(remoteFilePath + " is a directory");
@@ -691,28 +714,46 @@ public class SshClient implements AutoCloseable {
 
 			// procfs reports 0 for files that have data: read what is there, up to the requested length
 			final long available = size == 0 && attributes.isReg() ? length : Math.max(0, size - offset);
-			// Fewer bytes when the file shrank since it was opened
-			return new ReadResult(file.read(offset, (int) Math.min(length, available)), size);
+			// Fewer bytes when the file shrank, or was replaced, since then
+			return new ReadResult(read(sftp, path, offset, (int) Math.min(length, available)), size);
 		} catch (SftpException e) {
-			// The server refused, but closing the file may have failed after that: see throwIfNotRefused
-			if (e.getSuppressed().length > 0) {
-				closeSftp();
-			}
+			throwIfNotRefused(e);
 			if (e.id == ChannelSftp.SSH_FX_NO_SUCH_FILE) {
 				final NoSuchFileException notFound = new NoSuchFileException(remoteFilePath, null, e.getMessage());
 				notFound.initCause(e);
 				throw notFound;
 			}
 			throw toIOException(e);
+		}
+	}
+
+	/**
+	 * Reads bytes of a file.
+	 *
+	 * @param sftp   The SFTP client
+	 * @param path   The path of the file, escaped
+	 * @param offset Offset to read from
+	 * @param length Maximum number of bytes to read
+	 * @return The bytes read, fewer than length at the end of the file
+	 * @throws SftpException When the file cannot be opened
+	 * @throws IOException   When the read fails
+	 */
+	private byte[] read(final ChannelSftp sftp, final String path, final long offset, final int length)
+		throws SftpException, IOException {
+		if (length == 0) {
+			return new byte[0];
+		}
+		try (InputStream input = sftp.get(path, null, offset)) {
+			return input.readNBytes(length);
 		} catch (IOException e) {
-			// See throwIfNotRefused
+			// A refusal or a failure of the communication, see throwIfNotRefused
 			closeSftp();
 			throw e;
 		}
 	}
 
 	/**
-	 * Removes files on the remote system, through SFTP or, when it fails, with the <code>rm</code> command.
+	 * Removes files on the remote system, through SFTP or, when it fails, with a command of the system.
 	 *
 	 * @param remoteFilePaths Paths to the files to be deleted on the remote host
 	 * @throws IOException When something bad happens while deleting the files
@@ -731,11 +772,11 @@ public class SshClient implements AutoCloseable {
 			}
 		} catch (IOException | SftpException e) {
 			// Okay, we got an issue here with the SFTP client
-			// We're going to try again but with a good old "rm" command...
+			// We're going to try again but with a good old "rm" (or "del") command...
 			// The channel may still get a response, see throwIfNotRefused
 			closeSftp();
 			for (final String remoteFilePath : remoteFilePaths) {
-				executeCommand("/usr/bin/rm -f \"" + remoteFilePath + "\"", 5000);
+				executeCommand(removeCommand(remoteFilePath), 5000);
 			}
 		}
 	}
@@ -748,6 +789,19 @@ public class SshClient implements AutoCloseable {
 	 */
 	static String toSftpPath(final String path) {
 		return path.matches("[A-Za-z]:\\\\.*") ? "/" + path.replace('\\', '/') : path;
+	}
+
+	/**
+	 * The command that removes a file of the remote system. The path is quoted: a UNIX shell expands nothing between
+	 * single quotes, and a Windows path cannot contain the double quote that would close the string.
+	 *
+	 * @param path The path of the file: a Windows one starts with the letter of its drive
+	 * @return The command
+	 */
+	static String removeCommand(final String path) {
+		return path.matches("[A-Za-z]:.*")
+			? "cmd.exe /c del /f /q \"" + path + "\""
+			: "/usr/bin/rm -f '" + path.replace("'", "'\\''") + "'";
 	}
 
 	/**

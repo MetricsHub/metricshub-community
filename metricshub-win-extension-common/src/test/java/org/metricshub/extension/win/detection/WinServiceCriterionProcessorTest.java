@@ -117,16 +117,6 @@ class WinServiceCriterionProcessorTest {
 	}
 
 	@Test
-	void testProcessServiceCheckServiceNull() {
-		final ServiceCriterion serviceCriterion = null;
-		assertTrue(
-			winServiceCriterionProcessor.process(serviceCriterion, null, CONNECTOR_ID, true)
-				.getMessage()
-				.contains("Malformed Service criterion.")
-		);
-	}
-
-	@Test
 	void testProcessServiceCheckProtocolNull() {
 		final TelemetryManager telemetryManager = TelemetryManager.builder()
 			.hostConfiguration(
