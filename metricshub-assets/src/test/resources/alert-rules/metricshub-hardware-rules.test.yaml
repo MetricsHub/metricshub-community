@@ -36,3 +36,24 @@ tests:
       - expr: count by (alertname, id) (ALERTS{alertstate="firing"})
         eval_time: 60m
         exp_samples: []
+
+  # The margin is exhausted at 10m, and is back at 40m. The other sensor always has a margin.
+  - name: Heating margin
+    interval: 1m
+    input_series:
+      - series: 'hw_heating_margin_celsius{host_name="h1", id="t1", name="P1 Thermal Margin", hw_type="temperature"}'
+        values: '5x9 0x14 -2x14 3x20'
+      - series: 'hw_heating_margin_celsius{host_name="h1", id="t2", name="P2 Thermal Margin", hw_type="temperature"}'
+        values: '1x60'
+    promql_expr_test:
+      - expr: count by (alertname, id) (ALERTS{alertstate="firing"})
+        eval_time: 19m
+        exp_samples: []
+      - expr: count by (alertname, id) (ALERTS{alertstate="firing"})
+        eval_time: 30m
+        exp_samples:
+          - labels: '{alertname="MetricsHub-Hardware-Heating-Margin-Critical", id="t1"}'
+            value: 1
+      - expr: count by (alertname, id) (ALERTS{alertstate="firing"})
+        eval_time: 45m
+        exp_samples: []

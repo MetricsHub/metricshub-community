@@ -429,6 +429,23 @@ groups:
         ID: {{ $labels.id }}
         Temperature: {{ $value }}°C
         {{- if $labels.info }}Information: {{ $labels.info }} {{ end }}
+  # Sensors that report the degrees left before the component is too hot, instead of a temperature
+  - alert: MetricsHub-Hardware-Heating-Margin-Critical
+    expr: hw_heating_margin_celsius <= 0
+    for: 10m
+    labels:
+      severity: critical
+    annotations:
+      summary: |
+        {{ $labels.host_name }} — {{ $labels.hw_type }} {{ $labels.name }} has no heating margin left
+      description: |
+        The component has reached the highest temperature it can withstand.
+        Consequence: The component may slow down or stop to protect itself. An out-of-range temperature may lead to a system crash or even damaged hardware.
+        Recommended Action: Check why the temperature is out of the normal range (it may be due to a fan failure, a severe system overload or a failure in the data center cooling system).
+        Name: {{ $labels.name }}
+        ID: {{ $labels.id }}
+        Heating margin: {{ $value }}°C
+        {{- if $labels.info }}Information: {{ $labels.info }} {{ end }}
 
 - name:  MetricsHub-Hardware-Voltage
   rules:
