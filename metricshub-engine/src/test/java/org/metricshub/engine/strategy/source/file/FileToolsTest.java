@@ -3,29 +3,23 @@ package org.metricshub.engine.strategy.source.file;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.ArgumentMatchers.anyInt;
-import static org.mockito.ArgumentMatchers.anyLong;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.io.File;
-import java.io.FileNotFoundException;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
-import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.mockito.ArgumentCaptor;
 import org.metricshub.engine.connector.model.common.DeviceKind;
 import org.metricshub.engine.tool.ToolDefinition;
 import org.metricshub.engine.tool.ToolTable;
-import org.metricshub.engine.tool.ToolText;
 
 class FileToolsTest {
 
@@ -44,13 +38,13 @@ class FileToolsTest {
 
 	@Test
 	void testDefinitions() {
-		final List<ToolDefinition> tools = FileTools.definitions("through SSH", "/var/log/messages", "/var/log/*.log");
-		assertEquals(List.of("readFile", "listFiles"), tools.stream().map(ToolDefinition::name).toList());
+		final List<ToolDefinition> tools = FileTools.definitions("through SSH", "/var/log/*.log");
+		// No tool reads a file: a file may hold secrets
+		assertEquals(List.of("listFiles"), tools.stream().map(ToolDefinition::name).toList());
 		assertTrue(tools.stream().noneMatch(ToolDefinition::destructive));
 		assertTrue(tools.get(0).description().contains("through SSH"));
 		assertTrue(tools.get(0).parameters().get("path").required());
-		assertEquals("5MB", tools.get(0).parameters().get("maxSize").defaultValue());
-		assertEquals("integer", tools.get(1).parameters().get("maxDepth").type());
+		assertEquals("integer", tools.get(0).parameters().get("maxDepth").type());
 	}
 
 	@Test
@@ -66,66 +60,13 @@ class FileToolsTest {
 	void testWindowsPathsTakeForwardSlashes() throws IOException {
 		final FileTransport windows = mock(FileTransport.class);
 		when(windows.hostType()).thenReturn(DeviceKind.WINDOWS);
-		final byte[] content = "line\n".getBytes(StandardCharsets.UTF_8);
-		when(windows.read(eq("C:\\logs\\app.log"), anyLong(), anyInt())).thenReturn(
-			Optional.of(new ReadResult(content, content.length))
-		);
-		assertEquals(
-			new ToolText("line\n"),
-			FileTools.execute(FileTools.READ_FILE, windows, arguments("C:/logs/app.log"), () -> 0, "host")
-		);
-	}
+		final ArgumentCaptor<FileQuery> query = ArgumentCaptor.forClass(FileQuery.class);
+		when(windows.list(query.capture())).thenReturn(List.of());
 
-	@Test
-	void testReadFileAsTextWithLineFeeds() throws IOException {
-		final Path file = Files.writeString(directory.resolve("app.log"), "one\r\ntwo\r\n");
-		assertEquals(new ToolText("one\ntwo\n"), run(FileTools.READ_FILE, arguments(file.toString())));
-	}
+		FileTools.execute(FileTools.LIST_FILES, windows, arguments("C:/logs/*.log"), () -> 0, "host");
 
-	@Test
-	void testReadFileDetectsUtf16() throws IOException {
-		final Path file = directory.resolve("utf16.log");
-		Files.write(file, "﻿éa\n".getBytes(StandardCharsets.UTF_16LE));
-		assertEquals(new ToolText("éa\n"), run(FileTools.READ_FILE, arguments(file.toString())));
-	}
-
-	@Test
-	void testReadFileReadsTheEndOfALargeFile() throws IOException {
-		final Path file = Files.writeString(directory.resolve("big.log"), "first line\nsecond\nthird\n");
-		assertEquals(
-			new ToolText("third\n"),
-			run(FileTools.READ_FILE, arguments(file.toString()).put("maxSize", "8B").put("encoding", ""))
-		);
-		// An assistant reads at most 64 MB
-		assertThrows(
-			IllegalArgumentException.class,
-			() -> run(FileTools.READ_FILE, arguments(file.toString()).put("maxSize", "-1"))
-		);
-		assertThrows(
-			IllegalArgumentException.class,
-			() -> run(FileTools.READ_FILE, arguments(file.toString()).put("maxSize", "65MB"))
-		);
-		assertEquals(
-			new ToolText("first line\nsecond\nthird\n"),
-			run(FileTools.READ_FILE, arguments(file.toString()).put("maxSize", "64MB"))
-		);
-	}
-
-	@Test
-	void testReadFileEmptyOrMissing() throws IOException {
-		final Path empty = Files.writeString(directory.resolve("empty.log"), "");
-		assertEquals(new ToolText(""), run(FileTools.READ_FILE, arguments(empty.toString())));
-
-		final String missing = directory.resolve("missing.log").toString();
-		assertThrows(FileNotFoundException.class, () -> run(FileTools.READ_FILE, arguments(missing)));
-	}
-
-	@Test
-	void testReadFileFailures() {
-		assertThrows(IOException.class, () -> run(FileTools.READ_FILE, arguments("relative.log")));
-		final String path = directory.resolve("app.log").toString();
-		assertThrows(IOException.class, () -> run(FileTools.READ_FILE, arguments(path).put("encoding", "nope")));
-		assertThrows(IOException.class, () -> run(FileTools.READ_FILE, arguments(path).put("maxSize", "lots")));
+		assertEquals("C:\\logs", query.getValue().pattern().root());
+		assertEquals(List.of("*.log"), query.getValue().pattern().segments());
 	}
 
 	@Test

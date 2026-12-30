@@ -5,9 +5,6 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyInt;
-import static org.mockito.ArgumentMatchers.anyLong;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -15,10 +12,8 @@ import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import java.io.InterruptedIOException;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -26,7 +21,6 @@ import org.junit.jupiter.api.Test;
 import org.metricshub.engine.connector.model.common.DeviceKind;
 import org.metricshub.engine.strategy.source.file.FileTools;
 import org.metricshub.engine.strategy.source.file.FileTransport;
-import org.metricshub.engine.strategy.source.file.ReadResult;
 import org.metricshub.engine.tool.ToolDefinition;
 import org.metricshub.engine.tool.ToolTable;
 import org.metricshub.engine.tool.ToolText;
@@ -36,7 +30,7 @@ class OsCommandExtensionToolsTest {
 	@Test
 	void testGetTools() {
 		final List<ToolDefinition> tools = new OsCommandExtension(new OsCommandService()).getTools();
-		assertEquals(List.of("runCommand", "readFile", "listFiles"), tools.stream().map(ToolDefinition::name).toList());
+		assertEquals(List.of("runCommand", "listFiles"), tools.stream().map(ToolDefinition::name).toList());
 		assertEquals(
 			List.of("runCommand"),
 			tools.stream().filter(ToolDefinition::destructive).map(ToolDefinition::name).toList()
@@ -62,26 +56,22 @@ class OsCommandExtensionToolsTest {
 		final SshConfiguration configuration = SshConfiguration.sshConfigurationBuilder().timeout(30L).build();
 		configuration.setHostname("host");
 		final FileTransport transport = mock(FileTransport.class);
-		final byte[] content = "Dec 11 boot\n".getBytes(StandardCharsets.UTF_8);
 		when(transport.hostType()).thenReturn(DeviceKind.LINUX);
-		when(transport.read(eq("/var/log/messages"), anyLong(), anyInt())).thenReturn(
-			Optional.of(new ReadResult(content, content.length))
-		);
+		when(transport.list(any())).thenReturn(List.of());
 		final List<DeviceKind> hostTypes = new ArrayList<>();
 		final OsCommandExtension extension = withSftp(transport, hostTypes);
 
 		assertEquals(
-			new ToolText("Dec 11 boot\n"),
+			new ToolTable(FileTools.LIST_FILES_TOOL_COLUMNS, List.of()),
 			extension.executeTool(
-				"readFile",
+				"listFiles",
 				configuration,
-				JsonNodeFactory.instance.objectNode().put("path", "/var/log/messages")
+				JsonNodeFactory.instance.objectNode().put("path", "/var/log/*.log")
 			)
 		);
 
 		// A Windows path is one of a Windows OpenSSH server
 		when(transport.hostType()).thenReturn(DeviceKind.WINDOWS);
-		when(transport.list(any())).thenReturn(List.of());
 		assertEquals(
 			new ToolTable(FileTools.LIST_FILES_TOOL_COLUMNS, List.of()),
 			extension.executeTool(
@@ -102,23 +92,23 @@ class OsCommandExtensionToolsTest {
 		when(transport.hostType()).thenReturn(DeviceKind.LINUX);
 		final CountDownLatch interrupted = new CountDownLatch(1);
 		// An SFTP request that never gets an answer, until it is interrupted
-		when(transport.read(any(), anyLong(), anyInt())).thenAnswer(_ -> {
+		when(transport.list(any())).thenAnswer(_ -> {
 			try {
 				new CountDownLatch(1).await();
 			} catch (InterruptedException e) {
 				interrupted.countDown();
 				throw new InterruptedIOException();
 			}
-			return Optional.empty();
+			return List.of();
 		});
 
 		final OsCommandExtension extension = withSftp(transport, new ArrayList<>());
 		final TimeoutException exception = assertThrows(
 			TimeoutException.class,
 			() -> extension.executeTool(
-				"readFile",
+				"listFiles",
 				configuration,
-				JsonNodeFactory.instance.objectNode().put("path", "/mnt/nfs/app.log")
+				JsonNodeFactory.instance.objectNode().put("path", "/mnt/nfs/*.log")
 			)
 		);
 		assertTrue(exception.getMessage().contains("1 seconds"));
