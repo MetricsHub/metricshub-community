@@ -109,6 +109,7 @@ class HttpClientTest {
 			null,
 			null,
 			10,
+			false,
 			false
 		);
 		assertEquals(302, response.getStatusCode());

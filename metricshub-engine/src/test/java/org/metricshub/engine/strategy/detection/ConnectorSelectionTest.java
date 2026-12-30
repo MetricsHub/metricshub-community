@@ -109,7 +109,8 @@ class ConnectorSelectionTest {
 			connectorStore,
 			STRATEGY_TIME,
 			null,
-			null
+			null,
+			false
 		);
 		final ClientsExecutor clientsExecutor = new ClientsExecutor(telemetryManager);
 
@@ -151,7 +152,8 @@ class ConnectorSelectionTest {
 			connectorStore,
 			STRATEGY_TIME,
 			null,
-			null
+			null,
+			false
 		);
 		final ClientsExecutor clientsExecutor = new ClientsExecutor(telemetryManager);
 
@@ -209,7 +211,8 @@ class ConnectorSelectionTest {
 			connectorStore,
 			STRATEGY_TIME,
 			null,
-			null
+			null,
+			false
 		);
 		final ClientsExecutor clientsExecutor = new ClientsExecutor(telemetryManager);
 

@@ -26,6 +26,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
+import java.net.MalformedURLException;
 import java.net.URL;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
@@ -50,8 +51,7 @@ import javax.net.ssl.X509TrustManager;
  */
 public class HttpClient {
 	static {
-		// Fix JDK-8208526 issue
-		System.setProperty("jdk.tls.acknowledgeCloseNotify", "true");
+		configureJdk();
 	}
 
 	/**
@@ -62,6 +62,13 @@ public class HttpClient {
 	private static final int BUFFER_SIZE = 64 * 1024; // 64 KB chunks
 	private static final Charset UTF8_CHARSET = StandardCharsets.UTF_8;
 	private static final Pattern CHARSET_REGEX = Pattern.compile("charset=\\s*\"?([^; \"]+)", Pattern.CASE_INSENSITIVE);
+
+	private static final Pattern LOCATION_REGEX = Pattern.compile("(?im)^location: (.+)$");
+
+	/**
+	 * The status of a redirection that asks for the same request, method and body, at another URL
+	 */
+	private static final int TEMPORARY_REDIRECT = 307;
 
 	/**
 	 * The carriage returns before a line feed, converted to LF as StringHelper.toLf does in the engine (the client
@@ -102,6 +109,17 @@ public class HttpClient {
 			sc.init(null, LOUSY_TRUST_MANAGER, new java.security.SecureRandom());
 		} catch (NoSuchAlgorithmException | KeyManagementException e) {}
 		BASE_SOCKET_FACTORY = sc.getSocketFactory();
+	}
+
+	/**
+	 * Sets the system properties of the HTTP client of the JDK, which reads them once, at the first HTTP connection of
+	 * the JVM: to be called before it.
+	 */
+	public static void configureJdk() {
+		// Fix JDK-8208526 issue
+		System.setProperty("jdk.tls.acknowledgeCloseNotify", "true");
+		// A POST whose connection closes before the response may have been executed: the JDK would send it again
+		System.setProperty("sun.net.http.retryPost", "false");
 	}
 
 	/**
@@ -151,7 +169,7 @@ public class HttpClient {
 		String body,
 		int timeout
 	) throws IOException {
-		return sendRequest(url, method, username, password, addHeaderMap, body, timeout, true);
+		return sendRequest(url, method, username, password, addHeaderMap, body, timeout, true, false);
 	}
 
 	/**
@@ -165,6 +183,8 @@ public class HttpClient {
 	 * @param body Body of the HTTP request to be sent
 	 * @param timeout Timeout in seconds before the operation is canceled
 	 * @param followRedirects Whether a redirection (3xx) is followed, or is itself the response
+	 * @param sendOnce Whether a PUT or a DELETE is never sent again when the connection closes before the response, as
+	 *                 a POST never is. A GET, which changes nothing, still is: the JDK has no option for it
 	 * @return an HttpResponse, which itself contains the HTTP status code, the headers and the body of the response
 	 * @throws IOException when the URL is invalid or anything wrong happens during the connection and while reading the response
 	 */
@@ -176,12 +196,111 @@ public class HttpClient {
 		final Map<String, String> addHeaderMap,
 		final String body,
 		final int timeout,
-		final boolean followRedirects
+		final boolean followRedirects,
+		final boolean sendOnce
 	) throws IOException {
-		// Not URI.create(url).toURL(): it refuses characters that the URLs of the connectors may contain
-		@SuppressWarnings("deprecation")
-		final URL requestUrl = new URL(url);
-		final HttpURLConnection httpURL = (HttpURLConnection) requestUrl.openConnection();
+		if (!sendOnce || !("PUT".equals(method) || "DELETE".equals(method))) {
+			return send(url, method, username, password, addHeaderMap, body, timeout, followRedirects, false);
+		}
+
+		HttpResponse response = send(url, method, username, password, addHeaderMap, body, timeout, false, true);
+		if (response.getStatusCode() == HttpURLConnection.HTTP_UNAUTHORIZED && username != null) {
+			// The JDK does not authenticate in streaming mode. The server refused the request: it is sent again without it.
+			// ponytail: the JDK may send that second request twice, if its connection closes before the response. PUT and
+			// DELETE are idempotent, and most APIs take a token instead. Otherwise, authenticate here instead of in the JDK
+			response = send(url, method, username, password, addHeaderMap, body, timeout, false, false);
+		}
+
+		final URL source = parseUrl(url);
+		final URL target = followRedirects ? redirectionOf(source, response) : null;
+		if (target == null) {
+			return response;
+		}
+		// As the JDK does for a POST: only a 307 asks for the same request at another URL. The server may have executed
+		// the operation before any other redirection, which is read with a GET. Another host gets no secret
+		final boolean repeat = response.getStatusCode() == TEMPORARY_REDIRECT;
+		final boolean sameHost = source.getHost().equalsIgnoreCase(target.getHost()) && portOf(source) == portOf(target);
+		return sendRequest(
+			target.toString(),
+			repeat ? method : "GET",
+			sameHost ? username : null,
+			sameHost ? password : null,
+			sameHost ? addHeaderMap : null,
+			repeat ? body : null,
+			timeout,
+			!repeat,
+			repeat
+		);
+	}
+
+	/**
+	 * Where a response redirects to, for the redirections that the JDK follows.
+	 *
+	 * @param source   The URL of the request
+	 * @param response The response
+	 * @return The URL, <code>null</code> when there is none to follow: another status, no valid location, or another
+	 *         protocol
+	 */
+	private static URL redirectionOf(final URL source, final HttpResponse response) {
+		final int statusCode = response.getStatusCode();
+		final Matcher location = LOCATION_REGEX.matcher(response.getHeader());
+		if (((statusCode < 301 || statusCode > 303) && statusCode != TEMPORARY_REDIRECT) || !location.find()) {
+			return null;
+		}
+		try {
+			@SuppressWarnings("deprecation")
+			final URL target = new URL(source, location.group(1).trim());
+			return source.getProtocol().equalsIgnoreCase(target.getProtocol()) ? target : null;
+		} catch (MalformedURLException _) {
+			return null;
+		}
+	}
+
+	private static int portOf(final URL url) {
+		return url.getPort() == -1 ? url.getDefaultPort() : url.getPort();
+	}
+
+	/**
+	 * Parses a URL. Not <code>URI.create(url).toURL()</code>: it refuses characters that the URLs of the connectors may
+	 * contain.
+	 *
+	 * @param url The URL
+	 * @return The parsed URL
+	 * @throws MalformedURLException when the URL is invalid
+	 */
+	@SuppressWarnings("deprecation")
+	private static URL parseUrl(final String url) throws MalformedURLException {
+		return new URL(url);
+	}
+
+	/**
+	 * Sends an HTTP request with the JDK and reads its response as a text.
+	 *
+	 * @param url The URL to be requested (e.g. https://w3.test.org/site/list.jsp)
+	 * @param method GET|POST|PUT|DELETE or whatever HTTP verb is supported
+	 * @param username Username to access the specified URL
+	 * @param password Password associated to username
+	 * @param addHeaderMap Additional headers to be added to the HTTP request (pairs of key and value)
+	 * @param body Body of the HTTP request to be sent
+	 * @param timeout Timeout in seconds before the operation is canceled
+	 * @param followRedirects Whether the JDK follows a redirection (3xx), or it is itself the response
+	 * @param streamed Whether to use the streaming mode, in which the JDK never sends the request again, for a lost
+	 *                 connection as for an authentication challenge
+	 * @return the response
+	 * @throws IOException when the URL is invalid or anything wrong happens during the connection and while reading the response
+	 */
+	private static HttpResponse send(
+		final String url,
+		final String method,
+		final String username,
+		final char[] password,
+		final Map<String, String> addHeaderMap,
+		final String body,
+		final int timeout,
+		final boolean followRedirects,
+		final boolean streamed
+	) throws IOException {
+		final HttpURLConnection httpURL = (HttpURLConnection) parseUrl(url).openConnection();
 
 		// In order to accept to connect to all invalid HTTPS servers, we need to setup
 		// our own lousy -- very untight -- verifiers
@@ -199,6 +318,11 @@ public class HttpClient {
 		httpURL.setReadTimeout(timeout * 1000);
 		httpURL.setAllowUserInteraction(false);
 		httpURL.setInstanceFollowRedirects(followRedirects);
+
+		final byte[] bodyToSend = body == null ? new byte[0] : body.getBytes(UTF8_CHARSET);
+		if (streamed) {
+			httpURL.setFixedLengthStreamingMode(bodyToSend.length);
+		}
 
 		// User agent
 		httpURL.addRequestProperty("User-Agent", DEFAULT_USER_AGENT);
@@ -220,9 +344,9 @@ public class HttpClient {
 			httpURL.connect();
 
 			// Send our request
-			if (body != null && !body.isEmpty()) {
+			if (bodyToSend.length > 0) {
 				try (OutputStream os = httpURL.getOutputStream()) {
-					os.write(body.getBytes(UTF8_CHARSET));
+					os.write(bodyToSend);
 				}
 			}
 

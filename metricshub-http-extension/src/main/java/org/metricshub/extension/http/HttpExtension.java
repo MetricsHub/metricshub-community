@@ -61,6 +61,7 @@ import org.metricshub.engine.tool.ToolDefinition;
 import org.metricshub.engine.tool.ToolParameter;
 import org.metricshub.engine.tool.ToolResult;
 import org.metricshub.engine.tool.ToolText;
+import org.metricshub.extension.http.client.HttpClient;
 import org.metricshub.extension.http.utils.HttpRequest;
 
 /**
@@ -94,6 +95,11 @@ public class HttpExtension implements IProtocolExtension, IHttpRequestExtension 
 	 * A Swordfish service root, the Redfish of storage systems, links to its storage services or systems
 	 */
 	private static final Pattern SWORDFISH_PATTERN = Pattern.compile("\"Storage(Services|Systems)\"\\s*:");
+
+	static {
+		// The extensions are loaded before anything opens an HTTP connection
+		HttpClient.configureJdk();
+	}
 
 	private HttpRequestExecutor httpRequestExecutor;
 
@@ -381,6 +387,18 @@ public class HttpExtension implements IProtocolExtension, IHttpRequestExtension 
 
 	@Override
 	public String executeQuery(final IConfiguration configuration, final JsonNode query) {
+		return executeQuery(configuration, query, false);
+	}
+
+	/**
+	 * Sends the request described by a query.
+	 *
+	 * @param configuration   The HTTP configuration of the host
+	 * @param query           The request: its method, URL or path, header, body and result content
+	 * @param destructiveTool Whether the request is the operation of a destructive tool, sent at most once
+	 * @return The text of the response, <code>null</code> when the request got none
+	 */
+	private String executeQuery(final IConfiguration configuration, final JsonNode query, final boolean destructiveTool) {
 		final String hostname = configuration.getHostname();
 		final String method = query.get("method").asText();
 		final JsonNode url = query.get("url");
@@ -392,7 +410,10 @@ public class HttpExtension implements IProtocolExtension, IHttpRequestExtension 
 		final HostConfiguration hostConfiguration = HostConfiguration.builder()
 			.configurations(Map.of(HttpConfiguration.class, configuration))
 			.build();
-		final TelemetryManager telemetryManager = TelemetryManager.builder().hostConfiguration(hostConfiguration).build();
+		final TelemetryManager telemetryManager = TelemetryManager.builder()
+			.hostConfiguration(hostConfiguration)
+			.destructiveTool(destructiveTool)
+			.build();
 
 		final HttpRequest httpRequest = HttpRequest.builder()
 			.hostname(hostname)
@@ -472,7 +493,7 @@ public class HttpExtension implements IProtocolExtension, IHttpRequestExtension 
 		if (!query.hasNonNull("resultContent")) {
 			query.put("resultContent", "body");
 		}
-		final String response = executeQuery(configuration, query);
+		final String response = executeQuery(configuration, query, "request".equals(toolName));
 		if (response == null) {
 			// The executor returns nothing when the host gave no response: an error for the host, not a text
 			throw new IllegalStateException("The HTTP request got no response");
