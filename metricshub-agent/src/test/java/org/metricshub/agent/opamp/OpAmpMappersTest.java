@@ -289,7 +289,7 @@ class OpAmpMappersTest {
 			.otelCollectorStatus("running")
 			.build();
 
-		final ComponentHealth health = OpAmpHealthMapper.map(applicationStatus);
+		final ComponentHealth health = OpAmpHealthMapper.map(applicationStatus, null);
 
 		assertTrue(health.getHealthy());
 		assertEquals("UP", health.getStatus());
@@ -306,7 +306,7 @@ class OpAmpMappersTest {
 			.otelCollectorStatus("errored")
 			.build();
 
-		final ComponentHealth health = OpAmpHealthMapper.map(applicationStatus);
+		final ComponentHealth health = OpAmpHealthMapper.map(applicationStatus, null);
 
 		assertFalse(health.getHealthy());
 		assertEquals("DOWN", health.getStatus());
@@ -317,8 +317,55 @@ class OpAmpMappersTest {
 	void healthShouldOmitTheCollectorComponentWhenUnknown() {
 		final ApplicationStatus applicationStatus = ApplicationStatus.builder().status(Status.UP).build();
 
-		final ComponentHealth health = OpAmpHealthMapper.map(applicationStatus);
+		final ComponentHealth health = OpAmpHealthMapper.map(applicationStatus, null);
 
 		assertEquals(0, health.getComponentHealthMapCount());
+	}
+
+	@Test
+	void healthShouldKeepTheStatusTimesOfAnUnchangedStatus() {
+		final ApplicationStatus applicationStatus = ApplicationStatus.builder()
+			.status(Status.UP)
+			.otelCollectorStatus("running")
+			.build();
+		final ComponentHealth first = OpAmpHealthMapper.map(applicationStatus, null);
+		final ComponentHealth previous = first.toBuilder()
+			.setStatusTimeUnixNano(1L)
+			.putComponentHealthMap(
+				OpAmpHealthMapper.OTEL_COLLECTOR_COMPONENT,
+				first.getComponentHealthMapOrThrow(OpAmpHealthMapper.OTEL_COLLECTOR_COMPONENT)
+					.toBuilder()
+					.setStatusTimeUnixNano(2L)
+					.build()
+			)
+			.build();
+
+		// Equal to the previous one: the client does not send it again
+		assertEquals(previous, OpAmpHealthMapper.map(applicationStatus, previous));
+	}
+
+	@Test
+	void healthShouldTakeANewStatusTimeWhenTheStatusChanges() {
+		final ComponentHealth previous = OpAmpHealthMapper.map(
+			ApplicationStatus.builder().status(Status.DOWN).otelCollectorStatus("running").build(),
+			null
+		)
+			.toBuilder()
+			.setStatusTimeUnixNano(1L)
+			.putComponentHealthMap(
+				OpAmpHealthMapper.OTEL_COLLECTOR_COMPONENT,
+				ComponentHealth.newBuilder().setHealthy(true).setStatus("running").setStatusTimeUnixNano(2L).build()
+			)
+			.build();
+
+		final ComponentHealth health = OpAmpHealthMapper.map(
+			ApplicationStatus.builder().status(Status.UP).otelCollectorStatus("errored").build(),
+			previous
+		);
+
+		assertTrue(health.getStatusTimeUnixNano() > 1L);
+		assertTrue(
+			health.getComponentHealthMapOrThrow(OpAmpHealthMapper.OTEL_COLLECTOR_COMPONENT).getStatusTimeUnixNano() > 2L
+		);
 	}
 }
