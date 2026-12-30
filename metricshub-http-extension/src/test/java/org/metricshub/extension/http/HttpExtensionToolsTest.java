@@ -13,6 +13,7 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.metricshub.engine.connector.model.common.ResultContent;
+import org.metricshub.engine.extension.HttpResult;
 import org.metricshub.engine.telemetry.TelemetryManager;
 import org.metricshub.engine.tool.ToolDefinition;
 import org.metricshub.engine.tool.ToolResult;
@@ -48,9 +49,8 @@ class HttpExtensionToolsTest {
 	void testExecuteToolGetBuildsTheRequestFromThePath() throws Exception {
 		final HttpConfiguration configuration = HttpConfiguration.builder().hostname("host").build();
 		final ArgumentCaptor<HttpRequest> request = ArgumentCaptor.forClass(HttpRequest.class);
-		when(httpRequestExecutorMock.executeHttp(request.capture(), eq(false), any(TelemetryManager.class))).thenReturn(
-			"{\"Members\":[]}"
-		);
+		when(httpRequestExecutorMock.executeHttpResponse(request.capture(), eq(false), any(TelemetryManager.class)))
+			.thenReturn(new HttpResult(200, "", "{\"Members\":[]}"));
 
 		final ToolResult result = httpExtension.executeTool(
 			"get",
@@ -68,9 +68,8 @@ class HttpExtensionToolsTest {
 	void testExecuteToolRequestUsesTheGivenMethod() throws Exception {
 		final HttpConfiguration configuration = HttpConfiguration.builder().hostname("host").build();
 		final ArgumentCaptor<HttpRequest> request = ArgumentCaptor.forClass(HttpRequest.class);
-		when(httpRequestExecutorMock.executeHttp(request.capture(), eq(false), any(TelemetryManager.class))).thenReturn(
-			"200"
-		);
+		when(httpRequestExecutorMock.executeHttpResponse(request.capture(), eq(false), any(TelemetryManager.class)))
+			.thenReturn(new HttpResult(200, "", ""));
 
 		httpExtension.executeTool(
 			"request",
@@ -105,7 +104,7 @@ class HttpExtensionToolsTest {
 	@Test
 	void testExecuteToolFailsWhenTheHostGivesNoResponse() {
 		// The executor returns nothing for a host that did not answer: an error for the host, not a text
-		when(httpRequestExecutorMock.executeHttp(any(), eq(false), any(TelemetryManager.class))).thenReturn(null);
+		when(httpRequestExecutorMock.executeHttpResponse(any(), eq(false), any(TelemetryManager.class))).thenReturn(null);
 
 		assertThrows(
 			IllegalStateException.class,

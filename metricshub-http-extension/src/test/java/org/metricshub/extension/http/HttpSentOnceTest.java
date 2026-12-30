@@ -3,6 +3,7 @@ package org.metricshub.extension.http;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
@@ -43,6 +44,8 @@ import org.metricshub.engine.strategy.source.SourceResult;
 import org.metricshub.engine.strategy.tool.ToolStrategy;
 import org.metricshub.engine.telemetry.MonitorFactory;
 import org.metricshub.engine.telemetry.TelemetryManager;
+import org.metricshub.extension.http.client.HttpClient;
+import org.metricshub.extension.http.client.HttpResponse;
 import org.metricshub.engine.tool.ToolText;
 
 /**
@@ -347,16 +350,129 @@ class HttpSentOnceTest {
 	@Test
 	void testRequestToolSendsOnceAndGetToolIsRetried() throws Exception {
 		answer = _ -> UNAVAILABLE;
-		final var arguments = JsonNodeFactory.instance.objectNode().put("path", OPERATION).put("resultContent", "all");
-
-		httpExtension.executeTool("get", configuration(), arguments);
+		assertThrows(IllegalStateException.class, () -> runHttpTool("get", null, "all"));
 		assertEquals(2, requests.size());
 
 		requests.clear();
-		assertEquals(
-			new ToolText(""),
-			httpExtension.executeTool("request", configuration(), arguments.put("method", "POST"))
-		);
+		assertThrows(IllegalStateException.class, () -> runHttpTool("request", "POST", "all"));
 		assertEquals(1, requests.size());
+	}
+
+	private String runHttpTool(final String toolName, final String method, final String resultContent) throws Exception {
+		final var arguments = JsonNodeFactory.instance.objectNode()
+			.put("path", OPERATION)
+			.put("header", "X-Test: value\nHost: ignored")
+			.put("body", "{\"é\":1}")
+			.put("resultContent", resultContent);
+		if (method != null) {
+			arguments.put("method", method);
+		}
+		return ((ToolText) httpExtension.executeTool(toolName, configuration(), arguments)).text();
+	}
+
+	@ParameterizedTest
+	@CsvSource({ "get, GET", "request, POST", "request, PATCH" })
+	void testHttpToolsReportAnErrorStatus(final String toolName, final String method) throws Exception {
+		answer = _ -> "404 Not Found";
+
+		// The body of the answer says why, often
+		for (final String resultContent : List.of("body", "header", "all")) {
+			assertEquals(
+				"The server answered with the status 404.\ndone",
+				assertThrows(IllegalStateException.class, () -> runHttpTool(toolName, method, resultContent)).getMessage()
+			);
+		}
+
+		// Who asks for the status gets it
+		assertEquals("404", runHttpTool(toolName, method, "http_status"));
+	}
+
+	@Test
+	void testRequestToolSendsPatch() throws Exception {
+		answer = _ -> "200 OK\r\nContent-Type: text/plain; charset=UTF-8";
+
+		assertEquals("done", runHttpTool("request", "PATCH", "body"));
+
+		assertEquals(1, requests.size());
+		final String request = requests.get(0);
+		assertTrue(request.startsWith("PATCH /operation HTTP/1.1\r\n"), request);
+		assertTrue(request.contains("X-Test: value\r\n"), request);
+		assertFalse(request.contains("ignored"), request);
+		assertTrue(request.endsWith("{\"é\":1}"), request);
+	}
+
+	@ParameterizedTest
+	@CsvSource({ "PUT", "DELETE", "PATCH" })
+	void testUnauthorizedAnswerKeepsItsBody(final String method) throws Exception {
+		// Without a username: a token in a header, for example. Without a timeout too
+		answer = _ -> "401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"test\"";
+
+		final HttpResponse response = HttpClient.sendRequest(
+			"http://127.0.0.1:" + server.getLocalPort() + OPERATION,
+			method,
+			null,
+			null,
+			Map.of("X-Auth-Token", "token"),
+			"{}",
+			0,
+			true,
+			true
+		);
+
+		assertEquals(401, response.getStatusCode());
+		assertEquals("done", response.getBody());
+		assertEquals(1, requests.size());
+	}
+
+	@Test
+	void testPatchIsSentOnce() {
+		answer = _ -> UNAVAILABLE;
+		assertThrows(IllegalStateException.class, () -> runHttpTool("request", "PATCH", "body"));
+		assertEquals(1, requests.size());
+
+		requests.clear();
+		answer = _ -> CLOSED;
+		assertThrows(IllegalStateException.class, () -> runHttpTool("request", "PATCH", "body"));
+		assertEquals(1, requests.size());
+	}
+
+	@Test
+	void testPatchAuthenticatesWithBasic() throws Exception {
+		answer = request -> request.contains("Authorization: Basic dXNlcjpwYXNz")
+			? "200 OK"
+			: "401 Unauthorized\r\nWWW-Authenticate: Digest realm=\"test\", nonce=\"1\"\r\nWWW-Authenticate: Basic realm=\"test\"";
+		assertEquals("done", runHttpTool("request", "PATCH", "body"));
+		assertEquals(2, requests.size());
+
+		// A refused password is sent once
+		requests.clear();
+		answer = _ -> "401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"test\"";
+		assertThrows(IllegalStateException.class, () -> runHttpTool("request", "PATCH", "body"));
+		assertEquals(1, requests.stream().filter(request -> request.contains("Authorization: ")).count());
+
+		// Basic after another scheme of the same header
+		requests.clear();
+		answer = request -> request.contains("Authorization: Basic dXNlcjpwYXNz")
+			? "200 OK"
+			: "401 Unauthorized\r\nWWW-Authenticate: Bearer realm=\"a, b\", error=\"none\", Basic realm=\"test\"";
+		assertEquals("done", runHttpTool("request", "PATCH", "body"));
+		assertEquals(2, requests.size());
+
+		// No password for a scheme that is not supported
+		requests.clear();
+		answer = _ -> "401 Unauthorized\r\nWWW-Authenticate: Digest realm=\"a, Basic b\", basic=\"1\", nonce=\"1\"";
+		assertThrows(IllegalStateException.class, () -> runHttpTool("request", "PATCH", "body"));
+		assertEquals(1, requests.size());
+	}
+
+	@ParameterizedTest
+	@CsvSource({ "307, PATCH", "303, GET" })
+	void testPatchFollowsARedirection(final int status, final String expectedMethod) throws Exception {
+		answer = request -> request.contains(" " + OPERATION + " ") ? status + " Redirect\r\nLocation: /moved" : "200 OK";
+
+		assertEquals("done", runHttpTool("request", "PATCH", "body"));
+
+		assertEquals(2, requests.size());
+		assertTrue(requests.get(1).startsWith(expectedMethod + " /moved "), requests.get(1));
 	}
 }
