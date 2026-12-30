@@ -8,6 +8,7 @@ import com.sun.net.httpserver.HttpServer;
 import com.sun.net.httpserver.HttpsConfigurator;
 import com.sun.net.httpserver.HttpsServer;
 import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetAddress;
@@ -15,7 +16,9 @@ import java.net.InetSocketAddress;
 import java.net.MalformedURLException;
 import java.net.ServerSocket;
 import java.net.SocketTimeoutException;
+import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.KeyStore;
 import java.util.zip.GZIPOutputStream;
@@ -227,6 +230,34 @@ class HttpClientTest {
 		}
 	}
 
+	/**
+	 * Sends a PATCH to the URL and prints the status. Run in its own JVM, whose hosts file knows the hostname.
+	 */
+	static class PatchMain {
+
+		public static void main(final String[] args) throws IOException {
+			System.out.print(HttpClient.sendRequest(args[0], "PATCH", null, null, null, null, 10).getStatusCode());
+		}
+	}
+
+	@Test
+	void testPatchToAHostnameWithAnUnderscore(@TempDir final Path directory) throws Exception {
+		final Path hosts = Files.writeString(directory.resolve("hosts"), "127.0.0.1 my_server\n");
+		final Process process = new ProcessBuilder(
+			Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+			"-Djdk.net.hosts.file=" + hosts,
+			"-cp",
+			classes(HttpClient.class) + File.pathSeparator + classes(PatchMain.class),
+			PatchMain.class.getName(),
+			baseUrl.replace("127.0.0.1", "my_server") + "/length"
+		).redirectErrorStream(true).start();
+		assertEquals("200", new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8));
+	}
+
+	private static Path classes(final Class<?> type) throws URISyntaxException {
+		return Path.of(type.getProtectionDomain().getCodeSource().getLocation().toURI());
+	}
+
 	private static HttpResponse sendOnce(final String url, final String method) throws IOException {
 		return HttpClient.sendRequest(url, method, null, null, null, null, 10, true, true);
 	}
@@ -234,6 +265,10 @@ class HttpClientTest {
 	@Test
 	void testPatchRefusesAnInvalidUrl() {
 		assertThrows(MalformedURLException.class, () -> HttpClient.sendRequest("nope", "PATCH", null, null, null, null, 1));
+		assertThrows(
+			MalformedURLException.class,
+			() -> HttpClient.sendRequest("http:///path", "PATCH", null, null, null, null, 1)
+		);
 	}
 
 	@Test

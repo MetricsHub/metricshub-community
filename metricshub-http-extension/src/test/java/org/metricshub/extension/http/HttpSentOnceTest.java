@@ -64,6 +64,13 @@ class HttpSentOnceTest {
 	 */
 	private static final String CLOSED = "";
 
+	private static final String BASIC_CHALLENGE = "401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"test\"";
+
+	/**
+	 * user:pass
+	 */
+	private static final String BASIC_CREDENTIALS = "Authorization: Basic dXNlcjpwYXNz";
+
 	private final HttpExtension httpExtension = new HttpExtension();
 
 	/**
@@ -270,81 +277,96 @@ class HttpSentOnceTest {
 
 	@ParameterizedTest
 	@CsvSource({ "POST", "PUT", "DELETE" })
-	void testDestructiveToolStillAuthenticatesAndFollowsRedirections(final HttpMethod method) {
-		answer = request -> {
-			if (request.contains(" " + OPERATION + " ")) {
-				return "307 Temporary Redirect\r\nLocation: /moved";
-			}
-			// user:pass
-			return request.contains("Authorization: Basic dXNlcjpwYXNz")
-				? "200 OK"
-				: "401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"test\"";
-		};
-
-		final SourceResult result = httpExtension.processSource(source(method, "{}"), CONNECTOR_ID, host(true));
-
-		assertEquals("done", result.asText());
-		final List<String> accepted = requests.stream().filter(request -> request.contains("Authorization: ")).toList();
-		assertEquals(1, accepted.size());
-		assertTrue(accepted.get(0).startsWith(method + " /moved "), accepted.get(0));
-		assertTrue(accepted.get(0).endsWith("{}"), accepted.get(0));
-	}
-
-	@ParameterizedTest
-	@CsvSource(
-		{ "PUT, 301", "PUT, 302", "PUT, 303", "DELETE, 301", "DELETE, 302", "DELETE, 303", "POST, 302", "POST, 303" }
-	)
-	void testRedirectionAfterTheOperationIsReadWithGet(final HttpMethod method, final int status) {
-		// The server executed the operation, once authenticated, and redirects to its result
-		answer = request -> {
-			if (!request.contains("Authorization: ")) {
-				return "401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"test\"";
-			}
-			return request.contains(" " + OPERATION + " ") ? status + " Redirect\r\nLocation: /result" : "200 OK";
-		};
+	void testDestructiveToolStillAuthenticates(final HttpMethod method) {
+		answer = request -> request.contains(BASIC_CREDENTIALS) ? "200 OK" : BASIC_CHALLENGE;
 
 		assertEquals("done", httpExtension.processSource(source(method, "{}"), CONNECTOR_ID, host(true)).asText());
 
-		final List<String> accepted = requests.stream().filter(request -> request.contains("Authorization: ")).toList();
-		assertEquals(2, accepted.size());
-		assertTrue(accepted.get(0).startsWith(method + " " + OPERATION + " "), accepted.get(0));
-		assertTrue(accepted.get(1).startsWith("GET /result "), accepted.get(1));
+		assertEquals(2, requests.size());
+		assertTrue(requests.get(1).startsWith(method + " " + OPERATION + " "), requests.get(1));
+		assertTrue(requests.get(1).endsWith("{}"), requests.get(1));
+	}
+
+	@ParameterizedTest
+	@CsvSource({ "POST", "PUT", "DELETE" })
+	void testAuthenticatedOperationIsSentOnce(final HttpMethod method) {
+		// The server closes the connection after the request that it accepted: a lost connection, not a wrong password
+		answer = request -> request.contains(BASIC_CREDENTIALS) ? CLOSED : BASIC_CHALLENGE;
+
+		final SourceResult result = httpExtension.processSource(source(method, "{}"), CONNECTOR_ID, host(true));
+
+		assertTrue(result.getError().contains("No response"), result.getError());
+		assertEquals(1, requests.stream().filter(request -> request.contains(BASIC_CREDENTIALS)).count());
+	}
+
+	@Test
+	void testPasswordIsNotSentInClearWhenTheServerKnowsDigest() {
+		// The JDK prefers Digest too
+		answer = request -> request.contains("Authorization: Digest ")
+			? "200 OK"
+			: BASIC_CHALLENGE + "\r\nWWW-Authenticate: Digest realm=\"test\", qop=\"auth\", algorithm=SHA-256, nonce=\"1\"";
+
+		assertEquals("done", httpExtension.processSource(source(HttpMethod.PUT, "{}"), CONNECTOR_ID, host(true)).asText());
+
+		assertTrue(requests.stream().noneMatch(request -> request.contains(BASIC_CREDENTIALS)));
+	}
+
+	@ParameterizedTest
+	@CsvSource({ "302, GET", "303, GET", "307, POST" })
+	void testDestructivePostFollowsARedirection(final int status, final String expectedMethod) {
+		answer = request -> request.contains(" " + OPERATION + " ") ? status + " Redirect\r\nLocation: /moved" : "200 OK";
+
+		assertEquals("done", httpExtension.processSource(source(HttpMethod.POST, "{}"), CONNECTOR_ID, host(true)).asText());
+
+		assertEquals(2, requests.size());
+		assertTrue(requests.get(1).startsWith(expectedMethod + " /moved "), requests.get(1));
 	}
 
 	@ParameterizedTest
 	@CsvSource(
-		{ // To itself, without a location, to another protocol, not a redirection: the last answer is the response
-			"307, Location: /operation, 2",
-			"307, X-Test: none, 1",
-			"307, Location: https://127.0.0.1/operation, 1",
-			"303, Location: nope://result, 1",
-			"304, Location: /result, 1" }
+		{
+			"PUT, 301, true",
+			"PUT, 302, true",
+			"DELETE, 303, true",
+			"PUT, 307, false",
+			"DELETE, 307, false",
+			"DELETE, 308, false",
+			"POST, 308, false" }
 	)
-	void testRedirectionThatIsNotFollowed(final int status, final String header, final int expected) {
-		answer = _ -> status + " Redirect\r\n" + header;
+	void testDestructiveToolReportsARedirection(final HttpMethod method, final int status, final boolean mayHaveRun) {
+		answer = _ -> status + " Redirect\r\nLocation: http://localhost:1/moved";
 
+		final SourceResult result = httpExtension.processSource(source(method, "{}"), CONNECTOR_ID, host(true));
+
+		assertEquals(1, requests.size());
 		assertEquals(
-			status,
-			httpExtension.executeHttpRequest(source(HttpMethod.DELETE, null), CONNECTOR_ID, host(true)).statusCode()
+			"HTTP " +
+				method +
+				" /operation: The server answered with the status " +
+				status +
+				", a redirection that was not followed. " +
+				(mayHaveRun
+					? "The operation may have been executed: check before sending it again."
+					: "The operation was not executed.") +
+				"\nlocation: http://localhost:1/moved",
+			result.getError()
 		);
-		assertEquals(expected, requests.size());
+
+		// Who asks for the status gets it
+		final HttpSource source = source(method, "{}");
+		source.setResultContent(ResultContent.HTTP_STATUS);
+		assertEquals(String.valueOf(status), httpExtension.processSource(source, CONNECTOR_ID, host(true)).asText());
 	}
 
 	@Test
-	void testRedirectionToAnotherHostGetsNoSecret() {
-		// The same server under another name
-		answer = request -> request.contains("Host: 127.0.0.1")
-			? "307 Temporary Redirect\r\nLocation: http://localhost:" + server.getLocalPort() + "/other"
-			: "401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"test\"";
-		final HttpSource source = source(HttpMethod.PUT, "{}");
-		source.setHeader("X-Auth-Token: secret");
-
-		assertEquals(401, httpExtension.executeHttpRequest(source, CONNECTOR_ID, host(true)).statusCode());
-
+	void testMonitoringSourceStillFollowsARedirection() {
+		answer = request -> request.contains(" " + OPERATION + " ") ? "302 Found\r\nLocation: /moved" : "200 OK";
+		assertEquals("done", httpExtension.processSource(source(HttpMethod.PUT, "{}"), CONNECTOR_ID, host(false)).asText());
 		assertEquals(2, requests.size());
-		assertTrue(requests.get(0).contains("X-Auth-Token: secret"), requests.get(0));
-		assertTrue(requests.get(1).startsWith("PUT /other "), requests.get(1));
-		assertFalse(requests.get(1).contains("secret"), requests.get(1));
+
+		// The JDK does not know this status: its answer is still the result
+		answer = _ -> "308 Permanent Redirect\r\nLocation: /moved";
+		assertEquals("done", httpExtension.processSource(source(HttpMethod.GET, null), CONNECTOR_ID, host(false)).asText());
 	}
 
 	@Test
@@ -466,13 +488,47 @@ class HttpSentOnceTest {
 	}
 
 	@ParameterizedTest
-	@CsvSource({ "307, PATCH", "303, GET" })
-	void testPatchFollowsARedirection(final int status, final String expectedMethod) throws Exception {
-		answer = request -> request.contains(" " + OPERATION + " ") ? status + " Redirect\r\nLocation: /moved" : "200 OK";
+	@CsvSource({ "PATCH, 301", "PATCH, 303", "PUT, 302", "DELETE, 303" })
+	void testRequestToolReportsARedirectionAfterTheOperation(final String method, final int status) throws Exception {
+		answer = _ -> status + " Redirect\r\nLocation: /jobs/42";
 
-		assertEquals("done", runHttpTool("request", "PATCH", "body"));
-
+		// Not an error: the host may have executed the operation
+		assertEquals(
+			"The server answered with the status " +
+				status +
+				", a redirection that was not followed. " +
+				"The operation may have been executed: check before sending it again.\nlocation: /jobs/42\ndone",
+			runHttpTool("request", method, "body")
+		);
+		assertEquals(String.valueOf(status), runHttpTool("request", method, "http_status"));
 		assertEquals(2, requests.size());
-		assertTrue(requests.get(1).startsWith(expectedMethod + " /moved "), requests.get(1));
+	}
+
+	@ParameterizedTest
+	@CsvSource(
+		{
+			"request, PATCH, 307, ' The operation was not executed.'",
+			"request, DELETE, 308, ' The operation was not executed.'",
+			"request, POST, 308, ' The operation was not executed.'",
+			"request, GET, 308, ''",
+			"get, GET, 308, ''" }
+	)
+	void testHttpToolsFailOnARedirectionThatExecutedNothing(
+		final String toolName,
+		final String method,
+		final int status,
+		final String operation
+	) {
+		answer = _ -> status + " Redirect\r\nLocation: /moved";
+
+		assertEquals(
+			"The server answered with the status " +
+				status +
+				", a redirection that was not followed." +
+				operation +
+				"\nlocation: /moved\ndone",
+			assertThrows(IllegalStateException.class, () -> runHttpTool(toolName, method, "body")).getMessage()
+		);
+		assertEquals(1, requests.size());
 	}
 }
