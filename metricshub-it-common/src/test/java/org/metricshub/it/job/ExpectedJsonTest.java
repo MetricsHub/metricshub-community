@@ -20,6 +20,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.metricshub.engine.common.helpers.JsonHelper;
+import org.metricshub.engine.telemetry.MetricFactory;
 import org.metricshub.engine.telemetry.Monitor;
 import org.metricshub.engine.telemetry.MonitorsVo;
 import org.metricshub.engine.telemetry.TelemetryManager;
@@ -71,6 +72,7 @@ class ExpectedJsonTest {
 	private static void add(final Monitor monitor, final AbstractMetric metric) {
 		metric.setCollectTime(2000L);
 		metric.setPreviousCollectTime(1000L);
+		metric.setAttributes(MetricFactory.extractAttributesFromMetricName(metric.getName()));
 		monitor.getMetrics().put(metric.getName(), metric);
 	}
 
@@ -158,6 +160,7 @@ class ExpectedJsonTest {
 		assertEquals(List.of(), verifyAfter(actual -> {
 			fan(actual).addAttribute("__id_count", "8");
 			fan(actual).addAttribute("other", "not expected");
+			fan(actual).getMetric("hw.fan.speed", NumberMetric.class).getAttributes().put("server.port", "1161");
 			fan(actual).getMetric("hw.fan.speed", NumberMetric.class).setCollectTime(9999L);
 			fan(actual).getMetric("hw.fan.speed", NumberMetric.class).setPreviousValue(1.0);
 			actual.findMonitorByTypeAndId("connector", "connector_Test")
@@ -210,6 +213,13 @@ class ExpectedJsonTest {
 		assertEquals(
 			List.of("host/localhost: endpoint: expected true but was false"),
 			verifyAfter(actual -> actual.findMonitorByTypeAndId("host", "localhost").setIsEndpoint(false))
+		);
+		assertEquals(
+			List.of(fan + "attributes of hw.status{hw.type=\"fan\"}: expected {hw.type=fan} but was {}"),
+			verifyAfter(
+				actual -> fan(actual).getMetric("hw.status{hw.type=\"fan\"}", StateSetMetric.class)
+					.setAttributes(new HashMap<>())
+			)
 		);
 		assertEquals(List.of(fan + "no discovery time"), verifyAfter(actual -> fan(actual).setDiscoveryTime(null)));
 		assertEquals(

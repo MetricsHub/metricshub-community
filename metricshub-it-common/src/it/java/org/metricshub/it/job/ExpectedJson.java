@@ -27,6 +27,7 @@ import java.util.concurrent.Callable;
 import java.util.regex.Pattern;
 import org.metricshub.engine.common.helpers.JsonHelper;
 import org.metricshub.engine.common.helpers.KnownMonitorType;
+import org.metricshub.engine.telemetry.MetricFactory;
 import org.metricshub.engine.telemetry.Monitor;
 import org.metricshub.engine.telemetry.MonitorsVo;
 import org.metricshub.engine.telemetry.TelemetryManager;
@@ -319,6 +320,14 @@ public final class ExpectedJson {
 			monitor.getMetrics().forEach((name, metric) -> {
 				if (metric.getCollectTime() == null) {
 					differences.add(key + ": no collect time: " + name);
+				}
+				// The attributes are exported: the file does not repeat those of the name. The engine may add others, such as
+				// server.port
+				final Map<String, String> attributes = MetricFactory.extractAttributesFromMetricName(name);
+				if (!metric.getAttributes().entrySet().containsAll(attributes.entrySet())) {
+					differences.add(
+						key + ": attributes of " + name + ": expected " + attributes + " but was " + metric.getAttributes()
+					);
 				}
 			});
 		}
