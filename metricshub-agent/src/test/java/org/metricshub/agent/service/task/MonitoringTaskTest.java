@@ -13,9 +13,11 @@ import static org.metricshub.engine.common.helpers.MetricsHubConstants.HOST_NAME
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.mockConstruction;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import io.opentelemetry.proto.collector.metrics.v1.ExportMetricsServiceRequest;
 import io.opentelemetry.proto.common.v1.KeyValue;
@@ -70,6 +72,7 @@ import org.metricshub.hardware.strategy.HardwarePostCollectStrategy;
 import org.metricshub.hardware.strategy.HardwarePostDiscoveryStrategy;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.MockedConstruction;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 @ExtendWith(MockitoExtension.class)
@@ -106,8 +109,12 @@ class MonitoringTaskTest {
 		assertDoesNotThrow(() -> monitoringTask.configureLoggerContext(logId));
 	}
 
-	@Test
-	void testRun() {
+	/**
+	 * Runs the task with strategies that do nothing.
+	 *
+	 * @return the telemetry manager, whose runs to verify
+	 */
+	private TelemetryManager mockStrategies() {
 		final Monitor host = Monitor.builder().id("id").build();
 		host.addAttribute(HOST_NAME, HOSTNAME);
 		host.addAttribute(HOST_TYPE_ATTRIBUTE_KEY, COMPUTE_HOST_TYPE);
@@ -134,11 +141,23 @@ class MonitoringTaskTest {
 
 		doReturn(MetricsExporter.builder().withClient(new NoopClient()).build()).when(monitoringTaskInfoMock)
 			.getMetricsExporter();
+		return telemetryManagerMock;
+	}
 
-		monitoringTask.run(); // Discover + Collect
-		monitoringTask.run(); // Collect
-		monitoringTask.run(); // Collect
-		monitoringTask.run(); // Collect
+	@Test
+	void testRun() {
+		final TelemetryManager telemetryManagerMock = mockStrategies();
+		try (
+			MockedConstruction<DetectionStrategy> _ = mockConstruction(
+				DetectionStrategy.class,
+				(detection, _) -> when(detection.isComplete()).thenReturn(true)
+			)
+		) {
+			monitoringTask.run(); // Discover + Collect
+			monitoringTask.run(); // Collect
+			monitoringTask.run(); // Collect
+			monitoringTask.run(); // Collect
+		}
 
 		verify(telemetryManagerMock, times(1)).run(
 			any(DetectionStrategy.class),
@@ -148,6 +167,33 @@ class MonitoringTaskTest {
 			any(HardwareMonitorNameGenerationStrategy.class)
 		);
 		verify(telemetryManagerMock, times(4)).run(
+			any(PrepareCollectStrategy.class),
+			any(ProtocolHealthCheckStrategy.class),
+			any(CollectStrategy.class),
+			any(SimpleStrategy.class),
+			any(HardwarePostCollectStrategy.class),
+			any(HardwareMonitorNameGenerationStrategy.class)
+		);
+	}
+
+	@Test
+	void testIncompleteDetectionRunsAgainOnceAtTheNextCollect() {
+		final TelemetryManager telemetryManagerMock = mockStrategies();
+		// Every detection times out
+		try (MockedConstruction<DetectionStrategy> detections = mockConstruction(DetectionStrategy.class)) {
+			// The first one, and again at the second collect
+			monitoringTask.run();
+			monitoringTask.run();
+			assertEquals(2, detections.constructed().size());
+			// Then the full cycle of 4 collects: the next one at the sixth
+			monitoringTask.run();
+			monitoringTask.run();
+			monitoringTask.run();
+			assertEquals(2, detections.constructed().size());
+			monitoringTask.run();
+			assertEquals(3, detections.constructed().size());
+		}
+		verify(telemetryManagerMock, times(6)).run(
 			any(PrepareCollectStrategy.class),
 			any(ProtocolHealthCheckStrategy.class),
 			any(CollectStrategy.class),

@@ -38,6 +38,7 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import lombok.Builder;
 import lombok.EqualsAndHashCode;
+import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
@@ -77,6 +78,14 @@ import org.metricshub.engine.telemetry.TelemetryManager;
 @EqualsAndHashCode(callSuper = true)
 @Slf4j
 public class DetectionStrategy extends AbstractStrategy {
+
+	/**
+	 * Whether the last run ended with every candidate's result and without an interrupt. False while it runs, and after
+	 * it was abandoned on timeout: its caller may run it again.
+	 */
+	@Getter
+	@EqualsAndHashCode.Exclude
+	private volatile boolean complete;
 
 	/**
 	 * Builder for constructing instances of {@code DetectionStrategy}.
@@ -153,16 +162,18 @@ public class DetectionStrategy extends AbstractStrategy {
 		final List<ConnectorTestResult> connectorTestResults = new ArrayList<>();
 
 		// Process forced connectors
+		boolean forcedComplete = true;
 		if (stagedConnectorIdentifiers.isForcedStaging()) {
-			connectorTestResults.addAll(
-				new ConnectorSelection(
-					telemetryManager,
-					clientsExecutor,
-					stagedConnectorIdentifiers.getForcedConnectorIds(),
-					extensionManager,
-					true
-				).run()
-			);
+			final List<ConnectorTestResult> forcedResults = new ConnectorSelection(
+				telemetryManager,
+				clientsExecutor,
+				stagedConnectorIdentifiers.getForcedConnectorIds(),
+				extensionManager,
+				true
+			).run();
+			connectorTestResults.addAll(forcedResults);
+			// A forced connector without a result: the timeout of the threads pool
+			forcedComplete = forcedResults.size() == stagedConnectorIdentifiers.getForcedConnectorIds().size();
 		}
 
 		// Process automatic detection if connectors are staged for automatic detection.
@@ -273,6 +284,8 @@ public class DetectionStrategy extends AbstractStrategy {
 
 		// Collect per-host request metrics (completed/timeout by operation type)
 		collectRequestMetrics();
+
+		this.complete = complete && forcedComplete && !Thread.currentThread().isInterrupted();
 	}
 
 	/**

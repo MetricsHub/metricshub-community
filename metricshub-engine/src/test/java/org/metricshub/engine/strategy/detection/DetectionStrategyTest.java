@@ -355,6 +355,26 @@ class DetectionStrategyTest {
 	 * A forced connector whose criterion verifies the credentials gets its verdict at the first detection, passed or
 	 * failed by a refusal. An interrupted detection leaves the verdicts as they are.
 	 */
+	/**
+	 * A detection is complete when every forced connector has its result: one cut short by the timeout of the threads
+	 * pool makes the caller run it again.
+	 */
+	@Test
+	void testForcedConnectorWithoutResultLeavesTheDetectionIncomplete() {
+		final TelemetryManager telemetryManager = newAuthenticationTelemetryManager(Set.of("+web", "+api"));
+		final IProtocolExtension extension = newAuthenticationExtension();
+		assertTrue(runDetection(telemetryManager, extension).isComplete());
+
+		try (
+			MockedConstruction<ConnectorSelection> _ = mockConstruction(
+				ConnectorSelection.class,
+				(mock, _) -> when(mock.run()).thenReturn(List.of())
+			)
+		) {
+			assertFalse(runDetection(telemetryManager, extension).isComplete());
+		}
+	}
+
 	@Test
 	void testForcedConnectorsCollectTheAuthenticationVerdict() {
 		final TelemetryManager telemetryManager = newAuthenticationTelemetryManager(Set.of("+web", "+api"));
@@ -553,13 +573,18 @@ class DetectionStrategyTest {
 		return extension;
 	}
 
-	private static void runDetection(final TelemetryManager telemetryManager, final IProtocolExtension extension) {
-		new DetectionStrategy(
+	private static DetectionStrategy runDetection(
+		final TelemetryManager telemetryManager,
+		final IProtocolExtension extension
+	) {
+		final DetectionStrategy detection = new DetectionStrategy(
 			telemetryManager,
 			new Date().getTime(),
 			new ClientsExecutor(telemetryManager),
 			ExtensionManager.builder().withProtocolExtensions(List.of(extension)).build()
-		).run();
+		);
+		detection.run();
+		return detection;
 	}
 
 	private static Double authenticationVerdict(final TelemetryManager telemetryManager, final String connectorId) {

@@ -82,7 +82,7 @@ public class AgentConfig {
 	 */
 	public static final long DEFAULT_COLLECT_PERIOD = 120;
 	/**
-	 * Default discovery cycle in minutes
+	 * Default discovery cycle, in collects: the detection and the discovery run once every 30 collects
 	 */
 	public static final int DEFAULT_DISCOVERY_CYCLE = 30;
 

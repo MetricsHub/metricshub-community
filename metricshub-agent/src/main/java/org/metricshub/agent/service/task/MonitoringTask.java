@@ -77,6 +77,11 @@ public class MonitoringTask implements Runnable {
 
 	private int numberOfCollects;
 
+	/**
+	 * Whether the last detection already ran again because the one before was incomplete.
+	 */
+	private boolean detectionRetried;
+
 	private Map<String, String> hostResourceAttributes = new HashMap<>();
 
 	@Override
@@ -96,13 +101,14 @@ public class MonitoringTask implements Runnable {
 
 		// Are we supposed to run the discovery?
 		final long discoveryTime = System.currentTimeMillis();
+		DetectionStrategy detection = null;
 		if (numberOfCollects == 0) {
 			log.info("Calling the engine to discover resource: {}.", hostId);
 
 			// Run detection and discovery strategies first
-
+			detection = new DetectionStrategy(telemetryManager, discoveryTime, clientsExecutor, extensionManager);
 			telemetryManager.run(
-				new DetectionStrategy(telemetryManager, discoveryTime, clientsExecutor, extensionManager),
+				detection,
 				new DiscoveryStrategy(telemetryManager, discoveryTime, clientsExecutor, extensionManager),
 				new SimpleStrategy(telemetryManager, discoveryTime, clientsExecutor, extensionManager),
 				new HardwarePostDiscoveryStrategy(telemetryManager, discoveryTime, clientsExecutor, extensionManager),
@@ -157,6 +163,15 @@ public class MonitoringTask implements Runnable {
 		// Reset the number of collects
 		if (numberOfCollects >= discoveryCycle) {
 			numberOfCollects = 0;
+		}
+
+		// A detection that timed out or ended incomplete runs again at the next collect, once: then the full cycle
+		if (detection != null) {
+			detectionRetried = !detection.isComplete() && !detectionRetried;
+			if (detectionRetried) {
+				log.info("Hostname {} - The detection is incomplete: it runs again at the next collect.", hostId);
+				numberOfCollects = 0;
+			}
 		}
 	}
 
