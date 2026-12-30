@@ -157,6 +157,8 @@ public class MonitoringTask implements Runnable {
 			() -> configureLoggerContext(hostId)
 		);
 
+		telemetryManager.getLastCollectEnd().set(System.nanoTime());
+
 		// Increment the number of collects
 		numberOfCollects++;
 

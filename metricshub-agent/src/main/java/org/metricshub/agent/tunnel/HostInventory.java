@@ -76,7 +76,13 @@ public final class HostInventory {
 		return List.copyOf(hosts);
 	}
 
-	private static ResourceConfig resourceConfig(
+	/**
+	 * @param agentConfig the agent configuration
+	 * @param groupKey    the key of the resource group, the top-level virtual one for a top-level resource
+	 * @param resourceKey the key of the resource in its group
+	 * @return the configuration of the resource, {@code null} when there is none
+	 */
+	public static ResourceConfig resourceConfig(
 		final AgentConfig agentConfig,
 		final String groupKey,
 		final String resourceKey

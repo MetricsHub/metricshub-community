@@ -35,6 +35,7 @@ import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Predicate;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -82,6 +83,14 @@ public class TelemetryManager {
 	@EqualsAndHashCode.Exclude
 	@ToString.Exclude
 	private final RequestStats requestStats = new RequestStats();
+
+	/**
+	 * The {@link System#nanoTime()} at the end of the last collect of this resource, {@code 0} before the first one:
+	 * a monotonic clock, read to tell a late collect. Final and initialized like {@link #requestStats}.
+	 */
+	@EqualsAndHashCode.Exclude
+	@ToString.Exclude
+	private final AtomicLong lastCollectEnd = new AtomicLong();
 
 	private HostConfiguration hostConfiguration;
 	private ConnectorStore connectorStore;
