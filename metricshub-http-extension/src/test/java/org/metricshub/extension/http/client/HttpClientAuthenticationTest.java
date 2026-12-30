@@ -53,6 +53,11 @@ class HttpClientAuthenticationTest {
 	private static volatile boolean digestStale;
 	private static volatile boolean digestStaleSent;
 
+	/**
+	 * Whether the Digest challenge names no algorithm, which means MD5, instead of SHA-256
+	 */
+	private static volatile boolean digestMd5;
+
 	private static HttpServer server;
 	private static HttpServer otherServer;
 	private static String baseUrl;
@@ -89,6 +94,7 @@ class HttpClientAuthenticationTest {
 		ACCEPTED.clear();
 		digestStale = false;
 		digestStaleSent = false;
+		digestMd5 = false;
 	}
 
 	/**
@@ -192,7 +198,9 @@ class HttpClientAuthenticationTest {
 				"WWW-Authenticate",
 				"Digest realm=\"" +
 					DIGEST_REALM +
-					"\", qop=\"auth\", algorithm=SHA-256, nonce=\"" +
+					"\", qop=\"auth\"" +
+					(digestMd5 ? "" : ", algorithm=SHA-256") +
+					", nonce=\"" +
 					nonce +
 					"\"" +
 					(stale ? ", stale=true" : "")
@@ -214,9 +222,9 @@ class HttpClientAuthenticationTest {
 		if (password == null || !nonce.equals(params.get("nonce"))) {
 			return false;
 		}
-		final String ha1 = sha256(params.get("username") + ":" + DIGEST_REALM + ":" + password);
-		final String ha2 = sha256(exchange.getRequestMethod() + ":" + params.get("uri"));
-		final String expected = sha256(
+		final String ha1 = hash(params.get("username") + ":" + DIGEST_REALM + ":" + password);
+		final String ha2 = hash(exchange.getRequestMethod() + ":" + params.get("uri"));
+		final String expected = hash(
 			ha1 + ":" + nonce + ":" + params.get("nc") + ":" + params.get("cnonce") + ":" + params.get("qop") + ":" + ha2
 		);
 		return expected.equals(params.get("response"));
@@ -231,10 +239,12 @@ class HttpClientAuthenticationTest {
 		return "Basic " + Base64.getEncoder().encodeToString((username + ":" + password).getBytes(StandardCharsets.UTF_8));
 	}
 
-	private static String sha256(String text) {
+	private static String hash(String text) {
 		try {
 			return HexFormat.of()
-				.formatHex(MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8)));
+				.formatHex(
+					MessageDigest.getInstance(digestMd5 ? "MD5" : "SHA-256").digest(text.getBytes(StandardCharsets.UTF_8))
+				);
 		} catch (NoSuchAlgorithmException e) {
 			throw new IllegalStateException(e);
 		}
@@ -419,6 +429,30 @@ class HttpClientAuthenticationTest {
 
 		assertEquals(0, wrongAccepted.get(), "A wrong password must never be accepted");
 		assertEquals(0, rightRefused.get(), "The right password must always be accepted");
+	}
+
+	@Test
+	void testDigestMd5() throws IOException {
+		ACCOUNTS.put("md5-user", "right");
+		digestMd5 = true;
+
+		assertEquals(200, get(baseUrl + "/digest", "md5-user", "right").getStatusCode());
+		assertEquals(List.of("digest"), ACCEPTED);
+		assertEquals(401, get(baseUrl + "/digest", "md5-user", "wrong").getStatusCode());
+	}
+
+	@Test
+	void testDigestAlgorithmsSetByTheUserAreKept() {
+		final String property = "http.auth.digest.reEnabledAlgorithms";
+		try {
+			System.setProperty(property, "");
+			HttpClient.configureJdk();
+			assertEquals("", System.getProperty(property));
+		} finally {
+			// The JDK reads the property at the first Digest challenge, which may come from another test
+			System.clearProperty(property);
+			HttpClient.configureJdk();
+		}
 	}
 
 	@Test
