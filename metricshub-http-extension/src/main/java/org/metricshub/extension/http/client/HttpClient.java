@@ -81,7 +81,6 @@ public class HttpClient {
 	private static final Charset UTF8_CHARSET = StandardCharsets.UTF_8;
 	private static final Pattern CHARSET_REGEX = Pattern.compile("charset=\\s*\"?([^; \"]+)", Pattern.CASE_INSENSITIVE);
 
-	private static final String PATCH = "PATCH";
 	private static final String AUTHORIZATION = "Authorization";
 	private static final Set<String> CLIENT_HEADERS = Set.of("connection", "content-length", "expect", "host", "upgrade");
 	private static final Pattern NOT_IN_URI_REGEX = Pattern.compile("[^\\w\\-.~:/?#\\[\\]@!$&'()*+,;=%]");
@@ -257,7 +256,7 @@ public class HttpClient {
 		final boolean followRedirects,
 		final boolean sendOnce
 	) throws IOException {
-		final boolean patch = PATCH.equals(method);
+		final boolean patch = "PATCH".equals(method);
 		if (!patch && (!sendOnce || !("PUT".equals(method) || "DELETE".equals(method)))) {
 			return send(url, method, username, password, addHeaderMap, body, timeout, followRedirects);
 		}
@@ -585,8 +584,8 @@ public class HttpClient {
 	}
 
 	/**
-	 * The <code>Authorization</code> header that answers the <code>Basic</code> challenge of a response, the only scheme
-	 * supported for a PATCH.
+	 * The <code>Authorization</code> header that answers the <code>Basic</code> challenge of a response. It is the only
+	 * scheme supported for a PATCH: {@link HttpURLConnection}, which also knows Digest and NTLM, refuses that method.
 	 *
 	 * @param response     The response
 	 * @param username     Username to access the URL
