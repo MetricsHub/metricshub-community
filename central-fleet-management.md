@@ -65,7 +65,7 @@ Three properties drive the whole design:
 | Nominal | `central.opamp.pollInterval` (default 30 s) |
 | Server set the `ReportFullState` flag | Immediately, with the full state |
 | Terminal package status reached (`Installed` / `InstallFailed`) | Immediately, via `OpampClient.pollNow()` |
-| Transport failure or HTTP != 200 | Exponential backoff with jitter, capped at 10 min, floored by `Retry-After` |
+| Transport failure or HTTP != 200 | Exponential backoff with jitter, capped at 2 min, floored by `Retry-After` |
 | HTTP 401, the first in a row | The client's `onUnauthorized` hook runs (the owner of the credential drops it), then the next attempt waits exactly `Retry-After`, or not at all without one, and the backoff does not grow. A second 401 in a row follows the backoff above |
 | Server answered `ServerErrorResponse(Unavailable)` | Same backoff, floored by `RetryInfo.retry_after_nanoseconds` |
 | Server answered `ServerErrorResponse(BadRequest / Unknown)` | Normal interval — the message is *not* retried |
@@ -540,7 +540,7 @@ flowchart TD
     OK --> SCH
 ```
 
-Backoff: `base << min(failures-1, 16)`, capped at `maxBackoff` (10 min), jittered into `[delay/2, delay]`, then raised to the server-provided floor if any. Reset on the first success.
+Backoff: `base << min(failures-1, 16)`, capped at `maxBackoff` (2 min, so a client polls again within 2 min once the server is back), jittered into `[delay/2, delay]`, then raised to the server-provided floor if any. Reset on the first success.
 
 Callback containment: every consumer callback runs inside `safely(...)`, which swallows anything short of a `VirtualMachineError`. A throwing callback must never break the polling chain — an exception escaping the loop would skip rescheduling and silently stop the client forever.
 

@@ -48,9 +48,10 @@ public class OpampClientSettings {
 	public static final Duration DEFAULT_REQUEST_TIMEOUT = Duration.ofSeconds(10);
 
 	/**
-	 * Default maximum backoff delay between reconnection attempts.
+	 * Default maximum backoff delay between reconnection attempts: once the server is back, every client polls
+	 * again within this delay (the retry schedule jitters it into [delay/2, delay]).
 	 */
-	public static final Duration DEFAULT_MAX_BACKOFF = Duration.ofMinutes(10);
+	public static final Duration DEFAULT_MAX_BACKOFF = Duration.ofMinutes(2);
 
 	/**
 	 * The OpAMP server endpoint (e.g. {@code https://opamp.example.com/v1/opamp}).

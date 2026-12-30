@@ -2,12 +2,15 @@ package org.metricshub.opamp.client;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.net.URI;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.metricshub.opamp.client.retry.RetrySchedule;
 
 class OpampClientSettingsTest {
 
@@ -73,5 +76,22 @@ class OpampClientSettingsTest {
 
 		assertEquals(Map.of("Authorization", "Bearer token"), settings.currentHeaders());
 		settings.getOnUnauthorized().run();
+	}
+
+	@Test
+	void theClientShouldPollAgainWithinTwoMinutesOfAnOutage() {
+		final OpampClientSettings settings = builder().build();
+		assertEquals(Duration.ofMinutes(2), settings.getMaxBackoff());
+
+		// The schedule the client builds from its settings, after a long outage
+		final RetrySchedule schedule = new RetrySchedule(settings.getPollInterval(), settings.getMaxBackoff());
+		for (int i = 0; i < 100; i++) {
+			final Duration delay = schedule.nextDelayAfterFailure(null);
+			assertTrue(delay.compareTo(Duration.ofMinutes(2)) <= 0, "Delay " + delay + " above the 2 min ceiling");
+			if (i >= 3) {
+				// Jittered into [1 min, 2 min]: the clients do not all come back at the same instant
+				assertTrue(delay.compareTo(Duration.ofMinutes(1)) >= 0, "Delay " + delay + " below the jitter range");
+			}
+		}
 	}
 }
