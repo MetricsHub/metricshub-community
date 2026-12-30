@@ -52,14 +52,12 @@ import org.metricshub.engine.connector.model.monitor.task.source.ListFilesSource
 import org.metricshub.engine.connector.model.monitor.task.source.ReadFileSource;
 import org.metricshub.engine.connector.model.monitor.task.source.WbemSource;
 import org.metricshub.engine.connector.model.monitor.task.source.WmiSource;
+import org.metricshub.engine.strategy.command.Command;
 import org.metricshub.engine.strategy.detection.CriterionTestResult;
 import org.metricshub.engine.strategy.source.SourceResult;
-import org.metricshub.engine.strategy.utils.OsCommandResult;
-import org.metricshub.engine.telemetry.HostProperties;
 import org.metricshub.engine.telemetry.Monitor;
 import org.metricshub.engine.telemetry.TelemetryManager;
 import org.metricshub.extension.win.IWinRequestExecutor;
-import org.metricshub.extension.win.WinCommandService;
 import org.metricshub.extension.win.detection.WmiDetectionService;
 import org.metricshub.winrm.WinRMClient;
 import org.metricshub.winrm.service.client.auth.AuthenticationEnum;
@@ -87,9 +85,6 @@ class WinRmExtensionTest {
 
 	@Mock
 	private WmiDetectionService wmiDetectionServiceMock;
-
-	@Mock
-	private WinCommandService winCommandServiceMock;
 
 	@InjectMocks
 	private WinRmExtension winRmExtension;
@@ -291,36 +286,6 @@ class WinRmExtensionTest {
 			assertTrue(winRmExtension.processCriterion(wmiCriterion, CONNECTOR_ID, telemetryManager, true).isSuccess());
 		}
 		{
-			final CommandLineCriterion commandLineCriterion = new CommandLineCriterion();
-			commandLineCriterion.setCommandLine(COMMAND_LINE);
-			commandLineCriterion.setExpectedResult("result");
-			commandLineCriterion.setExecuteLocally(false);
-			commandLineCriterion.setErrorMessage("Unable to connect using Navisphere");
-			final HostConfiguration hostConfiguration = HostConfiguration.builder()
-				.hostId(HOST_NAME)
-				.hostname(HOST_NAME)
-				.hostType(DeviceKind.WINDOWS)
-				.configurations(Map.of(WinRmConfiguration.class, winRmConfiguration))
-				.build();
-			telemetryManager.setHostConfiguration(hostConfiguration);
-			final HostProperties hostProperties = HostProperties.builder().isLocalhost(false).build();
-
-			telemetryManager.setHostProperties(hostProperties);
-
-			doReturn(new OsCommandResult("result", COMMAND_LINE)).when(winCommandServiceMock)
-				.runOsCommand(
-					commandLineCriterion.getCommandLine(),
-					HOST_NAME,
-					winRmConfiguration,
-					null,
-					Map.of(),
-					telemetryManager.getRequestStats()
-				);
-			assertTrue(
-				winRmExtension.processCriterion(commandLineCriterion, CONNECTOR_ID, telemetryManager, true).isSuccess()
-			);
-		}
-		{
 			final ServiceCriterion serviceCriterion = new ServiceCriterion();
 			serviceCriterion.setName("metricshub");
 
@@ -329,6 +294,36 @@ class WinRmExtensionTest {
 
 			assertTrue(winRmExtension.processCriterion(serviceCriterion, CONNECTOR_ID, telemetryManager, true).isSuccess());
 		}
+	}
+
+	@Test
+	void testCommandTransport() throws Exception {
+		final WinRmConfiguration configuration = WinRmConfiguration.builder().username("user").timeout(120L).build();
+		final TelemetryManager telemetryManager = TelemetryManager.builder()
+			.hostConfiguration(
+				HostConfiguration.builder()
+					.hostname(HOST_NAME)
+					.hostId(HOST_NAME)
+					.hostType(DeviceKind.WINDOWS)
+					.configurations(Map.of(WinRmConfiguration.class, configuration))
+					.build()
+			)
+			.build();
+		doReturn("result").when(winRmRequestExecutorMock)
+			.executeWinRemoteCommand(
+				HOST_NAME,
+				configuration,
+				COMMAND_LINE,
+				5L,
+				List.of(),
+				telemetryManager.getRequestStats()
+			);
+
+		assertEquals(
+			"result",
+			winRmExtension.openCommandTransport(telemetryManager, false)
+				.execute(new Command(COMMAND_LINE, COMMAND_LINE, List.of(), 5L))
+		);
 	}
 
 	@Test
@@ -368,26 +363,6 @@ class WinRmExtensionTest {
 			assertThrows(
 				IllegalArgumentException.class,
 				() -> winRmExtension.processSource(wbemSource, CONNECTOR_ID, telemetryManager)
-			);
-		}
-		{
-			final CommandLineSource commandLineSource = new CommandLineSource();
-			commandLineSource.setCommandLine(COMMAND_LINE);
-			commandLineSource.setKeep("Total|Available");
-			commandLineSource.setSeparators(":");
-			commandLineSource.setSelectColumns(List.of("2"));
-			commandLineSource.setExecuteLocally(false);
-
-			final String expectedCommandLineResult = """
-				Total Physical Memory:16384 MB
-				Available Physical Memory:8192 MB
-				""";
-			doReturn(new OsCommandResult(expectedCommandLineResult, COMMAND_LINE)).when(winCommandServiceMock)
-				.runOsCommand(COMMAND_LINE, HOST_NAME, winRmConfiguration, null, Map.of(), telemetryManager.getRequestStats());
-
-			assertEquals(
-				SourceResult.ofText("16384 MB\n8192 MB"),
-				winRmExtension.processSource(commandLineSource, CONNECTOR_ID, telemetryManager)
 			);
 		}
 		{

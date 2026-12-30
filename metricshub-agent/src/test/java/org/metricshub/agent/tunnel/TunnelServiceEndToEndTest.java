@@ -25,7 +25,7 @@ import org.metricshub.agent.tunnel.protocol.TunnelJson;
 import org.metricshub.agent.tunnel.protocol.TunnelMessage;
 import org.metricshub.agent.tunnel.protocol.TunnelMessage.ToolInvoke;
 import org.metricshub.engine.telemetry.TelemetryManager;
-import org.metricshub.extension.oscommand.SshConfiguration;
+import org.metricshub.extension.ssh.SshConfiguration;
 import org.metricshub.web.AgentContextHolder;
 import org.metricshub.web.config.ToolCallbackConfiguration;
 import org.metricshub.web.mcp.ListResourcesService;

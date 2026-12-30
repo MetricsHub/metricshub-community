@@ -16,16 +16,16 @@ import org.metricshub.agent.config.ResourceGroupConfig;
 import org.metricshub.agent.context.AgentContext;
 import org.metricshub.engine.common.helpers.JsonHelper;
 import org.metricshub.engine.extension.ExtensionManager;
-import org.metricshub.extension.oscommand.OsCommandExtension;
-import org.metricshub.extension.oscommand.SshConfiguration;
 import org.metricshub.extension.snmp.SnmpConfiguration;
 import org.metricshub.extension.snmp.SnmpExtension;
+import org.metricshub.extension.ssh.SshConfiguration;
+import org.metricshub.extension.ssh.SshExtension;
 
 class PostConfigDeserializerTest {
 
 	// Initialize the extension manager required by ther deserializer
 	final ExtensionManager extensionManager = ExtensionManager.builder()
-		.withProtocolExtensions(List.of(new OsCommandExtension(), new SnmpExtension()))
+		.withProtocolExtensions(List.of(new SshExtension(), new SnmpExtension()))
 		.build();
 
 	@Test

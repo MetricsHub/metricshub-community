@@ -42,11 +42,15 @@ import lombok.NoArgsConstructor;
 import lombok.NonNull;
 import lombok.ToString;
 import lombok.extern.slf4j.Slf4j;
+import org.metricshub.engine.common.exception.ClientException;
 import org.metricshub.engine.common.exception.InvalidConfigurationException;
+import org.metricshub.engine.common.exception.NoCredentialProvidedException;
 import org.metricshub.engine.configuration.IConfiguration;
 import org.metricshub.engine.connector.model.RawConnectorStore;
 import org.metricshub.engine.connector.model.identity.criterion.Criterion;
 import org.metricshub.engine.connector.model.monitor.task.source.Source;
+import org.metricshub.engine.strategy.command.CommandTransport;
+import org.metricshub.engine.strategy.command.OsCommandRecorder;
 import org.metricshub.engine.strategy.source.file.FileTransport;
 import org.metricshub.engine.telemetry.TelemetryManager;
 
@@ -163,20 +167,28 @@ public class ExtensionManager {
 		final Criterion criterion,
 		final TelemetryManager telemetryManager
 	) {
-		final Predicate<IProtocolExtension> supportsCriterion = extension -> extension.getSupportedCriteria()
-			.contains(criterion.getClass());
-		final List<IProtocolExtension> criterionExtensions = protocolExtensions.stream()
-			.filter(
-				extension -> telemetryManager.getHostConfiguration()
-					.getConfigurations()
-					.values()
-					.stream()
-					.anyMatch(extension::isValidConfiguration)
-			)
-			.filter(supportsCriterion)
-			.toList();
+		return findExtension(
+			telemetryManager,
+			extension -> extension.getSupportedCriteria().contains(criterion.getClass())
+		);
+	}
 
-		return filterWithBusinessLogic(telemetryManager, criterionExtensions, supportsCriterion);
+	/**
+	 * Finds the extension that handles a request, among those that have a configuration on the host.
+	 *
+	 * @param telemetryManager The telemetry manager, which gives the host and its configurations
+	 * @param supports         Whether an extension supports the request, whatever the configuration
+	 * @return the extension, empty when there is none
+	 */
+	private Optional<IProtocolExtension> findExtension(
+		final TelemetryManager telemetryManager,
+		final Predicate<IProtocolExtension> supports
+	) {
+		return filterWithBusinessLogic(
+			telemetryManager,
+			findProtocolCheckExtensions(telemetryManager).stream().filter(supports).toList(),
+			supports
+		);
 	}
 
 	/**
@@ -326,20 +338,7 @@ public class ExtensionManager {
 		final Source source,
 		final TelemetryManager telemetryManager
 	) {
-		final Predicate<IProtocolExtension> supportsSource = extension -> extension.getSupportedSources()
-			.contains(source.getClass());
-		final List<IProtocolExtension> sourceExtensions = protocolExtensions.stream()
-			.filter(
-				extension -> telemetryManager.getHostConfiguration()
-					.getConfigurations()
-					.values()
-					.stream()
-					.anyMatch(extension::isValidConfiguration)
-			)
-			.filter(supportsSource)
-			.toList();
-
-		return filterWithBusinessLogic(telemetryManager, sourceExtensions, supportsSource);
+		return findExtension(telemetryManager, extension -> extension.getSupportedSources().contains(source.getClass()));
 	}
 
 	/**
@@ -365,6 +364,37 @@ public class ExtensionManager {
 		final FileTransport transport = extension.get().openFileTransport(telemetryManager);
 		return Optional.of(
 			TcclClassLoaderDecorator.wrap(FileTransport.class, transport, transport.getClass().getClassLoader())
+		);
+	}
+
+	/**
+	 * Opens the command transport of the extension that runs commands on the host, for the <code>commandLine</code>
+	 * sources and criteria: the first {@link ICommandTransportExtension}, by the same rules as for any source. It is
+	 * wrapped like the one of {@link #openFileTransport}.
+	 *
+	 * @param telemetryManager The telemetry manager, which gives the host and its configurations
+	 * @param executeLocally   Whether the commands run on the collector, whatever the host
+	 * @return the transport, which the caller closes, or empty when no extension runs commands on the host
+	 * @throws NoCredentialProvidedException When the commands run remotely and no username is configured
+	 * @throws ClientException               When the extension cannot run commands on this host, or on the collector
+	 */
+	public Optional<CommandTransport> openCommandTransport(
+		final TelemetryManager telemetryManager,
+		final boolean executeLocally
+	) throws NoCredentialProvidedException, ClientException {
+		final Optional<IProtocolExtension> extension = findExtension(
+			telemetryManager,
+			ICommandTransportExtension.class::isInstance
+		);
+		if (extension.isEmpty()) {
+			return Optional.empty();
+		}
+		final CommandTransport transport = ((ICommandTransportExtension) extension.get()).openCommandTransport(
+			telemetryManager,
+			executeLocally
+		);
+		return Optional.of(
+			TcclClassLoaderDecorator.wrap(CommandTransport.class, transport, transport.getClass().getClassLoader())
 		);
 	}
 
@@ -496,6 +526,11 @@ public class ExtensionManager {
 	public void onRecordingSessionEnd(final TelemetryManager telemetryManager) {
 		if (telemetryManager == null) {
 			return;
+		}
+		// The engine records the commands itself
+		final String recordOutputDirectory = telemetryManager.getRecordOutputDirectory();
+		if (recordOutputDirectory != null && !recordOutputDirectory.isBlank()) {
+			OsCommandRecorder.flushAndRemoveInstance(recordOutputDirectory);
 		}
 		protocolExtensions.forEach(extension -> {
 			try {

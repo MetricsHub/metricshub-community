@@ -41,7 +41,9 @@ import java.util.function.Function;
 import java.util.function.UnaryOperator;
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
+import org.metricshub.engine.common.exception.ClientException;
 import org.metricshub.engine.common.exception.InvalidConfigurationException;
+import org.metricshub.engine.common.exception.NoCredentialProvidedException;
 import org.metricshub.engine.common.helpers.NetworkHelper;
 import org.metricshub.engine.common.helpers.TextTableHelper;
 import org.metricshub.engine.common.helpers.ThreadHelper;
@@ -57,8 +59,10 @@ import org.metricshub.engine.connector.model.monitor.task.source.ListFilesSource
 import org.metricshub.engine.connector.model.monitor.task.source.ReadFileSource;
 import org.metricshub.engine.connector.model.monitor.task.source.Source;
 import org.metricshub.engine.connector.model.monitor.task.source.WmiSource;
+import org.metricshub.engine.extension.ICommandTransportExtension;
 import org.metricshub.engine.extension.IFileTransportExtension;
 import org.metricshub.engine.extension.IProtocolExtension;
+import org.metricshub.engine.strategy.command.CommandTransport;
 import org.metricshub.engine.strategy.detection.CriterionTestResult;
 import org.metricshub.engine.strategy.source.SourceResult;
 import org.metricshub.engine.strategy.source.file.FileTools;
@@ -71,14 +75,12 @@ import org.metricshub.engine.tool.ToolTable;
 import org.metricshub.engine.tool.ToolText;
 import org.metricshub.extension.win.IWinConfiguration;
 import org.metricshub.extension.win.IWinRequestExecutor;
-import org.metricshub.extension.win.WinCommandService;
+import org.metricshub.extension.win.WinCommandTransport;
 import org.metricshub.extension.win.WmiRecorder;
-import org.metricshub.extension.win.detection.WinCommandLineCriterionProcessor;
 import org.metricshub.extension.win.detection.WinServiceCriterionProcessor;
 import org.metricshub.extension.win.detection.WmiCriterionProcessor;
 import org.metricshub.extension.win.detection.WmiDetectionService;
 import org.metricshub.extension.win.source.EventLogSourceProcessor;
-import org.metricshub.extension.win.source.WinCommandLineSourceProcessor;
 import org.metricshub.extension.win.source.WmiSourceProcessor;
 
 /**
@@ -86,7 +88,7 @@ import org.metricshub.extension.win.source.WmiSourceProcessor;
  * processes WMI sources and criteria through WinRm.
  */
 @Slf4j
-public class WinRmExtension implements IProtocolExtension, IFileTransportExtension {
+public class WinRmExtension implements IProtocolExtension, IFileTransportExtension, ICommandTransportExtension {
 
 	/**
 	 * The identifier for the WinRm protocol.
@@ -95,7 +97,6 @@ public class WinRmExtension implements IProtocolExtension, IFileTransportExtensi
 
 	private WinRmRequestExecutor winRmRequestExecutor;
 	private WmiDetectionService wmiDetectionService;
-	private WinCommandService winCommandService;
 
 	/**
 	 * Creates a new instance of the {@link WinRmExtension} implementation.
@@ -103,7 +104,6 @@ public class WinRmExtension implements IProtocolExtension, IFileTransportExtensi
 	public WinRmExtension() {
 		winRmRequestExecutor = new WinRmRequestExecutor();
 		wmiDetectionService = new WmiDetectionService(winRmRequestExecutor);
-		winCommandService = new WinCommandService(winRmRequestExecutor);
 	}
 
 	@Override
@@ -245,11 +245,6 @@ public class WinRmExtension implements IProtocolExtension, IFileTransportExtensi
 				connectorId,
 				logMode
 			);
-		} else if (criterion instanceof CommandLineCriterion commandLineCriterion) {
-			return new WinCommandLineCriterionProcessor(winCommandService, configurationRetriever, connectorId).process(
-				commandLineCriterion,
-				telemetryManager
-			);
 		}
 
 		throw new IllegalArgumentException(
@@ -262,6 +257,12 @@ public class WinRmExtension implements IProtocolExtension, IFileTransportExtensi
 	}
 
 	@Override
+	public CommandTransport openCommandTransport(final TelemetryManager telemetryManager, final boolean executeLocally)
+		throws NoCredentialProvidedException, ClientException {
+		return WinCommandTransport.open(winRmRequestExecutor, WinRmConfiguration.class, telemetryManager, executeLocally);
+	}
+
+	@Override
 	public SourceResult processSource(Source source, String connectorId, TelemetryManager telemetryManager) {
 		final Function<TelemetryManager, IWinConfiguration> configurationRetriever = manager -> (IWinConfiguration) manager
 			.getHostConfiguration()
@@ -271,11 +272,6 @@ public class WinRmExtension implements IProtocolExtension, IFileTransportExtensi
 		if (source instanceof WmiSource wmiSource) {
 			return new WmiSourceProcessor(winRmRequestExecutor, configurationRetriever, connectorId).process(
 				wmiSource,
-				telemetryManager
-			);
-		} else if (source instanceof CommandLineSource commandLineSource) {
-			return new WinCommandLineSourceProcessor(winCommandService, configurationRetriever, connectorId).process(
-				commandLineSource,
 				telemetryManager
 			);
 		} else if (source instanceof EventLogSource eventLogSource) {

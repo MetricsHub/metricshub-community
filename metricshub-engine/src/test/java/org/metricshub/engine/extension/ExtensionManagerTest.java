@@ -2,9 +2,11 @@ package org.metricshub.engine.extension;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
@@ -23,6 +25,7 @@ import java.util.Optional;
 import java.util.ServiceConfigurationError;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.concurrent.TimeoutException;
 import org.junit.jupiter.api.Test;
 import org.metricshub.engine.configuration.HostConfiguration;
 import org.metricshub.engine.configuration.IConfiguration;
@@ -32,6 +35,9 @@ import org.metricshub.engine.connector.model.common.DeviceKind;
 import org.metricshub.engine.connector.model.identity.criterion.CommandLineCriterion;
 import org.metricshub.engine.connector.model.monitor.task.source.CommandLineSource;
 import org.metricshub.engine.connector.model.monitor.task.source.ReadFileSource;
+import org.metricshub.engine.strategy.command.Command;
+import org.metricshub.engine.strategy.command.CommandSettings;
+import org.metricshub.engine.strategy.command.CommandTransport;
 import org.metricshub.engine.strategy.source.file.FileEntry;
 import org.metricshub.engine.strategy.source.file.FileQuery;
 import org.metricshub.engine.strategy.source.file.FileTransport;
@@ -364,6 +370,56 @@ class ExtensionManagerTest {
 				.withProtocolExtensions(List.of(readFileExtension()))
 				.build()
 				.openFileTransport(source, telemetryManager)
+				.isEmpty()
+		);
+	}
+
+	@Test
+	void testOpenCommandTransportRunsTheTransportUnderTheClassLoaderOfItsExtension() throws Exception {
+		final ClassLoader[] contextClassLoader = new ClassLoader[1];
+		final TimeoutException timeout = new TimeoutException();
+		final CommandTransport transport = new CommandTransport() {
+			@Override
+			public CommandSettings settings() {
+				contextClassLoader[0] = Thread.currentThread().getContextClassLoader();
+				return null;
+			}
+
+			@Override
+			public String execute(final Command command) throws Exception {
+				throw timeout;
+			}
+		};
+		final IProtocolExtension extension = mock(
+			IProtocolExtension.class,
+			withSettings().extraInterfaces(ICommandTransportExtension.class)
+		);
+		when(extension.isValidConfiguration(any())).thenReturn(true);
+		when(((ICommandTransportExtension) extension).openCommandTransport(any(), eq(true))).thenReturn(transport);
+		final TelemetryManager telemetryManager = TelemetryManager.builder()
+			.hostConfiguration(
+				HostConfiguration.builder()
+					.hostname("host")
+					.configurations(Map.of(IConfiguration.class, mock(IConfiguration.class)))
+					.build()
+			)
+			.build();
+
+		final CommandTransport opened = ExtensionManager.builder()
+			.withProtocolExtensions(List.of(readFileExtension(), extension))
+			.build()
+			.openCommandTransport(telemetryManager, true)
+			.orElseThrow();
+		assertNull(opened.settings());
+		assertSame(transport.getClass().getClassLoader(), contextClassLoader[0]);
+		// The runner reads the exceptions: they are not wrapped
+		assertSame(timeout, assertThrows(TimeoutException.class, () -> opened.execute(null)));
+
+		assertTrue(
+			ExtensionManager.builder()
+				.withProtocolExtensions(List.of(readFileExtension()))
+				.build()
+				.openCommandTransport(telemetryManager, true)
 				.isEmpty()
 		);
 	}

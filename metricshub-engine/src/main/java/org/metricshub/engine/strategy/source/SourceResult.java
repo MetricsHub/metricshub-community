@@ -41,6 +41,7 @@ import lombok.ToString;
 import org.metricshub.engine.common.helpers.StringHelper;
 import org.metricshub.engine.connector.model.common.ContentType;
 import org.metricshub.engine.connector.model.monitor.task.Mapping;
+import org.metricshub.engine.connector.model.monitor.task.source.Source;
 import org.metricshub.engine.telemetry.TelemetryManager;
 
 /**
@@ -121,6 +122,20 @@ public class SourceResult {
 	 */
 	public static SourceResult failed(final String request, final Throwable throwable) {
 		return failed(request + ": " + StringHelper.getStackMessages(throwable).strip());
+	}
+
+	/**
+	 * The failure of a source that no extension executes.
+	 *
+	 * @param source The source
+	 * @return a new empty table holding the error
+	 */
+	public static SourceResult noExtension(final Source source) {
+		return failed(
+			"Not executed: no extension for the %s source, or no configuration for its protocol on the host.".formatted(
+				source.getClass().getSimpleName()
+			)
+		);
 	}
 
 	/**
