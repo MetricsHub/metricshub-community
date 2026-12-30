@@ -1,0 +1,21 @@
+connector:
+  displayName: Local command tool test connector
+  platforms: Test platform
+  reliesOn: Nothing
+  version: 1.0
+  information: Declares one tool built on a command line
+  detection:
+    appliesTo:
+      - NT
+    criteria:
+      - type: commandLine
+        commandLine: hostname
+tools:
+  showHostname:
+    description: Shows the host name.
+    sources:
+      hostname:
+        type: commandLine
+        commandLine: hostname
+    result:
+      source: ${source::hostname}

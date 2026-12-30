@@ -151,7 +151,7 @@ public class MCPConfigHelper {
 
 	/**
 	 * Creates a new {@link TelemetryManager} instance by copying the connector store and host configuration
-	 * from an existing telemetry manager, with the clock offset of the host.
+	 * from an existing telemetry manager, with the clock offset of the host and whether it is the agent's own host.
 	 * @param telemetryManager the existing telemetry manager to copy from
 	 * @param connectorId      the identifier of the connector to be used in the new instance
 	 * @return a new {@link TelemetryManager} instance with the same connector store and host configuration
@@ -174,6 +174,10 @@ public class MCPConfigHelper {
 		// The clock of the host, for its times (hostTime(), modifiedSince, since)
 		copy.getHostProperties().setClockOffset(telemetryManager.getHostProperties().getClockOffset());
 		copy.getHostProperties().setClockOffsetMeasuredAt(telemetryManager.getHostProperties().getClockOffsetMeasuredAt());
+		// The agent's own host runs its commands locally (ExtensionManager, oscommand). Known only after the host's first
+		// detection: a tool run before it sees a remote host.
+		// ponytail: compute it from the configurations as DetectionStrategy does if tools must run before detection
+		copy.getHostProperties().setLocalhost(telemetryManager.getHostProperties().isLocalhost());
 		return copy;
 	}
 
