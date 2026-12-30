@@ -2,6 +2,7 @@ package org.metricshub.extension.http.client;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import com.sun.net.httpserver.HttpServer;
 import com.sun.net.httpserver.HttpsConfigurator;
@@ -24,6 +25,8 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Reading of the response body, and sending of a PATCH, against a local server
@@ -50,6 +53,13 @@ class HttpClientTest {
 		);
 		respond("/gzip", 200, "application/json", "gzip", gzip(TEXT.getBytes(StandardCharsets.UTF_8)), true);
 		respond("/empty", 200, "application/json", null, new byte[0], false);
+		respond("/no-content", 204, "application/json", "gzip", new byte[0], false);
+		server.createContext("/echo", exchange -> {
+			final byte[] uri = exchange.getRequestURI().toString().getBytes(StandardCharsets.UTF_8);
+			exchange.sendResponseHeaders(200, uri.length);
+			exchange.getResponseBody().write(uri);
+			exchange.close();
+		});
 		respond(
 			"/crlf",
 			200,
@@ -173,6 +183,52 @@ class HttpClientTest {
 			final String url = "http://127.0.0.1:" + silent.getLocalPort() + "/";
 			assertThrows(SocketTimeoutException.class, () -> HttpClient.sendRequest(url, "PATCH", null, null, null, null, 1));
 		}
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { "PATCH", "PUT", "DELETE" })
+	void testSentOnceWithAnEmptyCompressedAnswer(final String method) throws IOException {
+		final HttpResponse response = sendOnce(baseUrl + "/no-content", method);
+		assertEquals(204, response.getStatusCode());
+		assertEquals("", response.getBody());
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { "PATCH", "PUT", "DELETE" })
+	void testSentOnceToAUrlThatIsNotAUri(final String method) throws IOException {
+		// Brackets are only valid in a query, and a percent sign only before two hexadecimal digits
+		assertEquals(
+			"/echo/a%5B1%5D/100%25?b[0]=%20&c=5%25",
+			sendOnce(baseUrl + "/echo/a[1]/100%?b[0]=%20&c=5%", method).getBody()
+		);
+	}
+
+	@Test
+	void testSentOnceToAnIpv6Address() throws IOException {
+		final HttpServer ipv6Server;
+		try {
+			ipv6Server = HttpServer.create(new InetSocketAddress("::1", 0), 0);
+		} catch (IOException e) {
+			assumeTrue(false, "No IPv6 on this computer: " + e.getMessage());
+			return;
+		}
+		ipv6Server.createContext("/", exchange -> {
+			exchange.sendResponseHeaders(204, -1);
+			exchange.close();
+		});
+		ipv6Server.start();
+		try {
+			// The brackets of the address stay, with a path and without one
+			final String url = "http://[::1]:" + ipv6Server.getAddress().getPort();
+			assertEquals(204, sendOnce(url + "/a[1]", "PATCH").getStatusCode());
+			assertEquals(204, sendOnce(url, "PATCH").getStatusCode());
+		} finally {
+			ipv6Server.stop(0);
+		}
+	}
+
+	private static HttpResponse sendOnce(final String url, final String method) throws IOException {
+		return HttpClient.sendRequest(url, method, null, null, null, null, 10, true, true);
 	}
 
 	@Test

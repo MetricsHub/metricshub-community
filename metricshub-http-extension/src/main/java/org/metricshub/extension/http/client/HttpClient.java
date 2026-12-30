@@ -83,7 +83,9 @@ public class HttpClient {
 
 	private static final String AUTHORIZATION = "Authorization";
 	private static final Set<String> CLIENT_HEADERS = Set.of("connection", "content-length", "expect", "host", "upgrade");
-	private static final Pattern NOT_IN_URI_REGEX = Pattern.compile("[^\\w\\-.~:/?#\\[\\]@!$&'()*+,;=%]");
+	private static final Pattern NOT_IN_URI_REGEX = Pattern.compile(
+		"[^\\w\\-.~:/?#\\[\\]@!$&'()*+,;=%]|%(?![0-9A-Fa-f]{2})"
+	);
 
 	/**
 	 * A <code>Basic</code> challenge and its parameters, wherever it is in the list of a <code>WWW-Authenticate</code>
@@ -547,7 +549,8 @@ public class HttpClient {
 				response,
 				() -> decode(
 					new ByteArrayInputStream(answer.body()),
-					answer.headers().firstValue("Content-Encoding").orElse("")
+					// An empty body, as the one of a 204, is not compressed, whatever the header says
+					answer.body().length == 0 ? "" : answer.headers().firstValue("Content-Encoding").orElse("")
 				),
 				answer.body().length,
 				answer.headers().firstValue("Content-Type").orElse(null)
@@ -630,8 +633,11 @@ public class HttpClient {
 	 * @throws MalformedURLException when the URL is invalid
 	 */
 	private static URI toUri(final String url) throws MalformedURLException {
-		parseUrl(url);
-		final String encoded = NOT_IN_URI_REGEX.matcher(url)
+		final URL parsed = parseUrl(url);
+		// Brackets are valid around an IPv6 address and in the query, but not in the path
+		final String path = parsed.getPath();
+		final String escaped = parsed.toExternalForm().replace(path, path.replace("[", "%5B").replace("]", "%5D"));
+		final String encoded = NOT_IN_URI_REGEX.matcher(escaped)
 			.replaceAll(character -> URLEncoder.encode(character.group(), UTF8_CHARSET).replace("+", "%20"));
 		try {
 			return new URI(encoded);
