@@ -28,8 +28,10 @@ import java.io.InputStream;
 import java.io.InterruptedIOException;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
+import java.net.InetAddress;
 import java.net.MalformedURLException;
 import java.net.Socket;
+import java.net.SocketException;
 import java.net.SocketTimeoutException;
 import java.net.URI;
 import java.net.URISyntaxException;
@@ -58,6 +60,7 @@ import javax.net.ssl.HostnameVerifier;
 import javax.net.ssl.HttpsURLConnection;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLEngine;
+import javax.net.ssl.SSLException;
 import javax.net.ssl.SSLSession;
 import javax.net.ssl.SSLSocketFactory;
 import javax.net.ssl.TrustManager;
@@ -88,19 +91,21 @@ public class HttpClient {
 	);
 
 	/**
-	 * A <code>Basic</code> challenge and its parameters, wherever it is in the list of a <code>WWW-Authenticate</code>
-	 * header, and not in a quoted value
+	 * A <code>Basic</code> challenge and its parameters
 	 */
-	private static final Pattern BASIC_CHALLENGE_REGEX = Pattern.compile(
-		"(?im)^www-authenticate:(?:(?:[^\",\\n]++|\"[^\"\\n]*+\")*+,)* *basic\\b(?! *=)(?: *[\\w-]+ *= *(?:\"[^\"\\n]*+\"|[^\\s\",]+) *,?)*"
-	);
-
-	private static final Pattern LOCATION_REGEX = Pattern.compile("(?im)^location: (.+)$");
+	private static final Pattern BASIC_CHALLENGE_REGEX = challengeRegex("basic");
 
 	/**
-	 * The status of a redirection that asks for the same request, method and body, at another URL
+	 * A parameter of a challenge: its name and its value, without the quotes
 	 */
-	private static final int TEMPORARY_REDIRECT = 307;
+	private static final Pattern CHALLENGE_PARAMETER_REGEX = Pattern.compile(
+		"([\\w-]+) *= *\"?((?<=\")[^\"]*|[^\\s\",]+)"
+	);
+
+	/**
+	 * A challenge that only {@link HttpURLConnection} knows how to answer
+	 */
+	private static final Pattern OTHER_CHALLENGE_REGEX = challengeRegex("(?:digest|ntlm|negotiate|kerberos)");
 
 	/**
 	 * The carriage returns before a line feed, converted to LF as StringHelper.toLf does in the engine (the client
@@ -174,17 +179,36 @@ public class HttpClient {
 	}
 
 	/**
+	 * The challenge of an authentication scheme and its parameters, wherever it is in the list of a
+	 * <code>WWW-Authenticate</code> header, and not in a quoted value.
+	 *
+	 * @param scheme The scheme, as a regular expression
+	 * @return the regular expression of the challenge
+	 */
+	private static Pattern challengeRegex(final String scheme) {
+		return Pattern.compile(
+			"(?im)^www-authenticate:(?:(?:[^\",\\n]++|\"[^\"\\n]*+\")*+,)* *" +
+				scheme +
+				"\\b(?! *=)(?: *[\\w-]+ *= *(?:\"[^\"\\n]*+\"|[^\\s\",]+) *,?)*"
+		);
+	}
+
+	/**
 	 * Returns the InputStream that will be properly decoded, according to the
 	 * content encoding of the HTTP response.
 	 *
 	 * @param httpURL HttpURLConnection instance
 	 * @return the input stream to read from
+	 * @throws IOException when the connection is lost
 	 */
-	private static InputStream getDecodedStream(HttpURLConnection httpURL) {
+	private static InputStream getDecodedStream(HttpURLConnection httpURL) throws IOException {
 		String contentEncoding = httpURL.getContentEncoding();
 
 		try {
 			return decode(httpURL.getInputStream(), contentEncoding);
+		} catch (SocketException | SocketTimeoutException | SSLException e) {
+			// Lost after a 401, once the password was sent: that 401 is not the answer
+			throw e;
 		} catch (IOException e) {
 			// If getInputStream() failed, then use the error stream, if available
 			return httpURL.getErrorStream();
@@ -241,7 +265,8 @@ public class HttpClient {
 	 * @param addHeaderMap Additional headers to be added to the HTTP request (pairs of key and value)
 	 * @param body Body of the HTTP request to be sent
 	 * @param timeout Timeout in seconds before the operation is canceled
-	 * @param followRedirects Whether a redirection (3xx) is followed, or is itself the response
+	 * @param followRedirects Whether a redirection (3xx) is followed, or is itself the response. That of a PATCH, or of a
+	 *                 PUT or a DELETE sent once, never is: the server may have executed the operation
 	 * @param sendOnce Whether a PUT or a DELETE is never sent again when the connection closes before the response, as
 	 *                 a POST or a PATCH never is. A GET, which changes nothing, still is: the JDK has no option for it
 	 * @return an HttpResponse, which itself contains the HTTP status code, the headers and the body of the response
@@ -263,66 +288,23 @@ public class HttpClient {
 			return send(url, method, username, password, addHeaderMap, body, timeout, followRedirects);
 		}
 
-		HttpResponse response = sendWithoutRetry(url, method, null, addHeaderMap, body, timeout);
-		if (patch) {
-			final String authorization = basicAuthorization(response, username, password, addHeaderMap);
-			if (authorization != null) {
-				response = sendWithoutRetry(url, method, authorization, addHeaderMap, body, timeout);
-			}
-		} else if (response.getStatusCode() == HttpURLConnection.HTTP_UNAUTHORIZED && username != null) {
-			// The server refused the request: it is sent again with HttpURLConnection, which also knows Digest and NTLM
-			// ponytail: the JDK may send that second request twice, if its connection closes before the response. PUT and
-			// DELETE are idempotent, and most APIs take a token instead. Otherwise, authenticate here instead of in the JDK
-			response = send(url, method, username, password, addHeaderMap, body, timeout, false);
-		}
-
-		final URL source = parseUrl(url);
-		final URL target = followRedirects ? redirectionOf(source, response) : null;
-		if (target == null) {
+		final HttpResponse response = sendWithoutRetry(url, method, null, addHeaderMap, body, timeout);
+		if (
+			response.getStatusCode() != HttpURLConnection.HTTP_UNAUTHORIZED ||
+				username == null ||
+				(addHeaderMap != null && addHeaderMap.keySet().stream().anyMatch(AUTHORIZATION::equalsIgnoreCase))
+		) {
 			return response;
 		}
-		// As the JDK does for a POST: only a 307 asks for the same request at another URL. The server may have executed
-		// the operation before any other redirection, which is read with a GET. Another host gets no secret
-		final boolean repeat = response.getStatusCode() == TEMPORARY_REDIRECT;
-		final boolean sameHost = source.getHost().equalsIgnoreCase(target.getHost()) && portOf(source) == portOf(target);
-		return sendRequest(
-			target.toString(),
-			repeat ? method : "GET",
-			sameHost ? username : null,
-			sameHost ? password : null,
-			sameHost ? addHeaderMap : null,
-			repeat ? body : null,
-			timeout,
-			!repeat,
-			repeat
-		);
-	}
-
-	/**
-	 * Where a response redirects to, for the redirections that the JDK follows.
-	 *
-	 * @param source   The URL of the request
-	 * @param response The response
-	 * @return The URL, <code>null</code> when there is none to follow: another status, no valid location, or another
-	 *         protocol
-	 */
-	private static URL redirectionOf(final URL source, final HttpResponse response) {
-		final int statusCode = response.getStatusCode();
-		final Matcher location = LOCATION_REGEX.matcher(response.getHeader());
-		if (((statusCode < 301 || statusCode > 303) && statusCode != TEMPORARY_REDIRECT) || !location.find()) {
-			return null;
+		// The server refused the request: it is sent again, with the password
+		if (!patch && OTHER_CHALLENGE_REGEX.matcher(response.getHeader()).find()) {
+			// HttpURLConnection prefers these schemes to Basic too, which sends the password in clear
+			// ponytail: the JDK may send this second request twice, if its connection closes before the response. PUT and
+			// DELETE are idempotent, and most APIs take a token instead. Otherwise, authenticate here instead of in the JDK
+			return send(url, method, username, password, addHeaderMap, body, timeout, false);
 		}
-		try {
-			@SuppressWarnings("deprecation")
-			final URL target = new URL(source, location.group(1).trim());
-			return source.getProtocol().equalsIgnoreCase(target.getProtocol()) ? target : null;
-		} catch (MalformedURLException _) {
-			return null;
-		}
-	}
-
-	private static int portOf(final URL url) {
-		return url.getPort() == -1 ? url.getDefaultPort() : url.getPort();
+		final String authorization = basicAuthorization(response, username, password);
+		return authorization == null ? response : sendWithoutRetry(url, method, authorization, addHeaderMap, body, timeout);
 	}
 
 	/**
@@ -590,32 +572,23 @@ public class HttpClient {
 	 * The <code>Authorization</code> header that answers the <code>Basic</code> challenge of a response. It is the only
 	 * scheme supported for a PATCH: {@link HttpURLConnection}, which also knows Digest and NTLM, refuses that method.
 	 *
-	 * @param response     The response
-	 * @param username     Username to access the URL
-	 * @param password     Password associated to username
-	 * @param addHeaderMap The headers of the request: an <code>Authorization</code> among them was refused
-	 * @return The value of the header, <code>null</code> when the request must not be sent again
+	 * @param response The response
+	 * @param username Username to access the URL
+	 * @param password Password associated to username
+	 * @return The value of the header, <code>null</code> without such a challenge or without a password
 	 */
-	private static String basicAuthorization(
-		final HttpResponse response,
-		final String username,
-		final char[] password,
-		final Map<String, String> addHeaderMap
-	) {
+	private static String basicAuthorization(final HttpResponse response, final String username, final char[] password) {
 		final Matcher challenge = BASIC_CHALLENGE_REGEX.matcher(response.getHeader());
-		if (
-			response.getStatusCode() != HttpURLConnection.HTTP_UNAUTHORIZED ||
-				username == null ||
-				password == null ||
-				(addHeaderMap != null && addHeaderMap.keySet().stream().anyMatch(AUTHORIZATION::equalsIgnoreCase)) ||
-				!challenge.find()
-		) {
+		if (password == null || !challenge.find()) {
 			return null;
 		}
 		// The charset that the JDK uses for the other methods
-		final Charset charset = challenge.group().toLowerCase(Locale.ROOT).contains("utf-8")
-			? UTF8_CHARSET
-			: StandardCharsets.ISO_8859_1;
+		final boolean utf8 = CHALLENGE_PARAMETER_REGEX.matcher(challenge.group())
+			.results()
+			.anyMatch(
+				parameter -> "charset".equalsIgnoreCase(parameter.group(1)) && "utf-8".equalsIgnoreCase(parameter.group(2))
+			);
+		final Charset charset = utf8 ? UTF8_CHARSET : StandardCharsets.ISO_8859_1;
 		final CharBuffer credentials = CharBuffer.allocate(username.length() + 1 + password.length)
 			.put(username)
 			.put(':')
@@ -626,13 +599,15 @@ public class HttpClient {
 
 	/**
 	 * Converts a URL to a URI, with the characters that a URI refuses percent-encoded: the URLs of the connectors may
-	 * contain some.
+	 * contain some. A hostname that a URI refuses, with a <code>_</code> for example, is replaced with its IP address,
+	 * which the server then also gets as the <code>Host</code> header.
 	 *
 	 * @param url The URL
 	 * @return The URI
-	 * @throws MalformedURLException when the URL is invalid
+	 * @throws IOException when the URL is invalid, or such a hostname is unknown
 	 */
-	private static URI toUri(final String url) throws MalformedURLException {
+	@SuppressWarnings("deprecation")
+	private static URI toUri(final String url) throws IOException {
 		final URL parsed = parseUrl(url);
 		// Brackets are valid around an IPv6 address and in the query, but not in the path
 		final String path = parsed.getPath();
@@ -640,7 +615,15 @@ public class HttpClient {
 		final String encoded = NOT_IN_URI_REGEX.matcher(escaped)
 			.replaceAll(character -> URLEncoder.encode(character.group(), UTF8_CHARSET).replace("+", "%20"));
 		try {
-			return new URI(encoded);
+			final URI uri = new URI(encoded);
+			if (uri.getHost() != null) {
+				return uri;
+			}
+			if (parsed.getHost().isEmpty()) {
+				throw new MalformedURLException("No hostname in " + url);
+			}
+			final String address = InetAddress.getByName(parsed.getHost()).getHostAddress();
+			return toUri(new URL(parsed.getProtocol(), address, parsed.getPort(), parsed.getFile()).toString());
 		} catch (URISyntaxException e) {
 			final MalformedURLException malformed = new MalformedURLException(e.getMessage());
 			malformed.initCause(e);

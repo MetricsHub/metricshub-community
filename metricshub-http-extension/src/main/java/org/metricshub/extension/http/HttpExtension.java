@@ -517,11 +517,19 @@ public class HttpExtension implements IProtocolExtension, IHttpRequestExtension 
 			throw new IllegalStateException("The HTTP request got no response");
 		}
 		final ResultContent resultContent = httpRequest.getResultContent();
-		if (
-			response.statusCode() >= HTTP_BAD_REQUEST &&
-				resultContent != ResultContent.HTTP_STATUS &&
-				resultContent != ResultContent.ALL_WITH_STATUS
-		) {
+		if (resultContent == ResultContent.HTTP_STATUS || resultContent == ResultContent.ALL_WITH_STATUS) {
+			return new ToolText(response.toText(resultContent));
+		}
+		if (HttpRequestExecutor.isRedirection(response)) {
+			final String method = httpRequest.getMethod();
+			final String text = HttpRequestExecutor.describeRedirection(method, response);
+			if (HttpRequestExecutor.mayHaveRun(method, response)) {
+				// Not an error: the operation often succeeded
+				return new ToolText((text + "\n" + response.toText(resultContent)).strip());
+			}
+			throw new IllegalStateException((text + "\n" + response.body()).strip());
+		}
+		if (response.statusCode() >= HTTP_BAD_REQUEST) {
 			// An error for the host too, with its body: it often says what the host refused
 			throw new IllegalStateException(
 				("The server answered with the status " + response.statusCode() + ".\n" + response.body()).strip()

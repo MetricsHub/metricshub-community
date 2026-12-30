@@ -22,6 +22,7 @@ package org.metricshub.extension.http;
  */
 
 import static java.net.HttpURLConnection.HTTP_BAD_REQUEST;
+import static java.net.HttpURLConnection.HTTP_SEE_OTHER;
 import static java.net.HttpURLConnection.HTTP_UNAUTHORIZED;
 import static org.metricshub.engine.common.helpers.MetricsHubConstants.EMPTY;
 import static org.springframework.util.Assert.notNull;
@@ -34,8 +35,11 @@ import java.io.UncheckedIOException;
 import java.net.MalformedURLException;
 import java.util.Collections;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 import org.metricshub.engine.common.exception.RetryableException;
@@ -80,6 +84,12 @@ public class HttpRequestExecutor {
 	 * The lowest HTTP status code (100 Continue). A lower status means that the answer was not HTTP.
 	 */
 	private static final int MIN_STATUS_CODE = 100;
+
+	/**
+	 * The statuses that ask to send a request to another location
+	 */
+	private static final Set<Integer> REDIRECTIONS = Set.of(301, 302, 303, 307, 308);
+	private static final Pattern LOCATION_REGEX = Pattern.compile("(?im)^location: (.+)$");
 
 	/**
 	 * Executes the given HTTP request
@@ -172,7 +182,65 @@ public class HttpRequestExecutor {
 		if (isRefused(response, resultContent)) {
 			return SourceResult.failed("The server answered with the status " + response.statusCode() + ".");
 		}
+		// The text of the redirection of an operation does not say that it was not followed
+		if (
+			telemetryManager.isDestructiveTool() &&
+				isRedirection(response) &&
+				resultContent != ResultContent.HTTP_STATUS &&
+				resultContent != ResultContent.ALL_WITH_STATUS
+		) {
+			return SourceResult.failed(describeRedirection(httpRequest.getMethod(), response));
+		}
 		return SourceResult.ofText(response.toText(resultContent));
+	}
+
+	/**
+	 * Whether a response is a redirection, which was not followed: otherwise, the response is that of the other location.
+	 *
+	 * @param response The response
+	 * @return whether the server asks to send a request to another location
+	 */
+	static boolean isRedirection(final HttpResult response) {
+		return REDIRECTIONS.contains(response.statusCode());
+	}
+
+	/**
+	 * Whether the server may have executed the operation that it answers with a redirection. With a 307 or a 308, it
+	 * asks for the same operation at another location. A GET is not an operation.
+	 *
+	 * @param method   The HTTP method of the request, <code>null</code> for a GET
+	 * @param response The redirection
+	 * @return whether the operation may have been executed
+	 */
+	static boolean mayHaveRun(final String method, final HttpResult response) {
+		return isOperation(method) && response.statusCode() <= HTTP_SEE_OTHER;
+	}
+
+	private static boolean isOperation(final String method) {
+		return method != null && !"GET".equals(method);
+	}
+
+	/**
+	 * Says that a redirection was not followed, what happened to the operation, and the location to follow.
+	 *
+	 * @param method   The HTTP method of the request, <code>null</code> for a GET
+	 * @param response The redirection
+	 * @return the description
+	 */
+	static String describeRedirection(final String method, final HttpResult response) {
+		final StringBuilder description = new StringBuilder("The server answered with the status ").append(
+			response.statusCode()
+		).append(", a redirection that was not followed.");
+		if (mayHaveRun(method, response)) {
+			description.append(" The operation may have been executed: check before sending it again.");
+		} else if (isOperation(method)) {
+			description.append(" The operation was not executed.");
+		}
+		final Matcher location = LOCATION_REGEX.matcher(response.header());
+		if (location.find()) {
+			description.append("\nlocation: ").append(location.group(1).trim());
+		}
+		return description.toString();
 	}
 
 	/**
