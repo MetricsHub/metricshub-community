@@ -85,6 +85,7 @@ public class HttpClient {
 	private static final Pattern CHARSET_REGEX = Pattern.compile("charset=\\s*\"?([^; \"]+)", Pattern.CASE_INSENSITIVE);
 
 	private static final String AUTHORIZATION = "Authorization";
+	private static final String REENABLED_DIGEST_ALGORITHMS = "http.auth.digest.reEnabledAlgorithms";
 	private static final Set<String> CLIENT_HEADERS = Set.of("connection", "content-length", "expect", "host", "upgrade");
 	private static final Pattern NOT_IN_URI_REGEX = Pattern.compile(
 		"[^\\w\\-.~:/?#\\[\\]@!$&'()*+,;=%]|%(?![0-9A-Fa-f]{2})"
@@ -176,6 +177,10 @@ public class HttpClient {
 		System.setProperty("jdk.tls.acknowledgeCloseNotify", "true");
 		// A POST whose connection closes before the response may have been executed: the JDK would send it again
 		System.setProperty("sun.net.http.retryPost", "false");
+		// The JDK refuses Digest with MD5, the only algorithm that many appliances know. The user may set another list
+		if (System.getProperty(REENABLED_DIGEST_ALGORITHMS) == null) {
+			System.setProperty(REENABLED_DIGEST_ALGORITHMS, "MD5");
+		}
 	}
 
 	/**
