@@ -15,6 +15,7 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.util.Base64;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
@@ -297,6 +298,37 @@ class HttpSentOnceTest {
 
 		assertTrue(result.getError().contains("No response"), result.getError());
 		assertEquals(1, requests.stream().filter(request -> request.contains(BASIC_CREDENTIALS)).count());
+	}
+
+	@ParameterizedTest
+	@CsvSource(
+		delimiter = ';',
+		value = { // Only the charset parameter counts, as for the JDK
+			"realm=\"utf-8 devices\"; ISO-8859-1",
+			"realm=\"a, charset=utf-8\"; ISO-8859-1",
+			"realm=\"test\", charset=\"UTF-8\"; UTF-8",
+			"charset=utf-8, realm=\"test\"; UTF-8" }
+	)
+	void testCharsetOfTheBasicCredentials(final String parameters, final String charset) throws Exception {
+		final String expected = "Authorization: Basic " + Base64.getEncoder().encodeToString("usér:pass".getBytes(charset));
+		answer = request -> request.contains(expected)
+			? "200 OK"
+			: "401 Unauthorized\r\nWWW-Authenticate: Basic " + parameters;
+
+		for (final String method : List.of("PUT", "PATCH")) {
+			final HttpResponse response = HttpClient.sendRequest(
+				"http://127.0.0.1:" + server.getLocalPort() + OPERATION,
+				method,
+				"usér",
+				"pass".toCharArray(),
+				null,
+				null,
+				10,
+				true,
+				true
+			);
+			assertEquals(200, response.getStatusCode());
+		}
 	}
 
 	@Test

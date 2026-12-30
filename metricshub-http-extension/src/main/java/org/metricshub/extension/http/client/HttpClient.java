@@ -96,6 +96,13 @@ public class HttpClient {
 	private static final Pattern BASIC_CHALLENGE_REGEX = challengeRegex("basic");
 
 	/**
+	 * A parameter of a challenge: its name and its value, without the quotes
+	 */
+	private static final Pattern CHALLENGE_PARAMETER_REGEX = Pattern.compile(
+		"([\\w-]+) *= *\"?((?<=\")[^\"]*|[^\\s\",]+)"
+	);
+
+	/**
 	 * A challenge that only {@link HttpURLConnection} knows how to answer
 	 */
 	private static final Pattern OTHER_CHALLENGE_REGEX = challengeRegex("(?:digest|ntlm|negotiate|kerberos)");
@@ -576,9 +583,12 @@ public class HttpClient {
 			return null;
 		}
 		// The charset that the JDK uses for the other methods
-		final Charset charset = challenge.group().toLowerCase(Locale.ROOT).contains("utf-8")
-			? UTF8_CHARSET
-			: StandardCharsets.ISO_8859_1;
+		final boolean utf8 = CHALLENGE_PARAMETER_REGEX.matcher(challenge.group())
+			.results()
+			.anyMatch(
+				parameter -> "charset".equalsIgnoreCase(parameter.group(1)) && "utf-8".equalsIgnoreCase(parameter.group(2))
+			);
+		final Charset charset = utf8 ? UTF8_CHARSET : StandardCharsets.ISO_8859_1;
 		final CharBuffer credentials = CharBuffer.allocate(username.length() + 1 + password.length)
 			.put(username)
 			.put(':')
