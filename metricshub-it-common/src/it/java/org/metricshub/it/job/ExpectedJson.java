@@ -321,8 +321,11 @@ public final class ExpectedJson {
 				if (metric.getCollectTime() == null) {
 					differences.add(key + ": no collect time: " + name);
 				}
-				// The attributes are exported: the file does not repeat those of the name. The engine may add others, such as
-				// server.port
+				// The name and the attributes of the metric are exported: the file does not repeat them, they are those of the
+				// key. The engine may add other attributes, such as server.port
+				if (!name.equals(metric.getName())) {
+					differences.add(key + ": name of " + name + ": was " + metric.getName());
+				}
 				final Map<String, String> attributes = MetricFactory.extractAttributesFromMetricName(name);
 				if (!metric.getAttributes().entrySet().containsAll(attributes.entrySet())) {
 					differences.add(

@@ -221,6 +221,10 @@ class ExpectedJsonTest {
 					.setAttributes(new HashMap<>())
 			)
 		);
+		assertEquals(
+			List.of(fan + "name of hw.fan.speed: was hw.fan.speed_wrong"),
+			verifyAfter(actual -> fan(actual).getMetric("hw.fan.speed", NumberMetric.class).setName("hw.fan.speed_wrong"))
+		);
 		assertEquals(List.of(fan + "no discovery time"), verifyAfter(actual -> fan(actual).setDiscoveryTime(null)));
 		assertEquals(
 			List.of(fan + "no collect time: hw.fan.speed"),
