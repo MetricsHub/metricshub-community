@@ -87,6 +87,6 @@ class SuperConnectorOsIT {
 				new HardwarePostCollectStrategy(telemetryManager, collectTime, clientsExecutor, extensionManager),
 				new HardwareStrategy(telemetryManager, collectTime)
 			)
-			.verifyExpected("os/SuperConnectorOsIT/expected/expected.json");
+			.verifyExpected("os/SuperConnectorOsIT/expected/expected.yaml");
 	}
 }
