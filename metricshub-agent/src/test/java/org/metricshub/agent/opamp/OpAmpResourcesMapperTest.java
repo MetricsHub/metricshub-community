@@ -259,6 +259,23 @@ class OpAmpResourcesMapperTest {
 	}
 
 	@Test
+	void twoResourcesShouldNeverShareAKey() {
+		assertEquals("paris/server-1", OpAmpResourcesMapper.key("paris", "server-1"));
+		assertEquals("a%2Fb/c", OpAmpResourcesMapper.key("a/b", "c"));
+		assertEquals("a/b%2Fc", OpAmpResourcesMapper.key("a", "b/c"));
+		assertEquals("100%25/a%252F", OpAmpResourcesMapper.key("100%", "a%2F"));
+
+		final ComponentHealth resources = OpAmpResourcesMapper.map(
+			Map.of("a/b", Map.of("c", telemetryManager), "a", Map.of("b/c", telemetryManager)),
+			null,
+			null,
+			NOW,
+			System.nanoTime()
+		);
+		assertEquals("2 resources", resources.getStatus());
+	}
+
+	@Test
 	void twoReadsWithNoChangeShouldGiveAnEqualComponent() {
 		healthyHost();
 		final ComponentHealth first = map(null, NOW, System.nanoTime());

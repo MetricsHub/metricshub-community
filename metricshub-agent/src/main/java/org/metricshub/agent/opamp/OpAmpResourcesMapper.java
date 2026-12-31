@@ -50,7 +50,8 @@ import org.metricshub.opamp.proto.KeyValue;
 
 /**
  * Builds the {@code resources} component of the OpAMP health: one light state sheet per monitored resource, keyed
- * {@code <resource_group>/<resource_key>} like the host inventory of the tunnel ({@link HostInventory}). It carries
+ * {@code <resource_group>/<resource_key>} like the host inventory of the tunnel ({@link HostInventory}), see
+ * {@link #key(String, String)}. It carries
  * states and counts only, never a metric value nor a collect time, so that it changes only when a state changes.
  * <p>
  * Read from the telemetry managers by the OpAMP supervisor, without a lock: the collect pool is never blocked, and a
@@ -114,7 +115,7 @@ public final class OpAmpResourcesMapper {
 			telemetryManagers.forEach((groupKey, resources) -> {
 				if (resources != null) {
 					resources.forEach((resourceKey, telemetryManager) -> {
-						final String key = groupKey + "/" + resourceKey;
+						final String key = key(groupKey, resourceKey);
 						builder.putComponentHealthMap(
 							key,
 							resource(
@@ -135,6 +136,24 @@ public final class OpAmpResourcesMapper {
 			.setStatus(status)
 			.setStatusTimeUnixNano(OpAmpHealthMapper.since(previous, healthy, status, nowNanos))
 			.build();
+	}
+
+	/**
+	 * The key of a resource's sheet: {@code <resource_group>/<resource_key>}, each part with {@code %} written
+	 * {@code %25} and {@code /} written {@code %2F}, so that two resources never share a key (group {@code a/b} with
+	 * resource {@code c}, group {@code a} with resource {@code b/c}) and the pair is read back by splitting at the
+	 * {@code /} then decoding each part. A key without these characters is written as it is.
+	 *
+	 * @param groupKey    the key of the resource group, the top-level virtual one for a top-level resource
+	 * @param resourceKey the key of the resource in its group
+	 * @return the key of the resource's sheet
+	 */
+	static String key(final String groupKey, final String resourceKey) {
+		return escape(groupKey) + "/" + escape(resourceKey);
+	}
+
+	private static String escape(final String part) {
+		return part.replace("%", "%25").replace("/", "%2F");
 	}
 
 	/**

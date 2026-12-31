@@ -215,7 +215,7 @@ The reported attributes are merged in three layers, each overriding the previous
 
 Resource counters, memory and CPU are **deliberately excluded** — they already flow through the OTLP self-monitoring pipeline.
 
-The `resources` component (`OpAmpResourcesMapper`) is healthy when every resource is `ok`, its status is `<n> resources`, and it holds one entry per resource keyed `<resource_group>/<resource_key>`, the pair of the tunnel's host inventory. Each entry carries states and counts only, never a metric value nor a collect time, so an unchanged resource gives an equal entry and `health` is not sent again:
+The `resources` component (`OpAmpResourcesMapper`) is healthy when every resource is `ok`, its status is `<n> resources`, and it holds one entry per resource keyed `<resource_group>/<resource_key>`, the pair of the tunnel's host inventory, with `%` and `/` in a part written `%25` and `%2F` so that two resources never share a key. Each entry carries states and counts only, never a metric value nor a collect time, so an unchanged resource gives an equal entry and `health` is not sent again:
 
 | Field | Value |
 |---|---|
