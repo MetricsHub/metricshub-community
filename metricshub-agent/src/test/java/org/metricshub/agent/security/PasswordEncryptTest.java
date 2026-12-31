@@ -86,6 +86,18 @@ class PasswordEncryptTest {
 	}
 
 	@Test
+	void testResolveKeyStoreFileReturnsSamePathOnceDirectoryIsCreated(@TempDir final Path installDir) throws IOException {
+		// Same form as the security directory of an installation: lib/../security
+		final Path securityDirectory = Files.createDirectories(installDir.resolve("lib")).resolve("../security");
+
+		final File first = PasswordEncrypt.resolveKeyStoreFile(securityDirectory, true);
+
+		assertTrue(Files.isDirectory(securityDirectory), "The security directory must be created");
+		assertEquals(first, PasswordEncrypt.resolveKeyStoreFile(securityDirectory, true));
+		assertEquals(first, PasswordEncrypt.resolveKeyStoreFile(securityDirectory, false));
+	}
+
+	@Test
 	@EnabledOnOs(OS.WINDOWS)
 	void testGetSecurityFolderOnWindows() throws IOException {
 		// ProgramData invalid
