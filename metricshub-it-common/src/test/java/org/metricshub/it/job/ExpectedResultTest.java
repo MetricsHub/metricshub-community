@@ -226,14 +226,14 @@ class ExpectedResultTest {
 
 	@Test
 	void testVerifyAnyNumber() throws IOException {
-		final String expected = EXPECTED.replace("hw.fan.speed: 5000", "hw.fan.speed: \"any number\"");
+		final String expected = EXPECTED.replace("hw.fan.speed: 5000", "hw.fan.speed: \"*\"");
 		final String metrics = "fan/Test_fan_1: metrics: ";
 		final TelemetryManager actual = telemetry();
 		assertEquals(List.of(), verify(expected, actual));
 		add(fan(actual), number("hw.fan.speed", 12.5));
 		assertEquals(List.of(), verify(expected, actual));
 		add(fan(actual), state("hw.fan.speed", "ok"));
-		assertEquals(List.of(metrics + "hw.fan.speed: expected <any number> but was <ok>"), verify(expected, actual));
+		assertEquals(List.of(metrics + "hw.fan.speed: expected <*> but was <ok>"), verify(expected, actual));
 		fan(actual).getMetrics().remove("hw.fan.speed");
 		assertEquals(List.of(metrics + "missing hw.fan.speed"), verify(expected, actual));
 	}
@@ -331,10 +331,7 @@ class ExpectedResultTest {
 		});
 		assertEquals(3, replays[0]);
 		assertEquals(
-			EXPECTED.replace(
-				"    hw.fan.speed: 5000",
-				"    hw.energy{hw.type=\"fan\"}: \"any number\"\n    hw.fan.speed: 5000"
-			),
+			EXPECTED.replace("    hw.fan.speed: 5000", "    hw.energy{hw.type=\"fan\"}: \"*\"\n    hw.fan.speed: 5000"),
 			Files.readString(path)
 		);
 	}

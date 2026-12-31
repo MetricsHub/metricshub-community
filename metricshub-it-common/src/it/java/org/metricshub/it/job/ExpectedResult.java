@@ -53,9 +53,9 @@ public final class ExpectedResult {
 	private static final String STATUS_INFORMATION = "StatusInformation";
 
 	/**
-	 * The expected value of a metric that depends on the time of the replay: the metric must be a number.
+	 * The expected value of a metric that depends on the time of the replay: any number is accepted, and nothing else.
 	 */
-	private static final String ANY_NUMBER = "any number";
+	private static final String ANY_NUMBER = "*";
 
 	/**
 	 * The number of replays after which {@link #write(Path, Callable)} gives up getting another elapsed time.
