@@ -112,6 +112,6 @@ class DellOpenManageIT {
 				new HardwareMonitorNameGenerationStrategy(telemetryManager, collectTime, clientsExecutor, extensionManager),
 				new HardwareStrategy(telemetryManager, collectTime)
 			)
-			.verifyExpected("snmp/DellOpenManageIT/expected/expected.json");
+			.verifyExpected("snmp/DellOpenManageIT/expected/expected.yaml");
 	}
 }
