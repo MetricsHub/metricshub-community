@@ -1,7 +1,5 @@
 package org.metricshub.it.job;
 
-import java.io.IOException;
-import java.nio.file.Path;
 import org.metricshub.engine.strategy.IStrategy;
 
 public interface ITJob {
@@ -39,13 +37,4 @@ public interface ITJob {
 	 * @return <code>true</code> if the server is started otherwise <code>false</code>
 	 */
 	boolean isServerStarted();
-
-	/**
-	 * Save the hostMonitoring JSON into a file.
-	 *
-	 * @param path path of the saving file.
-	 * @return actual {@link ITJob}
-	 * @throws IOException
-	 */
-	ITJob saveTelemetryManagerJson(final Path path) throws IOException;
 }
