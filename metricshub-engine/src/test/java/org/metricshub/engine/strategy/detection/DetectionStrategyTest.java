@@ -1173,6 +1173,11 @@ class DetectionStrategyTest {
 	@Test
 	void testLocalCommandVerdictLeavesTheHttpRefusal() {
 		final TelemetryManager telemetryManager = newAuthenticationTelemetryManager(null);
+		// The utility runs on the collector to reach another host: it is not tested on localhost
+		final IConfiguration remote = mock(IConfiguration.class);
+		when(remote.getHostname()).thenReturn("192.0.2.1");
+		telemetryManager.getHostConfiguration()
+			.setConfigurations(Map.of(TestConfiguration.class, remote, IConfiguration.class, remote));
 		final Connector uemcli = newAuthenticationConnector(
 			"uemcli",
 			List.of(
@@ -1195,7 +1200,7 @@ class DetectionStrategyTest {
 		when(osCommandExtension.getSupportedSources()).thenReturn(Set.of(CommandLineSource.class));
 		when(osCommandExtension.getSupportedCriteria()).thenReturn(Set.of(CommandLineCriterion.class));
 		when(osCommandExtension.getConfigurationToSourceMapping()).thenReturn(
-			Map.of(TestConfiguration.class, Set.of(CommandLineSource.class))
+			Map.of(IConfiguration.class, Set.of(CommandLineSource.class))
 		);
 		when(osCommandExtension.processCriterion(any(), anyString(), any(), anyBoolean())).thenReturn(
 			CriterionTestResult.builder().success(true).authentication(true).authenticationProtocol("oscommand").build()
