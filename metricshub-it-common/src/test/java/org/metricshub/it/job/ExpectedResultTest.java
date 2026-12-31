@@ -19,6 +19,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.metricshub.engine.common.helpers.JsonHelper;
 import org.metricshub.engine.telemetry.MetricFactory;
 import org.metricshub.engine.telemetry.Monitor;
@@ -28,45 +29,32 @@ import org.metricshub.engine.telemetry.metric.AbstractMetric;
 import org.metricshub.engine.telemetry.metric.NumberMetric;
 import org.metricshub.engine.telemetry.metric.StateSetMetric;
 
-class ExpectedJsonTest {
+class ExpectedResultTest {
 
 	private static final String EXPECTED = """
-		{
-		  "connector/connector_Test": {
-		    "attributes": {
-		      "id": "Test"
-		    },
-		    "metrics": {
-		      "metricshub.connector.status": "ok"
-		    }
-		  },
-		  "fan/Test_fan_1": {
-		    "attributes": {
-		      "id": "1",
-		      "name": "Fan 1"
-		    },
-		    "conditionalCollection": {
-		      "hw.fan.speed": "1"
-		    },
-		    "legacyTextParameters": {
-		      "StatusInformation": "Spinning"
-		    },
-		    "discoveryMetrics": {
-		      "hw.fan.speed.limit": 500
-		    },
-		    "metrics": {
-		      "hw.fan.speed": 5000,
-		      "hw.fan.speed_ratio": 0.75,
-		      "hw.status{hw.type=\\"fan\\"}": "ok"
-		    }
-		  },
-		  "host/localhost": {
-		    "endpoint": true,
-		    "attributes": {
-		      "id": "localhost"
-		    }
-		  }
-		}
+		connector/connector_Test:
+		  attributes:
+		    id: "Test"
+		  metrics:
+		    metricshub.connector.status: "ok"
+		fan/Test_fan_1:
+		  attributes:
+		    id: "1"
+		    name: "Fan 1"
+		  conditionalCollection:
+		    hw.fan.speed: "1"
+		  legacyTextParameters:
+		    StatusInformation: "Spinning"
+		  discoveryMetrics:
+		    hw.fan.speed.limit: 500
+		  metrics:
+		    hw.fan.speed: 5000
+		    hw.fan.speed_ratio: 0.75
+		    hw.status{hw.type="fan"}: "ok"
+		host/localhost:
+		  endpoint: true
+		  attributes:
+		    id: "localhost"
 		""";
 
 	private static void add(final Monitor monitor, final AbstractMetric metric) {
@@ -123,8 +111,15 @@ class ExpectedJsonTest {
 	}
 
 	private static List<String> verify(final String expected, final TelemetryManager actual) throws IOException {
-		return ExpectedJson.verify(
+		return ExpectedResult.verify(
 			new ByteArrayInputStream(expected.getBytes(StandardCharsets.UTF_8)),
+			actual.getVo().getMonitors()
+		);
+	}
+
+	private static List<String> verifyDump(final MonitorsVo dump, final TelemetryManager actual) throws IOException {
+		return ExpectedResult.verifyDump(
+			new ByteArrayInputStream(JsonHelper.serialize(dump).getBytes(StandardCharsets.UTF_8)),
 			actual.getVo().getMonitors()
 		);
 	}
@@ -138,16 +133,14 @@ class ExpectedJsonTest {
 		final MonitorsVo dump = telemetry().getVo();
 		assertEquals(
 			differences.stream().filter(difference -> !difference.endsWith("unexpected monitor")).toList(),
-			verify(JsonHelper.serialize(dump), actual).stream()
-				.filter(difference -> !difference.startsWith("monitors:"))
-				.toList()
+			verifyDump(dump, actual).stream().filter(difference -> !difference.startsWith("monitors:")).toList()
 		);
 		return differences;
 	}
 
 	@Test
-	void testToJson() throws IOException {
-		assertEquals(EXPECTED, ExpectedJson.toJson(ExpectedJson.of(telemetry().getVo().getMonitors())));
+	void testToYaml() throws IOException {
+		assertEquals(EXPECTED, ExpectedResult.toYaml(ExpectedResult.of(telemetry().getVo().getMonitors())));
 	}
 
 	@Test
@@ -243,16 +236,16 @@ class ExpectedJsonTest {
 		// The former format holds the number of monitors
 		final TelemetryManager actual = telemetry();
 		addFan.accept(actual);
-		assertEquals(List.of("monitors: expected 3 but was 4"), verify(JsonHelper.serialize(telemetry().getVo()), actual));
+		assertEquals(List.of("monitors: expected 3 but was 4"), verifyDump(telemetry().getVo(), actual));
 	}
 
 	@Test
 	void testVerifyRefusesUnknownOrRepeatedKeys() {
 		assertThrows(
-			IllegalArgumentException.class,
-			() -> verify(EXPECTED.replace("\"discoveryMetrics\"", "\"discoveryMetric\""), telemetry())
+			IOException.class,
+			() -> verify(EXPECTED.replace("discoveryMetrics:", "discoveryMetric:"), telemetry())
 		);
-		assertThrows(IOException.class, () -> verify(EXPECTED.replace("\"name\"", "\"id\""), telemetry()));
+		assertThrows(IOException.class, () -> verify(EXPECTED.replace("name:", "id:"), telemetry()));
 	}
 
 	@ParameterizedTest
@@ -269,16 +262,57 @@ class ExpectedJsonTest {
 	void testNumbers(final double value, final String written) throws IOException {
 		final TelemetryManager actual = telemetry();
 		add(fan(actual), number("hw.fan.speed", value));
-		final String json = ExpectedJson.toJson(ExpectedJson.of(actual.getVo().getMonitors()));
-		assertTrue(json.contains("\"hw.fan.speed\": " + written + ",\n"), json);
-		assertEquals(List.of(), verify(json, actual));
+		final String yaml = ExpectedResult.toYaml(ExpectedResult.of(actual.getVo().getMonitors()));
+		assertTrue(yaml.contains("    hw.fan.speed: " + written + "\n"), yaml);
+		assertEquals(List.of(), verify(yaml, actual));
+	}
+
+	@ParameterizedTest
+	@ValueSource(
+		strings = {
+			"",
+			" ",
+			"1.0",
+			"007",
+			"1e5",
+			"00000000:05:00.0",
+			"2026-12-31",
+			"on",
+			"no",
+			"null",
+			"~",
+			"- a",
+			"a: b # c",
+			"%{x}",
+			"\"quoted\" 'text' \\",
+			"two\nlines\n",
+			"  \n indented\r\n\ttab ",
+			"\u0000\u001b\u0085\u2028\ufeff\u00e9\u4e2d\ud83d\ude00" }
+	)
+	void testTexts(final String text) throws IOException {
+		final TelemetryManager actual = telemetry();
+		fan(actual).addAttribute("text", text);
+		final String metric = "hw.status{hw.type=\"fan\", name=\"" + text + "\"}";
+		add(fan(actual), state(metric, text));
+		final String yaml = ExpectedResult.toYaml(ExpectedResult.of(actual.getVo().getMonitors()));
+		assertEquals(List.of(), verify(yaml, actual), yaml);
+	}
+
+	@Test
+	void testLongName() throws IOException {
+		final TelemetryManager actual = telemetry();
+		final String metric = "hw.status{name=\"" + "long name, ".repeat(80) + "\"}";
+		add(fan(actual), state(metric, "ok"));
+		final String yaml = ExpectedResult.toYaml(ExpectedResult.of(actual.getVo().getMonitors()));
+		assertTrue(yaml.contains("    " + metric + ": \"ok\"\n"), yaml);
+		assertEquals(List.of(), verify(yaml, actual));
 	}
 
 	@Test
 	void testWrite(@TempDir final Path directory) throws Exception {
-		final Path path = directory.resolve("expected/expected.json");
+		final Path path = directory.resolve("expected/expected.yaml");
 		final int[] replays = { 0 };
-		ExpectedJson.write(path, () -> {
+		ExpectedResult.write(path, () -> {
 			replays[0]++;
 			// The first two replays take the same time: they cannot tell which numbers depend on it
 			final long elapsed = replays[0] < 3 ? 1000 : 1001;
@@ -293,9 +327,9 @@ class ExpectedJsonTest {
 
 	@Test
 	void testWriteRefusesDifferentReplays(@TempDir final Path directory) {
-		final Path path = directory.resolve("expected.json");
+		final Path path = directory.resolve("expected.yaml");
 		final int[] replays = { 0 };
-		final var exception = assertThrows(IllegalStateException.class, () -> ExpectedJson.write(path, () -> {
+		final var exception = assertThrows(IllegalStateException.class, () -> ExpectedResult.write(path, () -> {
 			final TelemetryManager telemetryManager = telemetry();
 			fan(telemetryManager).getMetrics().values().forEach(metric -> metric.setCollectTime(2000L + replays[0]));
 			fan(telemetryManager).addAttribute("name", "Fan " + ++replays[0]);
@@ -307,8 +341,8 @@ class ExpectedJsonTest {
 
 	@Test
 	void testWriteWithoutTwoCollects(@TempDir final Path directory) throws Exception {
-		final Path path = directory.resolve("expected.json");
-		ExpectedJson.write(path, () -> {
+		final Path path = directory.resolve("expected.yaml");
+		ExpectedResult.write(path, () -> {
 			final TelemetryManager telemetryManager = telemetry();
 			telemetryManager.getVo()
 				.getMonitors()
@@ -320,8 +354,8 @@ class ExpectedJsonTest {
 
 	@Test
 	void testWriteRefusesConstantTime(@TempDir final Path directory) {
-		final Path path = directory.resolve("expected.json");
-		assertThrows(IllegalStateException.class, () -> ExpectedJson.write(path, ExpectedJsonTest::telemetry));
+		final Path path = directory.resolve("expected.yaml");
+		assertThrows(IllegalStateException.class, () -> ExpectedResult.write(path, ExpectedResultTest::telemetry));
 		assertFalse(Files.exists(path));
 	}
 
@@ -340,6 +374,6 @@ class ExpectedJsonTest {
 			"metricshub.system.cpu.usage;false" }
 	)
 	void testIsSkipped(final String metricName, final boolean expected) {
-		assertEquals(expected, ExpectedJson.isSkipped(metricName));
+		assertEquals(expected, ExpectedResult.isSkipped(metricName));
 	}
 }

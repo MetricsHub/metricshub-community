@@ -111,7 +111,7 @@ class DellOpenManageIT {
 				new ProtocolHealthCheckStrategy(telemetryManager, collectTime, clientsExecutor, extensionManager),
 				new CollectStrategy(telemetryManager, collectTime, clientsExecutor, extensionManager)
 			)
-			.verifyExpected("snmp/DellOpenManageIT/expected/expected.json");
+			.verifyExpected("snmp/DellOpenManageIT/expected/expected.yaml");
 
 		verifyRequestMetrics();
 	}
