@@ -243,18 +243,53 @@ public class OpAmpService {
 
 		if (client != null && client.isStarted()) {
 			client.setAgentDescription(buildAgentDescription(agentContext));
-			client.setHealth(health());
+			client.setHealth(health(agentContext));
 		}
 	}
 
 	/**
 	 * Builds the health to report from the application status, keeping the time of every status that did not change.
+	 * An agent enrolled into Central also reports the state of each resource it monitors.
 	 *
+	 * @param agentContext the current agent context
 	 * @return the health to report
 	 */
-	private ComponentHealth health() {
-		lastHealth = OpAmpHealthMapper.map(applicationStatusService.reportApplicationStatus(), lastHealth);
+	private ComponentHealth health(final AgentContext agentContext) {
+		final ComponentHealth health = OpAmpHealthMapper.map(
+			applicationStatusService.reportApplicationStatus(),
+			lastHealth
+		);
+		final ComponentHealth resources = EnrollmentCoordinator.usesToken(agentContext) ? resources(agentContext) : null;
+		lastHealth = resources == null
+			? health
+			: health.toBuilder().putComponentHealthMap(OpAmpResourcesMapper.RESOURCES_COMPONENT, resources).build();
 		return lastHealth;
+	}
+
+	/**
+	 * Builds the state sheet of every resource the agent monitors. A failure, a read racing a collect, keeps the sheets
+	 * reported last: it never stops the health, nor the start of the client.
+	 *
+	 * @param agentContext the current agent context
+	 * @return the {@code resources} component, {@code null} when it failed the first time
+	 */
+	private ComponentHealth resources(final AgentContext agentContext) {
+		final ComponentHealth previous = lastHealth == null
+			? null
+			: lastHealth.getComponentHealthMapOrDefault(OpAmpResourcesMapper.RESOURCES_COMPONENT, null);
+		try {
+			return OpAmpResourcesMapper.map(
+				agentContext.getTelemetryManagers(),
+				agentContext.getAgentConfig(),
+				previous,
+				TimeUnit.MILLISECONDS.toNanos(System.currentTimeMillis()),
+				System.nanoTime()
+			);
+		} catch (RuntimeException e) {
+			log.warn("OpAMP could not read the state of the resources: {}", e.getMessage());
+			log.debug("OpAMP could not read the state of the resources:", e);
+			return previous;
+		}
 	}
 
 	/**
@@ -365,7 +400,7 @@ public class OpAmpService {
 			}
 			// Report a complete first message
 			newClient.setAgentDescription(buildAgentDescription(agentContext));
-			newClient.setHealth(health());
+			newClient.setHealth(health(agentContext));
 			newClient.start();
 			if (packagesHandler instanceof OpampUpgradeAdapter adapter && upgradeEnabled) {
 				// The client seeded its package statuses from a pre-start snapshot: re-report the

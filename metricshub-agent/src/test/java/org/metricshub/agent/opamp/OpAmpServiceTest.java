@@ -36,6 +36,7 @@ import org.metricshub.agent.upgrade.runner.DeploymentDetector;
 import org.metricshub.opamp.client.OpampClient;
 import org.metricshub.opamp.client.OpampClientSettings;
 import org.metricshub.opamp.proto.AgentDescription;
+import org.metricshub.opamp.proto.ComponentHealth;
 import org.metricshub.opamp.proto.KeyValue;
 import org.metricshub.web.AgentContextHolder;
 import org.mockito.ArgumentCaptor;
@@ -224,6 +225,24 @@ class OpAmpServiceTest {
 
 		opAmpService.supervise();
 		assertEquals(2, factoryInvocations);
+	}
+
+	@Test
+	void onlyAnAgentEnrolledIntoCentralShouldReportItsResources() {
+		final EnrollmentCoordinator enrollment = mock(EnrollmentCoordinator.class);
+		when(enrollment.ready(agentContext)).thenReturn(true);
+		opAmpService.setEnrollment(enrollment);
+		agentConfig.setCentral(CentralConfig.builder().enabled(true).opamp(enabledConfig(ENDPOINT)).build());
+		final ArgumentCaptor<ComponentHealth> health = ArgumentCaptor.forClass(ComponentHealth.class);
+
+		opAmpService.supervise();
+		verify(client, atLeastOnce()).setHealth(health.capture());
+		assertFalse(health.getValue().containsComponentHealthMap(OpAmpResourcesMapper.RESOURCES_COMPONENT));
+
+		agentConfig.getCentral().setIssuerUrl("https://issuer.example.com");
+		opAmpService.supervise();
+		verify(client, atLeastOnce()).setHealth(health.capture());
+		assertTrue(health.getValue().containsComponentHealthMap(OpAmpResourcesMapper.RESOURCES_COMPONENT));
 	}
 
 	@Test

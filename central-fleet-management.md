@@ -211,8 +211,23 @@ The reported attributes are merged in three layers, each overriding the previous
 | `start_time_unix_nano` | JVM start time (`RuntimeMXBean`) |
 | `status_time_unix_nano` | Now |
 | `component_health_map["otel_collector"]` | Collector sub-status; healthy when `running` or `disabled` |
+| `component_health_map["resources"]` | Only for an agent enrolled into Central: one state sheet per monitored resource (below) |
 
 Resource counters, memory and CPU are **deliberately excluded** — they already flow through the OTLP self-monitoring pipeline.
+
+The `resources` component (`OpAmpResourcesMapper`) is healthy when every resource is `ok`, its status is `<n> resources`, and it holds one entry per resource keyed `<resource_group>/<resource_key>`, the pair of the tunnel's host inventory, with `%` and `/` in a part written `%25` and `%2F` so that two resources never share a key. Each entry carries states and counts only, never a metric value nor a collect time, so an unchanged resource gives an equal entry and `health` is not sent again:
+
+| Field | Value |
+|---|---|
+| `status` | `discovering` (no collect ended yet), `unreachable` (`metricshub.host.observed` = 0), `no_connector` (no connector `ok`), `critical` (a monitor `failed` or `missing`), `warning` (a monitor `degraded`, or a connector failed), else `ok` |
+| `last_error` | What is wrong, at most 512 characters: the protocols that are down, the failed connector, or counts such as `1 fan failed, 1 physical disk degraded` |
+| `status_time_unix_nano` | Time of the last status change |
+| `start_time_unix_nano` | First time this agent process reported the resource |
+| `attributes` | `host.name`, `host.type`, `os.type`, `metricshub.monitors.total` / `.failed` / `.degraded` / `.missing` (from `hw.status`), `metricshub.collect.late` (no collect ended for 2 collect periods, monotonic clock) |
+| `component_health_map["connector:<id>"]` | `ok` or `failed`; `last_error` = start of the connector's `StatusInformation` |
+| `component_health_map["protocol:<protocol>"]` | `up` or `down` (`not answering`, `credentials refused`), from `metricshub.host.up` |
+
+It is read from the telemetry managers by the supervisor tick, without a lock, so the collect pool is never blocked. A failure of that read keeps the sheets reported last.
 
 #### `PackageStatuses`
 
@@ -318,6 +333,7 @@ Processed by [`HttpPollingOpampClient.processServerToAgent()`](metricshub-opamp-
 | [`OpAmpService`](metricshub-agent/src/main/java/org/metricshub/agent/opamp/OpAmpService.java) | **Lifecycle supervisor.** Lives *outside* the restartable `AgentContext`. Every 30 s: re-reads `central.opamp`, rebuilds the client only on change, otherwise refreshes description and health |
 | [`OpAmpAgentDescriptionMapper`](metricshub-agent/src/main/java/org/metricshub/agent/opamp/OpAmpAgentDescriptionMapper.java) | `AgentInfo` + `attributes:` + `central.attributes` + `DeploymentKind` → `AgentDescription` |
 | [`OpAmpHealthMapper`](metricshub-agent/src/main/java/org/metricshub/agent/opamp/OpAmpHealthMapper.java) | `ApplicationStatus` → `ComponentHealth` |
+| [`OpAmpResourcesMapper`](metricshub-agent/src/main/java/org/metricshub/agent/opamp/OpAmpResourcesMapper.java) | Telemetry managers → the `resources` component, for an agent enrolled into Central |
 | [`OpAmpConfig`](metricshub-agent/src/main/java/org/metricshub/agent/config/OpAmpConfig.java) | The `central.opamp:` channel, resolved against the roof it hangs from |
 
 **Why a supervisor rather than a context-scoped bean:** the MetricsHub configuration is hot-reloadable and rebuilds the whole `AgentContext`. Tying the OpAMP client to that lifecycle would drop the connection on every unrelated edit. The supervisor compares the `central.opamp` (and `central.upgrade.enabled`) values and rebuilds *only* when they actually change. A failed startup clears `activeConfig`, so the next tick retries — a transient error (missing CA file) doesn't disable OpAMP until restart.
@@ -892,7 +908,7 @@ Remote configuration, the most likely next capability, would follow exactly this
 | Settings immutability (defensive header copy) | `OpampClientSettingsTest` |
 | **End-to-end over real HTTP** — full state then deltas, package offer round-trip to `Installed`, recovery from a server outage, `AgentDisconnect` on stop | `OpampClientIT` against `FakeOpampServer` (`src/it`) |
 | Config reconciliation, client rebuild, settings mapping | `OpAmpServiceTest`, `OpAmpConfigTest` |
-| Description and health mapping | `OpAmpMappersTest` |
+| Description and health mapping | `OpAmpMappersTest`, `OpAmpResourcesMapperTest` |
 | Offer translation and status conversion | `OpampUpgradeAdapterTest` |
 | Pipeline, failure paths, startup reconciliation | `UpgradeManagerTest`, `UpgradeReconciliationTest` |
 | Download source restrictions and header binding | `PackageDownloaderTest` |
