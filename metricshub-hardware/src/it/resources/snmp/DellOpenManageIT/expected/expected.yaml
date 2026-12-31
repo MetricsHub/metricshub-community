@@ -1,0 +1,978 @@
+battery/DellOpenManage_battery_1.1:
+  attributes:
+    connector_id: "DellOpenManage"
+    hw.parent.type: "enclosure"
+    id: "1.1"
+    name: "1.1 (System Board CMOS Battery)"
+    type: "System Board CMOS Battery"
+  legacyTextParameters:
+    StatusInformation: ""
+  metrics:
+    hw.status{hw.type="battery", state="present"}: 1
+    hw.status{hw.type="battery"}: "ok"
+connector/connector_DellOpenManage:
+  attributes:
+    applies_to_os: "linux,windows"
+    connector_id: "DellOpenManage"
+    filename: "DellOpenManage.yaml"
+    id: "DellOpenManage"
+    name: "Dell OpenManage Server Administrator"
+    parent.id: "localhost"
+  metrics:
+    metricshub.connector.status: "ok"
+cpu/DellOpenManage_cpu_1.1:
+  attributes:
+    connector_id: "DellOpenManage"
+    hw.parent.type: "enclosure"
+    id: "1.1"
+    info: "Location: Slot CPU1"
+    model: " Xeon CPU E5-2620 v4 @ 2.10GHz"
+    name: "1.1 (Intel -  Xeon CPU E5-2620 v4 @ 2.10GHz - 4.00 GHz)"
+    vendor: "Intel"
+  legacyTextParameters:
+    StatusInformation: ""
+  discoveryMetrics:
+    hw.cpu.speed.limit{limit_type="max"}: 4000000000
+  metrics:
+    hw.cpu.speed: 2100000000
+    hw.status{hw.type="cpu", state="present"}: 1
+    hw.status{hw.type="cpu"}: "ok"
+enclosure/DellOpenManage_enclosure_1:
+  attributes:
+    connector_id: "DellOpenManage"
+    id: "1"
+    info: "Serial Number: FSJR3N2 Alternative Serial Number: 34377965102"
+    model: "PowerEdge R630"
+    name: "Computer: (Dell PowerEdge R630)"
+    type: "Computer"
+    vendor: "Dell"
+  conditionalCollection:
+    hw.enclosure.energy: "3191749"
+  legacyTextParameters:
+    StatusInformation: ""
+  metrics:
+    __hw.enclosure.power.rate_from: 11490296400
+    hw.enclosure.energy: 11490296400
+    hw.status{hw.type="enclosure", state="open"}: 0
+    hw.status{hw.type="enclosure", state="present"}: 1
+    hw.status{hw.type="enclosure"}: "ok"
+fan/DellOpenManage_fan_1.1:
+  attributes:
+    connector_id: "DellOpenManage"
+    hw.parent.type: "enclosure"
+    id: "1.1"
+    name: "1.1 (System Board1A)"
+    sensor_location: "System Board1A"
+  conditionalCollection:
+    hw.fan.speed: "System Board1A"
+  legacyTextParameters:
+    StatusInformation: ""
+  discoveryMetrics:
+    hw.fan.speed.limit{limit_type="low.critical"}: 600
+    hw.fan.speed.limit{limit_type="low.degraded"}: 840
+  metrics:
+    hw.fan.speed: 5640
+    hw.status{hw.type="fan", state="present"}: 1
+    hw.status{hw.type="fan"}: "ok"
+fan/DellOpenManage_fan_1.10:
+  attributes:
+    connector_id: "DellOpenManage"
+    hw.parent.type: "enclosure"
+    id: "1.10"
+    name: "1.10 (System Board3B)"
+    sensor_location: "System Board3B"
+  conditionalCollection:
+    hw.fan.speed: "System Board3B"
+  legacyTextParameters:
+    StatusInformation: ""
+  discoveryMetrics:
+    hw.fan.speed.limit{limit_type="low.critical"}: 600
+    hw.fan.speed.limit{limit_type="low.degraded"}: 840
+  metrics:
+    hw.fan.speed: 4200
+    hw.status{hw.type="fan", state="present"}: 1
+    hw.status{hw.type="fan"}: "ok"
+fan/DellOpenManage_fan_1.11:
+  attributes:
+    connector_id: "DellOpenManage"
+    hw.parent.type: "enclosure"
+    id: "1.11"
+    name: "1.11 (System Board4B)"
+    sensor_location: "System Board4B"
+  conditionalCollection:
+    hw.fan.speed: "System Board4B"
+  legacyTextParameters:
+    StatusInformation: ""
+  discoveryMetrics:
+    hw.fan.speed.limit{limit_type="low.critical"}: 600
+    hw.fan.speed.limit{limit_type="low.degraded"}: 840
+  metrics:
+    hw.fan.speed: 4200
+    hw.status{hw.type="fan", state="present"}: 1
+    hw.status{hw.type="fan"}: "ok"
+fan/DellOpenManage_fan_1.12:
+  attributes:
+    connector_id: "DellOpenManage"
+    hw.parent.type: "enclosure"
+    id: "1.12"
+    name: "1.12 (System Board5B)"
+    sensor_location: "System Board5B"
+  conditionalCollection:
+    hw.fan.speed: "System Board5B"
+  legacyTextParameters:
+    StatusInformation: ""
+  discoveryMetrics:
+    hw.fan.speed.limit{limit_type="low.critical"}: 600
+    hw.fan.speed.limit{limit_type="low.degraded"}: 840
+  metrics:
+    hw.fan.speed: 4320
+    hw.status{hw.type="fan", state="present"}: 1
+    hw.status{hw.type="fan"}: "ok"
+fan/DellOpenManage_fan_1.13:
+  attributes:
+    connector_id: "DellOpenManage"
+    hw.parent.type: "enclosure"
+    id: "1.13"
+    name: "1.13 (System Board6B)"
+    sensor_location: "System Board6B"
+  conditionalCollection:
+    hw.fan.speed: "System Board6B"
+  legacyTextParameters:
+    StatusInformation: ""
+  discoveryMetrics:
+    hw.fan.speed.limit{limit_type="low.critical"}: 600
+    hw.fan.speed.limit{limit_type="low.degraded"}: 840
+  metrics:
+    hw.fan.speed: 4200
+    hw.status{hw.type="fan", state="present"}: 1
+    hw.status{hw.type="fan"}: "ok"
+fan/DellOpenManage_fan_1.14:
+  attributes:
+    connector_id: "DellOpenManage"
+    hw.parent.type: "enclosure"
+    id: "1.14"
+    name: "1.14 (System Board7B)"
+    sensor_location: "System Board7B"
+  conditionalCollection:
+    hw.fan.speed: "System Board7B"
+  legacyTextParameters:
+    StatusInformation: ""
+  discoveryMetrics:
+    hw.fan.speed.limit{limit_type="low.critical"}: 600
+    hw.fan.speed.limit{limit_type="low.degraded"}: 840
+  metrics:
+    hw.fan.speed: 4200
+    hw.status{hw.type="fan", state="present"}: 1
+    hw.status{hw.type="fan"}: "ok"
+fan/DellOpenManage_fan_1.2:
+  attributes:
+    connector_id: "DellOpenManage"
+    hw.parent.type: "enclosure"
+    id: "1.2"
+    name: "1.2 (System Board2A)"
+    sensor_location: "System Board2A"
+  conditionalCollection:
+    hw.fan.speed: "System Board2A"
+  legacyTextParameters:
+    StatusInformation: ""
+  discoveryMetrics:
+    hw.fan.speed.limit{limit_type="low.critical"}: 600
+    hw.fan.speed.limit{limit_type="low.degraded"}: 840
+  metrics:
+    hw.fan.speed: 5640
+    hw.status{hw.type="fan", state="present"}: 1
+    hw.status{hw.type="fan"}: "ok"
+fan/DellOpenManage_fan_1.3:
+  attributes:
+    connector_id: "DellOpenManage"
+    hw.parent.type: "enclosure"
+    id: "1.3"
+    name: "1.3 (System Board3A)"
+    sensor_location: "System Board3A"
+  conditionalCollection:
+    hw.fan.speed: "System Board3A"
+  legacyTextParameters:
+    StatusInformation: ""
+  discoveryMetrics:
+    hw.fan.speed.limit{limit_type="low.critical"}: 600
+    hw.fan.speed.limit{limit_type="low.degraded"}: 840
+  metrics:
+    hw.fan.speed: 5760
+    hw.status{hw.type="fan", state="present"}: 1
+    hw.status{hw.type="fan"}: "ok"
+fan/DellOpenManage_fan_1.4:
+  attributes:
+    connector_id: "DellOpenManage"
+    hw.parent.type: "enclosure"
+    id: "1.4"
+    name: "1.4 (System Board4A)"
+    sensor_location: "System Board4A"
+  conditionalCollection:
+    hw.fan.speed: "System Board4A"
+  legacyTextParameters:
+    StatusInformation: ""
+  discoveryMetrics:
+    hw.fan.speed.limit{limit_type="low.critical"}: 600
+    hw.fan.speed.limit{limit_type="low.degraded"}: 840
+  metrics:
+    hw.fan.speed: 5640
+    hw.status{hw.type="fan", state="present"}: 1
+    hw.status{hw.type="fan"}: "ok"
+fan/DellOpenManage_fan_1.5:
+  attributes:
+    connector_id: "DellOpenManage"
+    hw.parent.type: "enclosure"
+    id: "1.5"
+    name: "1.5 (System Board5A)"
+    sensor_location: "System Board5A"
+  conditionalCollection:
+    hw.fan.speed: "System Board5A"
+  legacyTextParameters:
+    StatusInformation: ""
+  discoveryMetrics:
+    hw.fan.speed.limit{limit_type="low.critical"}: 600
+    hw.fan.speed.limit{limit_type="low.degraded"}: 840
+  metrics:
+    hw.fan.speed: 5520
+    hw.status{hw.type="fan", state="present"}: 1
+    hw.status{hw.type="fan"}: "ok"
+fan/DellOpenManage_fan_1.6:
+  attributes:
+    connector_id: "DellOpenManage"
+    hw.parent.type: "enclosure"
+    id: "1.6"
+    name: "1.6 (System Board6A)"
+    sensor_location: "System Board6A"
+  conditionalCollection:
+    hw.fan.speed: "System Board6A"
+  legacyTextParameters:
+    StatusInformation: ""
+  discoveryMetrics:
+    hw.fan.speed.limit{limit_type="low.critical"}: 600
+    hw.fan.speed.limit{limit_type="low.degraded"}: 840
+  metrics:
+    hw.fan.speed: 5640
+    hw.status{hw.type="fan", state="present"}: 1
+    hw.status{hw.type="fan"}: "ok"
+fan/DellOpenManage_fan_1.7:
+  attributes:
+    connector_id: "DellOpenManage"
+    hw.parent.type: "enclosure"
+    id: "1.7"
+    name: "1.7 (System Board7A)"
+    sensor_location: "System Board7A"
+  conditionalCollection:
+    hw.fan.speed: "System Board7A"
+  legacyTextParameters:
+    StatusInformation: ""
+  discoveryMetrics:
+    hw.fan.speed.limit{limit_type="low.critical"}: 600
+    hw.fan.speed.limit{limit_type="low.degraded"}: 840
+  metrics:
+    hw.fan.speed: 5640
+    hw.status{hw.type="fan", state="present"}: 1
+    hw.status{hw.type="fan"}: "ok"
+fan/DellOpenManage_fan_1.8:
+  attributes:
+    connector_id: "DellOpenManage"
+    hw.parent.type: "enclosure"
+    id: "1.8"
+    name: "1.8 (System Board1B)"
+    sensor_location: "System Board1B"
+  conditionalCollection:
+    hw.fan.speed: "System Board1B"
+  legacyTextParameters:
+    StatusInformation: ""
+  discoveryMetrics:
+    hw.fan.speed.limit{limit_type="low.critical"}: 600
+    hw.fan.speed.limit{limit_type="low.degraded"}: 840
+  metrics:
+    hw.fan.speed: 4200
+    hw.status{hw.type="fan", state="present"}: 1
+    hw.status{hw.type="fan"}: "ok"
+fan/DellOpenManage_fan_1.9:
+  attributes:
+    connector_id: "DellOpenManage"
+    hw.parent.type: "enclosure"
+    id: "1.9"
+    name: "1.9 (System Board2B)"
+    sensor_location: "System Board2B"
+  conditionalCollection:
+    hw.fan.speed: "System Board2B"
+  legacyTextParameters:
+    StatusInformation: ""
+  discoveryMetrics:
+    hw.fan.speed.limit{limit_type="low.critical"}: 600
+    hw.fan.speed.limit{limit_type="low.degraded"}: 840
+  metrics:
+    hw.fan.speed: 4200
+    hw.status{hw.type="fan", state="present"}: 1
+    hw.status{hw.type="fan"}: "ok"
+host/endpoint_host_localhost:
+  endpoint: true
+  attributes:
+    host.name: "localhost"
+    host.type: "compute"
+    os.type: "linux"
+  metrics:
+    __hw.host.average_cpu_temperature: 37
+    __hw.host.average_warning_threshold: 65.67
+    __hw.host.cpu.thermal_dissipation_rate: 0.33
+    hw.host.ambient_temperature: 23
+    hw.host.heating_margin: 19
+    metricshub.host.configured: 1
+    metricshub.host.up{protocol="snmp", check="connectivity"}: 1
+memory/DellOpenManage_memory_1.1:
+  attributes:
+    connector_id: "DellOpenManage"
+    hw.parent.type: "enclosure"
+    id: "1.1"
+    info: "Location: Slot A1 Part Number: HMA82GR7MFR8N-UH Alternative Serial Number: 00180130"
+    name: "1.1 (Hynix Semiconductor (00AD00B300AD) - DDR4 - 16384.0 MB)"
+    serial_number: "2B6230D1"
+    type: "DDR4"
+    vendor: "Hynix Semiconductor (00AD00B300AD)"
+  legacyTextParameters:
+    StatusInformation: " - 0.0"
+  discoveryMetrics:
+    hw.memory.limit: 17179869184
+  metrics:
+    hw.errors.limit{limit_type="critical", hw.type="memory"}: 1
+    hw.errors{hw.type="memory"}: 0
+    hw.status{hw.type="memory", state="present"}: 1
+    hw.status{hw.type="memory"}: "ok"
+memory/DellOpenManage_memory_1.10:
+  attributes:
+    connector_id: "DellOpenManage"
+    hw.parent.type: "enclosure"
+    id: "1.10"
+    info: "Location: Slot A10 Part Number: HMA82GR7MFR8N-UH Alternative Serial Number: 00180130"
+    name: "1.10 (Hynix Semiconductor (00AD00B300AD) - DDR4 - 16384.0 MB)"
+    serial_number: "2B62303E"
+    type: "DDR4"
+    vendor: "Hynix Semiconductor (00AD00B300AD)"
+  legacyTextParameters:
+    StatusInformation: " - 0.0"
+  discoveryMetrics:
+    hw.memory.limit: 17179869184
+  metrics:
+    hw.errors.limit{limit_type="critical", hw.type="memory"}: 1
+    hw.errors{hw.type="memory"}: 0
+    hw.status{hw.type="memory", state="present"}: 1
+    hw.status{hw.type="memory"}: "ok"
+memory/DellOpenManage_memory_1.11:
+  attributes:
+    connector_id: "DellOpenManage"
+    hw.parent.type: "enclosure"
+    id: "1.11"
+    info: "Location: Slot A11 Part Number: HMA82GR7MFR8N-UH Alternative Serial Number: 00180130"
+    name: "1.11 (Hynix Semiconductor (00AD00B300AD) - DDR4 - 16384.0 MB)"
+    serial_number: "2B6232CA"
+    type: "DDR4"
+    vendor: "Hynix Semiconductor (00AD00B300AD)"
+  legacyTextParameters:
+    StatusInformation: " - 0.0"
+  discoveryMetrics:
+    hw.memory.limit: 17179869184
+  metrics:
+    hw.errors.limit{limit_type="critical", hw.type="memory"}: 1
+    hw.errors{hw.type="memory"}: 0
+    hw.status{hw.type="memory", state="present"}: 1
+    hw.status{hw.type="memory"}: "ok"
+memory/DellOpenManage_memory_1.12:
+  attributes:
+    connector_id: "DellOpenManage"
+    hw.parent.type: "enclosure"
+    id: "1.12"
+    info: "Location: Slot A12 Part Number: HMA82GR7MFR8N-UH Alternative Serial Number: 00180130"
+    name: "1.12 (Hynix Semiconductor (00AD00B300AD) - DDR4 - 16384.0 MB)"
+    serial_number: "2B6230D3"
+    type: "DDR4"
+    vendor: "Hynix Semiconductor (00AD00B300AD)"
+  legacyTextParameters:
+    StatusInformation: " - 0.0"
+  discoveryMetrics:
+    hw.memory.limit: 17179869184
+  metrics:
+    hw.errors.limit{limit_type="critical", hw.type="memory"}: 1
+    hw.errors{hw.type="memory"}: 0
+    hw.status{hw.type="memory", state="present"}: 1
+    hw.status{hw.type="memory"}: "ok"
+memory/DellOpenManage_memory_1.2:
+  attributes:
+    connector_id: "DellOpenManage"
+    hw.parent.type: "enclosure"
+    id: "1.2"
+    info: "Location: Slot A2 Part Number: HMA82GR7MFR8N-UH Alternative Serial Number: 00180130"
+    name: "1.2 (Hynix Semiconductor (00AD00B300AD) - DDR4 - 16384.0 MB)"
+    serial_number: "2B6230F3"
+    type: "DDR4"
+    vendor: "Hynix Semiconductor (00AD00B300AD)"
+  legacyTextParameters:
+    StatusInformation: " - 0.0"
+  discoveryMetrics:
+    hw.memory.limit: 17179869184
+  metrics:
+    hw.errors.limit{limit_type="critical", hw.type="memory"}: 1
+    hw.errors{hw.type="memory"}: 0
+    hw.status{hw.type="memory", state="present"}: 1
+    hw.status{hw.type="memory"}: "ok"
+memory/DellOpenManage_memory_1.3:
+  attributes:
+    connector_id: "DellOpenManage"
+    hw.parent.type: "enclosure"
+    id: "1.3"
+    info: "Location: Slot A3 Part Number: HMA82GR7MFR8N-UH Alternative Serial Number: 00180130"
+    name: "1.3 (Hynix Semiconductor (00AD00B300AD) - DDR4 - 16384.0 MB)"
+    serial_number: "2B6230D6"
+    type: "DDR4"
+    vendor: "Hynix Semiconductor (00AD00B300AD)"
+  legacyTextParameters:
+    StatusInformation: " - 0.0"
+  discoveryMetrics:
+    hw.memory.limit: 17179869184
+  metrics:
+    hw.errors.limit{limit_type="critical", hw.type="memory"}: 1
+    hw.errors{hw.type="memory"}: 0
+    hw.status{hw.type="memory", state="present"}: 1
+    hw.status{hw.type="memory"}: "ok"
+memory/DellOpenManage_memory_1.4:
+  attributes:
+    connector_id: "DellOpenManage"
+    hw.parent.type: "enclosure"
+    id: "1.4"
+    info: "Location: Slot A4 Part Number: HMA82GR7MFR8N-UH Alternative Serial Number: 00180130"
+    name: "1.4 (Hynix Semiconductor (00AD00B300AD) - DDR4 - 16384.0 MB)"
+    serial_number: "2B6230CF"
+    type: "DDR4"
+    vendor: "Hynix Semiconductor (00AD00B300AD)"
+  legacyTextParameters:
+    StatusInformation: " - 0.0"
+  discoveryMetrics:
+    hw.memory.limit: 17179869184
+  metrics:
+    hw.errors.limit{limit_type="critical", hw.type="memory"}: 1
+    hw.errors{hw.type="memory"}: 0
+    hw.status{hw.type="memory", state="present"}: 1
+    hw.status{hw.type="memory"}: "ok"
+memory/DellOpenManage_memory_1.5:
+  attributes:
+    connector_id: "DellOpenManage"
+    hw.parent.type: "enclosure"
+    id: "1.5"
+    info: "Location: Slot A5 Part Number: HMA82GR7MFR8N-UH Alternative Serial Number: 00180130"
+    name: "1.5 (Hynix Semiconductor (00AD00B300AD) - DDR4 - 16384.0 MB)"
+    serial_number: "2B6230EA"
+    type: "DDR4"
+    vendor: "Hynix Semiconductor (00AD00B300AD)"
+  legacyTextParameters:
+    StatusInformation: " - 0.0"
+  discoveryMetrics:
+    hw.memory.limit: 17179869184
+  metrics:
+    hw.errors.limit{limit_type="critical", hw.type="memory"}: 1
+    hw.errors{hw.type="memory"}: 0
+    hw.status{hw.type="memory", state="present"}: 1
+    hw.status{hw.type="memory"}: "ok"
+memory/DellOpenManage_memory_1.6:
+  attributes:
+    connector_id: "DellOpenManage"
+    hw.parent.type: "enclosure"
+    id: "1.6"
+    info: "Location: Slot A6 Part Number: HMA82GR7MFR8N-UH Alternative Serial Number: 00180130"
+    name: "1.6 (Hynix Semiconductor (00AD00B300AD) - DDR4 - 16384.0 MB)"
+    serial_number: "2B6230F4"
+    type: "DDR4"
+    vendor: "Hynix Semiconductor (00AD00B300AD)"
+  legacyTextParameters:
+    StatusInformation: " - 0.0"
+  discoveryMetrics:
+    hw.memory.limit: 17179869184
+  metrics:
+    hw.errors.limit{limit_type="critical", hw.type="memory"}: 1
+    hw.errors{hw.type="memory"}: 0
+    hw.status{hw.type="memory", state="present"}: 1
+    hw.status{hw.type="memory"}: "ok"
+memory/DellOpenManage_memory_1.7:
+  attributes:
+    connector_id: "DellOpenManage"
+    hw.parent.type: "enclosure"
+    id: "1.7"
+    info: "Location: Slot A7 Part Number: HMA82GR7MFR8N-UH Alternative Serial Number: 00180130"
+    name: "1.7 (Hynix Semiconductor (00AD00B300AD) - DDR4 - 16384.0 MB)"
+    serial_number: "2B623048"
+    type: "DDR4"
+    vendor: "Hynix Semiconductor (00AD00B300AD)"
+  legacyTextParameters:
+    StatusInformation: " - 0.0"
+  discoveryMetrics:
+    hw.memory.limit: 17179869184
+  metrics:
+    hw.errors.limit{limit_type="critical", hw.type="memory"}: 1
+    hw.errors{hw.type="memory"}: 0
+    hw.status{hw.type="memory", state="present"}: 1
+    hw.status{hw.type="memory"}: "ok"
+memory/DellOpenManage_memory_1.8:
+  attributes:
+    connector_id: "DellOpenManage"
+    hw.parent.type: "enclosure"
+    id: "1.8"
+    info: "Location: Slot A8 Part Number: HMA82GR7MFR8N-UH Alternative Serial Number: 00180130"
+    name: "1.8 (Hynix Semiconductor (00AD00B300AD) - DDR4 - 16384.0 MB)"
+    serial_number: "2B623041"
+    type: "DDR4"
+    vendor: "Hynix Semiconductor (00AD00B300AD)"
+  legacyTextParameters:
+    StatusInformation: " - 0.0"
+  discoveryMetrics:
+    hw.memory.limit: 17179869184
+  metrics:
+    hw.errors.limit{limit_type="critical", hw.type="memory"}: 1
+    hw.errors{hw.type="memory"}: 0
+    hw.status{hw.type="memory", state="present"}: 1
+    hw.status{hw.type="memory"}: "ok"
+memory/DellOpenManage_memory_1.9:
+  attributes:
+    connector_id: "DellOpenManage"
+    hw.parent.type: "enclosure"
+    id: "1.9"
+    info: "Location: Slot A9 Part Number: HMA82GR7MFR8N-UH Alternative Serial Number: 00180130"
+    name: "1.9 (Hynix Semiconductor (00AD00B300AD) - DDR4 - 16384.0 MB)"
+    serial_number: "2B6230D7"
+    type: "DDR4"
+    vendor: "Hynix Semiconductor (00AD00B300AD)"
+  legacyTextParameters:
+    StatusInformation: " - 0.0"
+  discoveryMetrics:
+    hw.memory.limit: 17179869184
+  metrics:
+    hw.errors.limit{limit_type="critical", hw.type="memory"}: 1
+    hw.errors{hw.type="memory"}: 0
+    hw.status{hw.type="memory", state="present"}: 1
+    hw.status{hw.type="memory"}: "ok"
+other_device/DellOpenManage_other_device_1:
+  attributes:
+    __display_id: "1"
+    additional_label: ""
+    connector_id: "DellOpenManage"
+    device_type: "ESM"
+    hw.parent.type: "enclosure"
+    id: "1"
+    info: "EventLog"
+    name: "ESM: 1"
+  legacyTextParameters:
+    StatusInformation: ""
+  metrics:
+    hw.status{hw.type="other_device", state="present"}: 1
+    hw.status{hw.type="other_device"}: "ok"
+other_device/DellOpenManage_other_device_SDCardDevice-1.1:
+  attributes:
+    __display_id: "SDCardDevice-1.1"
+    additional_label: ""
+    connector_id: "DellOpenManage"
+    device_type: "vFlash"
+    hw.parent.type: "enclosure"
+    id: "SDCardDevice-1.1"
+    info: "Size : 0 MB "
+    name: "vFlash: SDCardDevice-1.1"
+  legacyTextParameters:
+    StatusInformation: ""
+  metrics:
+    hw.status{hw.type="other_device", state="present"}: 1
+    hw.status{hw.type="other_device"}: "ok"
+power_supply/DellOpenManage_power_supply_1.1:
+  attributes:
+    connector_id: "DellOpenManage"
+    hw.parent.type: "enclosure"
+    id: "1.1"
+    name: "1.1 (AC - 750.0 W)"
+    power_supply_type: "AC"
+  legacyTextParameters:
+    StatusInformation: "AC Switch On - AC Power On"
+  discoveryMetrics:
+    hw.power_supply.limit: 750
+  metrics:
+    hw.status{hw.type="power_supply", state="present"}: 1
+    hw.status{hw.type="power_supply"}: "ok"
+power_supply/DellOpenManage_power_supply_1.2:
+  attributes:
+    connector_id: "DellOpenManage"
+    hw.parent.type: "enclosure"
+    id: "1.2"
+    name: "1.2 (AC - 750.0 W)"
+    power_supply_type: "AC"
+  legacyTextParameters:
+    StatusInformation: "AC Switch On - AC Power On"
+  discoveryMetrics:
+    hw.power_supply.limit: 750
+  metrics:
+    hw.status{hw.type="power_supply", state="present"}: 1
+    hw.status{hw.type="power_supply"}: "ok"
+temperature/DellOpenManage_temperature_1.1:
+  attributes:
+    __is_cpu_sensor: "false"
+    connector_id: "DellOpenManage"
+    hw.parent.type: "enclosure"
+    id: "1.1"
+    name: "1.1 (System Board Inlet)"
+    sensor_location: "System Board Inlet"
+  conditionalCollection:
+    hw.temperature: "System Board Inlet"
+  legacyTextParameters:
+    StatusInformation: ""
+  discoveryMetrics:
+    hw.temperature.limit{limit_type="high.critical"}: 47
+    hw.temperature.limit{limit_type="high.degraded"}: 42
+  metrics:
+    hw.status{hw.type="temperature"}: "ok"
+    hw.temperature: 23
+temperature/DellOpenManage_temperature_1.2:
+  attributes:
+    __is_cpu_sensor: "false"
+    connector_id: "DellOpenManage"
+    hw.parent.type: "enclosure"
+    id: "1.2"
+    name: "1.2 (System Board Exhaust)"
+    sensor_location: "System Board Exhaust"
+  conditionalCollection:
+    hw.temperature: "System Board Exhaust"
+  legacyTextParameters:
+    StatusInformation: ""
+  discoveryMetrics:
+    hw.temperature.limit{limit_type="high.critical"}: 75
+    hw.temperature.limit{limit_type="high.degraded"}: 70
+  metrics:
+    hw.status{hw.type="temperature"}: "ok"
+    hw.temperature: 30
+temperature/DellOpenManage_temperature_1.3:
+  attributes:
+    __is_cpu_sensor: "true"
+    connector_id: "DellOpenManage"
+    hw.parent.type: "enclosure"
+    id: "1.3"
+    name: "1.3 (CPU1)"
+    sensor_location: "CPU1"
+  conditionalCollection:
+    hw.temperature: "CPU1"
+  legacyTextParameters:
+    StatusInformation: ""
+  discoveryMetrics:
+    hw.temperature.limit{limit_type="high.critical"}: 90
+    hw.temperature.limit{limit_type="high.degraded"}: 85
+  metrics:
+    hw.status{hw.type="temperature"}: "ok"
+    hw.temperature: 37
+voltage/DellOpenManage_voltage_1.1:
+  attributes:
+    connector_id: "DellOpenManage"
+    hw.parent.type: "enclosure"
+    id: "1.1"
+    name: "1.1 (CPU1 VCORE PG)"
+    sensor_location: "CPU1 VCORE PG"
+  conditionalCollection:
+    hw.voltage: ""
+  legacyTextParameters:
+    StatusInformation: ""
+  metrics:
+    hw.status{hw.type="voltage"}: "ok"
+voltage/DellOpenManage_voltage_1.10:
+  attributes:
+    connector_id: "DellOpenManage"
+    hw.parent.type: "enclosure"
+    id: "1.10"
+    name: "1.10 (System Board DIMM PG)"
+    sensor_location: "System Board DIMM PG"
+  conditionalCollection:
+    hw.voltage: ""
+  legacyTextParameters:
+    StatusInformation: ""
+  metrics:
+    hw.status{hw.type="voltage"}: "ok"
+voltage/DellOpenManage_voltage_1.11:
+  attributes:
+    connector_id: "DellOpenManage"
+    hw.parent.type: "enclosure"
+    id: "1.11"
+    name: "1.11 (System Board VCCIO PG)"
+    sensor_location: "System Board VCCIO PG"
+  conditionalCollection:
+    hw.voltage: ""
+  legacyTextParameters:
+    StatusInformation: ""
+  metrics:
+    hw.status{hw.type="voltage"}: "ok"
+voltage/DellOpenManage_voltage_1.12:
+  attributes:
+    connector_id: "DellOpenManage"
+    hw.parent.type: "enclosure"
+    id: "1.12"
+    name: "1.12 (CPU1 M01 VDDQ PG)"
+    sensor_location: "CPU1 M01 VDDQ PG"
+  conditionalCollection:
+    hw.voltage: ""
+  legacyTextParameters:
+    StatusInformation: ""
+  metrics:
+    hw.status{hw.type="voltage"}: "ok"
+voltage/DellOpenManage_voltage_1.13:
+  attributes:
+    connector_id: "DellOpenManage"
+    hw.parent.type: "enclosure"
+    id: "1.13"
+    name: "1.13 (System Board NDC PG)"
+    sensor_location: "System Board NDC PG"
+  conditionalCollection:
+    hw.voltage: ""
+  legacyTextParameters:
+    StatusInformation: ""
+  metrics:
+    hw.status{hw.type="voltage"}: "ok"
+voltage/DellOpenManage_voltage_1.14:
+  attributes:
+    connector_id: "DellOpenManage"
+    hw.parent.type: "enclosure"
+    id: "1.14"
+    name: "1.14 (CPU1 M01 VPP PG)"
+    sensor_location: "CPU1 M01 VPP PG"
+  conditionalCollection:
+    hw.voltage: ""
+  legacyTextParameters:
+    StatusInformation: ""
+  metrics:
+    hw.status{hw.type="voltage"}: "ok"
+voltage/DellOpenManage_voltage_1.15:
+  attributes:
+    connector_id: "DellOpenManage"
+    hw.parent.type: "enclosure"
+    id: "1.15"
+    name: "1.15 (System Board 1.5V PG)"
+    sensor_location: "System Board 1.5V PG"
+  conditionalCollection:
+    hw.voltage: ""
+  legacyTextParameters:
+    StatusInformation: ""
+  metrics:
+    hw.status{hw.type="voltage"}: "ok"
+voltage/DellOpenManage_voltage_1.16:
+  attributes:
+    connector_id: "DellOpenManage"
+    hw.parent.type: "enclosure"
+    id: "1.16"
+    name: "1.16 (System Board 1.5V AUX PG)"
+    sensor_location: "System Board 1.5V AUX PG"
+  conditionalCollection:
+    hw.voltage: ""
+  legacyTextParameters:
+    StatusInformation: ""
+  metrics:
+    hw.status{hw.type="voltage"}: "ok"
+voltage/DellOpenManage_voltage_1.17:
+  attributes:
+    connector_id: "DellOpenManage"
+    hw.parent.type: "enclosure"
+    id: "1.17"
+    name: "1.17 (CPU1 FIVR PG)"
+    sensor_location: "CPU1 FIVR PG"
+  conditionalCollection:
+    hw.voltage: ""
+  legacyTextParameters:
+    StatusInformation: ""
+  metrics:
+    hw.status{hw.type="voltage"}: "ok"
+voltage/DellOpenManage_voltage_1.18:
+  attributes:
+    connector_id: "DellOpenManage"
+    hw.parent.type: "enclosure"
+    id: "1.18"
+    name: "1.18 (System Board PS2 PG Fail)"
+    sensor_location: "System Board PS2 PG Fail"
+  conditionalCollection:
+    hw.voltage: ""
+  legacyTextParameters:
+    StatusInformation: ""
+  metrics:
+    hw.status{hw.type="voltage"}: "ok"
+voltage/DellOpenManage_voltage_1.19:
+  attributes:
+    connector_id: "DellOpenManage"
+    hw.parent.type: "enclosure"
+    id: "1.19"
+    name: "1.19 (System Board PS1 PG Fail)"
+    sensor_location: "System Board PS1 PG Fail"
+  conditionalCollection:
+    hw.voltage: ""
+  legacyTextParameters:
+    StatusInformation: ""
+  metrics:
+    hw.status{hw.type="voltage"}: "ok"
+voltage/DellOpenManage_voltage_1.2:
+  attributes:
+    connector_id: "DellOpenManage"
+    hw.parent.type: "enclosure"
+    id: "1.2"
+    name: "1.2 (System Board 3.3V PG)"
+    sensor_location: "System Board 3.3V PG"
+  conditionalCollection:
+    hw.voltage: ""
+  legacyTextParameters:
+    StatusInformation: ""
+  metrics:
+    hw.status{hw.type="voltage"}: "ok"
+voltage/DellOpenManage_voltage_1.20:
+  attributes:
+    connector_id: "DellOpenManage"
+    hw.parent.type: "enclosure"
+    id: "1.20"
+    name: "1.20 (System Board BP1 5V PG)"
+    sensor_location: "System Board BP1 5V PG"
+  conditionalCollection:
+    hw.voltage: ""
+  legacyTextParameters:
+    StatusInformation: ""
+  metrics:
+    hw.status{hw.type="voltage"}: "ok"
+voltage/DellOpenManage_voltage_1.21:
+  attributes:
+    connector_id: "DellOpenManage"
+    hw.parent.type: "enclosure"
+    id: "1.21"
+    name: "1.21 (System Board BP2 5V PG)"
+    sensor_location: "System Board BP2 5V PG"
+  conditionalCollection:
+    hw.voltage: ""
+  legacyTextParameters:
+    StatusInformation: ""
+  metrics:
+    hw.status{hw.type="voltage"}: "ok"
+voltage/DellOpenManage_voltage_1.22:
+  attributes:
+    connector_id: "DellOpenManage"
+    hw.parent.type: "enclosure"
+    id: "1.22"
+    name: "1.22 (CPU1 M01 VTT PG)"
+    sensor_location: "CPU1 M01 VTT PG"
+  conditionalCollection:
+    hw.voltage: ""
+  legacyTextParameters:
+    StatusInformation: ""
+  metrics:
+    hw.status{hw.type="voltage"}: "ok"
+voltage/DellOpenManage_voltage_1.23:
+  attributes:
+    connector_id: "DellOpenManage"
+    hw.parent.type: "enclosure"
+    id: "1.23"
+    name: "1.23 (PS1 Voltage 1)"
+    sensor_location: "PS1 Voltage 1"
+  conditionalCollection:
+    hw.voltage: "228.0"
+  legacyTextParameters:
+    StatusInformation: ""
+  metrics:
+    hw.status{hw.type="voltage"}: "ok"
+    hw.voltage: 228
+voltage/DellOpenManage_voltage_1.24:
+  attributes:
+    connector_id: "DellOpenManage"
+    hw.parent.type: "enclosure"
+    id: "1.24"
+    name: "1.24 (PS2 Voltage 2)"
+    sensor_location: "PS2 Voltage 2"
+  conditionalCollection:
+    hw.voltage: "224.0"
+  legacyTextParameters:
+    StatusInformation: ""
+  metrics:
+    hw.status{hw.type="voltage"}: "ok"
+    hw.voltage: 224
+voltage/DellOpenManage_voltage_1.3:
+  attributes:
+    connector_id: "DellOpenManage"
+    hw.parent.type: "enclosure"
+    id: "1.3"
+    name: "1.3 (System Board 5V AUX PG)"
+    sensor_location: "System Board 5V AUX PG"
+  conditionalCollection:
+    hw.voltage: ""
+  legacyTextParameters:
+    StatusInformation: ""
+  metrics:
+    hw.status{hw.type="voltage"}: "ok"
+voltage/DellOpenManage_voltage_1.4:
+  attributes:
+    connector_id: "DellOpenManage"
+    hw.parent.type: "enclosure"
+    id: "1.4"
+    name: "1.4 (CPU1 M23 VPP PG)"
+    sensor_location: "CPU1 M23 VPP PG"
+  conditionalCollection:
+    hw.voltage: ""
+  legacyTextParameters:
+    StatusInformation: ""
+  metrics:
+    hw.status{hw.type="voltage"}: "ok"
+voltage/DellOpenManage_voltage_1.5:
+  attributes:
+    connector_id: "DellOpenManage"
+    hw.parent.type: "enclosure"
+    id: "1.5"
+    name: "1.5 (System Board 2.5V AUX PG)"
+    sensor_location: "System Board 2.5V AUX PG"
+  conditionalCollection:
+    hw.voltage: ""
+  legacyTextParameters:
+    StatusInformation: ""
+  metrics:
+    hw.status{hw.type="voltage"}: "ok"
+voltage/DellOpenManage_voltage_1.6:
+  attributes:
+    connector_id: "DellOpenManage"
+    hw.parent.type: "enclosure"
+    id: "1.6"
+    name: "1.6 (System Board 1.05V PG)"
+    sensor_location: "System Board 1.05V PG"
+  conditionalCollection:
+    hw.voltage: ""
+  legacyTextParameters:
+    StatusInformation: ""
+  metrics:
+    hw.status{hw.type="voltage"}: "ok"
+voltage/DellOpenManage_voltage_1.7:
+  attributes:
+    connector_id: "DellOpenManage"
+    hw.parent.type: "enclosure"
+    id: "1.7"
+    name: "1.7 (CPU1 M23 VDDQ PG)"
+    sensor_location: "CPU1 M23 VDDQ PG"
+  conditionalCollection:
+    hw.voltage: ""
+  legacyTextParameters:
+    StatusInformation: ""
+  metrics:
+    hw.status{hw.type="voltage"}: "ok"
+voltage/DellOpenManage_voltage_1.8:
+  attributes:
+    connector_id: "DellOpenManage"
+    hw.parent.type: "enclosure"
+    id: "1.8"
+    name: "1.8 (CPU1 M23 VTT PG)"
+    sensor_location: "CPU1 M23 VTT PG"
+  conditionalCollection:
+    hw.voltage: ""
+  legacyTextParameters:
+    StatusInformation: ""
+  metrics:
+    hw.status{hw.type="voltage"}: "ok"
+voltage/DellOpenManage_voltage_1.9:
+  attributes:
+    connector_id: "DellOpenManage"
+    hw.parent.type: "enclosure"
+    id: "1.9"
+    name: "1.9 (System Board 5V SWITCH PG)"
+    sensor_location: "System Board 5V SWITCH PG"
+  conditionalCollection:
+    hw.voltage: ""
+  legacyTextParameters:
+    StatusInformation: ""
+  metrics:
+    hw.status{hw.type="voltage"}: "ok"

@@ -4,13 +4,9 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonPropertyOrder;
 import com.fasterxml.jackson.core.StreamReadFeature;
 import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.core.util.DefaultIndenter;
-import com.fasterxml.jackson.core.util.DefaultPrettyPrinter;
-import com.fasterxml.jackson.core.util.Separators;
-import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.ObjectWriter;
-import com.fasterxml.jackson.databind.json.JsonMapper;
+import com.fasterxml.jackson.dataformat.yaml.YAMLGenerator;
+import com.fasterxml.jackson.dataformat.yaml.YAMLMapper;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
@@ -34,11 +30,10 @@ import org.metricshub.engine.telemetry.TelemetryManager;
 import org.metricshub.engine.telemetry.metric.AbstractMetric;
 
 /**
- * The <code>expected.json</code> files of the integration tests: what a test compares, and nothing else. A file is an
- * object with one entry per monitor, <code>"&lt;type&gt;/&lt;id&gt;"</code>, sorted, and one line per attribute and
- * per metric.
+ * The <code>expected.yaml</code> files of the integration tests: what a test compares, and nothing else. A file has one
+ * entry per monitor, <code>&lt;type&gt;/&lt;id&gt;</code>, sorted, and one line per attribute and per metric.
  */
-public final class ExpectedJson {
+public final class ExpectedResult {
 
 	/**
 	 * The metrics that are not compared: they measure the run itself, and an emulated resource replays recorded
@@ -64,16 +59,17 @@ public final class ExpectedJson {
 	 */
 	private static final int MAX_REPLAYS = 20;
 
-	private static final ObjectMapper MAPPER = JsonMapper.builder()
+	/**
+	 * Writes the texts in quotes: without them, YAML reads some as numbers (<code>00000000:05:00.0</code>,
+	 * <code>1.0</code>) or as booleans (<code>on</code>). A metric is one line, however long its name or its value.
+	 */
+	private static final ObjectMapper MAPPER = YAMLMapper.builder()
+		.disable(YAMLGenerator.Feature.WRITE_DOC_START_MARKER, YAMLGenerator.Feature.SPLIT_LINES)
+		.enable(YAMLGenerator.Feature.ALLOW_LONG_KEYS)
 		.enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
 		.build();
 
-	private static final ObjectWriter WRITER = MAPPER.writer(
-		new DefaultPrettyPrinter(Separators.createDefaultInstance().withObjectFieldValueSpacing(Separators.Spacing.AFTER))
-			.withObjectIndenter(new DefaultIndenter("  ", "\n"))
-	);
-
-	private ExpectedJson() {}
+	private ExpectedResult() {}
 
 	/**
 	 * What is compared on a monitor.
@@ -182,18 +178,18 @@ public final class ExpectedJson {
 	}
 
 	/**
-	 * Write the given monitors as JSON.
+	 * Write the given monitors as YAML.
 	 *
 	 * @param monitors The monitors, by <code>type/id</code>
-	 * @return the JSON text, with LF line endings
+	 * @return the YAML text, with LF line endings
 	 * @throws IOException when the monitors cannot be written
 	 */
-	static String toJson(final SortedMap<String, ExpectedMonitor> monitors) throws IOException {
-		return WRITER.writeValueAsString(monitors) + "\n";
+	static String toYaml(final SortedMap<String, ExpectedMonitor> monitors) throws IOException {
+		return MAPPER.writeValueAsString(monitors);
 	}
 
 	/**
-	 * Write the <code>expected.json</code> file of a replay. The replay runs twice, with a different time between the
+	 * Write the <code>expected.yaml</code> file of a replay. The replay runs twice, with a different time between the
 	 * discovery and the collect: the numbers that differ (a rate, a counter made from a rate) depend on this time, and
 	 * are not written.
 	 *
@@ -223,7 +219,7 @@ public final class ExpectedJson {
 		}
 
 		Files.createDirectories(path.toAbsolutePath().getParent());
-		Files.writeString(path, toJson(expected));
+		Files.writeString(path, toYaml(expected));
 		omitted.forEach(metric -> System.out.println("Not in " + path + ", the value depends on the time: " + metric));
 	}
 
@@ -282,36 +278,49 @@ public final class ExpectedJson {
 	}
 
 	/**
-	 * Compare the given <code>expected.json</code> with the result of a test. The monitors must be the same. On a
+	 * Compare the given <code>expected.yaml</code> with the result of a test. The monitors must be the same. On a
 	 * monitor, what is expected must be there: anything more is ignored.
+	 *
+	 * @param input  The <code>expected.yaml</code> file
+	 * @param actual The monitors of the test
+	 * @return the differences, one line each
+	 * @throws IOException when the file cannot be read
+	 */
+	static List<String> verify(final InputStream input, final Collection<Monitor> actual) throws IOException {
+		final var expected = MAPPER.readValue(input, new TypeReference<TreeMap<String, ExpectedMonitor>>() {});
+		final List<String> differences = new ArrayList<>();
+		of(actual).keySet()
+			.stream()
+			.filter(key -> !expected.containsKey(key))
+			.forEach(key -> differences.add(key + ": unexpected monitor"));
+		differences.addAll(verify(expected, actual));
+		return differences;
+	}
+
+	/**
+	 * Compare the given <code>expected.json</code>, a dump of the whole monitors as the files were before issue #2036,
+	 * with the result of a test.
+	 * <p>
+	 * ponytail: only for the time it takes to convert the files of the connector repositories, then remove it.
+	 * </p>
 	 *
 	 * @param input  The <code>expected.json</code> file
 	 * @param actual The monitors of the test
 	 * @return the differences, one line each
 	 * @throws IOException when the file cannot be read
 	 */
-	static List<String> verify(final InputStream input, final Collection<Monitor> actual) throws IOException {
-		final var actualMonitors = of(actual);
+	static List<String> verifyDump(final InputStream input, final Collection<Monitor> actual) throws IOException {
+		final MonitorsVo dump = JsonHelper.buildObjectMapper().readValue(input, MonitorsVo.class);
 		final List<String> differences = new ArrayList<>();
-		final JsonNode root = MAPPER.readTree(input);
-
-		final SortedMap<String, ExpectedMonitor> expected;
-		if (isFullDump(root)) {
-			final MonitorsVo dump = JsonHelper.buildObjectMapper().treeToValue(root, MonitorsVo.class);
-			expected = of(dump.getMonitors());
-			if (dump.getTotal() != actual.size()) {
-				differences.add("monitors: expected " + dump.getTotal() + " but was " + actual.size());
-			}
-		} else {
-			expected = MAPPER.convertValue(root, new TypeReference<TreeMap<String, ExpectedMonitor>>() {});
-			actualMonitors.keySet()
-				.stream()
-				.filter(key -> !expected.containsKey(key))
-				.forEach(key -> differences.add(key + ": unexpected monitor"));
+		if (dump.getTotal() != actual.size()) {
+			differences.add("monitors: expected " + dump.getTotal() + " but was " + actual.size());
 		}
+		differences.addAll(verify(of(dump.getMonitors()), actual));
+		return differences;
+	}
 
-		differences.addAll(compare(expected, actualMonitors));
-
+	private static List<String> verify(final Map<String, ExpectedMonitor> expected, final Collection<Monitor> actual) {
+		final List<String> differences = compare(expected, of(actual));
 		for (final Monitor monitor : actual) {
 			final String key = monitor.getType() + "/" + monitor.getId();
 			if (monitor.getDiscoveryTime() == null) {
@@ -335,20 +344,6 @@ public final class ExpectedJson {
 			});
 		}
 		return differences;
-	}
-
-	/**
-	 * Whether the given JSON is a dump of the whole monitors, as the <code>expected.json</code> files were before issue
-	 * #2036.
-	 * <p>
-	 * ponytail: only for the time it takes to convert the files of the connector repositories, then remove it.
-	 * </p>
-	 *
-	 * @param root The content of the file
-	 * @return <code>true</code> for a dump
-	 */
-	private static boolean isFullDump(final JsonNode root) {
-		return root.path("monitors").isArray();
 	}
 
 	/**

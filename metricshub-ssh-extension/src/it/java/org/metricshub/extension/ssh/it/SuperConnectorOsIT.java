@@ -81,6 +81,6 @@ class SuperConnectorOsIT {
 				new ProtocolHealthCheckStrategy(telemetryManager, collectTime, clientsExecutor, extensionManager),
 				new CollectStrategy(telemetryManager, collectTime, clientsExecutor, extensionManager)
 			)
-			.verifyExpected("os/SuperConnectorOsIT/expected/expected.json");
+			.verifyExpected("os/SuperConnectorOsIT/expected/expected.yaml");
 	}
 }
