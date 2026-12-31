@@ -468,7 +468,7 @@ class AutomaticDetectionTest {
 	}
 
 	@Test
-	void testDisabledAutoDetectionRunsForAnAdditionalConnector() {
+	void testDisabledAutoDetectionRunsForANamedConnector() {
 		final Connector lfTest = connector(
 			"lfTest",
 			Set.of(DeviceKind.LINUX),
@@ -490,7 +490,22 @@ class AutomaticDetectionTest {
 			new AutomaticDetection(telemetryManager, clientsExecutor, Set.of("lfTest"), ExtensionManager.empty()).run()
 		);
 
+		// Selected through a category: skipped
+		hostConfiguration.setConnectors(Set.of("#system"));
+		assertEquals(
+			List.of(),
+			new AutomaticDetection(telemetryManager, clientsExecutor, Set.of("lfTest"), ExtensionManager.empty()).run()
+		);
+
+		// Named in the connectors, in any case: tested
+		hostConfiguration.setConnectors(Set.of("#system", "LFTEST"));
+		assertEquals(
+			1,
+			new AutomaticDetection(telemetryManager, clientsExecutor, Set.of("lfTest"), ExtensionManager.empty()).run().size()
+		);
+
 		// An additional connector of the host: tested
+		hostConfiguration.setConnectors(null);
 		hostConfiguration.getAdditionalConnectors()
 			.put("lfTest", AdditionalConnector.builder().uses("LogFiles").force(false).build());
 		final List<ConnectorTestResult> results = new AutomaticDetection(
@@ -506,33 +521,34 @@ class AutomaticDetectionTest {
 	@Test
 	void testExecuteLocallyIsTestedOnlyWhenAccepted() {
 		// Localhost: never, whatever the type and the protocols
-		assertEquals(Set.of("remote"), candidates(true, DeviceKind.STORAGE, "ssh", false));
-		assertEquals(Set.of("remote"), candidates(true, null, "osCommand", false));
-		// Localhost: an additional connector of the host
-		assertEquals(Set.of("local", "remote"), candidates(true, DeviceKind.STORAGE, "ssh", true));
+		assertEquals(Set.of("remote"), candidates(true, DeviceKind.STORAGE, "ssh", null));
+		assertEquals(Set.of("remote"), candidates(true, null, "osCommand", null));
+		// Localhost: a connector that the user named
+		assertEquals(Set.of("local", "remote"), candidates(true, DeviceKind.STORAGE, "ssh", "local"));
 
 		// Another host: ssh alone, without a declared type
-		assertEquals(Set.of("remote"), candidates(false, null, "ssh", false));
-		assertEquals(Set.of("local", "remote"), candidates(false, null, "ssh", true));
+		assertEquals(Set.of("remote"), candidates(false, null, "ssh", null));
+		assertEquals(Set.of("remote"), candidates(false, null, "ssh", "#hardware"));
+		assertEquals(Set.of("local", "remote"), candidates(false, null, "ssh", "local"));
 		// Another host: a declared type, or osCommand
-		assertEquals(Set.of("local", "remote"), candidates(false, DeviceKind.STORAGE, "ssh", false));
-		assertEquals(Set.of("local", "remote"), candidates(false, null, "osCommand", false));
+		assertEquals(Set.of("local", "remote"), candidates(false, DeviceKind.STORAGE, "ssh", null));
+		assertEquals(Set.of("local", "remote"), candidates(false, null, "osCommand", null));
 	}
 
 	/**
 	 * The connectors that the automatic detection tests, whether they match or not: "local" has a criterion with
 	 * executeLocally, "remote" has none.
 	 *
-	 * @param localhost  Whether the host is the agent's machine
-	 * @param hostType   The declared type of the host, or null: it may be a Linux server or a storage system
-	 * @param protocol   The protocol configured for the host
-	 * @param additional Whether "local" is an additional connector of the host
+	 * @param localhost Whether the host is the agent's machine
+	 * @param hostType  The declared type of the host, or null: it may be a Linux server or a storage system
+	 * @param protocol  The protocol configured for the host
+	 * @param directive The directive in the connectors of the host, or null
 	 */
 	private static Set<String> candidates(
 		final boolean localhost,
 		final DeviceKind hostType,
 		final String protocol,
-		final boolean additional
+		final String directive
 	) {
 		final Connector local = connector(
 			"local",
@@ -556,11 +572,8 @@ class AutomaticDetectionTest {
 			.detectedHostTypes(Set.of(DeviceKind.LINUX, DeviceKind.STORAGE))
 			.sequential(true)
 			.configurations(Map.of(IConfiguration.class, configuration))
+			.connectors(directive == null ? null : Set.of(directive))
 			.build();
-		if (additional) {
-			hostConfiguration.getAdditionalConnectors()
-				.put("local", AdditionalConnector.builder().uses("local").force(false).build());
-		}
 		final TelemetryManager telemetryManager = localTelemetryManager(hostConfiguration, local, remote);
 		telemetryManager.getHostProperties().setLocalhost(localhost);
 		// Runs commands on a remote host too

@@ -156,16 +156,11 @@ public class AutomaticDetection extends AbstractConnectorProcessor {
 			.stream()
 			.filter(connectorEntry -> connectorIds.contains(connectorEntry.getKey()))
 			.filter(connectorEntry -> connectorEntry.getValue().getConnectorIdentity().getDetection() != null)
-			// No Auto Detection Filtering, except for an additional connector of the host
+			// No Auto Detection and executeLocally Filtering, except for a connector that the user named
 			.filter(
-				connectorEntry -> !connectorEntry.getValue().getConnectorIdentity().getDetection().isDisableAutoDetection() ||
-					hostConfiguration.getAdditionalConnectors().containsKey(connectorEntry.getKey())
-			)
-			// executeLocally Filtering, except for an additional connector of the host
-			.filter(
-				connectorEntry -> acceptsExecuteLocally ||
-					!executesLocally(connectorEntry.getValue()) ||
-					hostConfiguration.getAdditionalConnectors().containsKey(connectorEntry.getKey())
+				connectorEntry -> isNamed(hostConfiguration, connectorEntry.getKey()) ||
+					(!connectorEntry.getValue().getConnectorIdentity().getDetection().isDisableAutoDetection() &&
+						(acceptsExecuteLocally || !executesLocally(connectorEntry.getValue())))
 			)
 			.map(Entry::getValue)
 			// DeviceKind Filtering
@@ -252,6 +247,20 @@ public class AutomaticDetection extends AbstractConnectorProcessor {
 		filterLastResortConnectors(connectorTestResults, hostname);
 
 		return connectorTestResults;
+	}
+
+	/**
+	 * Whether the configuration of the host names the connector: in its connectors, not through a category, or as an
+	 * additional connector.
+	 *
+	 * @param hostConfiguration The configuration of the host.
+	 * @param connectorId       The identifier of the connector.
+	 * @return <code>true</code> when the user asked for this very connector
+	 */
+	private static boolean isNamed(final HostConfiguration hostConfiguration, final String connectorId) {
+		final Set<String> directives = hostConfiguration.getConnectors();
+		return (hostConfiguration.getAdditionalConnectors().containsKey(connectorId) ||
+			(directives != null && directives.stream().anyMatch(connectorId::equalsIgnoreCase)));
 	}
 
 	/**
