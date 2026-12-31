@@ -8,7 +8,6 @@ import java.util.List;
 import lombok.Data;
 import lombok.NonNull;
 import org.metricshub.engine.strategy.IStrategy;
-import org.metricshub.engine.telemetry.Monitor;
 import org.metricshub.engine.telemetry.TelemetryManager;
 
 /**
@@ -27,10 +26,7 @@ public abstract class AbstractITJob implements ITJob {
 
 		final List<String> differences;
 		try (InputStream input = ITJobUtils.getItResourceAsInputStream(expectedPath)) {
-			final List<Monitor> monitors = telemetryManager.getVo().getMonitors();
-			differences = expectedPath.endsWith(".json")
-				? ExpectedResult.verifyDump(input, monitors)
-				: ExpectedResult.verify(input, monitors);
+			differences = ExpectedResult.verify(input, telemetryManager.getVo().getMonitors());
 		}
 		if (!differences.isEmpty()) {
 			fail(expectedPath + ": " + differences.size() + " difference(s)\n" + String.join("\n", differences));

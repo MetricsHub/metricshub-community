@@ -21,11 +21,9 @@ import java.util.SortedMap;
 import java.util.TreeMap;
 import java.util.concurrent.Callable;
 import java.util.regex.Pattern;
-import org.metricshub.engine.common.helpers.JsonHelper;
 import org.metricshub.engine.common.helpers.KnownMonitorType;
 import org.metricshub.engine.telemetry.MetricFactory;
 import org.metricshub.engine.telemetry.Monitor;
-import org.metricshub.engine.telemetry.MonitorsVo;
 import org.metricshub.engine.telemetry.TelemetryManager;
 import org.metricshub.engine.telemetry.metric.AbstractMetric;
 
@@ -53,6 +51,11 @@ public final class ExpectedResult {
 	 * The text parameter that is not compared on a connector: the detection report, with the whole responses.
 	 */
 	private static final String STATUS_INFORMATION = "StatusInformation";
+
+	/**
+	 * The expected value of a metric that depends on the time of the replay: the metric must be a number.
+	 */
+	private static final String ANY_NUMBER = "any number";
 
 	/**
 	 * The number of replays after which {@link #write(Path, Callable)} gives up getting another elapsed time.
@@ -191,7 +194,7 @@ public final class ExpectedResult {
 	/**
 	 * Write the <code>expected.yaml</code> file of a replay. The replay runs twice, with a different time between the
 	 * discovery and the collect: the numbers that differ (a rate, a counter made from a rate) depend on this time, and
-	 * are not written.
+	 * are written as {@link #ANY_NUMBER}.
 	 *
 	 * @param path   The file to write
 	 * @param replay Runs the replay from scratch and returns its result
@@ -210,17 +213,15 @@ public final class ExpectedResult {
 
 		final var expected = of(first);
 		final var other = of(second);
-		final List<String> omitted = removeVaryingNumbers(expected, other);
+		replaceVaryingNumbers(expected, other);
 
 		final List<String> differences = compare(expected, other);
-		differences.addAll(compare(other, expected));
 		if (!differences.isEmpty()) {
 			throw new IllegalStateException("Two replays give different results:\n" + String.join("\n", differences));
 		}
 
 		Files.createDirectories(path.toAbsolutePath().getParent());
 		Files.writeString(path, toYaml(expected));
-		omitted.forEach(metric -> System.out.println("Not in " + path + ", the value depends on the time: " + metric));
 	}
 
 	/**
@@ -239,47 +240,37 @@ public final class ExpectedResult {
 	}
 
 	/**
-	 * Remove, from both results, the numeric metrics that they both have with a different value.
+	 * Replace, in both results, the numbers that differ with {@link #ANY_NUMBER}.
 	 *
 	 * @param one   The result of a replay
 	 * @param other The result of another replay
-	 * @return the metrics removed
 	 */
-	static List<String> removeVaryingNumbers(
+	private static void replaceVaryingNumbers(
 		final Map<String, ExpectedMonitor> one,
 		final Map<String, ExpectedMonitor> other
 	) {
-		final List<String> removed = new ArrayList<>();
 		one.forEach((key, monitor) -> {
 			final ExpectedMonitor otherMonitor = other.get(key);
 			if (otherMonitor != null) {
-				removeVaryingNumbers(key, monitor.discoveryMetrics(), otherMonitor.discoveryMetrics(), removed);
-				removeVaryingNumbers(key, monitor.metrics(), otherMonitor.metrics(), removed);
+				replaceVaryingMetrics(monitor.discoveryMetrics(), otherMonitor.discoveryMetrics());
+				replaceVaryingMetrics(monitor.metrics(), otherMonitor.metrics());
 			}
 		});
-		return removed;
 	}
 
-	private static void removeVaryingNumbers(
-		final String monitor,
-		final Map<String, Object> one,
-		final Map<String, Object> other,
-		final List<String> removed
-	) {
-		for (final String name : List.copyOf(one.keySet())) {
-			if (
-				one.get(name) instanceof Number && other.get(name) instanceof Number && !isSame(one.get(name), other.get(name))
-			) {
-				one.remove(name);
-				other.remove(name);
-				removed.add(monitor + " " + name);
+	private static void replaceVaryingMetrics(final Map<String, Object> one, final Map<String, Object> other) {
+		one.replaceAll((name, value) -> {
+			if (value instanceof Number && other.get(name) instanceof Number number && !isSame(value, number)) {
+				other.put(name, ANY_NUMBER);
+				return ANY_NUMBER;
 			}
-		}
+			return value;
+		});
 	}
 
 	/**
-	 * Compare the given <code>expected.yaml</code> with the result of a test. The monitors must be the same. On a
-	 * monitor, what is expected must be there: anything more is ignored.
+	 * Compare the given <code>expected.yaml</code> with the result of a test: both must have the same monitors, with the
+	 * same attributes and metrics.
 	 *
 	 * @param input  The <code>expected.yaml</code> file
 	 * @param actual The monitors of the test
@@ -288,38 +279,6 @@ public final class ExpectedResult {
 	 */
 	static List<String> verify(final InputStream input, final Collection<Monitor> actual) throws IOException {
 		final var expected = MAPPER.readValue(input, new TypeReference<TreeMap<String, ExpectedMonitor>>() {});
-		final List<String> differences = new ArrayList<>();
-		of(actual).keySet()
-			.stream()
-			.filter(key -> !expected.containsKey(key))
-			.forEach(key -> differences.add(key + ": unexpected monitor"));
-		differences.addAll(verify(expected, actual));
-		return differences;
-	}
-
-	/**
-	 * Compare the given <code>expected.json</code>, a dump of the whole monitors as the files were before issue #2036,
-	 * with the result of a test.
-	 * <p>
-	 * ponytail: only for the time it takes to convert the files of the connector repositories, then remove it.
-	 * </p>
-	 *
-	 * @param input  The <code>expected.json</code> file
-	 * @param actual The monitors of the test
-	 * @return the differences, one line each
-	 * @throws IOException when the file cannot be read
-	 */
-	static List<String> verifyDump(final InputStream input, final Collection<Monitor> actual) throws IOException {
-		final MonitorsVo dump = JsonHelper.buildObjectMapper().readValue(input, MonitorsVo.class);
-		final List<String> differences = new ArrayList<>();
-		if (dump.getTotal() != actual.size()) {
-			differences.add("monitors: expected " + dump.getTotal() + " but was " + actual.size());
-		}
-		differences.addAll(verify(of(dump.getMonitors()), actual));
-		return differences;
-	}
-
-	private static List<String> verify(final Map<String, ExpectedMonitor> expected, final Collection<Monitor> actual) {
 		final List<String> differences = compare(expected, of(actual));
 		for (final Monitor monitor : actual) {
 			final String key = monitor.getType() + "/" + monitor.getId();
@@ -347,14 +306,21 @@ public final class ExpectedResult {
 	}
 
 	/**
-	 * List what is expected and not in the actual monitors.
+	 * List the differences between the expected and the actual monitors.
 	 *
 	 * @param expected The expected monitors
 	 * @param actual   The actual monitors
 	 * @return the differences, one line each
 	 */
-	static List<String> compare(final Map<String, ExpectedMonitor> expected, final Map<String, ExpectedMonitor> actual) {
+	private static List<String> compare(
+		final Map<String, ExpectedMonitor> expected,
+		final Map<String, ExpectedMonitor> actual
+	) {
 		final List<String> differences = new ArrayList<>();
+		actual.keySet()
+			.stream()
+			.filter(key -> !expected.containsKey(key))
+			.forEach(key -> differences.add(key + ": unexpected monitor"));
 		expected.forEach((key, monitor) -> {
 			final ExpectedMonitor actualMonitor = actual.get(key);
 			if (actualMonitor == null) {
@@ -396,9 +362,17 @@ public final class ExpectedResult {
 				differences.add(label + ": " + name + ": expected <" + value + "> but was <" + actual.get(name) + ">");
 			}
 		});
+		actual.forEach((name, value) -> {
+			if (!expected.containsKey(name)) {
+				differences.add(label + ": unexpected " + name + ": <" + value + ">");
+			}
+		});
 	}
 
 	private static boolean isSame(final Object expected, final Object actual) {
+		if (ANY_NUMBER.equals(expected) && actual instanceof Number) {
+			return true;
+		}
 		if (expected instanceof Number one && actual instanceof Number other) {
 			return one.doubleValue() == other.doubleValue();
 		}

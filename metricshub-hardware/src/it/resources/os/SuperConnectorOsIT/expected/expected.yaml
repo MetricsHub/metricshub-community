@@ -364,6 +364,7 @@ gpu/SuperConnectorOS_gpu_GPUNvidia:
 host/endpoint_host_localhost:
   endpoint: true
   attributes:
+    host.name: "localhost"
     host.type: "storage"
     os.type: "storage"
   metrics:
@@ -371,6 +372,9 @@ host/endpoint_host_localhost:
     __hw.host.average_warning_threshold: 60
     hw.host.heating_margin: 0
     hw.host.power{quality="measured"}: 10209
+    metricshub.host.configured: 1
+    metricshub.host.observed: 1
+    metricshub.host.up{protocol="oscommand", check="connectivity"}: 1
 led/SuperConnectorOS_led_1:
   attributes:
     __blinking_status: "failed"
@@ -502,6 +506,7 @@ lun/SuperConnectorOS_lun_2:
     StatusInformation: "UNKNOWN"
   metrics:
     hw.lun.paths: 2
+    hw.lun.paths.limit{limit_type="low.degraded"}: 1
     hw.status{hw.type="lun"}: "UNKNOWN"
 lun/SuperConnectorOS_lun_3:
   attributes:
@@ -520,6 +525,7 @@ lun/SuperConnectorOS_lun_3:
     StatusInformation: "Dead"
   metrics:
     hw.lun.paths: 3
+    hw.lun.paths.limit{limit_type="low.degraded"}: 2
     hw.status{hw.type="lun"}: "failed"
 lun/SuperConnectorOS_lun_4:
   attributes:

@@ -76,6 +76,7 @@ connector/connector_SuperConnectorOS:
   attributes:
     applies_to_os: "aix,hpux,linux,oob,solaris,storage,tru64,vms,windows"
     connector_id: "SuperConnectorOS"
+    filename: "SuperConnectorOS.yaml"
     id: "SuperConnectorOS"
     name: "SuperConnector Test OS"
     parent.id: "localhost"
@@ -322,8 +323,13 @@ gpu/SuperConnectorOS_gpu_GPUNvidia:
 host/endpoint_host_localhost:
   endpoint: true
   attributes:
+    host.name: "localhost"
     host.type: "storage"
     os.type: "storage"
+  metrics:
+    metricshub.host.configured: 1
+    metricshub.host.observed: 1
+    metricshub.host.up{protocol="oscommand", check="connectivity"}: 1
 led/SuperConnectorOS_led_1:
   attributes:
     __blinking_status: "degraded"
