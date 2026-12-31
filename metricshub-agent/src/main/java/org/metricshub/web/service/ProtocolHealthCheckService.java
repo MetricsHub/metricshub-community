@@ -220,6 +220,7 @@ public class ProtocolHealthCheckService {
 
 		// A copy whose credentials are refused must not hide a later copy whose credentials are accepted
 		ProtocolCheckResponse firstReachable = null;
+		boolean checked = false;
 		for (final IConfiguration configuration : configurations) {
 			IConfiguration validConfiguration = configuration;
 
@@ -234,6 +235,7 @@ public class ProtocolHealthCheckService {
 				}
 			}
 
+			checked = true;
 			validConfiguration.setHostname(hostname);
 			final ProtocolCheckResponse result = executeProtocolCheck(
 				hostname,
@@ -254,7 +256,11 @@ public class ProtocolHealthCheckService {
 
 		return firstReachable != null
 			? firstReachable
-			: ProtocolCheckResponse.builder().hostname(hostname).isReachable(false).build();
+			: ProtocolCheckResponse.builder()
+				.hostname(hostname)
+				.isReachable(false)
+				.errorMessage(checked ? null : "%s is not configured for this host.".formatted(protocol))
+				.build();
 	}
 
 	private ProtocolCheckResponse executeProtocolCheck(

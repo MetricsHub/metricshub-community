@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
@@ -14,6 +15,7 @@ import static org.metricshub.engine.constants.Constants.CONNECTOR;
 import static org.metricshub.engine.constants.Constants.DETECTION_FOLDER;
 import static org.metricshub.engine.constants.Constants.LOCALHOST;
 import static org.metricshub.engine.constants.Constants.STRATEGY_TIME;
+import static org.mockito.Mockito.when;
 
 import java.io.File;
 import java.nio.file.Path;
@@ -42,6 +44,7 @@ import org.metricshub.engine.connector.model.monitor.MonitorJob;
 import org.metricshub.engine.connector.model.monitor.StandardMonitorJob;
 import org.metricshub.engine.connector.model.monitor.task.Discovery;
 import org.metricshub.engine.connector.model.monitor.task.Mapping;
+import org.metricshub.engine.connector.model.monitor.task.source.CommandLineSource;
 import org.metricshub.engine.connector.model.monitor.task.source.HttpSource;
 import org.metricshub.engine.connector.model.monitor.task.source.ReadFileSource;
 import org.metricshub.engine.connector.model.monitor.task.source.SnmpSource;
@@ -460,6 +463,38 @@ class AutomaticDetectionTest {
 			Set.of("linux", "storage"),
 			results.stream().map(result -> result.getConnector().getCompiledFilename()).collect(Collectors.toSet())
 		);
+	}
+
+	@Test
+	void testLocalhostRunsNoCommandOfItsManagementCard() {
+		final Criterion anyType = DeviceTypeCriterion.builder().type("deviceType").build();
+		final HostConfiguration hostConfiguration = HostConfiguration.builder()
+			.hostname(LOCALHOST)
+			.hostId("hostId")
+			.detectedHostTypes(Set.of(DeviceKind.LINUX, DeviceKind.OOB))
+			.configurations(Map.of(IConfiguration.class, mock(IConfiguration.class)))
+			.sequential(true)
+			.build();
+		final Connector linux = connector("linux", Set.of(DeviceKind.LINUX, DeviceKind.OOB), anyType);
+		final Connector card = connector("card", Set.of(DeviceKind.OOB), anyType);
+		final Connector cardShell = connector("cardShell", Set.of(DeviceKind.OOB), anyType);
+		linux.setSourceTypes(Set.of(CommandLineSource.class));
+		card.setSourceTypes(Set.of(HttpSource.class));
+		cardShell.setSourceTypes(Set.of(CommandLineSource.class, HttpSource.class));
+		final ExtensionManager extensionManager = mock(ExtensionManager.class);
+		when(extensionManager.findConfigurationToSourceMapping()).thenReturn(
+			Map.of(IConfiguration.class, Set.of(CommandLineSource.class, HttpSource.class))
+		);
+		final TelemetryManager telemetryManager = localTelemetryManager(hostConfiguration, linux, card, cardShell);
+
+		final Set<String> detected = new AutomaticDetection(
+			telemetryManager,
+			new ClientsExecutor(telemetryManager),
+			Set.of("linux", "card", "cardShell"),
+			extensionManager
+		).run().stream().map(result -> result.getConnector().getCompiledFilename()).collect(Collectors.toSet());
+
+		assertEquals(Set.of("linux", "card"), detected);
 	}
 
 	@Test

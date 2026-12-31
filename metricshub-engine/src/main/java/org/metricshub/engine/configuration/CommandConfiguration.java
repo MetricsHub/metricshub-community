@@ -29,6 +29,7 @@ import java.util.HashSet;
 import java.util.Set;
 import lombok.Data;
 import lombok.NoArgsConstructor;
+import lombok.ToString;
 import org.metricshub.engine.deserialization.MultiValueDeserializer;
 import org.metricshub.engine.deserialization.TimeDeserializer;
 
@@ -70,6 +71,7 @@ public abstract class CommandConfiguration implements IConfiguration {
 	/**
 	 * The value of <code>%{PASSWORD}</code>
 	 */
+	@ToString.Exclude
 	protected char[] password;
 
 	/**

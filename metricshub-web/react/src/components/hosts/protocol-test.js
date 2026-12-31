@@ -87,6 +87,14 @@ export const runProtocolCheck = async ({
 			};
 		}
 
+		if (response.hostUp === 1 && protocol === "oscommand") {
+			return {
+				severity: "success",
+				message:
+					"The agent can run commands. The username and password are verified by the connectors during detection.",
+			};
+		}
+
 		if (response.hostUp === 1) {
 			const suffix =
 				response.responseTimeMs != null ? ` (${Math.round(response.responseTimeMs)} ms)` : "";

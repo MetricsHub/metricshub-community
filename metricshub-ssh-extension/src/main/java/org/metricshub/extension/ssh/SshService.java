@@ -89,28 +89,22 @@ public class SshService {
 		try {
 			result = call.run();
 		} catch (final ClientException e) {
-			recordRequest(requestStats, SshExtension.SSH_IDENTIFIER, RequestOutcome.of(e));
+			recordRequest(requestStats, RequestOutcome.of(e));
 			throw e;
 		}
-		recordRequest(requestStats, SshExtension.SSH_IDENTIFIER, RequestOutcome.COMPLETED);
+		recordRequest(requestStats, RequestOutcome.COMPLETED);
 		return result;
 	}
 
 	/**
 	 * Records the outcome of one request attempt, unless there is no monitored resource.
 	 *
-	 * @param requestStats  The request statistics of the monitored resource, {@code null} to record nothing.
-	 * @param operationType The protocol label: {@value SshExtension#SSH_IDENTIFIER} or
-	 *                      {@value SshExtension#OS_COMMAND_IDENTIFIER}.
-	 * @param outcome       The terminal state of the attempt.
+	 * @param requestStats The request statistics of the monitored resource, {@code null} to record nothing.
+	 * @param outcome      The terminal state of the attempt.
 	 */
-	public static void recordRequest(
-		final RequestStats requestStats,
-		final String operationType,
-		final RequestOutcome outcome
-	) {
+	public static void recordRequest(final RequestStats requestStats, final RequestOutcome outcome) {
 		if (requestStats != null) {
-			requestStats.record(operationType, outcome);
+			requestStats.record(SshExtension.SSH_IDENTIFIER, outcome);
 		}
 	}
 

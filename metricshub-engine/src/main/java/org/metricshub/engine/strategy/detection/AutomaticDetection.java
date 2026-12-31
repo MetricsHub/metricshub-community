@@ -43,6 +43,7 @@ import org.metricshub.engine.configuration.HostConfiguration;
 import org.metricshub.engine.connector.model.Connector;
 import org.metricshub.engine.connector.model.ConnectorStore;
 import org.metricshub.engine.connector.model.common.DeviceKind;
+import org.metricshub.engine.connector.model.monitor.task.source.CommandLineSource;
 import org.metricshub.engine.connector.model.monitor.task.source.Source;
 import org.metricshub.engine.extension.ExtensionManager;
 import org.metricshub.engine.telemetry.TelemetryManager;
@@ -160,6 +161,15 @@ public class AutomaticDetection extends AbstractConnectorProcessor {
 			)
 			// Accepted Sources Filtering
 			.filter(connector -> hasMatchingSourceTypeInAcceptedSources(connector.getSourceTypes(), acceptedSources))
+			// The commands of localhost run on the system itself, not in the shell of its management card
+			.filter(
+				connector -> !isLocalhost ||
+					!connector.getSourceTypes().contains(CommandLineSource.class) ||
+					connector.getConnectorIdentity()
+						.getDetection()
+						.getAppliesTo()
+						.contains(hostConfiguration.getEffectiveHostType())
+			)
 			.collect(Collectors.toList()); //NOSONAR
 
 		// A last resort connector that supersedes nothing changes nothing when another connector reports its monitor type:

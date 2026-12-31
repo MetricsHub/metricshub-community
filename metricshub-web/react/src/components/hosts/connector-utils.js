@@ -695,7 +695,12 @@ export const evaluateConnectorCompatibility = (
 	}
 
 	const requiredProtocols = (connector?.requiredProtocols || []).map(String);
-	if (!requiredProtocols.some((protocol) => configuredSet.has(protocol))) {
+	// WMI and WinRM run the commands of a Windows host, and those of osCommand on the agent's own host
+	const runsWindowsCommands =
+		requiredProtocols.includes("oscommand") &&
+		["", "windows"].includes(normalizedHostType) &&
+		WINDOWS_ONLY_PROTOCOL_IDS.some((id) => configuredSet.has(id));
+	if (!runsWindowsCommands && !requiredProtocols.some((protocol) => configuredSet.has(protocol))) {
 		reasons.push(
 			`Requires at least one of these protocols: ${requiredProtocols.join(", ")} (configured: ${configuredProtocols.join(", ")}).`,
 		);
@@ -1062,7 +1067,11 @@ export const pruneFormConnectorsForHostContext = (state, annotatedCatalog = []) 
 		if (!parsed.value) {
 			return false;
 		}
-		if (parsed.kind === "include-tag" || parsed.kind === "exclude-tag") {
+		// An exclusion never hurts, and removing it would let the connector run once it is compatible again
+		if (parsed.kind === "exclude" || parsed.kind === "exclude-tag") {
+			return true;
+		}
+		if (parsed.kind === "include-tag") {
 			return tagOptions.has(parsed.value.toLowerCase());
 		}
 		return compatibleIds.has(connectorIdKey(parsed.value));

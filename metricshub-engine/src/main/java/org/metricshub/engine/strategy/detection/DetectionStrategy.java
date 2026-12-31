@@ -133,6 +133,7 @@ public class DetectionStrategy extends AbstractStrategy {
 
 		// Detect if we monitor localhost then set the localhost property in the HostProperties instance
 		hostProperties.setLocalhost(hostConfiguration.targetsLocalhost());
+		warnIgnoredWmiCredentials();
 
 		// Without a declared type, the types the host may be choose the connectors to test
 		detectHostTypes();
@@ -639,6 +640,21 @@ public class DetectionStrategy extends AbstractStrategy {
 	}
 
 	/**
+	 * Warns, at each detection, that the credentials of <code>wmi</code> do nothing on localhost.
+	 */
+	private void warnIgnoredWmiCredentials() {
+		final IConfiguration wmi = telemetryManager.getHostConfiguration().findConfiguration("wmi");
+		final String username = wmi == null ? null : wmi.getProperty("username");
+		if (telemetryManager.getHostProperties().isLocalhost() && username != null && !username.isBlank()) {
+			log.warn(
+				"Hostname {} - The WMI username and password are ignored: Windows accepts no credentials on a local connection." +
+					" The requests run as the user of the MetricsHub agent. Remove them from the configuration.",
+				telemetryManager.getHostname()
+			);
+		}
+	}
+
+	/**
 	 * Warns, at each detection, that a connector of a remote host runs commands on the collector with <code>ssh</code>
 	 * only: MetricsHub 5.0.00 will require <code>osCommand</code>.
 	 *
@@ -661,7 +677,7 @@ public class DetectionStrategy extends AbstractStrategy {
 		) {
 			log.warn(
 				"Hostname {} - Connector {} runs commands on the MetricsHub agent with the credentials of ssh. Add osCommand" +
-					" (username, password) to the protocols of the resource: MetricsHub 5.0.00 will require it.",
+					" (username, password, timeout) to the protocols of the resource: MetricsHub 5.0.00 will require it.",
 				telemetryManager.getHostname(),
 				connector.getCompiledFilename()
 			);

@@ -169,13 +169,13 @@ class CommandRoutingTest {
 			.build();
 		final TelemetryManager both = telemetryManager(ssh, osCommand);
 
-		// Over SSH: the timeout of osCommand first, the sudo of ssh first
+		// Over SSH: the longer timeout, so that osCommand does not shorten it, and the sudo of ssh first
 		final CommandSettings remote = CommandSettings.ssh(both);
 		assertEquals(REMOTE, remote.hostname());
 		assertEquals("user", remote.username());
 		assertArrayEquals("password".toCharArray(), remote.password());
 		assertFalse(remote.windows());
-		assertEquals(2L, remote.timeout());
+		assertEquals(4L, remote.timeout());
 		assertEquals(Set.of("ssh"), remote.sudo().useSudoCommands());
 
 		// On the collector: never the sudo of ssh, and the account of ssh when osCommand has none
@@ -184,6 +184,7 @@ class CommandRoutingTest {
 		assertEquals("user", local.username());
 		assertArrayEquals("password".toCharArray(), local.password());
 		assertEquals(LocalOsHandler.isWindows(), local.windows());
+		assertEquals(2L, local.timeout());
 		assertEquals(Set.of("os"), local.sudo().useSudoCommands());
 		assertNull(CommandSettings.local(telemetryManager(ssh)).sudo());
 		assertEquals(4L, CommandSettings.local(telemetryManager(ssh)).timeout());

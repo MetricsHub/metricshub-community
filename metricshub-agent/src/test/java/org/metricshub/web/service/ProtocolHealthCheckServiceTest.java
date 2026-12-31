@@ -327,6 +327,7 @@ class ProtocolHealthCheckServiceTest {
 		final ProtocolCheckResponse response = service.checkFromAgentContext("localhost", protocol, 5L, extension);
 
 		assertFalse(response.isReachable());
+		assertEquals(protocol + " is not configured for this host.", response.getErrorMessage());
 		verify(extension, never()).checkProtocol(any());
 		verify(extension, never()).buildConfiguration(anyString(), any(), any());
 	}

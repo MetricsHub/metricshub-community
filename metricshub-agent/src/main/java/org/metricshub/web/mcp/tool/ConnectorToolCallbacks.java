@@ -138,7 +138,7 @@ public final class ConnectorToolCallbacks {
 			telemetryManager.getHostConfiguration().getConfigurations() != null &&
 			Stream.of("oscommand.useSudo", "ssh.useSudo")
 				// The commands of localhost do not run through ssh, whose sudo settings do not apply to them
-				.limit(telemetryManager.getHostProperties().isLocalhost() ? 1 : 2)
+				.limit(telemetryManager.getHostConfiguration().targetsLocalhost() ? 1 : 2)
 				.anyMatch(
 					property -> "true".equals(ProtocolPropertyReferenceHelper.getProtocolProperty(property, telemetryManager))
 				));

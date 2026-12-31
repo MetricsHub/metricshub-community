@@ -21,6 +21,7 @@ package org.metricshub.engine.strategy.command;
  * ╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱
  */
 
+import java.util.Comparator;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Stream;
@@ -66,15 +67,15 @@ public record CommandSettings(
 			account == null ? null : account.getUsername(),
 			account == null ? null : account.getPassword(),
 			osCommand == null ? null : sudoInformation(osCommand, telemetryManager.getToolSudo()),
-			timeout(telemetryManager, "oscommand", "ssh", "wmi", "winrm"),
+			timeouts(telemetryManager, "oscommand", "ssh", "wmi", "winrm").findFirst().orElse(null),
 			LocalOsHandler.isWindows()
 		);
 	}
 
 	/**
-	 * The settings of a command that runs over SSH: those of <code>ssh</code>, with the timeout of <code>osCommand</code>
-	 * when the host has one, and its sudo settings when <code>ssh</code> does not enable sudo: <code>osCommand</code> used
-	 * to apply to every command.
+	 * The settings of a command that runs over SSH: those of <code>ssh</code>. When the host has <code>osCommand</code>, which
+	 * used to apply to every command, the longer timeout of both, and its sudo settings when <code>ssh</code> does not
+	 * enable sudo.
 	 *
 	 * @param telemetryManager The telemetry manager, which gives the host and its configurations
 	 * @return the settings
@@ -88,7 +89,7 @@ public record CommandSettings(
 			ssh == null ? null : ssh.getUsername(),
 			ssh == null ? null : ssh.getPassword(),
 			sudo == null ? null : sudoInformation(sudo, telemetryManager.getToolSudo()),
-			timeout(telemetryManager, "oscommand", "ssh"),
+			timeouts(telemetryManager, "oscommand", "ssh").max(Comparator.naturalOrder()).orElse(null),
 			telemetryManager.getHostConfiguration().isWindows()
 		);
 	}
@@ -114,17 +115,15 @@ public record CommandSettings(
 	/**
 	 * @param telemetryManager The telemetry manager, which gives the configurations of the host
 	 * @param protocols        Protocols, by preference
-	 * @return the timeout of the first protocol the host has, <code>null</code> when it has none of them
+	 * @return the timeouts of those the host has, in the same order
 	 */
-	private static Long timeout(final TelemetryManager telemetryManager, final String... protocols) {
+	private static Stream<Long> timeouts(final TelemetryManager telemetryManager, final String... protocols) {
 		return Stream.of(protocols)
 			.map(telemetryManager.getHostConfiguration()::findConfiguration)
 			.filter(Objects::nonNull)
 			.map((IConfiguration configuration) -> configuration.getProperty("timeout"))
 			.filter(Objects::nonNull)
-			.findFirst()
-			.map(Long::valueOf)
-			.orElse(null);
+			.map(Long::valueOf);
 	}
 
 	/**

@@ -10,6 +10,7 @@ import {
 	connectorMatchesListFilters,
 	dedupeConnectorCatalogById,
 	evaluateConnectorCompatibility,
+	pruneFormConnectorsForHostContext,
 	findCatalogConnectorById,
 	formatInlineConnectorsText,
 	getAdditionalConnectorSelectionKind,
@@ -81,6 +82,28 @@ describe("evaluateConnectorCompatibility", () => {
 		});
 		expect(result.compatible).toBe(false);
 		expect(result.incompatibilityReasons[0]).toContain("Requires at least one of these protocols");
+	});
+
+	it("runs commands over WMI and WinRM on a Windows host only", () => {
+		const connector = {
+			id: "HyperV",
+			appliesToHostTypes: ["windows", "linux"],
+			requiredProtocols: ["oscommand", "ssh"],
+		};
+		const compatible = (hostType, protocols) =>
+			evaluateConnectorCompatibility(connector, { hostType, protocols }).compatible;
+		expect(compatible("windows", ["wmi"])).toBe(true);
+		expect(compatible("", ["winrm"])).toBe(true);
+		expect(compatible("linux", ["wmi"])).toBe(false);
+		expect(compatible("windows", ["snmp"])).toBe(false);
+	});
+
+	it("keeps the exclusions when the host context changes", () => {
+		const { connectors } = pruneFormConnectorsForHostContext(
+			{ connectors: ["+HyperV", "!NvidiaSmi", "!#gpu", "#hardware", "Windows"] },
+			[{ id: "Windows", compatible: true }],
+		);
+		expect(connectors).toEqual(["!NvidiaSmi", "!#gpu", "Windows"]);
 	});
 
 	it("annotates catalog entries in memory", () => {

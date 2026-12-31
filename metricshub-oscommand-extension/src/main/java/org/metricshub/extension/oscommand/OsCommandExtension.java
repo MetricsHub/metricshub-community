@@ -2,7 +2,7 @@ package org.metricshub.extension.oscommand;
 
 /*-
  * ╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲
- * MetricsHub SSH Extension
+ * MetricsHub OS Command Extension
  * ჻჻჻჻჻჻
  * Copyright 2023 - 2025 MetricsHub
  * ჻჻჻჻჻჻
@@ -32,6 +32,7 @@ import java.util.Set;
 import java.util.function.UnaryOperator;
 import lombok.extern.slf4j.Slf4j;
 import org.metricshub.engine.common.exception.InvalidConfigurationException;
+import org.metricshub.engine.configuration.HostConfiguration;
 import org.metricshub.engine.configuration.IConfiguration;
 import org.metricshub.engine.connector.model.identity.criterion.CommandLineCriterion;
 import org.metricshub.engine.connector.model.identity.criterion.Criterion;
@@ -82,20 +83,23 @@ public class OsCommandExtension implements IProtocolExtension {
 	}
 
 	/**
-	 * Runs a test command on the collector: for localhost, or for a remote host whose connectors run commands on the
-	 * collector. With an <code>ssh</code> configuration, the check of SSH does it, so that the host keeps one series.
+	 * Runs a test command on the collector: for localhost, or for a remote host that has only <code>osCommand</code> and
+	 * whose connectors run commands on the collector. With another protocol, the command must not tell that a device that
+	 * does not answer is up. With an <code>ssh</code> configuration, the check of SSH does it, so that the host keeps one
+	 * series.
 	 */
 	@Override
 	public Optional<Boolean> checkProtocol(final TelemetryManager telemetryManager) {
 		final HostProperties hostProperties = telemetryManager.getHostProperties();
+		final HostConfiguration hostConfiguration = telemetryManager.getHostConfiguration();
 		if (
-			telemetryManager.getHostConfiguration().findConfiguration("ssh") != null ||
-				!hostProperties.isLocalhost() && !hostProperties.isOsCommandExecutesLocally()
+			hostConfiguration.findConfiguration("ssh") != null ||
+				!hostProperties.isLocalhost() &&
+					(!hostProperties.isOsCommandExecutesLocally() || hostConfiguration.getConfigurations().size() > 1)
 		) {
 			return Optional.empty();
 		}
-		final OsCommandConfiguration configuration = (OsCommandConfiguration) telemetryManager.getHostConfiguration()
-			.getConfigurations()
+		final OsCommandConfiguration configuration = (OsCommandConfiguration) hostConfiguration.getConfigurations()
 			.get(OsCommandConfiguration.class);
 		if (configuration == null) {
 			return Optional.empty();

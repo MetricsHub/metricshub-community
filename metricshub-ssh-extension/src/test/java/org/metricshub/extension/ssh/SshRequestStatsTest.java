@@ -538,7 +538,7 @@ class SshRequestStatsTest {
 			);
 			// The CLI and the MCP tools monitor no resource
 			service.verify(() -> SshService.recordSshCommand(any(), any()), never());
-			service.verify(() -> SshService.recordRequest(any(), any(), any()), never());
+			service.verify(() -> SshService.recordRequest(any(), any()), never());
 		}
 	}
 }

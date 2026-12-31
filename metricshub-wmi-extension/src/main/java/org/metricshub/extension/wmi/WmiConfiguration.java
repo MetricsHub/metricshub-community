@@ -30,9 +30,7 @@ import lombok.Builder;
 import lombok.Builder.Default;
 import lombok.Data;
 import lombok.NoArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.metricshub.engine.common.exception.InvalidConfigurationException;
-import org.metricshub.engine.common.helpers.NetworkHelper;
 import org.metricshub.engine.common.helpers.StringHelper;
 import org.metricshub.engine.configuration.IConfiguration;
 import org.metricshub.engine.deserialization.MultiValueDeserializer;
@@ -43,7 +41,6 @@ import org.metricshub.extension.win.IWinConfiguration;
  * The WmiConfiguration interface represents the configuration for the Windows Management Instrumentation protocol
  * in the MetricsHub extension system.
  */
-@Slf4j
 @Data
 @Builder
 @AllArgsConstructor
@@ -85,14 +82,6 @@ public class WmiConfiguration implements IWinConfiguration {
 				timeout
 			)
 		);
-
-		if (username != null && !username.isBlank() && NetworkHelper.isLocalhost(hostname)) {
-			log.warn(
-				"Resource {} - The WMI username and password are ignored: Windows accepts no credentials on a local connection." +
-					" The requests run as the user of the MetricsHub agent. Remove them from the configuration.",
-				resourceKey
-			);
-		}
 	}
 
 	@Override

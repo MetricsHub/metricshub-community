@@ -111,6 +111,21 @@ class OsCommandExtensionTest {
 					)
 				)
 			);
+			// The other protocol of a remote host tells whether the device answers
+			assertEquals(
+				Optional.empty(),
+				extension.checkProtocol(
+					telemetryManager(
+						localCommands,
+						Map.of(
+							IConfiguration.class,
+							mock(IConfiguration.class),
+							OsCommandConfiguration.class,
+							new OsCommandConfiguration()
+						)
+					)
+				)
+			);
 			local.verify(() -> LocalCommandTransport.check(any(), any(Long.class), any()), never());
 		}
 	}

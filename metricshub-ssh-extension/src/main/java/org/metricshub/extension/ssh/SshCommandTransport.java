@@ -146,11 +146,7 @@ class SshCommandTransport implements CommandTransport {
 					// The command may have run or not, and its output may be cut: the host gets it a second time
 					stopSharing();
 					checkNotAbandoned(abandoned);
-					SshService.recordRequest(
-						telemetryManager.getRequestStats(),
-						SshExtension.SSH_IDENTIFIER,
-						RequestOutcome.FAILED
-					);
+					SshService.recordRequest(telemetryManager.getRequestStats(), RequestOutcome.FAILED);
 				} catch (SshClient.CommandNotSentException e) {
 					if (!isReused(connection)) {
 						throw e;

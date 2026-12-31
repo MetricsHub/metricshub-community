@@ -233,7 +233,8 @@ public class HostConfiguration {
 	 * <ul>
 	 * <li>on localhost, <code>ssh</code> and <code>wmi</code> stand for it: the commands do not go through SSH, nor through
 	 * WMI, which refuses credentials there. WinRM runs the commands of localhost as its own user;</li>
-	 * <li>a command with <code>executeLocally</code> also runs with <code>ssh</code> only, up to MetricsHub 5.0.00.</li>
+	 * <li>a command with <code>executeLocally</code> also runs with <code>ssh</code> only, up to MetricsHub 5.0.00, and with
+	 * <code>winrm</code> only on localhost, as the user of the agent.</li>
 	 * </ul>
 	 *
 	 * @param isLocalhost    Whether the host is the collector itself
