@@ -42,7 +42,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.metricshub.engine.client.ClientsExecutor;
 import org.metricshub.engine.common.helpers.TextTableHelper;
 import org.metricshub.engine.common.helpers.ThreadHelper;
-import org.metricshub.engine.configuration.IConfiguration;
 import org.metricshub.engine.connector.model.common.ContentType;
 import org.metricshub.engine.connector.model.monitor.task.source.CommandLineSource;
 import org.metricshub.engine.connector.model.monitor.task.source.CopySource;
@@ -622,12 +621,7 @@ public class SourceProcessor implements AutoCloseable {
 	 * @return whether to use the local file system
 	 */
 	private boolean readsLocalFiles() {
-		if (!telemetryManager.getHostProperties().isLocalhost()) {
-			return false;
-		}
-		final Map<Class<? extends IConfiguration>, IConfiguration> configurations = telemetryManager.getHostConfiguration()
-			.getConfigurations();
-		return configurations == null || configurations.values().stream().allMatch(IConfiguration::resolvesHostname);
+		return telemetryManager.getHostProperties().isLocalhost() && !telemetryManager.getHostConfiguration().isEmulated();
 	}
 
 	/**

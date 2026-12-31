@@ -21,7 +21,14 @@ package org.metricshub.engine.strategy.command;
  * ╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱
  */
 
+import java.util.Objects;
+import java.util.Set;
+import java.util.stream.Stream;
+import org.metricshub.engine.common.helpers.LocalOsHandler;
+import org.metricshub.engine.configuration.CommandConfiguration;
+import org.metricshub.engine.configuration.IConfiguration;
 import org.metricshub.engine.strategy.utils.SudoInformation;
+import org.metricshub.engine.telemetry.TelemetryManager;
 
 /**
  * What the engine needs to prepare a command for the system that executes it.
@@ -40,4 +47,105 @@ public record CommandSettings(
 	SudoInformation sudo,
 	Long timeout,
 	boolean windows
-) {}
+) {
+	/**
+	 * The settings of a command that runs on the collector: those of <code>osCommand</code>. Without a username there, the
+	 * hostname, the username and the password are those of <code>ssh</code>. On a localhost without
+	 * <code>osCommand</code>, the timeout is the one of the protocol that stands for it, and nothing is elevated.
+	 *
+	 * @param telemetryManager The telemetry manager, which gives the host and its configurations
+	 * @return the settings
+	 */
+	public static CommandSettings local(final TelemetryManager telemetryManager) {
+		final CommandConfiguration osCommand = commandConfiguration(telemetryManager, "oscommand");
+		final CommandConfiguration ssh = commandConfiguration(telemetryManager, "ssh");
+		// All three from the same entry: a username is never sent with the password of another one
+		final CommandConfiguration account = ssh == null || osCommand != null && hasUsername(osCommand) ? osCommand : ssh;
+		return new CommandSettings(
+			hostname(account, telemetryManager),
+			account == null ? null : account.getUsername(),
+			account == null ? null : account.getPassword(),
+			osCommand == null ? null : sudoInformation(osCommand, telemetryManager.getToolSudo()),
+			timeout(telemetryManager, "oscommand", "ssh", "wmi", "winrm"),
+			LocalOsHandler.isWindows()
+		);
+	}
+
+	/**
+	 * The settings of a command that runs over SSH: those of <code>ssh</code>, with the timeout of <code>osCommand</code>
+	 * when the host has one, and its sudo settings when <code>ssh</code> does not enable sudo: <code>osCommand</code> used
+	 * to apply to every command.
+	 *
+	 * @param telemetryManager The telemetry manager, which gives the host and its configurations
+	 * @return the settings
+	 */
+	public static CommandSettings ssh(final TelemetryManager telemetryManager) {
+		final CommandConfiguration osCommand = commandConfiguration(telemetryManager, "oscommand");
+		final CommandConfiguration ssh = commandConfiguration(telemetryManager, "ssh");
+		final CommandConfiguration sudo = ssh != null && ssh.isUseSudo() ? ssh : osCommand;
+		return new CommandSettings(
+			hostname(ssh, telemetryManager),
+			ssh == null ? null : ssh.getUsername(),
+			ssh == null ? null : ssh.getPassword(),
+			sudo == null ? null : sudoInformation(sudo, telemetryManager.getToolSudo()),
+			timeout(telemetryManager, "oscommand", "ssh"),
+			telemetryManager.getHostConfiguration().isWindows()
+		);
+	}
+
+	private static CommandConfiguration commandConfiguration(
+		final TelemetryManager telemetryManager,
+		final String protocol
+	) {
+		return telemetryManager.getHostConfiguration()
+			.findConfiguration(protocol) instanceof CommandConfiguration configuration ? configuration : null;
+	}
+
+	private static boolean hasUsername(final CommandConfiguration configuration) {
+		return configuration.getUsername() != null && !configuration.getUsername().isBlank();
+	}
+
+	private static String hostname(final CommandConfiguration configuration, final TelemetryManager telemetryManager) {
+		return configuration == null || configuration.getHostname() == null
+			? telemetryManager.getHostname()
+			: configuration.getHostname();
+	}
+
+	/**
+	 * @param telemetryManager The telemetry manager, which gives the configurations of the host
+	 * @param protocols        Protocols, by preference
+	 * @return the timeout of the first protocol the host has, <code>null</code> when it has none of them
+	 */
+	private static Long timeout(final TelemetryManager telemetryManager, final String... protocols) {
+		return Stream.of(protocols)
+			.map(telemetryManager.getHostConfiguration()::findConfiguration)
+			.filter(Objects::nonNull)
+			.map((IConfiguration configuration) -> configuration.getProperty("timeout"))
+			.filter(Objects::nonNull)
+			.findFirst()
+			.map(Long::valueOf)
+			.orElse(null);
+	}
+
+	/**
+	 * Tells which <code>${sudo::command}</code> are elevated.
+	 *
+	 * @param configuration The configuration that gives the sudo settings
+	 * @param toolSudo      Whether the call of the connector tool being run elevates its commands, every one of them;
+	 *                      <code>null</code> outside a tool
+	 * @return the sudo information
+	 */
+	static SudoInformation sudoInformation(final CommandConfiguration configuration, final Boolean toolSudo) {
+		if (toolSudo != null) {
+			// A tool: the call decides, and a host that does not enable sudo never elevates
+			return new SudoInformation(toolSudo && configuration.isUseSudo(), null, configuration.getSudoCommand());
+		}
+		// useSudo alone elevates every ${sudo::command}: the macro is the connector's declaration
+		final Set<String> useSudoCommands = configuration.getUseSudoCommands();
+		return new SudoInformation(
+			configuration.isUseSudo(),
+			useSudoCommands == null || useSudoCommands.isEmpty() ? null : useSudoCommands,
+			configuration.getSudoCommand()
+		);
+	}
+}

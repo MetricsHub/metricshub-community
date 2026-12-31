@@ -97,6 +97,7 @@ import org.metricshub.extension.jmx.JmxConfiguration;
 import org.metricshub.extension.jmx.JmxCriterionProcessor;
 import org.metricshub.extension.jmx.JmxExtension;
 import org.metricshub.extension.jmx.JmxSourceProcessor;
+import org.metricshub.extension.oscommand.OsCommandExtension;
 import org.metricshub.extension.snmp.ISnmpConfiguration;
 import org.metricshub.extension.snmp.SnmpConfiguration;
 import org.metricshub.extension.snmp.SnmpExtension;
@@ -143,7 +144,8 @@ public class EmulationExtension implements IProtocolExtension, IHttpRequestExten
 
 	static {
 		EMULATED_PROTOCOLS.add(HttpExtension.IDENTIFIER);
-		EMULATED_PROTOCOLS.addAll(SshExtension.SUPPORTED_CONFIGURATION_TYPES);
+		EMULATED_PROTOCOLS.add(SshExtension.SSH_IDENTIFIER);
+		EMULATED_PROTOCOLS.add(OsCommandExtension.IDENTIFIER);
 		EMULATED_PROTOCOLS.add(SnmpExtension.IDENTIFIER);
 		EMULATED_PROTOCOLS.add(WbemExtension.IDENTIFIER);
 		EMULATED_PROTOCOLS.add(JdbcExtension.IDENTIFIER);
@@ -430,7 +432,7 @@ public class EmulationExtension implements IProtocolExtension, IHttpRequestExten
 	 * as written in the connector.
 	 */
 	@Override
-	public CommandTransport openCommandTransport(final TelemetryManager telemetryManager, final boolean executeLocally) {
+	public CommandTransport openCommandTransport(final TelemetryManager telemetryManager) {
 		return new CommandTransport() {
 			@Override
 			public CommandSettings settings() {

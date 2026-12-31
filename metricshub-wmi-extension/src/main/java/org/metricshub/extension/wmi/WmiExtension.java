@@ -37,7 +37,6 @@ import java.util.function.Function;
 import java.util.function.UnaryOperator;
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
-import org.metricshub.engine.common.exception.ClientException;
 import org.metricshub.engine.common.exception.InvalidConfigurationException;
 import org.metricshub.engine.common.exception.NoCredentialProvidedException;
 import org.metricshub.engine.common.helpers.LocalOsHandler;
@@ -58,6 +57,7 @@ import org.metricshub.engine.connector.model.monitor.task.source.WmiSource;
 import org.metricshub.engine.extension.ICommandTransportExtension;
 import org.metricshub.engine.extension.IProtocolExtension;
 import org.metricshub.engine.strategy.command.CommandTransport;
+import org.metricshub.engine.strategy.command.LocalCommandTransport;
 import org.metricshub.engine.strategy.detection.CriterionTestResult;
 import org.metricshub.engine.strategy.source.SourceResult;
 import org.metricshub.engine.telemetry.RequestOutcome;
@@ -275,9 +275,9 @@ public class WmiExtension implements IProtocolExtension, ICommandTransportExtens
 	}
 
 	@Override
-	public CommandTransport openCommandTransport(final TelemetryManager telemetryManager, final boolean executeLocally)
-		throws NoCredentialProvidedException, ClientException {
-		return WinCommandTransport.open(wmiRequestExecutor, WmiConfiguration.class, telemetryManager, executeLocally);
+	public CommandTransport openCommandTransport(final TelemetryManager telemetryManager)
+		throws NoCredentialProvidedException {
+		return WinCommandTransport.open(wmiRequestExecutor, WmiConfiguration.class, telemetryManager);
 	}
 
 	@Override
@@ -392,7 +392,10 @@ public class WmiExtension implements IProtocolExtension, ICommandTransportExtens
 				yield TextTableHelper.generateTextTable(table.columns(), table.rows());
 			}
 			case "command", "winremote" ->
-				wmiRequestExecutor.executeWinRemoteCommand(hostname, wmiConfiguration, query, null, null, null);
+				// On localhost, the command runs as those of the connectors do: WMI does not run it
+				NetworkHelper.isLocalhost(hostname)
+					? new LocalCommandTransport(null, null).run(query, wmiConfiguration.getTimeout(), query)
+					: wmiRequestExecutor.executeWinRemoteCommand(hostname, wmiConfiguration, query, null, null, null);
 			default ->
 				throw new IllegalArgumentException(
 					String.format("Query type %s is not supported over WMI (supported: wql, command).", queryType)

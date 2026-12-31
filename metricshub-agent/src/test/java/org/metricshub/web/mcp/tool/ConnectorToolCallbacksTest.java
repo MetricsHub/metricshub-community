@@ -1,9 +1,9 @@
 package org.metricshub.web.mcp.tool;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -30,7 +30,6 @@ import org.metricshub.engine.connector.model.monitor.task.source.CommandLineSour
 import org.metricshub.engine.extension.ExtensionManager;
 import org.metricshub.engine.extension.ICommandTransportExtension;
 import org.metricshub.engine.extension.IProtocolExtension;
-import org.metricshub.engine.strategy.command.CommandTransport;
 import org.metricshub.engine.telemetry.TelemetryManager;
 import org.metricshub.extension.wmi.WmiConfiguration;
 import org.metricshub.web.AgentContextHolder;
@@ -192,8 +191,8 @@ class ConnectorToolCallbacksTest {
 	}
 
 	/**
-	 * On the agent's own Windows host reached by WMI without a username, a tool's command line runs locally, as in
-	 * detection and collect: WMI could not run it.
+	 * On the agent's own Windows host monitored through WMI, a tool's command line runs locally, as in detection and
+	 * collect: WMI could not run it.
 	 */
 	@Test
 	void testToolRunsItsCommandLineLocallyOnTheAgentHost() throws Exception {
@@ -204,21 +203,17 @@ class ConnectorToolCallbacksTest {
 					.hostId(HOSTNAME)
 					.hostname(HOSTNAME)
 					.hostType(DeviceKind.WINDOWS)
-					.configurations(Map.of(WmiConfiguration.class, WmiConfiguration.builder().hostname(HOSTNAME).build()))
+					.configurations(
+						Map.of(WmiConfiguration.class, WmiConfiguration.builder().hostname("localhost").username("ignored").build())
+					)
 					.build()
 			)
 			.build();
-		// Set by the host's detection
-		agentHost.getHostProperties().setLocalhost(true);
 		resources(agentHost);
 		final IProtocolExtension wmi = commandLineExtension("wmi", true);
-		final IProtocolExtension osCommand = commandLineExtension("oscommand", false);
-		final CommandTransport transport = mock(CommandTransport.class);
-		when(transport.execute(any())).thenReturn("agent-host");
-		when(((ICommandTransportExtension) osCommand).openCommandTransport(any(), anyBoolean())).thenReturn(transport);
 		final AgentContext agentContext = agentContextHolder.getAgentContext();
 		when(agentContext.getExtensionManager()).thenReturn(
-			ExtensionManager.builder().withProtocolExtensions(List.of(wmi, osCommand)).build()
+			ExtensionManager.builder().withProtocolExtensions(List.of(wmi)).build()
 		);
 
 		final ToolCallback callback = ConnectorToolCallbacks.from(agentContext)
@@ -228,8 +223,8 @@ class ConnectorToolCallbacksTest {
 			.orElseThrow();
 		final JsonNode result = MAPPER.readTree(callback.call("{\"hostname\":[\"host-01\"]}"));
 
-		assertEquals("agent-host", response(result, HOSTNAME).get("text").asText());
-		verify((ICommandTransportExtension) wmi, never()).openCommandTransport(any(), anyBoolean());
+		assertFalse(response(result, HOSTNAME).get("text").asText().isBlank());
+		verify((ICommandTransportExtension) wmi, never()).openCommandTransport(any());
 	}
 
 	/**

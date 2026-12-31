@@ -1,4 +1,4 @@
-package org.metricshub.extension.ssh;
+package org.metricshub.extension.oscommand;
 
 /*-
  * ╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲
@@ -21,49 +21,26 @@ package org.metricshub.extension.ssh;
  * ╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱
  */
 
-import static com.fasterxml.jackson.annotation.Nulls.SKIP;
-
-import com.fasterxml.jackson.annotation.JsonSetter;
-import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import java.util.HashSet;
 import java.util.Set;
 import lombok.Builder;
 import lombok.Data;
+import lombok.EqualsAndHashCode;
 import lombok.NoArgsConstructor;
 import org.metricshub.engine.common.exception.InvalidConfigurationException;
 import org.metricshub.engine.common.helpers.StringHelper;
+import org.metricshub.engine.configuration.CommandConfiguration;
 import org.metricshub.engine.configuration.IConfiguration;
-import org.metricshub.engine.deserialization.MultiValueDeserializer;
-import org.metricshub.engine.deserialization.TimeDeserializer;
 
 /**
- * Configuration class for handling OS command execution settings. This class provides options to configure
- * command execution specifics.
+ * Configuration of the commands that run on the collector. Its username and password are those a command sends to the
+ * monitored device (<code>%{USERNAME}</code> and <code>%{PASSWORD}</code>): the command itself runs as the user of the
+ * collector.
  */
 @Data
+@EqualsAndHashCode(callSuper = true)
 @NoArgsConstructor
-public class OsCommandConfiguration implements IConfiguration {
-
-	/**
-	 * Default Os Command timeout
-	 */
-	public static final Long DEFAULT_TIMEOUT = 30L;
-
-	boolean useSudo;
-
-	@JsonSetter(nulls = SKIP)
-	Set<String> useSudoCommands = new HashSet<>();
-
-	@JsonSetter(nulls = SKIP)
-	String sudoCommand = "sudo";
-
-	@JsonSetter(nulls = SKIP)
-	@JsonDeserialize(using = TimeDeserializer.class)
-	Long timeout = DEFAULT_TIMEOUT;
-
-	@JsonSetter(nulls = SKIP)
-	@JsonDeserialize(using = MultiValueDeserializer.class)
-	String hostname;
+public class OsCommandConfiguration extends CommandConfiguration {
 
 	/**
 	 * Creates a new instance of OsCommandConfiguration using the provided parameters.
@@ -72,6 +49,9 @@ public class OsCommandConfiguration implements IConfiguration {
 	 * @param useSudoCommands  The set of commands for which sudo will be used.
 	 * @param sudoCommand      The sudo command to use.
 	 * @param timeout          The timeout for executing commands.
+	 * @param hostname         The hostname.
+	 * @param username         The username the commands send to the device.
+	 * @param password         The password the commands send to the device.
 	 */
 	@Builder
 	public OsCommandConfiguration(
@@ -79,13 +59,11 @@ public class OsCommandConfiguration implements IConfiguration {
 		final Set<String> useSudoCommands,
 		final String sudoCommand,
 		final Long timeout,
-		final String hostname
+		final String hostname,
+		final String username,
+		final char[] password
 	) {
-		this.useSudo = useSudo;
-		this.useSudoCommands = useSudoCommands == null ? new HashSet<>() : useSudoCommands;
-		this.sudoCommand = sudoCommand == null ? "sudo" : sudoCommand;
-		this.timeout = timeout == null ? DEFAULT_TIMEOUT : timeout;
-		this.hostname = hostname;
+		super(useSudo, useSudoCommands, sudoCommand, timeout, hostname, username, password);
 	}
 
 	@Override
@@ -116,30 +94,13 @@ public class OsCommandConfiguration implements IConfiguration {
 			.useSudo(useSudo)
 			.useSudoCommands(new HashSet<>(useSudoCommands))
 			.hostname(hostname)
+			.username(username)
+			.password(password)
 			.build();
 	}
 
 	@Override
-	public String getProperty(final String property) {
-		if (property == null || property.isEmpty()) {
-			return null;
-		}
-		switch (property.toLowerCase()) {
-			case "sudocommand":
-				return getSudoCommand();
-			case "timeout":
-				return getTimeout().toString();
-			case "usesudo":
-				return String.valueOf(isUseSudo());
-			case "hostname":
-				return getHostname();
-			default:
-				return null;
-		}
-	}
-
-	@Override
 	public boolean isCorrespondingProtocol(final String protocol) {
-		return "oscommand".equalsIgnoreCase(protocol);
+		return OsCommandExtension.IDENTIFIER.equalsIgnoreCase(protocol);
 	}
 }

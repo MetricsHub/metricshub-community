@@ -33,24 +33,22 @@ import lombok.NoArgsConstructor;
 import org.metricshub.engine.common.exception.InvalidConfigurationException;
 import org.metricshub.engine.common.helpers.NetworkHelper;
 import org.metricshub.engine.common.helpers.StringHelper;
+import org.metricshub.engine.configuration.CommandConfiguration;
 
 /**
  * Configuration class for SSH-based operations. It includes SSH-specific settings such as username, password,
- * private key, and sudo command configurations. It extends {@link OsCommandConfiguration} by adding more
- * specific fields and validation logic pertinent to SSH configurations.
+ * private key, and sudo command configurations.
  */
 @Data
 @EqualsAndHashCode(callSuper = true)
 @NoArgsConstructor
-public class SshConfiguration extends OsCommandConfiguration {
+public class SshConfiguration extends CommandConfiguration {
 
 	/**
 	 * Default SSH port number.
 	 */
 	public static final int DEFAULT_PORT = 22;
 
-	private String username;
-	private char[] password;
 	private String privateKey;
 
 	@JsonSetter(nulls = SKIP)
@@ -80,10 +78,8 @@ public class SshConfiguration extends OsCommandConfiguration {
 		String privateKey,
 		String hostname
 	) {
-		super(useSudo, useSudoCommands, sudoCommand, timeout, hostname);
+		super(useSudo, useSudoCommands, sudoCommand, timeout, hostname, username, password);
 		this.port = port == null ? DEFAULT_PORT : port;
-		this.username = username;
-		this.password = password;
 		this.privateKey = privateKey;
 	}
 
@@ -160,29 +156,11 @@ public class SshConfiguration extends OsCommandConfiguration {
 
 	@Override
 	public String getProperty(final String property) {
-		if (property == null || property.isEmpty()) {
-			return null;
-		}
-		switch (property.toLowerCase()) {
-			case "password":
-				return getPassword() == null ? null : String.valueOf(getPassword());
-			case "port":
-				return getPort().toString();
-			case "privatekey":
-				return getPrivateKey();
-			case "sudocommand":
-				return getSudoCommand();
-			case "timeout":
-				return getTimeout().toString();
-			case "username":
-				return getUsername();
-			case "usesudo":
-				return String.valueOf(isUseSudo());
-			case "hostname":
-				return getHostname();
-			default:
-				return null;
-		}
+		return switch (property == null ? "" : property.toLowerCase()) {
+			case "port" -> port.toString();
+			case "privatekey" -> privateKey;
+			default -> super.getProperty(property);
+		};
 	}
 
 	@Override

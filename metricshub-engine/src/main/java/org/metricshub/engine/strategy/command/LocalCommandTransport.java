@@ -41,14 +41,17 @@ import java.util.concurrent.TimeoutException;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.metricshub.engine.common.helpers.LocalOsHandler;
+import org.metricshub.engine.common.helpers.ThreadHelper;
 import org.metricshub.engine.telemetry.RequestOutcome;
 import org.metricshub.engine.telemetry.RequestStats;
 
 /**
- * Runs the commands on the collector itself, each one in a process of its shell. The extension of the
- * <code>osCommand</code> configuration opens it: the engine runs no local command without it.
+ * Runs the commands on the collector itself, each one in a process of its shell, when the protocols of the host allow it:
+ * see {@link org.metricshub.engine.configuration.HostConfiguration#runsCommandsLocally}.
  */
+@Slf4j
 @RequiredArgsConstructor
 public class LocalCommandTransport implements CommandTransport {
 
@@ -56,6 +59,8 @@ public class LocalCommandTransport implements CommandTransport {
 	 * The {@code operation_type} of the local commands
 	 */
 	public static final String OPERATION_TYPE = "oscommand";
+
+	private static final String TEST_COMMAND = "echo test";
 
 	private static final String[] SHELL = LocalOsHandler.isWindows()
 		? new String[] { shell("ComSpec", "cmd.exe"), "/C" }
@@ -114,6 +119,25 @@ public class LocalCommandTransport implements CommandTransport {
 		}
 		count(output != null ? RequestOutcome.COMPLETED : RequestOutcome.FAILED);
 		return output;
+	}
+
+	/**
+	 * Checks that the shell of the collector runs a command, for the health check of the local commands.
+	 *
+	 * @param hostname     The host being checked, for the log
+	 * @param timeout      The timeout, in seconds
+	 * @param requestStats The request statistics of the host, where the command is counted
+	 * @return whether <code>echo test</code> ran
+	 */
+	public static boolean check(final String hostname, final long timeout, final RequestStats requestStats) {
+		try {
+			return new LocalCommandTransport(null, requestStats).run(TEST_COMMAND, timeout, TEST_COMMAND) != null;
+		} catch (Exception e) {
+			// An interrupted check (job timeout, reload): keep the interrupt so that no other protocol is checked
+			ThreadHelper.restoreInterrupt(e);
+			log.debug("Hostname {} - The local test command failed: ", hostname, e);
+			return false;
+		}
 	}
 
 	private void count(final RequestOutcome outcome) {

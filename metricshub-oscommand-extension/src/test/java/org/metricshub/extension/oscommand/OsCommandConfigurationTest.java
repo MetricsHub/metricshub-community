@@ -1,4 +1,4 @@
-package org.metricshub.extension.ssh;
+package org.metricshub.extension.oscommand;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;

@@ -21,14 +21,15 @@ package org.metricshub.engine.extension;
  * ╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱
  */
 
-import org.metricshub.engine.common.exception.ClientException;
 import org.metricshub.engine.common.exception.NoCredentialProvidedException;
 import org.metricshub.engine.strategy.command.CommandTransport;
 import org.metricshub.engine.telemetry.TelemetryManager;
 
 /**
  * An extension that runs commands on a host, for the <code>commandLine</code> sources and criteria. The engine prepares
- * the commands and processes their output itself (see {@link org.metricshub.engine.strategy.command.CommandRunner}). It
+ * the commands and processes their output itself (see {@link org.metricshub.engine.strategy.command.CommandRunner}), and
+ * runs the commands of the collector itself (see
+ * {@link org.metricshub.engine.configuration.HostConfiguration#runsCommandsLocally}). It
  * opens one transport per job of a connector, from its <code>beforeAll</code> to its <code>afterAll</code>.
  */
 public interface ICommandTransportExtension {
@@ -36,11 +37,8 @@ public interface ICommandTransportExtension {
 	 * Opens the command transport of the host. Nothing is sent before the first command.
 	 *
 	 * @param telemetryManager The telemetry manager, which gives the host and its configurations
-	 * @param executeLocally   Whether the commands run on the collector, whatever the host
 	 * @return The transport, which the caller closes
-	 * @throws NoCredentialProvidedException When the commands run remotely and no username is configured
-	 * @throws ClientException               When the extension cannot run commands on this host, or on the collector
+	 * @throws NoCredentialProvidedException When no username is configured
 	 */
-	CommandTransport openCommandTransport(TelemetryManager telemetryManager, boolean executeLocally)
-		throws NoCredentialProvidedException, ClientException;
+	CommandTransport openCommandTransport(TelemetryManager telemetryManager) throws NoCredentialProvidedException;
 }

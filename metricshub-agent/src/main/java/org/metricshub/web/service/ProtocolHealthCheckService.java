@@ -47,6 +47,8 @@ import org.springframework.stereotype.Service;
 @Service
 public class ProtocolHealthCheckService {
 
+	private static final String OS_COMMAND = "oscommand";
+
 	/**
 	 * Default timeout to be used for protocol check.
 	 */
@@ -167,16 +169,13 @@ public class ProtocolHealthCheckService {
 			configurations.put(configuration.getClass(), configuration);
 		}
 
-		// Local when every protocol targets the agent's host, as the detection decides
-		final boolean isLocalhost = configurations.values()
-			.stream()
-			.allMatch(
-				configuration -> NetworkHelper.isLocalhost(configuration.getHostname(), configuration.resolvesHostname())
-			);
-
+		final HostConfiguration hostConfiguration = HostConfiguration.builder()
+			.hostname(hostname.trim())
+			.configurations(configurations)
+			.build();
 		final TelemetryManager telemetryManager = TelemetryManager.builder()
-			.hostConfiguration(HostConfiguration.builder().hostname(hostname.trim()).configurations(configurations).build())
-			.hostProperties(HostProperties.builder().isLocalhost(isLocalhost).build())
+			.hostConfiguration(hostConfiguration)
+			.hostProperties(HostProperties.builder().isLocalhost(hostConfiguration.targetsLocalhost()).build())
 			.build();
 
 		return HostTypeDetector.detect(telemetryManager, agentContextHolder.getAgentContext().getExtensionManager());
@@ -225,6 +224,10 @@ public class ProtocolHealthCheckService {
 			IConfiguration validConfiguration = configuration;
 
 			if (!extension.isValidConfiguration(configuration)) {
+				// The account of osCommand is the one of a device, not of the host, and no other account runs local commands
+				if (OS_COMMAND.equalsIgnoreCase(protocol) || configuration.isCorrespondingProtocol(OS_COMMAND)) {
+					continue;
+				}
 				validConfiguration = MCPConfigHelper.convertConfigurationForProtocol(configuration, protocol, extension);
 				if (validConfiguration == null) {
 					continue;
@@ -320,9 +323,9 @@ public class ProtocolHealthCheckService {
 			} else {
 				builder.osCommandExecutesRemotely(true);
 			}
-		} else if ("oscommand".equalsIgnoreCase(protocol)) {
-			// OS Command without SSH only runs commands locally
-			builder.osCommandExecutesLocally(isLocal);
+		} else if (OS_COMMAND.equalsIgnoreCase(protocol)) {
+			// Its commands run on the agent, for a remote host too
+			builder.osCommandExecutesLocally(true);
 		}
 
 		return builder.build();

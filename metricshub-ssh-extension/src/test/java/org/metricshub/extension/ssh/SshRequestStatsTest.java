@@ -48,6 +48,7 @@ import org.metricshub.engine.common.helpers.LocalOsHandler;
 import org.metricshub.engine.configuration.HostConfiguration;
 import org.metricshub.engine.connector.model.common.DeviceKind;
 import org.metricshub.engine.strategy.command.Command;
+import org.metricshub.engine.strategy.command.CommandSettings;
 import org.metricshub.engine.telemetry.RequestOutcome;
 import org.metricshub.engine.telemetry.RequestStats;
 import org.metricshub.engine.telemetry.SshSemaphoreFactory;
@@ -299,7 +300,7 @@ class SshRequestStatsTest {
 
 		runRemotely(telemetryManager, sshClient);
 
-		assertEquals(SSH_HOSTNAME, SshExtension.commandSettings(telemetryManager, false).hostname());
+		assertEquals(SSH_HOSTNAME, CommandSettings.ssh(telemetryManager).hostname());
 		assertEquals(counts(SSH_IDENTIFIER, 1, 0, 0), telemetryManager.getRequestStats().snapshot());
 	}
 

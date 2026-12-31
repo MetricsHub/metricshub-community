@@ -97,7 +97,7 @@ class SshCommandTransport implements CommandTransport {
 
 	@Override
 	public CommandSettings settings() {
-		return SshExtension.commandSettings(telemetryManager, false);
+		return CommandSettings.ssh(telemetryManager);
 	}
 
 	@Override

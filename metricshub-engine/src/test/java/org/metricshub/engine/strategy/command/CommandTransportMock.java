@@ -1,7 +1,6 @@
 package org.metricshub.engine.strategy.command;
 
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.Mockito.lenient;
 
 import java.util.function.UnaryOperator;
@@ -19,7 +18,7 @@ public class CommandTransportMock {
 	 */
 	public static void answer(final IProtocolExtension extension, final UnaryOperator<String> outputs) {
 		try {
-			lenient().when(((ICommandTransportExtension) extension).openCommandTransport(any(), anyBoolean()))
+			lenient().when(((ICommandTransportExtension) extension).openCommandTransport(any()))
 				.thenReturn(new CommandTransport() {
 					@Override
 					public CommandSettings settings() {

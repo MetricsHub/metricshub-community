@@ -41,7 +41,6 @@ import java.util.function.Function;
 import java.util.function.UnaryOperator;
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
-import org.metricshub.engine.common.exception.ClientException;
 import org.metricshub.engine.common.exception.InvalidConfigurationException;
 import org.metricshub.engine.common.exception.NoCredentialProvidedException;
 import org.metricshub.engine.common.helpers.NetworkHelper;
@@ -257,9 +256,9 @@ public class WinRmExtension implements IProtocolExtension, IFileTransportExtensi
 	}
 
 	@Override
-	public CommandTransport openCommandTransport(final TelemetryManager telemetryManager, final boolean executeLocally)
-		throws NoCredentialProvidedException, ClientException {
-		return WinCommandTransport.open(winRmRequestExecutor, WinRmConfiguration.class, telemetryManager, executeLocally);
+	public CommandTransport openCommandTransport(final TelemetryManager telemetryManager)
+		throws NoCredentialProvidedException {
+		return WinCommandTransport.open(winRmRequestExecutor, WinRmConfiguration.class, telemetryManager);
 	}
 
 	@Override

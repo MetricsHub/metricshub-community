@@ -1,4 +1,4 @@
-package org.metricshub.extension.ssh.it;
+package org.metricshub.extension.oscommand.it;
 
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -19,8 +19,8 @@ import org.metricshub.engine.strategy.collect.ProtocolHealthCheckStrategy;
 import org.metricshub.engine.strategy.detection.DetectionStrategy;
 import org.metricshub.engine.strategy.discovery.DiscoveryStrategy;
 import org.metricshub.engine.telemetry.TelemetryManager;
-import org.metricshub.extension.ssh.OsCommandConfiguration;
-import org.metricshub.extension.ssh.SshExtension;
+import org.metricshub.extension.oscommand.OsCommandConfiguration;
+import org.metricshub.extension.oscommand.OsCommandExtension;
 import org.metricshub.it.job.oscommand.SuperConnectorITJob;
 
 class SuperConnectorOsIT {
@@ -65,7 +65,7 @@ class SuperConnectorOsIT {
 
 		clientsExecutor = new ClientsExecutor(telemetryManager);
 
-		extensionManager = ExtensionManager.builder().withProtocolExtensions(List.of(new SshExtension())).build();
+		extensionManager = ExtensionManager.builder().withProtocolExtensions(List.of(new OsCommandExtension())).build();
 	}
 
 	@Test

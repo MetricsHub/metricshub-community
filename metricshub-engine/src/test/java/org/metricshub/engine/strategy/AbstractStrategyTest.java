@@ -888,6 +888,8 @@ class AbstractStrategyTest {
 			.build();
 		final TelemetryManager telemetryManager = newTelemetryManager(connector);
 		final TestConfiguration oscommand = spy(TestConfiguration.builder().build());
+		// An emulated host: its commands go through the mocked extension
+		doReturn(false).when(oscommand).resolvesHostname();
 		doReturn(8000).when(oscommand).getPort();
 		telemetryManager.getHostConfiguration().setConfigurations(Map.of(TestConfiguration.class, oscommand));
 		final Monitor hostMonitor = Monitor.builder().type(KnownMonitorType.HOST.getKey()).isEndpoint(true).build();
@@ -962,8 +964,10 @@ class AbstractStrategyTest {
 			)
 			.build();
 		final TelemetryManager telemetryManager = newTelemetryManager(connector);
-		telemetryManager.getHostConfiguration()
-			.setConfigurations(Map.of(TestConfiguration.class, TestConfiguration.builder().build()));
+		// An emulated host: its commands go through the mocked extension
+		final TestConfiguration emulation = spy(TestConfiguration.builder().build());
+		doReturn(false).when(emulation).resolvesHostname();
+		telemetryManager.getHostConfiguration().setConfigurations(Map.of(TestConfiguration.class, emulation));
 		final Monitor hostMonitor = Monitor.builder().type(KnownMonitorType.HOST.getKey()).isEndpoint(true).build();
 		telemetryManager.getMonitors().put(HOST, new HashMap<>(Map.of(MONITOR_ID_ATTRIBUTE_VALUE, hostMonitor)));
 
@@ -1802,17 +1806,22 @@ class AbstractStrategyTest {
 		doReturn(8000).when(http).getPort();
 		final IConfiguration ssh = mock(OsCommandTestConfiguration.class);
 		doReturn(22).when(ssh).getPort();
-		// WMI has no port; WinRM runs the commands of a remote Windows host only when WMI is not configured
+		// WMI has no port; WinRM runs the commands of a remote Windows host before it
 		final IConfiguration wmi = mock(IConfiguration.class);
 		doReturn(null).when(wmi).getPort();
 		final IConfiguration winrm = mock(SshTestConfiguration.class);
 		doReturn(5985).when(winrm).getPort();
-		// WinRM listed before WMI: the extension manager still selects WMI first
+		final Map<String, IConfiguration> protocols = Map.of("http", http, "ssh", ssh, "wmi", wmi, "winrm", winrm);
+		protocols.forEach((protocol, configuration) -> {
+			doReturn(true).when(configuration).resolvesHostname();
+			doReturn(true).when(configuration).isCorrespondingProtocol(protocol);
+		});
+		// WMI listed before WinRM: the extension manager still selects WinRM first
 		final List<IProtocolExtension> extensions = List.of(
 			extensionOf(http, Set.of(HttpSource.class), "http"),
-			extensionOf(winrm, Set.of(CommandLineSource.class), "winrm"),
 			extensionOf(wmi, Set.of(CommandLineSource.class), "wmi"),
-			extensionOf(ssh, Set.of(CommandLineSource.class), "oscommand")
+			extensionOf(winrm, Set.of(CommandLineSource.class), "winrm"),
+			extensionOf(ssh, Set.of(CommandLineSource.class), "ssh")
 		);
 
 		final Source httpSource = HttpSource.builder().url("/x").build();
@@ -1872,24 +1881,20 @@ class AbstractStrategyTest {
 		telemetryManager.getHostProperties().setLocalhost(true);
 		assertNull(port.apply("ssh"));
 		assertEquals("8000", port.apply("both"));
-		// The commands of a remote Windows host run through WMI, which has no port, before WinRM
+		// The commands of a remote Windows host run through WinRM
 		telemetryManager.getHostProperties().setLocalhost(false);
 		telemetryManager.getHostConfiguration().setHostType(DeviceKind.WINDOWS);
-		assertNull(port.apply("ssh"));
-		assertEquals("8000", port.apply("both"));
-		// Without WMI, through WinRM, which ignores executeLocally
-		configurations.remove(IConfiguration.class);
 		assertEquals("5985", port.apply("ssh"));
 		assertNull(port.apply("both"));
-		assertNull(port.apply("local"));
-		// On localhost, WinRM with a username runs the commands when there is no OS command configuration
+		// On localhost, WinRM runs them too without ssh nor osCommand, but not those with executeLocally
 		telemetryManager.getHostProperties().setLocalhost(true);
 		configurations.remove(OsCommandTestConfiguration.class);
-		doReturn("user").when(winrm).getProperty("username");
 		assertEquals("5985", port.apply("ssh"));
-		// Without a username, the OS command extension runs them on the collector
-		doReturn(null).when(winrm).getProperty("username");
+		assertEquals("8000", port.apply("local"));
+		// WMI has no port, and runs no command of localhost
+		configurations.remove(SshTestConfiguration.class);
 		assertNull(port.apply("ssh"));
+		assertEquals("8000", port.apply("both"));
 	}
 
 	/**

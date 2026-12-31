@@ -12,7 +12,6 @@ import java.io.File;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
-import org.metricshub.engine.common.exception.ClientException;
 import org.metricshub.engine.common.exception.NoCredentialProvidedException;
 import org.metricshub.engine.configuration.HostConfiguration;
 import org.metricshub.engine.connector.model.common.DeviceKind;
@@ -45,9 +44,8 @@ class WinCommandTransportTest {
 		return WmiTestConfiguration.builder().username(username).password("pwd".toCharArray()).timeout(120L).build();
 	}
 
-	private WinCommandTransport open(final TelemetryManager telemetryManager, final boolean executeLocally)
-		throws Exception {
-		return WinCommandTransport.open(executor, WmiTestConfiguration.class, telemetryManager, executeLocally);
+	private WinCommandTransport open(final TelemetryManager telemetryManager) throws Exception {
+		return WinCommandTransport.open(executor, WmiTestConfiguration.class, telemetryManager);
 	}
 
 	@Test
@@ -67,7 +65,7 @@ class WinCommandTransportTest {
 				)
 			).thenReturn("output");
 
-			final WinCommandTransport transport = open(telemetryManager, false);
+			final WinCommandTransport transport = open(telemetryManager);
 			assertEquals("output", transport.execute(new Command("command", "masked", List.of(script), 5L)));
 
 			final CommandSettings settings = transport.settings();
@@ -82,12 +80,7 @@ class WinCommandTransportTest {
 
 	@Test
 	void aCommandNeedsCredentials() {
-		assertThrows(NoCredentialProvidedException.class, () -> open(telemetryManager(false, configuration(null)), false));
-		assertThrows(NoCredentialProvidedException.class, () -> open(telemetryManager(false, configuration(" ")), false));
-	}
-
-	@Test
-	void aCommandCannotRunOnTheCollector() {
-		assertThrows(ClientException.class, () -> open(telemetryManager(false, configuration("user")), true));
+		assertThrows(NoCredentialProvidedException.class, () -> open(telemetryManager(false, configuration(null))));
+		assertThrows(NoCredentialProvidedException.class, () -> open(telemetryManager(false, configuration(" "))));
 	}
 }

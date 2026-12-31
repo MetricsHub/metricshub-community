@@ -32,6 +32,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockConstruction;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -1176,6 +1177,11 @@ class DetectionStrategyTest {
 	@Test
 	void testLocalCommandVerdictLeavesTheHttpRefusal() {
 		final TelemetryManager telemetryManager = newAuthenticationTelemetryManager(null);
+		// An emulated host: its commands go through the mocked extension
+		final TestConfiguration emulation = spy(TestConfiguration.builder().build());
+		doReturn(false).when(emulation).resolvesHostname();
+		telemetryManager.getHostConfiguration()
+			.setConfigurations(Map.of(TestConfiguration.class, emulation, IConfiguration.class, emulation));
 		final Connector uemcli = newAuthenticationConnector(
 			"uemcli",
 			List.of(
@@ -1201,7 +1207,7 @@ class DetectionStrategyTest {
 		when(osCommandExtension.getSupportedSources()).thenReturn(Set.of(CommandLineSource.class));
 		when(osCommandExtension.getSupportedCriteria()).thenReturn(Set.of(CommandLineCriterion.class));
 		when(osCommandExtension.getConfigurationToSourceMapping()).thenReturn(
-			Map.of(TestConfiguration.class, Set.of(CommandLineSource.class))
+			Map.of(IConfiguration.class, Set.of(CommandLineSource.class))
 		);
 		CommandTransportMock.answer(osCommandExtension, _ -> "Model = Unity 300");
 

@@ -3,7 +3,6 @@ package org.metricshub.extension.ssh;
 import java.util.Arrays;
 import java.util.List;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -38,12 +37,10 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.metricshub.engine.common.exception.ClientException;
 import org.metricshub.engine.common.exception.InvalidConfigurationException;
 import org.metricshub.engine.common.exception.NoCredentialProvidedException;
-import org.metricshub.engine.common.helpers.LocalOsHandler;
 import org.metricshub.engine.configuration.HostConfiguration;
 import org.metricshub.engine.configuration.IConfiguration;
 import org.metricshub.engine.connector.model.common.DeviceKind;
@@ -51,10 +48,8 @@ import org.metricshub.engine.connector.model.identity.criterion.CommandLineCrite
 import org.metricshub.engine.connector.model.monitor.task.source.CommandLineSource;
 import org.metricshub.engine.connector.model.monitor.task.source.ListFilesSource;
 import org.metricshub.engine.connector.model.monitor.task.source.ReadFileSource;
-import org.metricshub.engine.strategy.command.CommandSettings;
 import org.metricshub.engine.strategy.command.LocalCommandTransport;
 import org.metricshub.engine.strategy.detection.HostTypeDetector;
-import org.metricshub.engine.telemetry.HostProperties;
 import org.metricshub.engine.telemetry.Monitor;
 import org.metricshub.engine.telemetry.RequestOutcome;
 import org.metricshub.engine.telemetry.TelemetryManager;
@@ -76,8 +71,7 @@ class SshExtensionTest {
 
 	@Test
 	void testIsValidConfiguration() {
-		assertTrue(sshExtension.isValidConfiguration(OsCommandConfiguration.builder().build()));
-		assertTrue(sshExtension.isValidConfiguration(SshConfiguration.builder().build()));
+		assertTrue(sshExtension.isValidConfiguration(new SshConfiguration()));
 		assertFalse(sshExtension.isValidConfiguration(new IConfiguration() {
 			@Override
 			public void validateConfiguration(String resourceKey) throws InvalidConfigurationException {}
@@ -127,46 +121,19 @@ class SshExtensionTest {
 		final var mapping = sshExtension.getConfigurationToSourceMapping();
 		assertFalse(mapping.isEmpty());
 		assertTrue(mapping.get(SshConfiguration.class).contains(CommandLineSource.class));
-		assertTrue(mapping.get(OsCommandConfiguration.class).contains(CommandLineSource.class));
 		// listFiles and readFile run over SFTP; localhost is served by the engine
 		assertTrue(mapping.get(SshConfiguration.class).containsAll(Set.of(ListFilesSource.class, ReadFileSource.class)));
-		assertFalse(mapping.get(OsCommandConfiguration.class).contains(ListFilesSource.class));
 	}
 
 	@Test
 	void testIsSupportedConfigurationType() {
 		assertTrue(sshExtension.isSupportedConfigurationType("ssh"));
-		assertTrue(sshExtension.isSupportedConfigurationType("oscommand"));
+		assertFalse(sshExtension.isSupportedConfigurationType("oscommand"));
 		assertFalse(sshExtension.isSupportedConfigurationType("http"));
 	}
 
 	@Test
 	void testBuildConfiguration() throws InvalidConfigurationException {
-		final ObjectNode osCommandconfiguration = JsonNodeFactory.instance.objectNode();
-		osCommandconfiguration.set("useSudoCommands", JsonNodeFactory.instance.arrayNode().add("sudo"));
-		osCommandconfiguration.set("useSudo", BooleanNode.TRUE);
-		osCommandconfiguration.set("sudoCommand", new TextNode("sudo"));
-		osCommandconfiguration.set("timeout", new TextNode("120"));
-
-		assertEquals(
-			OsCommandConfiguration.builder()
-				.sudoCommand("sudo")
-				.useSudo(true)
-				.useSudoCommands(Set.of("sudo"))
-				.timeout(120L)
-				.build(),
-			sshExtension.buildConfiguration("oscommand", osCommandconfiguration, value -> value)
-		);
-		assertEquals(
-			OsCommandConfiguration.builder()
-				.sudoCommand("sudo")
-				.useSudo(true)
-				.useSudoCommands(Set.of("sudo"))
-				.timeout(120L)
-				.build(),
-			sshExtension.buildConfiguration("oscommand", osCommandconfiguration, null)
-		);
-
 		final ObjectNode sshConfiguration = JsonNodeFactory.instance.objectNode();
 		sshConfiguration.set("username", new TextNode("username"));
 		sshConfiguration.set("password", new TextNode("password"));
@@ -216,29 +183,6 @@ class SshExtensionTest {
 			assertThrows(
 				InvalidConfigurationException.class,
 				() -> sshExtension.buildConfiguration("ssh", sshConfiguration, null)
-			);
-		}
-		{
-			final ObjectNode osCommandconfiguration = JsonNodeFactory.instance.objectNode();
-			osCommandconfiguration.set("timeout", new TextNode("NaN"));
-			assertThrows(
-				InvalidConfigurationException.class,
-				() -> sshExtension.buildConfiguration("oscommand", osCommandconfiguration, null)
-			);
-		}
-		{
-			final ObjectNode sshConfiguration = JsonNodeFactory.instance.objectNode();
-			sshConfiguration.set("username", new TextNode("username"));
-			sshConfiguration.set("password", new TextNode("password"));
-			sshConfiguration.set("timeout", new TextNode("120"));
-			sshConfiguration.set("privateKey", new TextNode("privateKey"));
-			sshConfiguration.set("useSudoCommands", JsonNodeFactory.instance.arrayNode().add("sudo"));
-			sshConfiguration.set("useSudo", BooleanNode.TRUE);
-			sshConfiguration.set("sudoCommand", new TextNode("sudo"));
-			sshConfiguration.set("timeout", new TextNode("120"));
-			assertThrows(
-				InvalidConfigurationException.class,
-				() -> sshExtension.buildConfiguration("snmp", sshConfiguration, null)
 			);
 		}
 	}
@@ -591,48 +535,6 @@ class SshExtensionTest {
 	}
 
 	@Test
-	void testCheckOsCommandHealthLocally() throws Exception {
-		final AtomicReference<Object> local = new AtomicReference<>();
-		try (MockedConstruction<LocalCommandTransport> commands = localCommands(local)) {
-			final SshService sshService = mock(SshService.class);
-			final SshExtension sshExtension = new SshExtension(sshService);
-
-			// Create a telemetry manager holding an OS Command configuration only, no SSH.
-			setup();
-			final TelemetryManager telemetryManager = TelemetryManager.builder()
-				.monitors(monitors)
-				.hostConfiguration(
-					HostConfiguration.builder()
-						.hostId(LOCALHOST)
-						.hostname(LOCALHOST)
-						.configurations(Map.of(OsCommandConfiguration.class, OsCommandConfiguration.builder().timeout(5L).build()))
-						.build()
-				)
-				.build();
-			telemetryManager.getHostProperties().setLocalhost(true);
-
-			// The check is reported as OS Command, never as SSH
-			assertEquals(SshExtension.OS_COMMAND_IDENTIFIER, sshExtension.getIdentifier(telemetryManager));
-
-			local.set(SUCCESS_RESPONSE);
-
-			assertTrue(sshExtension.checkProtocol(telemetryManager).get());
-
-			// The configured timeout is granted to the test command, not the default one
-			verify(commands.constructed().getFirst()).run(SshExtension.SSH_TEST_COMMAND, 5L, SshExtension.SSH_TEST_COMMAND);
-
-			local.set(null);
-
-			assertFalse(sshExtension.checkProtocol(telemetryManager).get());
-
-			// OS Command alone never reaches a remote host: nothing to check.
-			telemetryManager.getHostProperties().setLocalhost(false);
-
-			assertEquals(Optional.empty(), sshExtension.checkProtocol(telemetryManager));
-		}
-	}
-
-	@Test
 	void testGetIdentifierFollowsTheCheckedProtocol() {
 		// An SSH configuration means checkProtocol runs the SSH check
 		final TelemetryManager sshTelemetryManager = createTelemetryManagerWithSshConfig();
@@ -650,21 +552,6 @@ class SshExtensionTest {
 		// contacted over SSH
 		sshTelemetryManager.getHostProperties().setOsCommandExecutesRemotely(false);
 		assertEquals(SshExtension.OS_COMMAND_IDENTIFIER, sshExtension.getIdentifier(sshTelemetryManager));
-
-		// Without it, checkProtocol runs the local OS command check
-		setup();
-		final TelemetryManager telemetryManager = TelemetryManager.builder()
-			.monitors(monitors)
-			.hostConfiguration(
-				HostConfiguration.builder()
-					.hostId(LOCALHOST)
-					.hostname(LOCALHOST)
-					.configurations(Map.of(OsCommandConfiguration.class, OsCommandConfiguration.builder().build()))
-					.build()
-			)
-			.build();
-
-		assertEquals(SshExtension.OS_COMMAND_IDENTIFIER, sshExtension.getIdentifier(telemetryManager));
 	}
 
 	@Test
@@ -684,7 +571,7 @@ class SshExtensionTest {
 		assertEquals(Optional.empty(), result);
 	}
 
-	private static TelemetryManager telemetryManager(final boolean localhost, final IConfiguration... configurations) {
+	private static TelemetryManager telemetryManager(final IConfiguration... configurations) {
 		return TelemetryManager.builder()
 			.hostConfiguration(
 				HostConfiguration.builder()
@@ -696,7 +583,6 @@ class SshExtensionTest {
 					)
 					.build()
 			)
-			.hostProperties(HostProperties.builder().isLocalhost(localhost).build())
 			.build();
 	}
 
@@ -704,61 +590,10 @@ class SshExtensionTest {
 	void testOpenCommandTransport() throws Exception {
 		final SshConfiguration ssh = SshConfiguration.sshConfigurationBuilder().username("user").build();
 		final SshConfiguration noUser = SshConfiguration.sshConfigurationBuilder().username(" ").build();
-		assertInstanceOf(SshCommandTransport.class, sshExtension.openCommandTransport(telemetryManager(false, ssh), false));
-		// Locally, without any credentials
-		assertInstanceOf(
-			LocalCommandTransport.class,
-			sshExtension.openCommandTransport(telemetryManager(false, noUser), true)
-		);
-		assertInstanceOf(LocalCommandTransport.class, sshExtension.openCommandTransport(telemetryManager(true), false));
-		for (final TelemetryManager withoutUser : List.of(telemetryManager(false, noUser), telemetryManager(false))) {
-			assertThrows(NoCredentialProvidedException.class, () -> sshExtension.openCommandTransport(withoutUser, false));
+		assertInstanceOf(SshCommandTransport.class, sshExtension.openCommandTransport(telemetryManager(ssh)));
+		for (final TelemetryManager withoutUser : List.of(telemetryManager(noUser), telemetryManager())) {
+			assertThrows(NoCredentialProvidedException.class, () -> sshExtension.openCommandTransport(withoutUser));
 		}
-	}
-
-	@Test
-	void testCommandSettings() {
-		final SshConfiguration ssh = SshConfiguration.sshConfigurationBuilder()
-			.username("user")
-			.password("password".toCharArray())
-			.timeout(4L)
-			.useSudo(true)
-			.useSudoCommands(Set.of("ssh"))
-			.build();
-		final OsCommandConfiguration osCommand = OsCommandConfiguration.builder()
-			.timeout(2L)
-			.useSudo(true)
-			.useSudoCommands(Set.of("os"))
-			.build();
-		final TelemetryManager both = telemetryManager(false, ssh, osCommand);
-
-		final CommandSettings remote = SshExtension.commandSettings(both, false);
-		assertEquals(HOSTNAME, remote.hostname());
-		assertEquals("user", remote.username());
-		assertArrayEquals("password".toCharArray(), remote.password());
-		assertFalse(remote.windows());
-		// The timeout of osCommand first, the sudo of ssh first
-		assertEquals(2L, remote.timeout());
-		assertEquals(Set.of("ssh"), remote.sudo().useSudoCommands());
-
-		// The sudo of ssh is for the commands run over SSH only
-		assertEquals(Set.of("os"), SshExtension.commandSettings(both, true).sudo().useSudoCommands());
-		assertEquals(LocalOsHandler.isWindows(), SshExtension.commandSettings(both, true).windows());
-		assertNull(SshExtension.commandSettings(telemetryManager(false, ssh), true).sudo());
-		assertEquals(4L, SshExtension.commandSettings(telemetryManager(false, ssh), false).timeout());
-
-		// ssh does not enable sudo: osCommand
-		ssh.setUseSudo(false);
-		assertEquals(Set.of("os"), SshExtension.commandSettings(both, false).sudo().useSudoCommands());
-
-		// The call of a tool decides, for each command
-		both.setToolSudo(false);
-		assertFalse(SshExtension.commandSettings(both, false).sudo().isUseSudo());
-
-		final CommandSettings none = SshExtension.commandSettings(telemetryManager(true), true);
-		assertNull(none.username());
-		assertNull(none.sudo());
-		assertNull(none.timeout());
 	}
 
 	@Test

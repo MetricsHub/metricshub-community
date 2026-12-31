@@ -19,7 +19,7 @@ import org.metricshub.engine.strategy.collect.ProtocolHealthCheckStrategy;
 import org.metricshub.engine.strategy.detection.DetectionStrategy;
 import org.metricshub.engine.strategy.discovery.DiscoveryStrategy;
 import org.metricshub.engine.telemetry.TelemetryManager;
-import org.metricshub.extension.ssh.OsCommandConfiguration;
+import org.metricshub.extension.oscommand.OsCommandConfiguration;
 import org.metricshub.extension.ssh.SshExtension;
 import org.metricshub.hardware.strategy.HardwarePostCollectStrategy;
 import org.metricshub.hardware.strategy.HardwarePostDiscoveryStrategy;

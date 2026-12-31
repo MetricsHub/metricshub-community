@@ -59,6 +59,7 @@ import org.metricshub.engine.configuration.HostConfiguration;
 import org.metricshub.engine.configuration.IConfiguration;
 import org.metricshub.engine.connector.model.common.DeviceKind;
 import org.metricshub.engine.extension.ExtensionManager;
+import org.metricshub.engine.extension.IProtocolExtension;
 import org.metricshub.engine.strategy.collect.ProtocolHealthCheckStrategy;
 import org.metricshub.engine.strategy.command.LocalCommandTransport;
 import org.metricshub.engine.telemetry.HostProperties;
@@ -67,7 +68,8 @@ import org.metricshub.engine.telemetry.TelemetryManager;
 import org.metricshub.engine.telemetry.metric.NumberMetric;
 import org.metricshub.extension.http.HttpConfiguration;
 import org.metricshub.extension.http.HttpExtension;
-import org.metricshub.extension.ssh.OsCommandConfiguration;
+import org.metricshub.extension.oscommand.OsCommandConfiguration;
+import org.metricshub.extension.oscommand.OsCommandExtension;
 import org.metricshub.extension.ssh.SshClient;
 import org.metricshub.extension.ssh.SshConfiguration;
 import org.metricshub.extension.ssh.SshExtension;
@@ -317,7 +319,10 @@ class ProtocolHealthCheckServiceTest {
 		final IConfiguration configuration = "ssh".equals(protocol)
 			? OsCommandConfiguration.builder().build()
 			: SshConfiguration.sshConfigurationBuilder().build();
-		final SshExtension extension = configureLocalCommandChecks(Map.of(configuration.getClass(), configuration));
+		final IProtocolExtension extension = configureLocalCommandChecks(
+			protocol,
+			Map.of(configuration.getClass(), configuration)
+		);
 
 		final ProtocolCheckResponse response = service.checkFromAgentContext("localhost", protocol, 5L, extension);
 
@@ -333,7 +338,7 @@ class ProtocolHealthCheckServiceTest {
 		final IConfiguration configuration = "ssh".equals(protocol)
 			? OsCommandConfiguration.builder().build()
 			: SshConfiguration.sshConfigurationBuilder().build();
-		final SshExtension extension = configureLocalCommandChecks(Map.of());
+		final IProtocolExtension extension = configureLocalCommandChecks(protocol, Map.of());
 
 		final ProtocolCheckResponse response = service.checkWithInlineConfiguration(
 			"localhost",
@@ -361,7 +366,7 @@ class ProtocolHealthCheckServiceTest {
 				(transport, _) -> when(transport.run(anyString(), anyLong(), any())).thenReturn("test")
 			)
 		) {
-			final SshExtension extension = configureLocalCommandChecks(configurations);
+			final IProtocolExtension extension = configureLocalCommandChecks(protocol, configurations);
 
 			assertTrue(service.checkFromAgentContext("localhost", protocol, 5L, extension).isReachable());
 			verify(extension).checkProtocol(
@@ -382,7 +387,7 @@ class ProtocolHealthCheckServiceTest {
 		) {
 			// No output
 			assertFalse(
-				service.checkFromAgentContext("localhost", protocol, 5L, configureLocalCommandChecks(configurations))
+				service.checkFromAgentContext("localhost", protocol, 5L, configureLocalCommandChecks(protocol, configurations))
 					.isReachable()
 			);
 			assertEquals(1, construction.constructed().size());
@@ -411,7 +416,7 @@ class ProtocolHealthCheckServiceTest {
 				.strategyTime(1L)
 				.build();
 			final ExtensionManager extensionManager = ExtensionManager.builder()
-				.withProtocolExtensions(List.of(new SshExtension()))
+				.withProtocolExtensions(List.of(new OsCommandExtension()))
 				.build();
 
 			new ProtocolHealthCheckStrategy(telemetryManager, 1L, mock(ClientsExecutor.class), extensionManager).run();
@@ -477,10 +482,13 @@ class ProtocolHealthCheckServiceTest {
 		}
 	}
 
-	private SshExtension configureLocalCommandChecks(
+	private IProtocolExtension configureLocalCommandChecks(
+		final String protocol,
 		final Map<Class<? extends IConfiguration>, IConfiguration> configurations
 	) {
-		final SshExtension extension = spy(new SshExtension());
+		final IProtocolExtension extension = spy(
+			"ssh".equalsIgnoreCase(protocol) ? new SshExtension() : new OsCommandExtension()
+		);
 		when(agentContextHolder.getAgentContext().getExtensionManager()).thenReturn(
 			ExtensionManager.builder().withProtocolExtensions(List.of(extension)).build()
 		);

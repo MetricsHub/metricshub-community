@@ -45,7 +45,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.metricshub.engine.client.ClientsExecutor;
 import org.metricshub.engine.common.helpers.KnownMonitorType;
 import org.metricshub.engine.common.helpers.MetricsHubConstants;
-import org.metricshub.engine.common.helpers.NetworkHelper;
 import org.metricshub.engine.configuration.HostConfiguration;
 import org.metricshub.engine.configuration.IConfiguration;
 import org.metricshub.engine.connector.model.Connector;
@@ -133,14 +132,7 @@ public class DetectionStrategy extends AbstractStrategy {
 		}
 
 		// Detect if we monitor localhost then set the localhost property in the HostProperties instance
-		// If one configuration's hostname is not localhost, then we are dealing with a remote host for sure!
-		// This means that remote support connector will be staged for the automatic detection.
-		hostProperties.setLocalhost(
-			hostConfiguration.getConfigurations()
-				.values()
-				.stream()
-				.allMatch(config -> NetworkHelper.isLocalhost(config.getHostname(), config.resolvesHostname()))
-		);
+		hostProperties.setLocalhost(hostConfiguration.targetsLocalhost());
 
 		// Without a declared type, the types the host may be choose the connectors to test
 		detectHostTypes();
@@ -647,6 +639,36 @@ public class DetectionStrategy extends AbstractStrategy {
 	}
 
 	/**
+	 * Warns, at each detection, that a connector of a remote host runs commands on the collector with <code>ssh</code>
+	 * only: MetricsHub 5.0.00 will require <code>osCommand</code>.
+	 *
+	 * @param connector A connector the detection keeps
+	 * @param criteria  Its criteria
+	 */
+	private void warnWithoutOsCommand(final Connector connector, final List<Criterion> criteria) {
+		final HostConfiguration hostConfiguration = telemetryManager.getHostConfiguration();
+		final boolean runsLocalCommands = Stream.concat(sources(connector), criteria.stream())
+			.anyMatch(
+				request -> request instanceof CommandLineSource source && Boolean.TRUE.equals(source.getExecuteLocally()) ||
+					request instanceof CommandLineCriterion criterion && Boolean.TRUE.equals(criterion.getExecuteLocally())
+			);
+		if (
+			runsLocalCommands &&
+				!telemetryManager.getHostProperties().isLocalhost() &&
+				!hostConfiguration.isEmulated() &&
+				hostConfiguration.findConfiguration("ssh") != null &&
+				hostConfiguration.findConfiguration("oscommand") == null
+		) {
+			log.warn(
+				"Hostname {} - Connector {} runs commands on the MetricsHub agent with the credentials of ssh. Add osCommand" +
+					" (username, password) to the protocols of the resource: MetricsHub 5.0.00 will require it.",
+				telemetryManager.getHostname(),
+				connector.getCompiledFilename()
+			);
+		}
+	}
+
+	/**
 	 * Verify SSH on the given connector so that the {@code metricshub.host.up}
 	 * metric collect can properly assess whether commands are working or not.
 	 *
@@ -670,6 +692,8 @@ public class DetectionStrategy extends AbstractStrategy {
 			if (connectorIdentity.getHealthChecks() != null) {
 				criteria.addAll(connectorIdentity.getHealthChecks());
 			}
+
+			warnWithoutOsCommand(connector, criteria);
 
 			if (!criteria.isEmpty()) {
 				final HostProperties hostProperties = telemetryManager.getHostProperties();

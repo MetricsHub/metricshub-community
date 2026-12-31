@@ -9,8 +9,8 @@ const offered = (label) => screen.queryByRole("checkbox", { name: new RegExp(`^$
 
 describe("ProtocolSelectionPanel", () => {
 	it.each([
-		["local", ["OS Command", "WMI", "IPMI", "Ping \\(ICMP\\)"], ["SSH", "WinRM"]],
-		["remote", ["SSH", "WinRM", "IPMI", "WMI"], ["OS Command"]],
+		["local", ["OS Command", "WMI", "WinRM", "IPMI", "Ping \\(ICMP\\)"], ["SSH"]],
+		["remote", ["OS Command", "SSH", "WinRM", "IPMI", "WMI"], []],
 		["", ["OS Command", "SSH", "WinRM", "IPMI", "WMI"], []],
 	])(
 		"offers the protocols that apply to a host with location %j",

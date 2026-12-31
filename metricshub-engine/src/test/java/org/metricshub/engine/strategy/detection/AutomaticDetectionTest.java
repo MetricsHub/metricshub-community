@@ -42,8 +42,8 @@ import org.metricshub.engine.connector.model.monitor.MonitorJob;
 import org.metricshub.engine.connector.model.monitor.StandardMonitorJob;
 import org.metricshub.engine.connector.model.monitor.task.Discovery;
 import org.metricshub.engine.connector.model.monitor.task.Mapping;
-import org.metricshub.engine.connector.model.monitor.task.source.CommandLineSource;
 import org.metricshub.engine.connector.model.monitor.task.source.HttpSource;
+import org.metricshub.engine.connector.model.monitor.task.source.ReadFileSource;
 import org.metricshub.engine.connector.model.monitor.task.source.SnmpSource;
 import org.metricshub.engine.extension.ExtensionManager;
 import org.metricshub.engine.extension.TestConfiguration;
@@ -370,7 +370,7 @@ class AutomaticDetectionTest {
 					.healthChecks(List.of(healthCheckCriterion))
 					.build()
 			)
-			.sourceTypes(Set.of(CommandLineSource.class))
+			.sourceTypes(Set.of(ReadFileSource.class))
 			.build();
 
 		final File store = new File(DETECTION_FOLDER);
@@ -412,7 +412,7 @@ class AutomaticDetectionTest {
 					.detection(Detection.builder().appliesTo(appliesTo).criteria(List.of(criteria)).build())
 					.build()
 			)
-			.sourceTypes(Set.of(CommandLineSource.class))
+			.sourceTypes(Set.of(ReadFileSource.class))
 			.build();
 	}
 
@@ -868,7 +868,7 @@ class AutomaticDetectionTest {
 		final Map<String, MonitorJob> monitors
 	) {
 		return Connector.builder()
-			.sourceTypes(Set.of(CommandLineSource.class))
+			.sourceTypes(Set.of(ReadFileSource.class))
 			.monitors(monitors)
 			.connectorIdentity(
 				ConnectorIdentity.builder()

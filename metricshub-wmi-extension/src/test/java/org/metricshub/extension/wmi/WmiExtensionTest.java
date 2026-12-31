@@ -16,6 +16,7 @@ import static org.mockito.Mockito.doCallRealMethod;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -346,9 +347,25 @@ class WmiExtensionTest {
 
 		assertEquals(
 			"result",
-			wmiExtension.openCommandTransport(telemetryManager, false)
+			wmiExtension.openCommandTransport(telemetryManager)
 				.execute(new Command(COMMAND_LINE, COMMAND_LINE, List.of(), 5L))
 		);
+	}
+
+	@Test
+	void testCommandQueryOnLocalhostRunsLocally() throws Exception {
+		final ObjectNode queryNode = JsonNodeFactory.instance.objectNode();
+		queryNode.set("queryType", new TextNode("command"));
+		queryNode.set("query", new TextNode("echo local"));
+
+		// The credentials do not matter: Windows accepts none on a local connection
+		final String result = wmiExtension.executeQuery(
+			WmiConfiguration.builder().hostname("localhost").username("user").build(),
+			queryNode
+		);
+
+		assertEquals("local", result.trim());
+		verifyNoInteractions(wmiRequestExecutorMock);
 	}
 
 	@Test

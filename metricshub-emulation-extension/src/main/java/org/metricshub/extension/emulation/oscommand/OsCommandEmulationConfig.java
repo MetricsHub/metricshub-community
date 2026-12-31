@@ -29,7 +29,7 @@ import lombok.Data;
 import lombok.EqualsAndHashCode;
 import lombok.NoArgsConstructor;
 import org.metricshub.engine.deserialization.MultiValueDeserializer;
-import org.metricshub.extension.ssh.OsCommandConfiguration;
+import org.metricshub.extension.oscommand.OsCommandConfiguration;
 
 /**
  * Emulation-aware OS command configuration carrying the directory that stores command emulation files.
@@ -56,7 +56,9 @@ public class OsCommandEmulationConfig extends OsCommandConfiguration {
 			configuration.getUseSudoCommands(),
 			configuration.getSudoCommand(),
 			configuration.getTimeout(),
-			configuration.getHostname()
+			configuration.getHostname(),
+			configuration.getUsername(),
+			configuration.getPassword()
 		);
 		this.directory = directory;
 	}

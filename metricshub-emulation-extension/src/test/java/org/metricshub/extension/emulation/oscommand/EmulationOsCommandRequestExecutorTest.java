@@ -12,7 +12,7 @@ import org.metricshub.engine.common.exception.ClientException;
 import org.metricshub.extension.emulation.EmulationConfiguration;
 import org.metricshub.extension.emulation.EmulationImageCacheManager;
 import org.metricshub.extension.emulation.EmulationRoundRobinManager;
-import org.metricshub.extension.ssh.OsCommandConfiguration;
+import org.metricshub.extension.oscommand.OsCommandConfiguration;
 
 /**
  * Tests for {@link EmulationOsCommandRequestExecutor}.

@@ -51,11 +51,14 @@ import org.junit.jupiter.api.io.TempDir;
 import org.metricshub.engine.common.exception.ClientException;
 import org.metricshub.engine.common.exception.ClientRuntimeException;
 import org.metricshub.engine.common.exception.ControlledSshException;
+import org.metricshub.engine.configuration.HostConfiguration;
 import org.metricshub.engine.connector.model.common.DeviceKind;
 import org.metricshub.engine.connector.model.common.EmbeddedFile;
+import org.metricshub.engine.strategy.command.CommandSettings;
 import org.metricshub.engine.strategy.utils.OsCommandHelper;
 import org.metricshub.engine.strategy.utils.SudoInformation;
 import org.metricshub.engine.telemetry.SshSemaphoreFactory;
+import org.metricshub.engine.telemetry.TelemetryManager;
 import org.mockito.MockedStatic;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -396,35 +399,48 @@ class SshServiceTest {
 	@Test
 	void testSudoInformation() {
 		final String commands = "${sudo::ethtool} -i eth0; ${sudo::/usr/sbin/du} -s; ${sudo::ls}";
-		final OsCommandConfiguration useSudo = OsCommandConfiguration.builder().useSudo(true).sudoCommand("sudo").build();
+		final SshConfiguration useSudo = SshConfiguration.sshConfigurationBuilder()
+			.useSudo(true)
+			.sudoCommand("sudo")
+			.build();
 
 		// Monitoring: useSudo alone elevates every ${sudo::command}
 		assertEquals(
 			"sudo ethtool -i eth0; sudo /usr/sbin/du -s; sudo ls",
-			OsCommandHelper.replaceSudo(commands, SshExtension.sudoInformation(useSudo, null))
+			OsCommandHelper.replaceSudo(commands, sudo(useSudo, null))
 		);
 		// useSudoCommands restricts it
-		final OsCommandConfiguration listed = OsCommandConfiguration.builder()
+		final SshConfiguration listed = SshConfiguration.sshConfigurationBuilder()
 			.useSudo(true)
 			.useSudoCommands(Set.of("ls"))
 			.sudoCommand("sudo")
 			.build();
 		assertEquals(
 			"ethtool -i eth0; /usr/sbin/du -s; sudo ls",
-			OsCommandHelper.replaceSudo(commands, SshExtension.sudoInformation(listed, null))
+			OsCommandHelper.replaceSudo(commands, sudo(listed, null))
 		);
 		// Nothing without useSudo
-		final OsCommandConfiguration noSudo = OsCommandConfiguration.builder().sudoCommand("sudo").build();
+		final SshConfiguration noSudo = SshConfiguration.sshConfigurationBuilder().sudoCommand("sudo").build();
 		final String plain = "ethtool -i eth0; /usr/sbin/du -s; ls";
-		assertEquals(plain, OsCommandHelper.replaceSudo(commands, SshExtension.sudoInformation(noSudo, null)));
+		assertEquals(plain, OsCommandHelper.replaceSudo(commands, sudo(noSudo, null)));
 
 		// A tool: neither list applies, the call elevates every command or none, and only on a host that enables sudo
 		assertEquals(
 			"sudo ethtool -i eth0; sudo /usr/sbin/du -s; sudo ls",
-			OsCommandHelper.replaceSudo(commands, SshExtension.sudoInformation(listed, true))
+			OsCommandHelper.replaceSudo(commands, sudo(listed, true))
 		);
-		assertEquals(plain, OsCommandHelper.replaceSudo(commands, SshExtension.sudoInformation(listed, false)));
-		assertEquals(plain, OsCommandHelper.replaceSudo(commands, SshExtension.sudoInformation(noSudo, true)));
+		assertEquals(plain, OsCommandHelper.replaceSudo(commands, sudo(listed, false)));
+		assertEquals(plain, OsCommandHelper.replaceSudo(commands, sudo(noSudo, true)));
+	}
+
+	private static SudoInformation sudo(final SshConfiguration configuration, final Boolean toolSudo) {
+		final TelemetryManager telemetryManager = TelemetryManager.builder()
+			.hostConfiguration(
+				HostConfiguration.builder().configurations(Map.of(SshConfiguration.class, configuration)).build()
+			)
+			.build();
+		telemetryManager.setToolSudo(toolSudo);
+		return CommandSettings.ssh(telemetryManager).sudo();
 	}
 
 	@Test

@@ -77,8 +77,7 @@ public class ProtocolCheckService implements IMCPToolService {
 		description = """
 			Determines if the specified hosts are accessible using a given protocol.
 			Supported protocols include: http, ipmi, jdbc, jmx, oscommand, snmp, snmpv3, ssh, wbem, winrm, and wmi.
-			OS Command (oscommand) checks command execution on the machine running MetricsHub.
-			The target may be localhost, a loopback address, or a hostname/IP address resolving to that machine.
+			OS Command (oscommand) checks command execution on the machine running MetricsHub, for a target configured with osCommand.
 			SSH checks targeting that machine also use local command execution, following the collection optimization.
 			reachable: the service answers a probe sent without credentials (protocols without such a probe use the configured credentials).
 			authentication: the configured credentials are accepted; absent when they were not checked (for HTTP, the connectors check them during detection).
@@ -90,7 +89,7 @@ public class ProtocolCheckService implements IMCPToolService {
 		@ToolParam(
 			description = """
 				The name of the protocol to check. Supported protocols include: http, ipmi, jdbc, jmx, oscommand, snmp, snmpv3, ssh, wbem, winrm, and wmi.
-				oscommand applies to the machine running MetricsHub, including localhost, loopback addresses, and hostnames/IPs resolving to that machine.
+				oscommand applies to the hosts configured with osCommand: their commands run on the machine running MetricsHub.
 				""",
 			required = true
 		) final String protocol,

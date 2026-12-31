@@ -30,7 +30,7 @@ export const PROTOCOL_PICKER_METADATA = {
 	},
 	oscommand: {
 		Icon: CodeIcon,
-		summary: "Commands run on the agent's own host",
+		summary: "Commands that run on the agent itself",
 	},
 	ping: {
 		Icon: NetworkPingIcon,
@@ -54,7 +54,7 @@ export const PROTOCOL_PICKER_METADATA = {
 	},
 	winrm: {
 		Icon: WindowIcon,
-		summary: "WMI queries and commands on a remote Windows host",
+		summary: "WMI queries and commands on a Windows host",
 	},
 	wmi: {
 		Icon: WindowIcon,
