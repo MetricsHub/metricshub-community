@@ -225,6 +225,15 @@ class ExpectedResultTest {
 	}
 
 	@Test
+	void testVerifyIgnoresRepeatedTotals() throws IOException {
+		final String total = "__hw.fan.speed.fake_counter";
+		// In the result only, then in the file only, as in a file written by a previous version
+		assertEquals(List.of(), verifyAfter(actual -> add(fan(actual), number(total, 5000))));
+		final String expected = EXPECTED.replace("    hw.fan.speed: 5000", "    " + total + ": 1\n    hw.fan.speed: 5000");
+		assertEquals(List.of(), verify(expected, telemetry()));
+	}
+
+	@Test
 	void testVerifyAnyNumber() throws IOException {
 		final String expected = EXPECTED.replace("hw.fan.speed: 5000", "hw.fan.speed: \"*\"");
 		final String metrics = "fan/Test_fan_1: metrics: ";
@@ -382,7 +391,12 @@ class ExpectedResultTest {
 			"metricshub.host.response_time{protocol=\"http\"};true",
 			"metricshub.host.requests{state=\"completed\", operation_type=\"snmp\"};true",
 			"metricshub.host.requests.total;false",
-			"metricshub.system.cpu.usage;false" }
+			"metricshub.system.cpu.usage;false",
+			"__storage.io{storage.io.direction=\"read\"}.fake_counter;true",
+			"__hw.enclosure.energy.fake_counter;true",
+			"__storage.operations{storage.io.direction=\"read\"}.accumulate;true",
+			"__hw.enclosure.energy.fake_counter_from;false",
+			"__system.cpu.utilization{system.cpu.state=\"idle\"}.rate_from;false" }
 	)
 	void testIsSkipped(final String metricName, final boolean expected) {
 		assertEquals(expected, ExpectedResult.isSkipped(metricName));

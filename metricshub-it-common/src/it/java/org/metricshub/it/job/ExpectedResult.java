@@ -34,11 +34,12 @@ import org.metricshub.engine.telemetry.metric.AbstractMetric;
 public final class ExpectedResult {
 
 	/**
-	 * The metrics that are not compared: they measure the run itself, and an emulated resource replays recorded
-	 * responses without sending any request.
+	 * The metrics that are not compared: those that measure the run itself (an emulated resource replays recorded
+	 * responses without sending any request), and the totals kept by <code>fakeCounter()</code> and
+	 * <code>accumulate()</code>, which repeat the value of the metric that they are made for.
 	 */
 	private static final Pattern SKIPPED_METRICS = Pattern.compile(
-		"metricshub\\.(job\\.duration|host\\.response_time|host\\.requests)(\\{.*\\})?"
+		"metricshub\\.(job\\.duration|host\\.response_time|host\\.requests)(\\{.*\\})?|__.*\\.(fake_counter|accumulate)"
 	);
 
 	/**
@@ -102,6 +103,9 @@ public final class ExpectedResult {
 			legacyTextParameters = legacyTextParameters == null ? new TreeMap<>() : legacyTextParameters;
 			discoveryMetrics = discoveryMetrics == null ? new TreeMap<>() : discoveryMetrics;
 			metrics = metrics == null ? new TreeMap<>() : metrics;
+			// In the file too: one that still lists a skipped metric stays valid
+			discoveryMetrics.keySet().removeIf(ExpectedResult::isSkipped);
+			metrics.keySet().removeIf(ExpectedResult::isSkipped);
 		}
 
 		/**
@@ -121,11 +125,10 @@ public final class ExpectedResult {
 
 			final var discoveryMetrics = new TreeMap<String, Object>();
 			final var metrics = new TreeMap<String, Object>();
-			monitor.getMetrics().forEach((name, metric) -> {
-				if (!isSkipped(name)) {
-					(metric.isResetMetricTime() ? discoveryMetrics : metrics).put(name, valueOf(metric));
-				}
-			});
+			monitor.getMetrics()
+				.forEach(
+					(name, metric) -> (metric.isResetMetricTime() ? discoveryMetrics : metrics).put(name, valueOf(metric))
+				);
 
 			return new ExpectedMonitor(
 				monitor.isEndpoint(),
