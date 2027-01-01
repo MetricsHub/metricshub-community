@@ -19,15 +19,6 @@ export const KNOWN_PROTOCOLS = [
 ];
 
 /**
- * @param {string} key protocol key of the YAML configuration, in any letter case
- * @returns {string} protocol id of the forms (osCommand is the name of localCommand up to MetricsHub 3.9.08)
- */
-export const toProtocolId = (key) => {
-	const id = String(key).trim().toLowerCase();
-	return id === "oscommand" ? "localcommand" : id;
-};
-
-/**
  * Builds resource summary statistics from a UI configuration snapshot.
  *
  * @param {{ resources?: Record<string, unknown>; resourceGroups?: Record<string, unknown> }} snapshot
@@ -238,6 +229,7 @@ import {
 	PROTOCOL_DEFAULTS,
 	buildProtocolConfigFromForm,
 	protocolConfigToForm,
+	toProtocolId,
 } from "./protocol-definitions";
 import {
 	buildAdditionalConnectorsPayload,

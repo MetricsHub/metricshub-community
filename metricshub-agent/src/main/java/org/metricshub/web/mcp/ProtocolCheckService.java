@@ -99,18 +99,19 @@ public class ProtocolCheckService implements IMCPToolService {
 			required = false
 		) final Integer poolSize
 	) {
-		final String protocolIdentifier = protocol;
+		// oscommand is the name of localcommand up to MetricsHub 3.9.08, which saved prompts may use until 5.0.00
+		final String protocolIdentifier = "oscommand".equalsIgnoreCase(protocol) ? "localcommand" : protocol;
 		final int resolvedPoolSize = resolvePoolSize(poolSize, DEFAULT_PROTOCOL_CHECK_POOL_SIZE);
 		return agentContextHolder.getAgentContext()
 			.getExtensionManager()
-			.findExtensionByType(protocol)
+			.findExtensionByType(protocolIdentifier)
 			.map(
 				(IProtocolExtension extension) -> executeForHosts(
 					hostname,
 					this::buildNullHostnameResponse,
 					host -> HostToolResponse.<ProtocolCheckResponse>builder()
 						.hostname(host)
-						.response(protocolHealthCheckService.checkFromAgentContext(host, protocol, timeout, extension))
+						.response(protocolHealthCheckService.checkFromAgentContext(host, protocolIdentifier, timeout, extension))
 						.build(),
 					resolvedPoolSize
 				)

@@ -6,6 +6,7 @@ import static org.metricshub.engine.constants.Constants.HOST_ID;
 import static org.metricshub.engine.constants.Constants.HOST_NAME;
 
 import java.util.Map;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.metricshub.engine.configuration.HostConfiguration;
 import org.metricshub.engine.configuration.IConfiguration;
@@ -62,6 +63,11 @@ class ProtocolPropertyReferenceHelperTest {
 
 		assertEquals("http-timeout", ProtocolPropertyReferenceHelper.getProtocolProperty("http.timeout", telemetryManager));
 		assertEquals("ssh-timeout", ProtocolPropertyReferenceHelper.getProtocolProperty("ssh.timeout", telemetryManager));
+		// The former name of localCommand
+		assertEquals(
+			"localcommand-timeout",
+			ProtocolPropertyReferenceHelper.getProtocolProperty("osCommand.timeout", telemetryManager)
+		);
 	}
 
 	private static final class ProtocolScopedTestConfiguration implements IConfiguration, IProtocolScopedPropertyAccessor {
@@ -92,7 +98,7 @@ class ProtocolPropertyReferenceHelperTest {
 
 		@Override
 		public boolean isCorrespondingProtocol(final String protocol) {
-			return "http".equalsIgnoreCase(protocol) || "ssh".equalsIgnoreCase(protocol);
+			return Set.of("http", "ssh", "localcommand").contains(protocol);
 		}
 
 		@Override

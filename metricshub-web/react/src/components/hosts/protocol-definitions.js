@@ -236,6 +236,15 @@ const REMOTE_ONLY_PROTOCOL_IDS = ["ssh"];
 export const isProtocolAvailableForHostLocation = (protocolId, hostLocation = "") =>
 	!(hostLocation === "local" && REMOTE_ONLY_PROTOCOL_IDS.includes(protocolId));
 
+/**
+ * @param {string} key protocol key of the YAML configuration or of a saved draft, in any letter case
+ * @returns {string} protocol id of the forms (osCommand is the name of localCommand up to MetricsHub 3.9.08)
+ */
+export const toProtocolId = (key) => {
+	const id = String(key).trim().toLowerCase();
+	return id === "oscommand" ? "localcommand" : id;
+};
+
 const PROTOCOL_OPTIONS_SOURCE = [
 	{ id: "ssh", label: "SSH" },
 	{ id: "wmi", label: "WMI" },

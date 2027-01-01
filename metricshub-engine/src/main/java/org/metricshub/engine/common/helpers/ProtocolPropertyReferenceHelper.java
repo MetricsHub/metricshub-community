@@ -62,7 +62,9 @@ public class ProtocolPropertyReferenceHelper {
 		final String protocol;
 		final String property;
 		if (matcher.find()) {
-			protocol = matcher.group(1).toLowerCase();
+			final String name = matcher.group(1).toLowerCase();
+			// The name of localCommand up to MetricsHub 3.9.08, which custom connectors may use until 5.0.00
+			protocol = "oscommand".equals(name) ? "localcommand" : name;
 			property = matcher.group(2).toLowerCase();
 		} else {
 			return null;

@@ -18,6 +18,16 @@ describe("former name of the localCommand protocol", () => {
 		expect(save(config)).toMatchObject({ localcommand: { timeout: 42 } });
 	});
 
+	it("keeps the protocol of a draft saved with the former name", () => {
+		const draft = {
+			selectedProtocols: ["oscommand", "ssh"],
+			protocols: { oscommand: { timeout: 42 } },
+		};
+		const state = normalizeHostFormState(draft);
+		expect(state.selectedProtocols).toEqual(["localcommand", "ssh"]);
+		expect(state.protocols).toEqual({ localcommand: { timeout: 42 } });
+	});
+
 	it("prefers localCommand when a host has both names, as the agent does", () => {
 		const former = { osCommand: { timeout: 1 } };
 		const current = { localCommand: { timeout: 2 } };
