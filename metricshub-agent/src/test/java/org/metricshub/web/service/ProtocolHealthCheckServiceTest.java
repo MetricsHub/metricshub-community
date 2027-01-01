@@ -60,16 +60,17 @@ import org.metricshub.engine.configuration.IConfiguration;
 import org.metricshub.engine.connector.model.common.DeviceKind;
 import org.metricshub.engine.extension.ExtensionManager;
 import org.metricshub.engine.strategy.collect.ProtocolHealthCheckStrategy;
+import org.metricshub.engine.strategy.command.LocalCommandTransport;
 import org.metricshub.engine.telemetry.HostProperties;
 import org.metricshub.engine.telemetry.Monitor;
 import org.metricshub.engine.telemetry.TelemetryManager;
 import org.metricshub.engine.telemetry.metric.NumberMetric;
 import org.metricshub.extension.http.HttpConfiguration;
 import org.metricshub.extension.http.HttpExtension;
-import org.metricshub.extension.oscommand.OsCommandConfiguration;
-import org.metricshub.extension.oscommand.OsCommandExtension;
-import org.metricshub.extension.oscommand.OsCommandService;
-import org.metricshub.extension.oscommand.SshConfiguration;
+import org.metricshub.extension.ssh.OsCommandConfiguration;
+import org.metricshub.extension.ssh.SshClient;
+import org.metricshub.extension.ssh.SshConfiguration;
+import org.metricshub.extension.ssh.SshExtension;
 import org.metricshub.web.AgentContextHolder;
 import org.metricshub.web.mcp.MCPConfigHelper;
 import org.metricshub.web.mcp.ProtocolCheckResponse;
@@ -316,7 +317,7 @@ class ProtocolHealthCheckServiceTest {
 		final IConfiguration configuration = "ssh".equals(protocol)
 			? OsCommandConfiguration.builder().build()
 			: SshConfiguration.sshConfigurationBuilder().build();
-		final OsCommandExtension extension = configureLocalCommandChecks(Map.of(configuration.getClass(), configuration));
+		final SshExtension extension = configureLocalCommandChecks(Map.of(configuration.getClass(), configuration));
 
 		final ProtocolCheckResponse response = service.checkFromAgentContext("localhost", protocol, 5L, extension);
 
@@ -332,7 +333,7 @@ class ProtocolHealthCheckServiceTest {
 		final IConfiguration configuration = "ssh".equals(protocol)
 			? OsCommandConfiguration.builder().build()
 			: SshConfiguration.sshConfigurationBuilder().build();
-		final OsCommandExtension extension = configureLocalCommandChecks(Map.of());
+		final SshExtension extension = configureLocalCommandChecks(Map.of());
 
 		final ProtocolCheckResponse response = service.checkWithInlineConfiguration(
 			"localhost",
@@ -348,20 +349,19 @@ class ProtocolHealthCheckServiceTest {
 	@ParameterizedTest
 	@ValueSource(strings = { "SSH", "oscommand" })
 	void testLocalChecksUseTheRequestedConfigurationAndKeepLocalExecution(final String protocol) throws Exception {
+		final Map<Class<? extends IConfiguration>, IConfiguration> configurations = Map.of(
+			SshConfiguration.class,
+			SshConfiguration.sshConfigurationBuilder().build(),
+			OsCommandConfiguration.class,
+			OsCommandConfiguration.builder().timeout(5L).build()
+		);
 		try (
-			MockedConstruction<OsCommandService> construction = mockConstruction(
-				OsCommandService.class,
-				(commandService, _) -> when(commandService.runLocalCommand(anyString(), anyLong(), any())).thenReturn("test")
+			MockedConstruction<LocalCommandTransport> construction = mockConstruction(
+				LocalCommandTransport.class,
+				(transport, _) -> when(transport.run(anyString(), anyLong(), any())).thenReturn("test")
 			)
 		) {
-			final OsCommandExtension extension = configureLocalCommandChecks(
-				Map.of(
-					SshConfiguration.class,
-					SshConfiguration.sshConfigurationBuilder().build(),
-					OsCommandConfiguration.class,
-					OsCommandConfiguration.builder().timeout(5L).build()
-				)
-			);
+			final SshExtension extension = configureLocalCommandChecks(configurations);
 
 			assertTrue(service.checkFromAgentContext("localhost", protocol, 5L, extension).isReachable());
 			verify(extension).checkProtocol(
@@ -374,20 +374,28 @@ class ProtocolHealthCheckServiceTest {
 				)
 			);
 
-			final OsCommandService commandService = construction.constructed().getFirst();
-			verify(commandService).runLocalCommand(eq("echo test"), anyLong(), any());
-			when(commandService.runLocalCommand(anyString(), anyLong(), any())).thenReturn(null);
-			assertFalse(service.checkFromAgentContext("localhost", protocol, 5L, extension).isReachable());
-			verify(commandService, never()).runSshCommand(anyString(), anyString(), any(), anyLong(), any(), any(), any());
+			verify(construction.constructed().getFirst()).run(eq("echo test"), anyLong(), any());
+		}
+		try (
+			MockedConstruction<LocalCommandTransport> construction = mockConstruction(LocalCommandTransport.class);
+			MockedConstruction<SshClient> ssh = mockConstruction(SshClient.class)
+		) {
+			// No output
+			assertFalse(
+				service.checkFromAgentContext("localhost", protocol, 5L, configureLocalCommandChecks(configurations))
+					.isReachable()
+			);
+			assertEquals(1, construction.constructed().size());
+			assertTrue(ssh.constructed().isEmpty());
 		}
 	}
 
 	@Test
 	void testOsCommandCollectionReportsObservedWithOsCommandLabel() throws Exception {
 		try (
-			MockedConstruction<OsCommandService> construction = mockConstruction(
-				OsCommandService.class,
-				(commandService, _) -> when(commandService.runLocalCommand(anyString(), anyLong(), any())).thenReturn("test")
+			MockedConstruction<LocalCommandTransport> construction = mockConstruction(
+				LocalCommandTransport.class,
+				(transport, _) -> when(transport.run(anyString(), anyLong(), any())).thenReturn("test")
 			)
 		) {
 			final Monitor monitor = Monitor.builder().type("host").isEndpoint(true).build();
@@ -403,7 +411,7 @@ class ProtocolHealthCheckServiceTest {
 				.strategyTime(1L)
 				.build();
 			final ExtensionManager extensionManager = ExtensionManager.builder()
-				.withProtocolExtensions(List.of(new OsCommandExtension()))
+				.withProtocolExtensions(List.of(new SshExtension()))
 				.build();
 
 			new ProtocolHealthCheckStrategy(telemetryManager, 1L, mock(ClientsExecutor.class), extensionManager).run();
@@ -415,7 +423,7 @@ class ProtocolHealthCheckServiceTest {
 			);
 			assertEquals(1.0, monitor.getMetric("metricshub.host.observed", NumberMetric.class).getValue());
 			assertNull(monitor.getMetric("metricshub.host.up{protocol=\"ssh\", check=\"connectivity\"}", NumberMetric.class));
-			verify(construction.constructed().getFirst()).runLocalCommand("echo test", 5L, null);
+			verify(construction.constructed().getFirst()).run("echo test", 5L, "echo test");
 		}
 	}
 
@@ -423,9 +431,9 @@ class ProtocolHealthCheckServiceTest {
 	void testSshHostWithLocalCommandsOnlyReportsOsCommandLabel() throws Exception {
 		// EMCuemcli: an SSH configuration, but the detected connector runs its commands on the collector
 		try (
-			MockedConstruction<OsCommandService> construction = mockConstruction(
-				OsCommandService.class,
-				(commandService, _) -> when(commandService.runLocalCommand(anyString(), anyLong(), any())).thenReturn("test")
+			MockedConstruction<LocalCommandTransport> construction = mockConstruction(
+				LocalCommandTransport.class,
+				(transport, _) -> when(transport.run(anyString(), anyLong(), any())).thenReturn("test")
 			)
 		) {
 			final Monitor monitor = Monitor.builder().type("host").isEndpoint(true).build();
@@ -450,7 +458,7 @@ class ProtocolHealthCheckServiceTest {
 				.strategyTime(1L)
 				.build();
 			final ExtensionManager extensionManager = ExtensionManager.builder()
-				.withProtocolExtensions(List.of(new OsCommandExtension()))
+				.withProtocolExtensions(List.of(new SshExtension()))
 				.build();
 
 			new ProtocolHealthCheckStrategy(telemetryManager, 1L, mock(ClientsExecutor.class), extensionManager).run();
@@ -465,14 +473,14 @@ class ProtocolHealthCheckServiceTest {
 			assertNull(
 				monitor.getMetric("metricshub.host.up{protocol=\"ssh\", check=\"authentication\"}", NumberMetric.class)
 			);
-			verify(construction.constructed().getFirst()).runLocalCommand("echo test", 5L, null);
+			verify(construction.constructed().getFirst()).run("echo test", 5L, "echo test");
 		}
 	}
 
-	private OsCommandExtension configureLocalCommandChecks(
+	private SshExtension configureLocalCommandChecks(
 		final Map<Class<? extends IConfiguration>, IConfiguration> configurations
 	) {
-		final OsCommandExtension extension = spy(new OsCommandExtension());
+		final SshExtension extension = spy(new SshExtension());
 		when(agentContextHolder.getAgentContext().getExtensionManager()).thenReturn(
 			ExtensionManager.builder().withProtocolExtensions(List.of(extension)).build()
 		);

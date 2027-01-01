@@ -25,14 +25,15 @@ import org.metricshub.engine.client.ClientsExecutor;
 import org.metricshub.engine.configuration.HostConfiguration;
 import org.metricshub.engine.connector.model.ConnectorStore;
 import org.metricshub.engine.connector.model.common.DeviceKind;
-import org.metricshub.engine.connector.model.monitor.task.source.CommandLineSource;
 import org.metricshub.engine.connector.model.monitor.task.source.EventLogSource;
 import org.metricshub.engine.connector.model.monitor.task.source.SnmpTableSource;
 import org.metricshub.engine.extension.ExtensionManager;
+import org.metricshub.engine.extension.ICommandTransportExtension;
 import org.metricshub.engine.extension.IProtocolExtension;
 import org.metricshub.engine.extension.TestConfiguration;
 import org.metricshub.engine.strategy.collect.CollectStrategy;
 import org.metricshub.engine.strategy.collect.PrepareCollectStrategy;
+import org.metricshub.engine.strategy.command.CommandTransportMock;
 import org.metricshub.engine.strategy.discovery.DiscoveryStrategy;
 import org.metricshub.engine.strategy.simple.SimpleStrategy;
 import org.metricshub.engine.strategy.source.SourceResult;
@@ -54,7 +55,7 @@ class SimpleMappingTest {
 	private static final String CONNECTOR_ID = "TestConnectorWithSimpleMapping";
 	private static final long STRATEGY_TIME = new Date().getTime();
 
-	@Mock
+	@Mock(extraInterfaces = ICommandTransportExtension.class)
 	private IProtocolExtension protocolExtensionMock;
 
 	@Mock
@@ -87,14 +88,10 @@ class SimpleMappingTest {
 	void setUp() {
 		final TestConfiguration configuration = TestConfiguration.builder().build();
 		lenient().doReturn(true).when(protocolExtensionMock).isValidConfiguration(configuration);
-		lenient().doReturn(Set.of(CommandLineSource.class, SnmpTableSource.class, EventLogSource.class))
+		lenient().doReturn(Set.of(SnmpTableSource.class, EventLogSource.class))
 			.when(protocolExtensionMock)
 			.getSupportedSources();
 		lenient().doAnswer(invocation -> {
-			if (invocation.getArgument(0) instanceof CommandLineSource commandLine) {
-				final String text = texts.get(commandLine.getCommandLine());
-				return text == null ? SourceResult.failed("No such command") : SourceResult.ofText(text);
-			}
 			// Each poll of an incremental source moves its cursor by one
 			if (invocation.getArgument(0) instanceof EventLogSource eventLog) {
 				final ConnectorNamespace namespace = telemetryManager.getHostProperties().getConnectorNamespace(CONNECTOR_ID);
@@ -105,6 +102,7 @@ class SimpleMappingTest {
 			}
 			return SourceResult.ofTable(SourceResult.csvToTable("row-1;10\nrow-2;20", ";"));
 		}).when(protocolExtensionMock).processSource(any(), anyString(), any(TelemetryManager.class));
+		CommandTransportMock.answer(protocolExtensionMock, texts::get);
 		extensionManager = ExtensionManager.builder().withProtocolExtensions(List.of(protocolExtensionMock)).build();
 
 		final Monitor hostMonitor = Monitor.builder().type(HOST.getKey()).isEndpoint(true).build();

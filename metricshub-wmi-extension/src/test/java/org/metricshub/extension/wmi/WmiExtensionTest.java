@@ -49,15 +49,13 @@ import org.metricshub.engine.connector.model.monitor.task.source.CommandLineSour
 import org.metricshub.engine.connector.model.monitor.task.source.EventLogSource;
 import org.metricshub.engine.connector.model.monitor.task.source.WbemSource;
 import org.metricshub.engine.connector.model.monitor.task.source.WmiSource;
+import org.metricshub.engine.strategy.command.Command;
 import org.metricshub.engine.strategy.detection.CriterionTestResult;
 import org.metricshub.engine.strategy.source.SourceResult;
-import org.metricshub.engine.strategy.utils.OsCommandResult;
-import org.metricshub.engine.telemetry.HostProperties;
 import org.metricshub.engine.telemetry.Monitor;
 import org.metricshub.engine.telemetry.TelemetryManager;
 import org.metricshub.extension.win.IWinConfiguration;
 import org.metricshub.extension.win.IWinRequestExecutor;
-import org.metricshub.extension.win.WinCommandService;
 import org.metricshub.extension.win.WmiRecorder;
 import org.metricshub.extension.win.detection.WmiDetectionService;
 import org.mockito.InjectMocks;
@@ -87,9 +85,6 @@ class WmiExtensionTest {
 
 	@Mock
 	private WmiDetectionService wmiDetectionServiceMock;
-
-	@Mock
-	private WinCommandService winCommandServiceMock;
 
 	@InjectMocks
 	private WmiExtension wmiExtension;
@@ -292,34 +287,6 @@ class WmiExtensionTest {
 			assertTrue(wmiExtension.processCriterion(wmiCriterion, CONNECTOR_ID, telemetryManager, true).isSuccess());
 		}
 		{
-			final CommandLineCriterion commandLineCriterion = new CommandLineCriterion();
-			commandLineCriterion.setCommandLine(COMMAND_LINE);
-			commandLineCriterion.setExpectedResult("result");
-			commandLineCriterion.setExecuteLocally(false);
-			commandLineCriterion.setErrorMessage("Unable to connect using Navisphere");
-			final HostConfiguration hostConfiguration = HostConfiguration.builder()
-				.hostId(HOST_NAME)
-				.hostname(HOST_NAME)
-				.hostType(DeviceKind.WINDOWS)
-				.configurations(Map.of(WmiConfiguration.class, wmiConfiguration))
-				.build();
-			telemetryManager.setHostConfiguration(hostConfiguration);
-			final HostProperties hostProperties = HostProperties.builder().isLocalhost(false).build();
-
-			telemetryManager.setHostProperties(hostProperties);
-
-			doReturn(new OsCommandResult("result", COMMAND_LINE)).when(winCommandServiceMock)
-				.runOsCommand(
-					commandLineCriterion.getCommandLine(),
-					HOST_NAME,
-					wmiConfiguration,
-					null,
-					Map.of(),
-					telemetryManager.getRequestStats()
-				);
-			assertTrue(wmiExtension.processCriterion(commandLineCriterion, CONNECTOR_ID, telemetryManager, true).isSuccess());
-		}
-		{
 			try (final MockedStatic<LocalOsHandler> mockedLocalOSHandler = mockStatic(LocalOsHandler.class)) {
 				mockedLocalOSHandler.when(LocalOsHandler::isWindows).thenReturn(true);
 
@@ -352,6 +319,36 @@ class WmiExtensionTest {
 				);
 			assertTrue(wmiExtension.processCriterion(processCriterion, CONNECTOR_ID, telemetryManager, true).isSuccess());
 		}
+	}
+
+	@Test
+	void testCommandTransport() throws Exception {
+		final WmiConfiguration configuration = WmiConfiguration.builder().username("user").timeout(120L).build();
+		final TelemetryManager telemetryManager = TelemetryManager.builder()
+			.hostConfiguration(
+				HostConfiguration.builder()
+					.hostname(HOST_NAME)
+					.hostId(HOST_NAME)
+					.hostType(DeviceKind.WINDOWS)
+					.configurations(Map.of(WmiConfiguration.class, configuration))
+					.build()
+			)
+			.build();
+		doReturn("result").when(wmiRequestExecutorMock)
+			.executeWinRemoteCommand(
+				HOST_NAME,
+				configuration,
+				COMMAND_LINE,
+				5L,
+				List.of(),
+				telemetryManager.getRequestStats()
+			);
+
+		assertEquals(
+			"result",
+			wmiExtension.openCommandTransport(telemetryManager, false)
+				.execute(new Command(COMMAND_LINE, COMMAND_LINE, List.of(), 5L))
+		);
 	}
 
 	@Test
@@ -391,26 +388,6 @@ class WmiExtensionTest {
 			assertThrows(
 				IllegalArgumentException.class,
 				() -> wmiExtension.processSource(wbemSource, CONNECTOR_ID, telemetryManager)
-			);
-		}
-		{
-			final CommandLineSource commandLineSource = new CommandLineSource();
-			commandLineSource.setCommandLine(COMMAND_LINE);
-			commandLineSource.setKeep("Total|Available");
-			commandLineSource.setSeparators(":");
-			commandLineSource.setSelectColumns(List.of("2"));
-			commandLineSource.setExecuteLocally(false);
-
-			final String expectedCommandLineResult = """
-				Total Physical Memory:16384 MB
-				Available Physical Memory:8192 MB
-				""";
-			doReturn(new OsCommandResult(expectedCommandLineResult, COMMAND_LINE)).when(winCommandServiceMock)
-				.runOsCommand(COMMAND_LINE, HOST_NAME, wmiConfiguration, null, Map.of(), telemetryManager.getRequestStats());
-
-			assertEquals(
-				SourceResult.ofText("16384 MB\n8192 MB"),
-				wmiExtension.processSource(commandLineSource, CONNECTOR_ID, telemetryManager)
 			);
 		}
 		{

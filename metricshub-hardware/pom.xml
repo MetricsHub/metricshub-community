@@ -55,7 +55,7 @@
 		</dependency>
 		<dependency>
 			<groupId>org.metricshub</groupId>
-			<artifactId>metricshub-oscommand-extension</artifactId>
+			<artifactId>metricshub-ssh-extension</artifactId>
 			<scope>test</scope>
 			<version>${project.version}</version>
 		</dependency>

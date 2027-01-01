@@ -92,9 +92,10 @@ resources:
 
 - Use absolute paths for emulation directories to avoid ambiguity.
 - Make sure each protocol flag points to the matching protocol folder.
+- The commands are recorded in the `command` folder, whatever runs them (SSH, WMI, WinRM or the collector), and replayed with `--emulate-ssh <dir>/command`, in addition to `--emulate-wmi <dir>/wmi` for a Windows connector.
 - If a source fails with `No recorded ... response`, verify the expected request exists in that protocol's recorded files. The error of a source says why the recording cannot be read (no input directory, a missing or invalid `image.yaml`, an unreadable response file), except for HTTP and IPMI, whose reason is in the agent log.
 
 ## 7) Limitations
 
 - Only the requests that answered are recorded: a request that failed (a timeout, an HTTP error status, an SQL error...) fails again when it is replayed, and so does its source.
-- The commands run through WMI or WinRM, and the `listFiles`, `readFile` and `eventLog` sources, are not recorded. When replayed, their sources fail: with `continueOnFailure: false` (the default), the job of such a source stops.
+- The `listFiles`, `readFile` and `eventLog` sources are not recorded. When replayed, their sources fail: with `continueOnFailure: false` (the default), the job of such a source stops.

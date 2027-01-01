@@ -1210,7 +1210,7 @@ public abstract class AbstractStrategy implements IStrategy {
 	/**
 	 * The port of a connector: the port of the configurations of the extensions that run its sources, as
 	 * {@link ExtensionManager#findSourceExtension} selects them (WMI before WinRM on a remote Windows host), when they
-	 * have exactly one. The OS command extension runs the commands and reads the files of localhost, and the commands
+	 * have exactly one. The SSH extension runs the commands and reads the files of localhost, and the commands
 	 * with {@code executeLocally}, on the collector itself, through no port. The other extensions use their port, on
 	 * localhost too (WinRM with a username runs the commands of localhost).
 	 *
@@ -1266,8 +1266,8 @@ public abstract class AbstractStrategy implements IStrategy {
 	 * @param source    A source
 	 * @param extension The extension that runs it
 	 * @param localhost Whether the host is the collector itself
-	 * @return whether the OS command extension runs it on the collector: on localhost, or a command with
-	 *         {@code executeLocally}, an option that the Windows extensions ignore
+	 * @return whether the SSH extension runs it on the collector: on localhost, or a command with
+	 *         {@code executeLocally}, which the Windows extensions refuse
 	 */
 	private static boolean runsLocally(final Source source, final IProtocolExtension extension, final boolean localhost) {
 		return (extension.isSupportedConfigurationType("oscommand") &&

@@ -38,12 +38,14 @@ import org.metricshub.engine.common.helpers.LocalOsHandler;
 import org.metricshub.engine.common.helpers.VersionHelper;
 import org.metricshub.engine.configuration.HostConfiguration;
 import org.metricshub.engine.connector.model.common.DeviceKind;
+import org.metricshub.engine.connector.model.identity.criterion.CommandLineCriterion;
 import org.metricshub.engine.connector.model.identity.criterion.Criterion;
 import org.metricshub.engine.connector.model.identity.criterion.DeviceTypeCriterion;
 import org.metricshub.engine.connector.model.identity.criterion.ProcessCriterion;
 import org.metricshub.engine.connector.model.identity.criterion.ProductRequirementsCriterion;
 import org.metricshub.engine.extension.ExtensionManager;
 import org.metricshub.engine.extension.IProtocolExtension;
+import org.metricshub.engine.strategy.command.CommandRunner;
 import org.metricshub.engine.telemetry.TelemetryManager;
 
 /**
@@ -327,6 +329,23 @@ public class CriterionProcessor {
 	}
 
 	/**
+	 * Runs the command of a criterion, over the connection that the commands of the job share, if any.
+	 *
+	 * @param commandLineCriterion The criterion
+	 * @return The result of the test, empty when no extension runs commands on the host
+	 */
+	private CriterionTestResult processCommandLine(final CommandLineCriterion commandLineCriterion) {
+		final CriterionTestResult result = CommandRunner.with(
+			telemetryManager,
+			extensionManager,
+			connectorId,
+			runner -> runner.test(commandLineCriterion)
+		);
+		result.setCriterion(commandLineCriterion);
+		return result;
+	}
+
+	/**
 	 * Processes the given {@link Criterion} by attempting to find a suitable {@link IProtocolExtension} via the
 	 * {@link ExtensionManager}. If an extension is found, it processes the criterion accordingly; otherwise,
 	 * it returns an empty {@link CriterionTestResult}.
@@ -352,7 +371,7 @@ public class CriterionProcessor {
 	}
 
 	/**
-	 * Tests a criterion: the engine tests its own criteria (deviceType, process, productRequirements), the extension
+	 * Tests a criterion: the engine tests its own criteria (deviceType, process, productRequirements, commandLine), the extension
 	 * that supports the criterion tests the others.
 	 *
 	 * @param criterion The criterion to test.
@@ -379,6 +398,7 @@ public class CriterionProcessor {
 			case ProcessCriterion processCriterion -> processProcess(processCriterion);
 			case ProductRequirementsCriterion productRequirementsCriterion ->
 				processProductRequirements(productRequirementsCriterion);
+			case CommandLineCriterion commandLineCriterion -> processCommandLine(commandLineCriterion);
 			default -> processCriterionThroughExtension(criterion);
 		};
 	}

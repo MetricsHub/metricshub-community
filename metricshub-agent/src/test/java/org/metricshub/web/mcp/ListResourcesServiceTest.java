@@ -14,7 +14,7 @@ import org.metricshub.agent.config.ResourceConfig;
 import org.metricshub.agent.config.ResourceGroupConfig;
 import org.metricshub.agent.context.AgentContext;
 import org.metricshub.engine.extension.ExtensionManager;
-import org.metricshub.extension.oscommand.SshConfiguration;
+import org.metricshub.extension.ssh.SshConfiguration;
 import org.metricshub.extension.wmi.WmiConfiguration;
 import org.metricshub.web.AgentContextHolder;
 

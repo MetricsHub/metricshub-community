@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
@@ -46,6 +47,8 @@ import org.metricshub.engine.connector.model.monitor.task.source.SnmpTableSource
 import org.metricshub.engine.connector.model.monitor.task.source.SqlSource;
 import org.metricshub.engine.connector.model.monitor.task.source.WbemSource;
 import org.metricshub.engine.connector.model.monitor.task.source.WmiSource;
+import org.metricshub.engine.strategy.command.Command;
+import org.metricshub.engine.strategy.command.CommandTransport;
 import org.metricshub.engine.strategy.detection.CriterionTestResult;
 import org.metricshub.engine.strategy.source.SourceResult;
 import org.metricshub.engine.telemetry.HostProperties;
@@ -60,8 +63,8 @@ import org.metricshub.extension.emulation.wmi.WmiEmulationConfig;
 import org.metricshub.extension.http.HttpConfiguration;
 import org.metricshub.extension.ipmi.IpmiConfiguration;
 import org.metricshub.extension.jdbc.JdbcConfiguration;
-import org.metricshub.extension.oscommand.OsCommandConfiguration;
 import org.metricshub.extension.snmp.SnmpConfiguration;
+import org.metricshub.extension.ssh.OsCommandConfiguration;
 import org.metricshub.extension.wbem.WbemConfiguration;
 import org.metricshub.extension.wmi.WmiConfiguration;
 
@@ -273,7 +276,7 @@ class EmulationExtensionTest {
 	}
 
 	@Test
-	void testProcessSourceWithCommandLineSource(@TempDir Path tempDir) throws IOException {
+	void testCommandTransport(@TempDir Path tempDir) throws Exception {
 		Files.writeString(tempDir.resolve("image.yaml"), """
 			image:
 			  - command: "echo test"
@@ -285,10 +288,11 @@ class EmulationExtensionTest {
 			Map.of(EmulationConfiguration.class, buildEmulationConfiguration(tempDir.toString()))
 		);
 
-		final CommandLineSource source = CommandLineSource.builder().commandLine("echo test").build();
-		final SourceResult result = emulationExtension.processSource(source, "connector", tm);
+		final CommandTransport transport = emulationExtension.openCommandTransport(tm, false);
 
-		assertEquals(SourceResult.ofText("ok"), result);
+		// The command line is the one of the connector
+		assertNull(transport.settings());
+		assertEquals("ok", transport.execute(new Command("echo test", "echo test", List.of(), 30L)));
 	}
 
 	@Test
@@ -612,30 +616,6 @@ class EmulationExtensionTest {
 		emulationExtension.processSource(snmpSource, "connector", tm2);
 
 		assertEquals(2, getSnmpExecutorCacheSize(emulationExtension));
-	}
-
-	@Test
-	void testProcessCriterionCommandLineCriterion(@TempDir Path tempDir) throws IOException {
-		Files.writeString(tempDir.resolve("image.yaml"), """
-			image:
-			  - command: "echo test"
-			    result: "r1.txt"
-			""", StandardCharsets.UTF_8);
-		Files.writeString(tempDir.resolve("r1.txt"), "status=OK", StandardCharsets.UTF_8);
-
-		final TelemetryManager tm = buildTelemetryManager(
-			Map.of(EmulationConfiguration.class, buildEmulationConfiguration(tempDir.toString()))
-		);
-
-		final CommandLineCriterion criterion = CommandLineCriterion.builder()
-			.commandLine("echo test")
-			.expectedResult("status=OK")
-			.build();
-
-		final CriterionTestResult result = emulationExtension.processCriterion(criterion, "connector", tm, false);
-
-		assertNotNull(result);
-		assertTrue(result.isSuccess());
 	}
 
 	@Test

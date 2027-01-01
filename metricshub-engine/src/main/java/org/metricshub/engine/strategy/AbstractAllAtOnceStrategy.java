@@ -69,6 +69,7 @@ import org.metricshub.engine.connector.model.monitor.task.Mapping;
 import org.metricshub.engine.connector.model.monitor.task.Simple;
 import org.metricshub.engine.connector.model.monitor.task.source.Source;
 import org.metricshub.engine.extension.ExtensionManager;
+import org.metricshub.engine.strategy.command.CommandRunner;
 import org.metricshub.engine.strategy.source.OrderedSources;
 import org.metricshub.engine.strategy.source.SourceResult;
 import org.metricshub.engine.strategy.surrounding.BeforeAllStrategy;
@@ -129,6 +130,39 @@ public abstract class AbstractAllAtOnceStrategy extends AbstractStrategy {
 			log.debug("Connector doesn't define any monitor job of type {}.", getJobName());
 			return;
 		}
+		// The commands of the job share one connection, until its afterAll
+		final CommandRunner commandRunner = CommandRunner.openForJob(
+			telemetryManager,
+			extensionManager,
+			currentConnector.getCompiledFilename()
+		);
+		boolean deferred = false;
+		try {
+			deferred = runJobs(currentConnector, hostname, runStartTime, pendingPools, commandRunner);
+		} finally {
+			if (!deferred) {
+				commandRunner.close();
+			}
+		}
+	}
+
+	/**
+	 * Runs the monitor jobs of a connector, between its beforeAll and its afterAll.
+	 *
+	 * @param currentConnector The current connector
+	 * @param hostname         The host name
+	 * @param runStartTime     The {@link System#nanoTime()} at which this strategy run started
+	 * @param pendingPools     Where to defer the end of this connector when its monitor jobs outlive the thread timeout
+	 * @param commandRunner    The runner of the commands of the connector, for a deferred end to close
+	 * @return whether the end of the connector is deferred
+	 */
+	private boolean runJobs(
+		final Connector currentConnector,
+		final String hostname,
+		final long runStartTime,
+		final List<PendingPool> pendingPools,
+		final CommandRunner commandRunner
+	) {
 		if (!validateConnectorDetectionCriteria(currentConnector, hostname, getJobName())) {
 			log.error(
 				"Hostname {} - The connector {} no longer matches the host after {} consecutive detection failures." +
@@ -138,7 +172,7 @@ public abstract class AbstractAllAtOnceStrategy extends AbstractStrategy {
 				MAX_CONSECUTIVE_DETECTION_FAILURES,
 				getJobName()
 			);
-			return;
+			return false;
 		}
 
 		// Run BeforeAllStrategy that executes beforeAll sources
@@ -235,8 +269,8 @@ public abstract class AbstractAllAtOnceStrategy extends AbstractStrategy {
 					);
 					// The monitor removal and the afterAll (which may close the session of the jobs) wait for the pool
 					watchPool(threadsPool, runStartTime + TimeUnit.SECONDS.toNanos(getStrategyTimeout()));
-					pendingPools.add(new PendingPool(threadsPool, currentConnector, trustedTypes, opened));
-					return;
+					pendingPools.add(new PendingPool(threadsPool, currentConnector, trustedTypes, opened, commandRunner));
+					return true;
 				}
 			} catch (Exception e) {
 				poolAbandoned = true;
@@ -251,6 +285,7 @@ public abstract class AbstractAllAtOnceStrategy extends AbstractStrategy {
 		}
 
 		endConnector(currentConnector, hostname, runStartTime, trustedTypes, poolAbandoned, opened);
+		return false;
 	}
 
 	/**
@@ -287,8 +322,15 @@ public abstract class AbstractAllAtOnceStrategy extends AbstractStrategy {
 	 * @param connector    The connector
 	 * @param trustedTypes The monitor types whose job ran a trusted pass, filled by the jobs
 	 * @param opened       Whether the beforeAll of the connector may have opened a session
+	 * @param commandRunner The runner of the commands of the connector, to close
 	 */
-	private record PendingPool(ExecutorService pool, Connector connector, Set<String> trustedTypes, boolean opened) {}
+	private record PendingPool(
+		ExecutorService pool,
+		Connector connector,
+		Set<String> trustedTypes,
+		boolean opened,
+		CommandRunner commandRunner
+	) {}
 
 	/**
 	 * This method processes a monitor job
@@ -739,20 +781,18 @@ public abstract class AbstractAllAtOnceStrategy extends AbstractStrategy {
 			} finally {
 				// The jobs that outlived the thread timeout may still complete until the strategy deadline, even when a
 				// later connector failed
-				joinPools(
-					pendingPools,
-					PendingPool::pool,
-					(pending, completed) -> endConnector(
-						pending.connector(),
-						hostname,
-						runStartTime,
-						pending.trustedTypes(),
-						!completed,
-						pending.opened()
-					),
-					runStartTime + TimeUnit.SECONDS.toNanos(getStrategyTimeout()),
-					hostname
-				);
+				joinPools(pendingPools, PendingPool::pool, (pending, completed) -> {
+					try (CommandRunner _ = pending.commandRunner()) {
+						endConnector(
+							pending.connector(),
+							hostname,
+							runStartTime,
+							pending.trustedTypes(),
+							!completed,
+							pending.opened()
+						);
+					}
+				}, runStartTime + TimeUnit.SECONDS.toNanos(getStrategyTimeout()), hostname);
 			}
 		});
 

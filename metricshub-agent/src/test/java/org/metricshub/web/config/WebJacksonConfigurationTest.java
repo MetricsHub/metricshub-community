@@ -30,8 +30,8 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.metricshub.agent.context.AgentContext;
 import org.metricshub.engine.extension.ExtensionManager;
-import org.metricshub.extension.oscommand.OsCommandExtension;
-import org.metricshub.extension.oscommand.SshConfiguration;
+import org.metricshub.extension.ssh.SshConfiguration;
+import org.metricshub.extension.ssh.SshExtension;
 import org.metricshub.web.AgentContextHolder;
 import org.metricshub.web.dto.uiconfig.ProtocolCheckRequestDto;
 import org.springframework.boot.jackson.autoconfigure.JsonMapperBuilderCustomizer;
@@ -42,7 +42,7 @@ class WebJacksonConfigurationTest {
 	@Test
 	void testExtensionManagerJacksonCustomizerEnablesProtocolCheckDeserialization() throws Exception {
 		final ExtensionManager extensionManager = ExtensionManager.builder()
-			.withProtocolExtensions(List.of(new OsCommandExtension()))
+			.withProtocolExtensions(List.of(new SshExtension()))
 			.build();
 
 		final AgentContext agentContext = mock(AgentContext.class);

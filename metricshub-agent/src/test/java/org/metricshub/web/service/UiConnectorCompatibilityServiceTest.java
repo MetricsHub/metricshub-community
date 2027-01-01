@@ -42,7 +42,7 @@ import org.metricshub.engine.connector.model.identity.Detection;
 import org.metricshub.engine.connector.model.monitor.task.source.CommandLineSource;
 import org.metricshub.engine.connector.model.monitor.task.source.WmiSource;
 import org.metricshub.engine.extension.ExtensionManager;
-import org.metricshub.extension.oscommand.OsCommandExtension;
+import org.metricshub.extension.ssh.SshExtension;
 import org.metricshub.extension.wmi.WmiExtension;
 import org.metricshub.web.dto.uiconfig.UiConnectorSummaryDto;
 
@@ -59,7 +59,7 @@ class UiConnectorCompatibilityServiceTest {
 	@BeforeEach
 	void setUp() {
 		service = new UiConnectorCompatibilityService();
-		extensionManager = ExtensionManager.builder().withProtocolExtensions(List.of(new OsCommandExtension())).build();
+		extensionManager = ExtensionManager.builder().withProtocolExtensions(List.of(new SshExtension())).build();
 
 		final Connector linuxConnector = Connector.builder()
 			.connectorIdentity(

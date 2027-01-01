@@ -43,7 +43,7 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.metricshub.engine.common.exception.InvalidConfigurationException;
 import org.metricshub.engine.connector.model.common.DeviceKind;
-import org.metricshub.extension.oscommand.SshConfiguration;
+import org.metricshub.extension.ssh.SshConfiguration;
 import org.metricshub.web.dto.uiconfig.HostTypeDetectionResponseDto;
 import org.metricshub.web.dto.uiconfig.HostUpCheckResponseDto;
 import org.metricshub.web.dto.uiconfig.ProtocolCheckRequestDto;

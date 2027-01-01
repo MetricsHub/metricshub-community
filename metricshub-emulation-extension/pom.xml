@@ -26,7 +26,7 @@
 		</dependency>
 		<dependency>
 			<groupId>org.metricshub</groupId>
-			<artifactId>metricshub-oscommand-extension</artifactId>
+			<artifactId>metricshub-ssh-extension</artifactId>
 			<version>${project.version}</version>
 		</dependency>
 		<dependency>
@@ -201,7 +201,7 @@
 									<manifestEntries>
 										<Multi-Release>true</Multi-Release>
 										<MetricsHub-Extension-Id>${project.artifactId}</MetricsHub-Extension-Id>
-										<MetricsHub-Extension-Requires>metricshub-http-extension,metricshub-oscommand-extension,metricshub-snmp-extension,metricshub-wbem-extension,metricshub-jdbc-extension,metricshub-ipmi-extension,metricshub-jmx-extension,metricshub-wmi-extension</MetricsHub-Extension-Requires>
+										<MetricsHub-Extension-Requires>metricshub-http-extension,metricshub-ssh-extension,metricshub-snmp-extension,metricshub-wbem-extension,metricshub-jdbc-extension,metricshub-ipmi-extension,metricshub-jmx-extension,metricshub-wmi-extension</MetricsHub-Extension-Requires>
 									</manifestEntries>
 								</transformer>
 							</transformers>

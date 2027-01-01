@@ -28,6 +28,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Callable;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -40,6 +41,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.metricshub.engine.client.ClientsExecutor;
 import org.metricshub.engine.common.helpers.KnownMonitorType;
@@ -55,6 +57,7 @@ import org.metricshub.engine.extension.ExtensionManager;
 import org.metricshub.engine.extension.IProtocolExtension;
 import org.metricshub.engine.extension.TestConfiguration;
 import org.metricshub.engine.strategy.collect.CollectStrategy;
+import org.metricshub.engine.strategy.command.CommandRunner;
 import org.metricshub.engine.strategy.discovery.DiscoveryStrategy;
 import org.metricshub.engine.strategy.source.SourceResult;
 import org.metricshub.engine.strategy.surrounding.AfterAllStrategy;
@@ -92,6 +95,32 @@ class ConnectorSessionTest {
 	}
 
 	private final IProtocolExtension extension = mock(IProtocolExtension.class);
+
+	/**
+	 * The runner of the commands of each connector when each of its sources ran, by source key
+	 */
+	private final Map<String, Map<String, CommandRunner>> commandRunners = new ConcurrentHashMap<>();
+	private TelemetryManager lastTelemetryManager;
+
+	@AfterEach
+	void noConnectionIsLeftOpen() {
+		// Whatever the way the runs of the test ended
+		if (lastTelemetryManager != null) {
+			lastTelemetryManager.getHostProperties()
+				.getConnectorNamespaces()
+				.values()
+				.forEach(namespace -> assertNull(namespace.getCommandRunner().get()));
+		}
+	}
+
+	/**
+	 * Asserts that the sources that ran, from beforeAll to afterAll, had the same runner.
+	 */
+	private void assertOneCommandRunner(final String connectorId, final String... sourceKeys) {
+		final Map<String, CommandRunner> runners = commandRunners.get(connectorId);
+		assertTrue(runners.keySet().containsAll(Set.of(sourceKeys)), runners.toString());
+		assertEquals(1, Set.copyOf(runners.values()).size());
+	}
 
 	private TelemetryManager newTelemetryManager(
 		final boolean sequential,
@@ -135,9 +164,19 @@ class ConnectorSessionTest {
 
 		doReturn(true).when(extension).isValidConfiguration(any());
 		doReturn(Set.of(SnmpTableSource.class)).when(extension).getSupportedSources();
-		doAnswer(invocation -> device.answer(invocation.getArgument(1), invocation.<Source>getArgument(0).getKey())).when(
-			extension
-		).processSource(any(), anyString(), any());
+		doAnswer(invocation -> {
+			final String connectorId = invocation.getArgument(1);
+			final String key = invocation.<Source>getArgument(0).getKey();
+			final CommandRunner runner = telemetryManager.getHostProperties()
+				.getConnectorNamespace(connectorId)
+				.getCommandRunner()
+				.get();
+			if (runner != null) {
+				commandRunners.computeIfAbsent(connectorId, _ -> new ConcurrentHashMap<>()).put(key, runner);
+			}
+			return device.answer(connectorId, key);
+		}).when(extension).processSource(any(), anyString(), any());
+		lastTelemetryManager = telemetryManager;
 		return telemetryManager;
 	}
 
@@ -238,6 +277,30 @@ class ConnectorSessionTest {
 		assertFalse(logoutInterrupted.get());
 		// The job cut short is not mapped
 		assertEquals(Set.of(), fanIds(telemetryManager));
+	}
+
+	@Test
+	void testCommandsShareOneRunnerFromBeforeAllToAfterAll() {
+		for (final boolean sequential : new boolean[] { true, false }) {
+			final TelemetryManager telemetryManager = newTelemetryManager(
+				sequential,
+				LONG_TIMEOUT,
+				(_, _) -> table("fan-1;7"),
+				A,
+				B
+			);
+			commandRunners.clear();
+			discovery(telemetryManager).run();
+			assertOneCommandRunner(A, LOGIN, FAN_DISCOVERY, LOGOUT);
+			assertOneCommandRunner(B, LOGIN, FAN_DISCOVERY, LOGOUT);
+			assertNotSame(commandRunners.get(A).get(LOGIN), commandRunners.get(B).get(LOGIN));
+
+			final CommandRunner ofTheDiscovery = commandRunners.get(A).get(LOGIN);
+			commandRunners.clear();
+			collect(telemetryManager).run();
+			assertOneCommandRunner(A, LOGIN, FAN_COLLECT, LOGOUT);
+			assertNotSame(ofTheDiscovery, commandRunners.get(A).get(LOGIN));
+		}
 	}
 
 	@Test
@@ -463,6 +526,7 @@ class ConnectorSessionTest {
 
 		assertEquals(1, logouts.get(), "The logout is sent");
 		assertTrue(jobStoppedAtLogout.get(), "The logout comes after the job stopped");
+		assertOneCommandRunner(A, LOGIN, job, LOGOUT);
 	}
 
 	@Test

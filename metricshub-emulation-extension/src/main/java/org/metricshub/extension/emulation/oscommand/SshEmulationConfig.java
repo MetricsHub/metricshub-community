@@ -29,7 +29,7 @@ import lombok.Data;
 import lombok.EqualsAndHashCode;
 import lombok.NoArgsConstructor;
 import org.metricshub.engine.deserialization.MultiValueDeserializer;
-import org.metricshub.extension.oscommand.SshConfiguration;
+import org.metricshub.extension.ssh.SshConfiguration;
 
 /**
  * Emulation-aware SSH configuration carrying the directory that stores OS command emulation files.

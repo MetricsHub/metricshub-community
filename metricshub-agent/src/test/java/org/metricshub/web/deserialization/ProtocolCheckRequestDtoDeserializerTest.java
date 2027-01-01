@@ -29,8 +29,8 @@ import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.metricshub.engine.extension.ExtensionManager;
-import org.metricshub.extension.oscommand.OsCommandExtension;
-import org.metricshub.extension.oscommand.SshConfiguration;
+import org.metricshub.extension.ssh.SshConfiguration;
+import org.metricshub.extension.ssh.SshExtension;
 import org.metricshub.web.dto.uiconfig.ProtocolCheckRequestDto;
 import tools.jackson.databind.InjectableValues;
 import tools.jackson.databind.json.JsonMapper;
@@ -42,7 +42,7 @@ class ProtocolCheckRequestDtoDeserializerTest {
 	@BeforeEach
 	void setUp() {
 		final ExtensionManager extensionManager = ExtensionManager.builder()
-			.withProtocolExtensions(List.of(new OsCommandExtension()))
+			.withProtocolExtensions(List.of(new SshExtension()))
 			.build();
 		final InjectableValues.Std injectableValues = new InjectableValues.Std();
 		injectableValues.addValue(ExtensionManager.class, extensionManager);

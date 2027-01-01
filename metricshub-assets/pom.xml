@@ -39,7 +39,7 @@
 		</dependency>
 		<dependency>
 			<groupId>org.metricshub</groupId>
-			<artifactId>metricshub-oscommand-extension</artifactId>
+			<artifactId>metricshub-ssh-extension</artifactId>
 			<version>${project.version}</version>
 		</dependency>
 		<dependency>
@@ -150,8 +150,8 @@
 								</artifactItem>
 								<artifactItem>
 									<groupId>org.metricshub</groupId>
-									<artifactId>metricshub-oscommand-extension</artifactId>
-									<destFileName>metricshub-oscommand-extension.jar</destFileName>
+									<artifactId>metricshub-ssh-extension</artifactId>
+									<destFileName>metricshub-ssh-extension.jar</destFileName>
 								</artifactItem>
 								<artifactItem>
 									<groupId>org.metricshub</groupId>
