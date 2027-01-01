@@ -754,6 +754,25 @@ class EmulationExtensionTest {
 	}
 
 	@Test
+	void testBuildConfigurationAcceptsTheFormerNameOfLocalCommand() throws InvalidConfigurationException {
+		final ObjectNode jsonNode = JsonNodeFactory.instance.objectNode();
+		jsonNode.putObject("oscommand").put("directory", "former");
+		assertEquals(
+			"former",
+			((EmulationConfiguration) emulationExtension.buildConfiguration("emulation", jsonNode, null)).getLocalcommand()
+				.getDirectory()
+		);
+
+		jsonNode.putObject("localcommand").put("directory", "current");
+		assertEquals(
+			"current",
+			((EmulationConfiguration) emulationExtension.buildConfiguration("emulation", jsonNode, null)).getLocalcommand()
+				.getDirectory(),
+			"The current name wins when both are present"
+		);
+	}
+
+	@Test
 	void testBuildConfigurationNullDecrypt() throws InvalidConfigurationException {
 		final ObjectNode jsonNode = JsonNodeFactory.instance.objectNode();
 		final IConfiguration config = emulationExtension.buildConfiguration("emulation", jsonNode, null);

@@ -646,6 +646,12 @@ public class EmulationExtension implements IProtocolExtension, IHttpRequestExten
 		}
 
 		final ObjectNode normalizedNode = objectNode.deepCopy();
+		// The former name of localcommand, accepted until 5.0.00 as in the protocols of the resource
+		final JsonNode formerLocalCommand = normalizedNode.remove("oscommand");
+		if (formerLocalCommand != null) {
+			log.warn("The oscommand emulation is now named localcommand. MetricsHub 5.0.00 will not accept oscommand.");
+			normalizedNode.putIfAbsent("localcommand", formerLocalCommand);
+		}
 		EMULATED_PROTOCOLS.forEach(protocol -> flattenProtocolConfiguration(normalizedNode, protocol));
 		return normalizedNode;
 	}
