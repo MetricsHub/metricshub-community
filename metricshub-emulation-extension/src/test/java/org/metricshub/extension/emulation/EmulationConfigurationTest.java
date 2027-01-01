@@ -25,9 +25,9 @@ import org.metricshub.extension.http.HttpConfiguration;
 import org.metricshub.extension.ipmi.IpmiConfiguration;
 import org.metricshub.extension.jdbc.JdbcConfiguration;
 import org.metricshub.extension.jmx.JmxConfiguration;
-import org.metricshub.extension.oscommand.OsCommandConfiguration;
-import org.metricshub.extension.oscommand.SshConfiguration;
 import org.metricshub.extension.snmp.SnmpConfiguration;
+import org.metricshub.extension.ssh.OsCommandConfiguration;
+import org.metricshub.extension.ssh.SshConfiguration;
 import org.metricshub.extension.wbem.WbemConfiguration;
 import org.metricshub.extension.wmi.WmiConfiguration;
 

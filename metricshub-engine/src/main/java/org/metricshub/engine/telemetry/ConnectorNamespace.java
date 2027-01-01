@@ -30,6 +30,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
@@ -42,6 +43,7 @@ import lombok.NoArgsConstructor;
 import lombok.NonNull;
 import lombok.ToString;
 import org.metricshub.engine.awk.AwkMemory;
+import org.metricshub.engine.strategy.command.CommandRunner;
 import org.metricshub.engine.strategy.source.SourceResult;
 import org.metricshub.engine.strategy.source.file.FileCursor;
 import org.metricshub.engine.strategy.source.file.LogFiles;
@@ -111,6 +113,15 @@ public class ConnectorNamespace {
 	@EqualsAndHashCode.Exclude
 	@ToString.Exclude
 	private Map<String, AwkMemory> awkMemories = new ConcurrentHashMap<>();
+
+	/**
+	 * The runner of the commands of the current job of the connector, <code>null</code> outside a job: see
+	 * {@link CommandRunner#openForJob}.
+	 */
+	@Default
+	@EqualsAndHashCode.Exclude
+	@ToString.Exclude
+	private AtomicReference<CommandRunner> commandRunner = new AtomicReference<>();
 
 	@Default
 	private ReentrantLock forceSerializationLock = new ReentrantLock(true);

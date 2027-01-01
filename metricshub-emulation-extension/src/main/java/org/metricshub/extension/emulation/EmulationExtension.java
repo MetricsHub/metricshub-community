@@ -37,6 +37,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import java.util.function.UnaryOperator;
 import lombok.extern.slf4j.Slf4j;
+import org.metricshub.engine.common.exception.ClientException;
 import org.metricshub.engine.common.exception.InvalidConfigurationException;
 import org.metricshub.engine.configuration.IConfiguration;
 import org.metricshub.engine.connector.model.identity.criterion.CommandLineCriterion;
@@ -63,9 +64,13 @@ import org.metricshub.engine.connector.model.monitor.task.source.SqlSource;
 import org.metricshub.engine.connector.model.monitor.task.source.WbemSource;
 import org.metricshub.engine.connector.model.monitor.task.source.WmiSource;
 import org.metricshub.engine.extension.HttpResult;
+import org.metricshub.engine.extension.ICommandTransportExtension;
 import org.metricshub.engine.extension.IHttpRequestExtension;
 import org.metricshub.engine.extension.IProtocolExtension;
 import org.metricshub.engine.extension.recorder.AbstractRecorder;
+import org.metricshub.engine.strategy.command.Command;
+import org.metricshub.engine.strategy.command.CommandSettings;
+import org.metricshub.engine.strategy.command.CommandTransport;
 import org.metricshub.engine.strategy.detection.CriterionTestResult;
 import org.metricshub.engine.strategy.source.SourceResult;
 import org.metricshub.engine.telemetry.TelemetryManager;
@@ -73,7 +78,7 @@ import org.metricshub.extension.emulation.http.EmulationHttpRequestExecutor;
 import org.metricshub.extension.emulation.ipmi.EmulationIpmiRequestExecutor;
 import org.metricshub.extension.emulation.jdbc.EmulationSqlRequestExecutor;
 import org.metricshub.extension.emulation.jmx.EmulationJmxRequestExecutor;
-import org.metricshub.extension.emulation.oscommand.EmulationOsCommandService;
+import org.metricshub.extension.emulation.oscommand.EmulationOsCommandRequestExecutor;
 import org.metricshub.extension.emulation.snmp.EmulationSnmpRequestExecutor;
 import org.metricshub.extension.emulation.wbem.EmulationWbemRequestExecutor;
 import org.metricshub.extension.emulation.wmi.EmulationWmiRequestExecutor;
@@ -92,9 +97,6 @@ import org.metricshub.extension.jmx.JmxConfiguration;
 import org.metricshub.extension.jmx.JmxCriterionProcessor;
 import org.metricshub.extension.jmx.JmxExtension;
 import org.metricshub.extension.jmx.JmxSourceProcessor;
-import org.metricshub.extension.oscommand.CommandLineCriterionProcessor;
-import org.metricshub.extension.oscommand.CommandLineSourceProcessor;
-import org.metricshub.extension.oscommand.OsCommandExtension;
 import org.metricshub.extension.snmp.ISnmpConfiguration;
 import org.metricshub.extension.snmp.SnmpConfiguration;
 import org.metricshub.extension.snmp.SnmpExtension;
@@ -102,6 +104,7 @@ import org.metricshub.extension.snmp.detection.SnmpGetCriterionProcessor;
 import org.metricshub.extension.snmp.detection.SnmpGetNextCriterionProcessor;
 import org.metricshub.extension.snmp.source.SnmpGetSourceProcessor;
 import org.metricshub.extension.snmp.source.SnmpTableSourceProcessor;
+import org.metricshub.extension.ssh.SshExtension;
 import org.metricshub.extension.wbem.WbemConfiguration;
 import org.metricshub.extension.wbem.WbemCriterionProcessor;
 import org.metricshub.extension.wbem.WbemExtension;
@@ -121,7 +124,7 @@ import org.metricshub.extension.wmi.WmiExtension;
  * of making real network calls.
  */
 @Slf4j
-public class EmulationExtension implements IProtocolExtension, IHttpRequestExtension {
+public class EmulationExtension implements IProtocolExtension, IHttpRequestExtension, ICommandTransportExtension {
 
 	/**
 	 * Identifier of the emulation protocol extension.
@@ -140,7 +143,7 @@ public class EmulationExtension implements IProtocolExtension, IHttpRequestExten
 
 	static {
 		EMULATED_PROTOCOLS.add(HttpExtension.IDENTIFIER);
-		EMULATED_PROTOCOLS.addAll(OsCommandExtension.SUPPORTED_CONFIGURATION_TYPES);
+		EMULATED_PROTOCOLS.addAll(SshExtension.SUPPORTED_CONFIGURATION_TYPES);
 		EMULATED_PROTOCOLS.add(SnmpExtension.IDENTIFIER);
 		EMULATED_PROTOCOLS.add(WbemExtension.IDENTIFIER);
 		EMULATED_PROTOCOLS.add(JdbcExtension.IDENTIFIER);
@@ -171,7 +174,7 @@ public class EmulationExtension implements IProtocolExtension, IHttpRequestExten
 	/**
 	 * OS command service that replays command outputs from emulation files.
 	 */
-	private final EmulationOsCommandService osCommandService = new EmulationOsCommandService(
+	private final EmulationOsCommandRequestExecutor sshRequestExecutor = new EmulationOsCommandRequestExecutor(
 		roundRobinManager,
 		emulationImageCacheManager
 	);
@@ -422,6 +425,29 @@ public class EmulationExtension implements IProtocolExtension, IHttpRequestExten
 		);
 	}
 
+	/**
+	 * Replays the commands: nothing runs, neither on the host nor on the collector, and the command lines are looked up
+	 * as written in the connector.
+	 */
+	@Override
+	public CommandTransport openCommandTransport(final TelemetryManager telemetryManager, final boolean executeLocally) {
+		return new CommandTransport() {
+			@Override
+			public CommandSettings settings() {
+				return null;
+			}
+
+			@Override
+			public String execute(final Command command) throws ClientException {
+				return sshRequestExecutor.execute(
+					telemetryManager.getHostname(),
+					EMULATION_CONFIGURATION_PROVIDER.apply(telemetryManager),
+					command.line()
+				);
+			}
+		};
+	}
+
 	@Override
 	public SourceResult processSource(
 		final Source source,
@@ -439,8 +465,6 @@ public class EmulationExtension implements IProtocolExtension, IHttpRequestExten
 				wbemSource,
 				telemetryManager
 			);
-		} else if (source instanceof CommandLineSource commandLineSource) {
-			return new CommandLineSourceProcessor(osCommandService).process(commandLineSource, connectorId, telemetryManager);
 		} else if (source instanceof SqlSource sqlSource) {
 			return new SqlSourceProcessor(sqlRequestExecutor, connectorId, EMULATION_JDBC_CONFIGURATION_PROVIDER).process(
 				sqlSource,
@@ -526,11 +550,6 @@ public class EmulationExtension implements IProtocolExtension, IHttpRequestExten
 				logMode,
 				EMULATION_WBEM_CONFIGURATION_PROVIDER
 			).process(wbemCriterion, telemetryManager);
-		} else if (criterion instanceof CommandLineCriterion commandLineCriterion) {
-			return new CommandLineCriterionProcessor(connectorId, osCommandService).process(
-				commandLineCriterion,
-				telemetryManager
-			);
 		} else if (criterion instanceof SqlCriterion sqlCriterion) {
 			return new SqlCriterionProcessor(sqlRequestExecutor, logMode, EMULATION_JDBC_CONFIGURATION_PROVIDER).process(
 				sqlCriterion,

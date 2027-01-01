@@ -58,6 +58,7 @@ import org.metricshub.engine.connector.model.monitor.task.Mapping;
 import org.metricshub.engine.connector.model.monitor.task.MultiInstanceCollect;
 import org.metricshub.engine.extension.ExtensionManager;
 import org.metricshub.engine.strategy.AbstractStrategy;
+import org.metricshub.engine.strategy.command.CommandRunner;
 import org.metricshub.engine.strategy.source.OrderedSources;
 import org.metricshub.engine.strategy.source.SourceResult;
 import org.metricshub.engine.strategy.surrounding.BeforeAllStrategy;
@@ -131,6 +132,39 @@ public class CollectStrategy extends AbstractStrategy {
 			log.debug("Connector doesn't define any monitor job of type collect.");
 			return;
 		}
+		// The commands of the job share one connection, until its afterAll
+		final CommandRunner commandRunner = CommandRunner.openForJob(
+			telemetryManager,
+			extensionManager,
+			currentConnector.getCompiledFilename()
+		);
+		boolean deferred = false;
+		try {
+			deferred = runJobs(currentConnector, hostname, runStartTime, pendingPools, commandRunner);
+		} finally {
+			if (!deferred) {
+				commandRunner.close();
+			}
+		}
+	}
+
+	/**
+	 * Runs the monitor jobs of a connector, between its beforeAll and its afterAll.
+	 *
+	 * @param currentConnector The current connector
+	 * @param hostname         The host name
+	 * @param runStartTime     The {@link System#nanoTime()} at which this strategy run started
+	 * @param pendingPools     Where to defer the end of this connector when its monitor jobs outlive the thread timeout
+	 * @param commandRunner    The runner of the commands of the connector, for a deferred end to close
+	 * @return whether the end of the connector is deferred
+	 */
+	private boolean runJobs(
+		final Connector currentConnector,
+		final String hostname,
+		final long runStartTime,
+		final List<PendingPool> pendingPools,
+		final CommandRunner commandRunner
+	) {
 		if (!validateConnectorDetectionCriteria(currentConnector, hostname, JOB_NAME)) {
 			log.error(
 				"Hostname {} - The connector {} no longer matches the host after {} consecutive detection failures." +
@@ -140,7 +174,7 @@ public class CollectStrategy extends AbstractStrategy {
 				MAX_CONSECUTIVE_DETECTION_FAILURES
 			);
 
-			return;
+			return false;
 		}
 
 		// Run BeforeAllStrategy that executes beforeAll sources
@@ -225,8 +259,8 @@ public class CollectStrategy extends AbstractStrategy {
 					);
 					// The afterAll, which may close the session of the jobs, waits for the pool
 					watchPool(threadsPool, runStartTime + TimeUnit.SECONDS.toNanos(getStrategyTimeout()));
-					pendingPools.add(new PendingPool(threadsPool, currentConnector, opened));
-					return;
+					pendingPools.add(new PendingPool(threadsPool, currentConnector, opened, commandRunner));
+					return true;
 				}
 			} catch (Exception e) {
 				cutPool(threadsPool);
@@ -239,6 +273,7 @@ public class CollectStrategy extends AbstractStrategy {
 			}
 		}
 		runAfterAll(currentConnector, opened, runStartTime);
+		return false;
 	}
 
 	/**
@@ -247,8 +282,9 @@ public class CollectStrategy extends AbstractStrategy {
 	 * @param pool      The thread pool of the jobs, shut down
 	 * @param connector The connector
 	 * @param opened    Whether the beforeAll of the connector may have opened a session
+	 * @param commandRunner The runner of the commands of the connector, to close
 	 */
-	private record PendingPool(ExecutorService pool, Connector connector, boolean opened) {}
+	private record PendingPool(ExecutorService pool, Connector connector, boolean opened, CommandRunner commandRunner) {}
 
 	/**
 	 * This method processes a monitor job
@@ -712,13 +748,11 @@ public class CollectStrategy extends AbstractStrategy {
 			} finally {
 				// The jobs that outlived the thread timeout may still complete until the strategy deadline, even when a
 				// later connector failed
-				joinPools(
-					pendingPools,
-					PendingPool::pool,
-					(pending, _) -> runAfterAll(pending.connector(), pending.opened(), runStartTime),
-					runStartTime + TimeUnit.SECONDS.toNanos(getStrategyTimeout()),
-					hostname
-				);
+				joinPools(pendingPools, PendingPool::pool, (pending, _) -> {
+					try (CommandRunner _ = pending.commandRunner()) {
+						runAfterAll(pending.connector(), pending.opened(), runStartTime);
+					}
+				}, runStartTime + TimeUnit.SECONDS.toNanos(getStrategyTimeout()), hostname);
 			}
 		});
 

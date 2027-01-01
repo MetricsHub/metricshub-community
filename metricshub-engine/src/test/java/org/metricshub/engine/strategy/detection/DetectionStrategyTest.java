@@ -35,6 +35,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.withSettings;
 
 import java.io.IOException;
 import java.net.InetAddress;
@@ -67,7 +68,6 @@ import org.metricshub.engine.connector.model.identity.criterion.CommandLineCrite
 import org.metricshub.engine.connector.model.identity.criterion.Criterion;
 import org.metricshub.engine.connector.model.identity.criterion.DeviceTypeCriterion;
 import org.metricshub.engine.connector.model.identity.criterion.HttpCriterion;
-import org.metricshub.engine.connector.model.monitor.task.source.HttpSource;
 import org.metricshub.engine.connector.model.metric.MetricDefinition;
 import org.metricshub.engine.connector.model.metric.MetricType;
 import org.metricshub.engine.connector.model.monitor.MonitorJob;
@@ -75,11 +75,14 @@ import org.metricshub.engine.connector.model.monitor.StandardMonitorJob;
 import org.metricshub.engine.connector.model.monitor.task.Discovery;
 import org.metricshub.engine.connector.model.monitor.task.Mapping;
 import org.metricshub.engine.connector.model.monitor.task.source.CommandLineSource;
+import org.metricshub.engine.connector.model.monitor.task.source.HttpSource;
 import org.metricshub.engine.connector.model.monitor.task.source.SnmpSource;
 import org.metricshub.engine.extension.ExtensionManager;
+import org.metricshub.engine.extension.ICommandTransportExtension;
 import org.metricshub.engine.extension.IProtocolExtension;
 import org.metricshub.engine.extension.TestConfiguration;
 import org.metricshub.engine.strategy.collect.ProtocolHealthCheckStrategy;
+import org.metricshub.engine.strategy.command.CommandTransportMock;
 import org.metricshub.engine.telemetry.Monitor;
 import org.metricshub.engine.telemetry.TelemetryManager;
 import org.metricshub.engine.telemetry.metric.AbstractMetric;
@@ -1189,7 +1192,10 @@ class DetectionStrategyTest {
 		telemetryManager.getConnectorStore()
 			.setStore(Map.of("web", newAuthenticationConnector("web", "/web"), "uemcli", uemcli));
 		// The OS command extension names its verdict after its own protocol
-		final IProtocolExtension osCommandExtension = mock(IProtocolExtension.class);
+		final IProtocolExtension osCommandExtension = mock(
+			IProtocolExtension.class,
+			withSettings().extraInterfaces(ICommandTransportExtension.class)
+		);
 		when(osCommandExtension.isValidConfiguration(any())).thenReturn(true);
 		when(osCommandExtension.getIdentifier(any(TelemetryManager.class))).thenReturn("oscommand");
 		when(osCommandExtension.getSupportedSources()).thenReturn(Set.of(CommandLineSource.class));
@@ -1197,9 +1203,7 @@ class DetectionStrategyTest {
 		when(osCommandExtension.getConfigurationToSourceMapping()).thenReturn(
 			Map.of(TestConfiguration.class, Set.of(CommandLineSource.class))
 		);
-		when(osCommandExtension.processCriterion(any(), anyString(), any(), anyBoolean())).thenReturn(
-			CriterionTestResult.builder().success(true).authentication(true).authenticationProtocol("oscommand").build()
-		);
+		CommandTransportMock.answer(osCommandExtension, _ -> "Model = Unity 300");
 
 		new DetectionStrategy(
 			telemetryManager,

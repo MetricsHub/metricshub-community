@@ -44,6 +44,7 @@ import org.metricshub.engine.common.helpers.TextTableHelper;
 import org.metricshub.engine.common.helpers.ThreadHelper;
 import org.metricshub.engine.configuration.IConfiguration;
 import org.metricshub.engine.connector.model.common.ContentType;
+import org.metricshub.engine.connector.model.monitor.task.source.CommandLineSource;
 import org.metricshub.engine.connector.model.monitor.task.source.CopySource;
 import org.metricshub.engine.connector.model.monitor.task.source.HttpSource;
 import org.metricshub.engine.connector.model.monitor.task.source.InternalDbQuerySource;
@@ -61,6 +62,7 @@ import org.metricshub.engine.extension.ICompositeSourceScriptExtension;
 import org.metricshub.engine.extension.IHttpRequestExtension;
 import org.metricshub.engine.extension.IProtocolExtension;
 import org.metricshub.engine.extension.ISourceComputationExtension;
+import org.metricshub.engine.strategy.command.CommandRunner;
 import org.metricshub.engine.strategy.source.file.FileSourceRunner;
 import org.metricshub.engine.strategy.source.file.FileTransport;
 import org.metricshub.engine.strategy.source.file.LocalFileTransport;
@@ -69,7 +71,7 @@ import org.metricshub.engine.telemetry.TelemetryManager;
 
 /**
  * Runs a monitor source: the engine runs its own sources (copy, static, tableJoin, tableUnion, textUnion,
- * listFiles, readFile), and the extensions run the others.
+ * listFiles, readFile, commandLine), and the extensions run the others.
  */
 @Data
 @AllArgsConstructor
@@ -142,6 +144,7 @@ public class SourceProcessor implements AutoCloseable {
 			case TextUnionSource textUnionSource -> processTextUnion(textUnionSource);
 			case ListFilesSource listFilesSource -> processListFiles(listFilesSource);
 			case ReadFileSource readFileSource -> processReadFile(readFileSource);
+			case CommandLineSource commandLineSource -> processCommandLine(commandLineSource);
 			case InternalDbQuerySource internalDbQuerySource ->
 				processSourceComputationThroughExtension(internalDbQuerySource);
 			case JawkSource jawkSource -> processCompositeSourceScriptThroughExtension(jawkSource);
@@ -219,21 +222,7 @@ public class SourceProcessor implements AutoCloseable {
 		}
 		return extensionManager.findSourceExtension(source, telemetryManager)
 			.map(ext -> ext.processSource(source, connectorId, telemetryManager))
-			.orElseGet(() -> noExtension(source));
-	}
-
-	/**
-	 * The failure of a source that no extension executes.
-	 *
-	 * @param source The source
-	 * @return a failed source table
-	 */
-	private static SourceResult noExtension(final Source source) {
-		return SourceResult.failed(
-			"Not executed: no extension for the %s source, or no configuration for its protocol on the host.".formatted(
-				source.getClass().getSimpleName()
-			)
-		);
+			.orElseGet(() -> SourceResult.noExtension(source));
 	}
 
 	/**
@@ -250,7 +239,7 @@ public class SourceProcessor implements AutoCloseable {
 			source
 		);
 		return maybeExtension.map(extension -> extension.processSource(source, connectorId, telemetryManager))
-			.orElseGet(() -> noExtension(source));
+			.orElseGet(() -> SourceResult.noExtension(source));
 	}
 
 	/**
@@ -266,7 +255,7 @@ public class SourceProcessor implements AutoCloseable {
 		final Optional<ICompositeSourceScriptExtension> maybeExtension = extensionManager
 			.findCompositeSourceScriptExtension(source);
 		return maybeExtension.map(extension -> extension.processSource(source, connectorId, telemetryManager, this))
-			.orElseGet(() -> noExtension(source));
+			.orElseGet(() -> SourceResult.noExtension(source));
 	}
 
 	private SourceResult processStatic(final StaticSource staticSource) {
@@ -583,6 +572,19 @@ public class SourceProcessor implements AutoCloseable {
 	}
 
 	/**
+	 * Runs a command, over the connection that the commands of the job share.
+	 *
+	 * @param commandLineSource {@link CommandLineSource} source instance
+	 * @return {@link SourceResult} instance
+	 */
+	private SourceResult processCommandLine(final CommandLineSource commandLineSource) {
+		if (ThreadHelper.isCancelled()) {
+			return SourceResult.failed("Not executed: the job was interrupted.");
+		}
+		return CommandRunner.with(telemetryManager, extensionManager, connectorId, runner -> runner.run(commandLineSource));
+	}
+
+	/**
 	 * Processes a <code>listFiles</code> or <code>readFile</code> source like {@link #processSourceThroughExtension}
 	 * processes the other sources, except that the extension only gives access to the files ({@link FileTransport})
 	 * and the engine runs the source, with the same semantics on every protocol. On localhost, the engine reads the
@@ -610,7 +612,7 @@ public class SourceProcessor implements AutoCloseable {
 		} catch (IOException e) {
 			return SourceResult.failed("Source %s: %s".formatted(source.getKey(), e.getMessage()));
 		}
-		return transport == null ? noExtension(source) : run.apply(transport);
+		return transport == null ? SourceResult.noExtension(source) : run.apply(transport);
 	}
 
 	/**

@@ -128,6 +128,7 @@ The save/restore is stack-disciplined, so nested engine -> extension -> engine -
 An extension object that the engine keeps after the SPI call returned it is not covered by the SPI proxy: its
 methods run later, outside that call. When those methods run the libraries of the extension (connections,
 requests), `ExtensionManager` wraps the object with `TcclClassLoaderDecorator` before it hands it to the engine.
-Today this is the `FileTransport` of `IFileTransportExtension.openFileTransport()`, which the engine obtains through
-`ExtensionManager.openFileTransport()`. Plain data objects, such as the `IConfiguration` of `buildConfiguration()`,
+Today these are the `FileTransport` of `IFileTransportExtension.openFileTransport()` and the `CommandTransport` of
+`ICommandTransportExtension.openCommandTransport()`, which the engine obtains through the methods of the same names of
+`ExtensionManager`. Plain data objects, such as the `IConfiguration` of `buildConfiguration()`,
 are not wrapped.

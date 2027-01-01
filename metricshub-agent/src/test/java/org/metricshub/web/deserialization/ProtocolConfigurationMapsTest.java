@@ -34,8 +34,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.metricshub.engine.configuration.IConfiguration;
 import org.metricshub.engine.extension.ExtensionManager;
-import org.metricshub.extension.oscommand.OsCommandExtension;
-import org.metricshub.extension.oscommand.SshConfiguration;
+import org.metricshub.extension.ssh.SshConfiguration;
+import org.metricshub.extension.ssh.SshExtension;
 
 class ProtocolConfigurationMapsTest {
 
@@ -45,7 +45,7 @@ class ProtocolConfigurationMapsTest {
 
 	@BeforeEach
 	void setUp() {
-		extensionManager = ExtensionManager.builder().withProtocolExtensions(List.of(new OsCommandExtension())).build();
+		extensionManager = ExtensionManager.builder().withProtocolExtensions(List.of(new SshExtension())).build();
 	}
 
 	@Test

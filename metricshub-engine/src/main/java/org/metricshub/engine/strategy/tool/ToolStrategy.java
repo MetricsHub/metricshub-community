@@ -37,6 +37,7 @@ import org.metricshub.engine.connector.model.tool.ConnectorTool;
 import org.metricshub.engine.connector.model.tool.ToolResult;
 import org.metricshub.engine.extension.ExtensionManager;
 import org.metricshub.engine.strategy.AbstractStrategy;
+import org.metricshub.engine.strategy.command.CommandRunner;
 import org.metricshub.engine.strategy.source.OrderedSources;
 import org.metricshub.engine.strategy.source.SourceResult;
 import org.metricshub.engine.strategy.surrounding.AfterAllStrategy;
@@ -134,6 +135,8 @@ public class ToolStrategy extends AbstractStrategy {
 			.connector(connector)
 			.extensionManager(extensionManager)
 			.build();
+		// The runner of the commands is closed last, once the afterAll ran
+		final CommandRunner commandRunner = CommandRunner.openForJob(telemetryManager, extensionManager, connectorId);
 		try {
 			// Inside the cleanup scope: a beforeAll source that fails after an earlier one logged in must
 			// still be followed by the logout
@@ -177,15 +180,19 @@ public class ToolStrategy extends AbstractStrategy {
 		} finally {
 			// Whatever beforeAll opened, afterAll closes: a tool must not leave a session behind on a host that
 			// counts them, whether or not its sources succeeded or the tool was cancelled
-			if (beforeAllStrategy.isOpened() || !isInterrupted()) {
-				AfterAllStrategy.builder()
-					.clientsExecutor(clientsExecutor)
-					.strategyTime(strategyTime)
-					.telemetryManager(telemetryManager)
-					.connector(connector)
-					.extensionManager(extensionManager)
-					.build()
-					.run();
+			try {
+				if (beforeAllStrategy.isOpened() || !isInterrupted()) {
+					AfterAllStrategy.builder()
+						.clientsExecutor(clientsExecutor)
+						.strategyTime(strategyTime)
+						.telemetryManager(telemetryManager)
+						.connector(connector)
+						.extensionManager(extensionManager)
+						.build()
+						.run();
+				}
+			} finally {
+				commandRunner.close();
 			}
 		}
 	}

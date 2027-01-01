@@ -30,6 +30,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.withSettings;
 
 import java.io.File;
 import java.nio.file.Files;
@@ -52,6 +53,8 @@ import java.util.function.LongFunction;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.metricshub.engine.extension.ICommandTransportExtension;
+import org.metricshub.engine.strategy.command.CommandTransportMock;
 import org.mockito.MockedStatic;
 import org.metricshub.engine.awk.AwkExecutor;
 import org.metricshub.engine.client.ClientsExecutor;
@@ -890,11 +893,13 @@ class AbstractStrategyTest {
 		final Monitor hostMonitor = Monitor.builder().type(KnownMonitorType.HOST.getKey()).isEndpoint(true).build();
 		telemetryManager.getMonitors().put(HOST, new HashMap<>(Map.of(MONITOR_ID_ATTRIBUTE_VALUE, hostMonitor)));
 
-		final IProtocolExtension extension = mock(IProtocolExtension.class);
+		final IProtocolExtension extension = mock(
+			IProtocolExtension.class,
+			withSettings().extraInterfaces(ICommandTransportExtension.class)
+		);
 		doReturn(true).when(extension).isValidConfiguration(any());
-		doReturn(Set.of(CommandLineCriterion.class)).when(extension).getSupportedCriteria();
-		final AtomicReference<CriterionTestResult> answer = new AtomicReference<>();
-		doAnswer(_ -> answer.get()).when(extension).processCriterion(any(), anyString(), any(), anyBoolean());
+		final AtomicReference<String> output = new AtomicReference<>("Operation failed.");
+		CommandTransportMock.answer(extension, _ -> output.get());
 		final CollectStrategy strategy = CollectStrategy.builder()
 			.telemetryManager(telemetryManager)
 			.strategyTime(STRATEGY_TIME)
@@ -905,9 +910,6 @@ class AbstractStrategyTest {
 			TEST_CONNECTOR_ID +
 			"\"}";
 
-		answer.set(
-			CriterionTestResult.builder().success(false).authentication(false).authenticationProtocol("oscommand").build()
-		);
 		strategy.validateConnectorDetectionCriteria(connector, HOST_NAME, "collect");
 		assertEquals(0.0, hostMonitor.getMetric(key, NumberMetric.class).getValue());
 		assertNull(
@@ -915,14 +917,12 @@ class AbstractStrategyTest {
 		);
 		assertNull(hostMonitor.getMetric(key.replace("oscommand", "http")));
 
-		answer.set(
-			CriterionTestResult.builder().success(true).authentication(true).authenticationProtocol("oscommand").build()
-		);
+		output.set("Model = Unity 300");
 		strategy.validateConnectorDetectionCriteria(connector, HOST_NAME, "collect");
 		assertEquals(1.0, hostMonitor.getMetric(key, NumberMetric.class).getValue());
 
 		// The command did not answer: the verdict of the previous validation is not the current one
-		answer.set(CriterionTestResult.builder().success(false).build());
+		output.set("");
 		strategy.validateConnectorDetectionCriteria(connector, HOST_NAME, "collect");
 		assertNull(hostMonitor.getMetric(key));
 	}
@@ -967,12 +967,16 @@ class AbstractStrategyTest {
 		final Monitor hostMonitor = Monitor.builder().type(KnownMonitorType.HOST.getKey()).isEndpoint(true).build();
 		telemetryManager.getMonitors().put(HOST, new HashMap<>(Map.of(MONITOR_ID_ATTRIBUTE_VALUE, hostMonitor)));
 
-		final IProtocolExtension extension = mock(IProtocolExtension.class);
+		final IProtocolExtension extension = mock(
+			IProtocolExtension.class,
+			withSettings().extraInterfaces(ICommandTransportExtension.class)
+		);
 		doReturn(true).when(extension).isValidConfiguration(any());
-		doReturn(Set.of(CommandLineCriterion.class, HttpCriterion.class)).when(extension).getSupportedCriteria();
-		final Map<Class<?>, CriterionTestResult> answers = new HashMap<>();
-		doAnswer(invocation -> answers.get(invocation.getArgument(0).getClass())).when(extension)
-			.processCriterion(any(), anyString(), any(), anyBoolean());
+		doReturn(Set.of(HttpCriterion.class)).when(extension).getSupportedCriteria();
+		final AtomicReference<String> output = new AtomicReference<>("Model = Unity 300");
+		CommandTransportMock.answer(extension, _ -> output.get());
+		final AtomicReference<CriterionTestResult> httpAnswer = new AtomicReference<>();
+		doAnswer(_ -> httpAnswer.get()).when(extension).processCriterion(any(), anyString(), any(), anyBoolean());
 		final CollectStrategy strategy = CollectStrategy.builder()
 			.telemetryManager(telemetryManager)
 			.strategyTime(STRATEGY_TIME)
@@ -984,12 +988,7 @@ class AbstractStrategyTest {
 			"\"}";
 		final String httpKey = oscommandKey.replace("oscommand", "http");
 
-		answers.put(
-			CommandLineCriterion.class,
-			CriterionTestResult.builder().success(true).authentication(true).authenticationProtocol("oscommand").build()
-		);
-		answers.put(
-			HttpCriterion.class,
+		httpAnswer.set(
 			CriterionTestResult.builder().success(true).authentication(true).authenticationProtocol("http").build()
 		);
 		strategy.validateConnectorDetectionCriteria(connector, HOST_NAME, "collect");
@@ -997,9 +996,8 @@ class AbstractStrategyTest {
 		assertNull(hostMonitor.getMetric(httpKey));
 
 		// The command does not answer, the server refuses the credentials: the refusal is the HTTP one
-		answers.put(CommandLineCriterion.class, CriterionTestResult.builder().success(false).build());
-		answers.put(
-			HttpCriterion.class,
+		output.set("");
+		httpAnswer.set(
 			CriterionTestResult.builder().success(false).authentication(false).authenticationProtocol("http").build()
 		);
 		strategy.validateConnectorDetectionCriteria(connector, HOST_NAME, "collect");

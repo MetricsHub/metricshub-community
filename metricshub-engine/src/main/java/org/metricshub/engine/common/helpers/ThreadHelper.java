@@ -261,6 +261,22 @@ public class ThreadHelper {
 	}
 
 	/**
+	 * Restores the interrupt of the current thread when the given exception, or one of its causes, is an
+	 * {@link InterruptedException}: the job deadline expired or the job was cancelled, and the engine stops the job
+	 * only if the thread is still interrupted. Throwing an {@link InterruptedException} clears the interrupt.
+	 *
+	 * @param throwable the exception caught
+	 */
+	public static void restoreInterrupt(final Throwable throwable) {
+		for (Throwable cause = throwable; cause != null; cause = cause.getCause()) {
+			if (cause instanceof InterruptedException) {
+				Thread.currentThread().interrupt();
+				return;
+			}
+		}
+	}
+
+	/**
 	 * Where {@link #execute(Callable, long)}, {@link #executeInterruptibly(Callable)} and
 	 * {@link #closeInterruptibly(Runnable)} put, on the current thread, the request they gave up on because their caller
 	 * was interrupted or the request timed out. Null when nobody tracks them.

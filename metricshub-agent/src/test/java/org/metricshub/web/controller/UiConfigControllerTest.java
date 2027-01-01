@@ -39,8 +39,8 @@ import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.metricshub.engine.extension.ExtensionManager;
-import org.metricshub.extension.oscommand.OsCommandExtension;
-import org.metricshub.extension.oscommand.SshConfiguration;
+import org.metricshub.extension.ssh.SshConfiguration;
+import org.metricshub.extension.ssh.SshExtension;
 import org.metricshub.web.dto.uiconfig.CreateResourceGroupRequestDto;
 import org.metricshub.web.dto.uiconfig.HostUpCheckResponseDto;
 import org.metricshub.web.dto.uiconfig.ProtocolCheckRequestDto;
@@ -63,7 +63,7 @@ class UiConfigControllerTest {
 	private UiConfigService uiConfigService;
 	private UiProtocolCheckService uiProtocolCheckService;
 	private final ExtensionManager extensionManager = ExtensionManager.builder()
-		.withProtocolExtensions(List.of(new OsCommandExtension()))
+		.withProtocolExtensions(List.of(new SshExtension()))
 		.build();
 	private JsonMapper objectMapper;
 

@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.metricshub.engine.constants.Constants.CONFIGURED_OS_NT_MESSAGE;
 import static org.metricshub.engine.constants.Constants.CONFIGURED_OS_SOLARIS_MESSAGE;
@@ -37,8 +38,10 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.withSettings;
 
 import java.io.IOException;
 import java.util.Arrays;
@@ -67,8 +70,10 @@ import org.metricshub.engine.connector.model.identity.criterion.SnmpGetNextCrite
 import org.metricshub.engine.connector.model.identity.criterion.WbemCriterion;
 import org.metricshub.engine.connector.model.identity.criterion.WmiCriterion;
 import org.metricshub.engine.extension.ExtensionManager;
+import org.metricshub.engine.extension.ICommandTransportExtension;
 import org.metricshub.engine.extension.IProtocolExtension;
 import org.metricshub.engine.extension.TestConfiguration;
+import org.metricshub.engine.strategy.command.CommandTransportMock;
 import org.metricshub.engine.telemetry.HostProperties;
 import org.metricshub.engine.telemetry.TelemetryManager;
 import org.mockito.InjectMocks;
@@ -318,7 +323,10 @@ class CriterionProcessorTest {
 	void testProcessCommandLineCriterion() {
 		initWindowsTestConfiguration();
 
-		final IProtocolExtension protocolExtensionMock = spy(IProtocolExtension.class);
+		final IProtocolExtension protocolExtensionMock = mock(
+			IProtocolExtension.class,
+			withSettings().extraInterfaces(ICommandTransportExtension.class)
+		);
 
 		final ExtensionManager extensionManager = ExtensionManager.builder()
 			.withProtocolExtensions(List.of(protocolExtensionMock))
@@ -326,15 +334,12 @@ class CriterionProcessorTest {
 
 		doReturn(true).when(protocolExtensionMock)
 			.isValidConfiguration(telemetryManager.getHostConfiguration().getConfigurations().get(TestConfiguration.class));
+		CommandTransportMock.answer(protocolExtensionMock, commandLine -> "output of " + commandLine);
 
-		doReturn(Set.of(CommandLineCriterion.class)).when(protocolExtensionMock).getSupportedCriteria();
-
-		final CommandLineCriterion commandLineCriterion = CommandLineCriterion.builder().commandLine("show system").build();
-
-		final CriterionTestResult expected = CriterionTestResult.builder().success(true).message("success").build();
-
-		doReturn(expected).when(protocolExtensionMock)
-			.processCriterion(commandLineCriterion, MY_CONNECTOR_1_NAME, telemetryManager, true);
+		final CommandLineCriterion commandLineCriterion = CommandLineCriterion.builder()
+			.commandLine("show system")
+			.expectedResult("of show")
+			.build();
 
 		final CriterionProcessor criterionProcessor = new CriterionProcessor(
 			clientsExecutorMock,
@@ -343,7 +348,10 @@ class CriterionProcessorTest {
 			extensionManager,
 			true
 		);
-		assertEquals(expected, criterionProcessor.test(commandLineCriterion));
+		final CriterionTestResult result = criterionProcessor.test(commandLineCriterion);
+		assertTrue(result.isSuccess());
+		assertEquals("output of show system", result.getResult());
+		assertSame(commandLineCriterion, result.getCriterion());
 	}
 
 	@Test

@@ -1,6 +1,7 @@
 package org.metricshub.engine.strategy.tool;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -16,6 +17,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 import org.metricshub.engine.client.ClientsExecutor;
 import org.metricshub.engine.common.helpers.MetricsHubConstants;
@@ -25,6 +27,7 @@ import org.metricshub.engine.connector.model.ConnectorStore;
 import org.metricshub.engine.connector.model.common.DeviceKind;
 import org.metricshub.engine.connector.model.tool.ConnectorTool;
 import org.metricshub.engine.extension.ExtensionManager;
+import org.metricshub.engine.strategy.command.CommandRunner;
 import org.metricshub.engine.strategy.source.SourceResult;
 import org.metricshub.engine.telemetry.ConnectorNamespace;
 import org.metricshub.engine.telemetry.MonitorFactory;
@@ -73,9 +76,19 @@ class ToolStrategyTest {
 	void testRunUsesBeforeAllAndClosesWithAfterAll() {
 		final ToolStrategy strategy = newStrategy("withSession", Map.of());
 		final TelemetryManager telemetryManager = strategy.getTelemetryManager();
+		final ConnectorNamespace namespace = spy(ConnectorNamespace.builder().build());
+		telemetryManager.getHostProperties().getConnectorNamespaces().put(CONNECTOR_ID, namespace);
+		final AtomicReference<CommandRunner> runnerAtLogout = new AtomicReference<>();
+		doAnswer(invocation -> {
+			runnerAtLogout.set(namespace.getCommandRunner().get());
+			return invocation.callRealMethod();
+		}).when(namespace).addSourceResult(eq("${source::afterAll.logout}"), any());
 
 		strategy.run();
 
+		// The commands of the tool share a connection, closed after the afterAll
+		assertNotNull(runnerAtLogout.get());
+		assertNull(namespace.getCommandRunner().get());
 		// The session token fetched in beforeAll reached the tool's source
 		assertEquals(List.of(List.of("token-123-used")), strategy.getResult().getTable());
 		// And afterAll ran once the tool was done

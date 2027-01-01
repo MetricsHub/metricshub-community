@@ -3,10 +3,12 @@ package org.metricshub.web.mcp.tool;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.withSettings;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -26,8 +28,9 @@ import org.metricshub.engine.connector.model.ConnectorStore;
 import org.metricshub.engine.connector.model.common.DeviceKind;
 import org.metricshub.engine.connector.model.monitor.task.source.CommandLineSource;
 import org.metricshub.engine.extension.ExtensionManager;
+import org.metricshub.engine.extension.ICommandTransportExtension;
 import org.metricshub.engine.extension.IProtocolExtension;
-import org.metricshub.engine.strategy.source.SourceResult;
+import org.metricshub.engine.strategy.command.CommandTransport;
 import org.metricshub.engine.telemetry.TelemetryManager;
 import org.metricshub.extension.wmi.WmiConfiguration;
 import org.metricshub.web.AgentContextHolder;
@@ -210,7 +213,9 @@ class ConnectorToolCallbacksTest {
 		resources(agentHost);
 		final IProtocolExtension wmi = commandLineExtension("wmi", true);
 		final IProtocolExtension osCommand = commandLineExtension("oscommand", false);
-		when(osCommand.processSource(any(), any(), any())).thenReturn(SourceResult.ofText("agent-host"));
+		final CommandTransport transport = mock(CommandTransport.class);
+		when(transport.execute(any())).thenReturn("agent-host");
+		when(((ICommandTransportExtension) osCommand).openCommandTransport(any(), anyBoolean())).thenReturn(transport);
 		final AgentContext agentContext = agentContextHolder.getAgentContext();
 		when(agentContext.getExtensionManager()).thenReturn(
 			ExtensionManager.builder().withProtocolExtensions(List.of(wmi, osCommand)).build()
@@ -224,14 +229,17 @@ class ConnectorToolCallbacksTest {
 		final JsonNode result = MAPPER.readTree(callback.call("{\"hostname\":[\"host-01\"]}"));
 
 		assertEquals("agent-host", response(result, HOSTNAME).get("text").asText());
-		verify(wmi, never()).processSource(any(), any(), any());
+		verify((ICommandTransportExtension) wmi, never()).openCommandTransport(any(), anyBoolean());
 	}
 
 	/**
 	 * @return a mocked extension of the given configuration type that runs command lines
 	 */
 	private static IProtocolExtension commandLineExtension(final String type, final boolean validConfiguration) {
-		final IProtocolExtension extension = mock(IProtocolExtension.class);
+		final IProtocolExtension extension = mock(
+			IProtocolExtension.class,
+			withSettings().extraInterfaces(ICommandTransportExtension.class)
+		);
 		when(extension.isSupportedConfigurationType(type)).thenReturn(true);
 		when(extension.isValidConfiguration(any())).thenReturn(validConfiguration);
 		when(extension.getSupportedSources()).thenReturn(Set.of(CommandLineSource.class));

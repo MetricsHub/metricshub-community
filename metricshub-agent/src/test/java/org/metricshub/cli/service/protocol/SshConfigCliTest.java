@@ -11,8 +11,8 @@ import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.metricshub.cli.service.CliExtensionManager;
 import org.metricshub.engine.extension.ExtensionManager;
-import org.metricshub.extension.oscommand.OsCommandExtension;
-import org.metricshub.extension.oscommand.SshConfiguration;
+import org.metricshub.extension.ssh.SshConfiguration;
+import org.metricshub.extension.ssh.SshExtension;
 import org.mockito.MockedStatic;
 
 class SshConfigCliTest {
@@ -35,7 +35,7 @@ class SshConfigCliTest {
 		try (MockedStatic<CliExtensionManager> CliExtensionManagerMock = mockStatic(CliExtensionManager.class)) {
 			// Initialize the extension manager required by the agent context
 			final ExtensionManager extensionManager = ExtensionManager.builder()
-				.withProtocolExtensions(List.of(new OsCommandExtension()))
+				.withProtocolExtensions(List.of(new SshExtension()))
 				.build();
 
 			CliExtensionManagerMock.when(() -> CliExtensionManager.getExtensionManagerSingleton())

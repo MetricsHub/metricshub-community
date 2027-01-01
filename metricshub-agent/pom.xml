@@ -267,7 +267,7 @@
 		</dependency>
 		<dependency>
 			<groupId>${project.groupId}</groupId>
-			<artifactId>metricshub-oscommand-extension</artifactId>
+			<artifactId>metricshub-ssh-extension</artifactId>
 			<version>${project.version}</version>
 			<scope>test</scope>
 		</dependency>

@@ -15,7 +15,7 @@ import org.metricshub.agent.config.ResourceGroupConfig;
 import org.metricshub.agent.context.AgentContext;
 import org.metricshub.agent.tunnel.protocol.HostDescriptor;
 import org.metricshub.engine.telemetry.TelemetryManager;
-import org.metricshub.extension.oscommand.SshConfiguration;
+import org.metricshub.extension.ssh.SshConfiguration;
 import org.metricshub.extension.wmi.WmiConfiguration;
 
 class HostInventoryTest {

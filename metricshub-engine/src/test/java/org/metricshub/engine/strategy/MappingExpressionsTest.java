@@ -29,15 +29,16 @@ import org.metricshub.engine.connector.deserializer.ConnectorDeserializer;
 import org.metricshub.engine.connector.model.ConnectorStore;
 import org.metricshub.engine.connector.model.RawConnectorStore;
 import org.metricshub.engine.connector.model.common.DeviceKind;
-import org.metricshub.engine.connector.model.monitor.task.source.CommandLineSource;
 import org.metricshub.engine.connector.model.monitor.task.source.SnmpTableSource;
 import org.metricshub.engine.connector.parser.ConnectorParser;
 import org.metricshub.engine.connector.parser.ConnectorStoreComposer;
 import org.metricshub.engine.extension.ExtensionManager;
+import org.metricshub.engine.extension.ICommandTransportExtension;
 import org.metricshub.engine.extension.IProtocolExtension;
 import org.metricshub.engine.extension.TestConfiguration;
 import org.metricshub.engine.strategy.collect.CollectStrategy;
 import org.metricshub.engine.strategy.collect.PrepareCollectStrategy;
+import org.metricshub.engine.strategy.command.CommandTransportMock;
 import org.metricshub.engine.strategy.discovery.DiscoveryStrategy;
 import org.metricshub.engine.strategy.simple.SimpleStrategy;
 import org.metricshub.engine.strategy.source.SourceResult;
@@ -57,7 +58,7 @@ class MappingExpressionsTest {
 	private static final String CONNECTOR_ID = "TestConnectorWithExpressions";
 	private static final long STRATEGY_TIME = new Date().getTime();
 
-	@Mock
+	@Mock(extraInterfaces = ICommandTransportExtension.class)
 	private IProtocolExtension protocolExtensionMock;
 
 	@Mock
@@ -99,17 +100,12 @@ class MappingExpressionsTest {
 	void setUp() {
 		final TestConfiguration configuration = TestConfiguration.builder().build();
 		lenient().doReturn(true).when(protocolExtensionMock).isValidConfiguration(configuration);
-		lenient().doReturn(Set.of(CommandLineSource.class, SnmpTableSource.class))
-			.when(protocolExtensionMock)
-			.getSupportedSources();
+		lenient().doReturn(Set.of(SnmpTableSource.class)).when(protocolExtensionMock).getSupportedSources();
 		lenient().doAnswer(invocation -> {
-			if (invocation.getArgument(0) instanceof CommandLineSource commandLine) {
-				final String text = texts.get(commandLine.getCommandLine());
-				return text == null ? SourceResult.failed("No such command") : SourceResult.ofText(text);
-			}
 			final SnmpTableSource snmpTable = invocation.getArgument(0);
 			return SourceResult.ofTable(SourceResult.csvToTable(tables.get(snmpTable.getOid()), ";"));
 		}).when(protocolExtensionMock).processSource(any(), anyString(), any(TelemetryManager.class));
+		CommandTransportMock.answer(protocolExtensionMock, texts::get);
 		extensionManager = ExtensionManager.builder().withProtocolExtensions(List.of(protocolExtensionMock)).build();
 
 		// The store as the agent builds it: the connector declares a variable, so it is composed for the resource,
