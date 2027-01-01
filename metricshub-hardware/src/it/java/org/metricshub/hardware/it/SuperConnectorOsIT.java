@@ -20,7 +20,7 @@ import org.metricshub.engine.strategy.detection.DetectionStrategy;
 import org.metricshub.engine.strategy.discovery.DiscoveryStrategy;
 import org.metricshub.engine.telemetry.TelemetryManager;
 import org.metricshub.extension.oscommand.OsCommandConfiguration;
-import org.metricshub.extension.ssh.SshExtension;
+import org.metricshub.extension.oscommand.OsCommandExtension;
 import org.metricshub.hardware.strategy.HardwarePostCollectStrategy;
 import org.metricshub.hardware.strategy.HardwarePostDiscoveryStrategy;
 import org.metricshub.hardware.strategy.HardwareStrategy;
@@ -68,7 +68,7 @@ class SuperConnectorOsIT {
 
 		clientsExecutor = new ClientsExecutor(telemetryManager);
 
-		extensionManager = ExtensionManager.builder().withProtocolExtensions(List.of(new SshExtension())).build();
+		extensionManager = ExtensionManager.builder().withProtocolExtensions(List.of(new OsCommandExtension())).build();
 	}
 
 	@Test

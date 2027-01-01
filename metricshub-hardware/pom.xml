@@ -60,12 +60,6 @@
 			<version>${project.version}</version>
 		</dependency>
 		<dependency>
-			<groupId>org.metricshub</groupId>
-			<artifactId>metricshub-ssh-extension</artifactId>
-			<scope>test</scope>
-			<version>${project.version}</version>
-		</dependency>
-		<dependency>
 			<groupId>org.snmp4j</groupId>
 			<artifactId>snmp4j-agent</artifactId>
 			<scope>test</scope>
