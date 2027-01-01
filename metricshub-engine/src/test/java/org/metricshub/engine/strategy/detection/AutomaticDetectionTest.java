@@ -4,10 +4,13 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 import static org.metricshub.engine.common.helpers.MetricsHubConstants.DEFAULT_KEYS;
 import static org.metricshub.engine.common.helpers.MetricsHubConstants.MONITOR_ATTRIBUTE_ID;
 import static org.metricshub.engine.constants.Constants.CONNECTOR;
@@ -36,6 +39,7 @@ import org.metricshub.engine.connector.model.ConnectorStore;
 import org.metricshub.engine.connector.model.common.DeviceKind;
 import org.metricshub.engine.connector.model.identity.ConnectorIdentity;
 import org.metricshub.engine.connector.model.identity.Detection;
+import org.metricshub.engine.connector.model.identity.criterion.CommandLineCriterion;
 import org.metricshub.engine.connector.model.identity.criterion.Criterion;
 import org.metricshub.engine.connector.model.identity.criterion.DeviceTypeCriterion;
 import org.metricshub.engine.connector.model.monitor.MonitorJob;
@@ -46,6 +50,7 @@ import org.metricshub.engine.connector.model.monitor.task.source.CommandLineSour
 import org.metricshub.engine.connector.model.monitor.task.source.HttpSource;
 import org.metricshub.engine.connector.model.monitor.task.source.SnmpSource;
 import org.metricshub.engine.extension.ExtensionManager;
+import org.metricshub.engine.extension.IProtocolExtension;
 import org.metricshub.engine.extension.TestConfiguration;
 import org.metricshub.engine.strategy.detection.ConnectorStagingManager.StagedConnectorIdentifiers;
 import org.metricshub.engine.telemetry.HostProperties;
@@ -463,7 +468,7 @@ class AutomaticDetectionTest {
 	}
 
 	@Test
-	void testDisabledAutoDetectionRunsForAnAdditionalConnector() {
+	void testDisabledAutoDetectionRunsForANamedConnector() {
 		final Connector lfTest = connector(
 			"lfTest",
 			Set.of(DeviceKind.LINUX),
@@ -485,7 +490,22 @@ class AutomaticDetectionTest {
 			new AutomaticDetection(telemetryManager, clientsExecutor, Set.of("lfTest"), ExtensionManager.empty()).run()
 		);
 
+		// Selected through a category: skipped
+		hostConfiguration.setConnectors(Set.of("#system"));
+		assertEquals(
+			List.of(),
+			new AutomaticDetection(telemetryManager, clientsExecutor, Set.of("lfTest"), ExtensionManager.empty()).run()
+		);
+
+		// Named in the connectors, in any case: tested
+		hostConfiguration.setConnectors(Set.of("#system", "LFTEST"));
+		assertEquals(
+			1,
+			new AutomaticDetection(telemetryManager, clientsExecutor, Set.of("lfTest"), ExtensionManager.empty()).run().size()
+		);
+
 		// An additional connector of the host: tested
+		hostConfiguration.setConnectors(null);
 		hostConfiguration.getAdditionalConnectors()
 			.put("lfTest", AdditionalConnector.builder().uses("LogFiles").force(false).build());
 		final List<ConnectorTestResult> results = new AutomaticDetection(
@@ -496,6 +516,82 @@ class AutomaticDetectionTest {
 		).run();
 		assertEquals(1, results.size());
 		assertTrue(results.get(0).isSuccess());
+	}
+
+	@Test
+	void testExecuteLocallyIsTestedOnlyWhenAccepted() {
+		// Localhost: never, whatever the type and the protocols
+		assertEquals(Set.of("remote"), candidates(true, DeviceKind.STORAGE, "ssh", null));
+		assertEquals(Set.of("remote"), candidates(true, null, "osCommand", null));
+		// Localhost: a connector that the user named
+		assertEquals(Set.of("local", "remote"), candidates(true, DeviceKind.STORAGE, "ssh", "local"));
+
+		// Another host: ssh alone, without a declared type
+		assertEquals(Set.of("remote"), candidates(false, null, "ssh", null));
+		assertEquals(Set.of("remote"), candidates(false, null, "ssh", "#hardware"));
+		assertEquals(Set.of("local", "remote"), candidates(false, null, "ssh", "local"));
+		// Another host: a declared type, or osCommand
+		assertEquals(Set.of("local", "remote"), candidates(false, DeviceKind.STORAGE, "ssh", null));
+		assertEquals(Set.of("local", "remote"), candidates(false, null, "osCommand", null));
+	}
+
+	/**
+	 * The connectors that the automatic detection tests, whether they match or not: "local" has a criterion with
+	 * executeLocally, "remote" has none.
+	 *
+	 * @param localhost Whether the host is the agent's machine
+	 * @param hostType  The declared type of the host, or null: it may be a Linux server or a storage system
+	 * @param protocol  The protocol configured for the host
+	 * @param directive The directive in the connectors of the host, or null
+	 */
+	private static Set<String> candidates(
+		final boolean localhost,
+		final DeviceKind hostType,
+		final String protocol,
+		final String directive
+	) {
+		final Connector local = connector(
+			"local",
+			Set.of(DeviceKind.STORAGE),
+			DeviceTypeCriterion.builder().type("deviceType").keep(Set.of(DeviceKind.STORAGE)).build(),
+			CommandLineCriterion.builder().type("commandLine").commandLine("vendorcli").executeLocally(true).build()
+		);
+		final Connector remote = connector(
+			"remote",
+			Set.of(DeviceKind.STORAGE),
+			CommandLineCriterion.builder().type("commandLine").commandLine("uname").executeLocally(false).build()
+		);
+		final IConfiguration configuration = mock(IConfiguration.class);
+		when(configuration.isCorrespondingProtocol(anyString())).thenAnswer(
+			invocation -> protocol.equalsIgnoreCase(invocation.getArgument(0))
+		);
+		final HostConfiguration hostConfiguration = HostConfiguration.builder()
+			.hostname("host")
+			.hostId("hostId")
+			.hostType(hostType)
+			.detectedHostTypes(Set.of(DeviceKind.LINUX, DeviceKind.STORAGE))
+			.sequential(true)
+			.configurations(Map.of(IConfiguration.class, configuration))
+			.connectors(directive == null ? null : Set.of(directive))
+			.build();
+		final TelemetryManager telemetryManager = localTelemetryManager(hostConfiguration, local, remote);
+		telemetryManager.getHostProperties().setLocalhost(localhost);
+		// Runs commands on a remote host too
+		final IProtocolExtension extension = mock(IProtocolExtension.class);
+		when(extension.getConfigurationToSourceMapping()).thenReturn(
+			Map.of(IConfiguration.class, Set.of(CommandLineSource.class))
+		);
+		final AutomaticDetection detection = new AutomaticDetection(
+			telemetryManager,
+			new ClientsExecutor(telemetryManager),
+			Set.of("local", "remote"),
+			ExtensionManager.builder().withProtocolExtensions(List.of(extension)).build()
+		);
+		detection.run();
+		return detection.getCandidateResults()
+			.stream()
+			.map(result -> result.getConnector().getCompiledFilename())
+			.collect(Collectors.toSet());
 	}
 
 	@Test

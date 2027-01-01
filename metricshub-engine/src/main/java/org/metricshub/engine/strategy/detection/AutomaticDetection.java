@@ -43,6 +43,8 @@ import org.metricshub.engine.configuration.HostConfiguration;
 import org.metricshub.engine.connector.model.Connector;
 import org.metricshub.engine.connector.model.ConnectorStore;
 import org.metricshub.engine.connector.model.common.DeviceKind;
+import org.metricshub.engine.connector.model.identity.criterion.CommandLineCriterion;
+import org.metricshub.engine.connector.model.identity.criterion.Criterion;
 import org.metricshub.engine.connector.model.monitor.task.source.Source;
 import org.metricshub.engine.extension.ExtensionManager;
 import org.metricshub.engine.telemetry.TelemetryManager;
@@ -135,6 +137,16 @@ public class AutomaticDetection extends AbstractConnectorProcessor {
 			extensionManager
 		);
 
+		// executeLocally runs a utility on the agent's machine to reach another host, often with the credentials in its
+		// arguments. Never for localhost. Without a declared type, a host may be of many types, and the utilities of
+		// other products would get its ssh password: only osCommand accepts commands on the agent's machine then
+		final boolean acceptsExecuteLocally = !isLocalhost &&
+			(hostConfiguration.getHostType() != null ||
+				hostConfiguration.getConfigurations()
+					.values()
+					.stream()
+					.anyMatch(configuration -> configuration.isCorrespondingProtocol("oscommand")));
+
 		if (connectorStore.isEmpty()) {
 			log.error("Hostname {} - No connector to detect. Stopping detection operation.", hostname);
 			return new ArrayList<>();
@@ -144,10 +156,11 @@ public class AutomaticDetection extends AbstractConnectorProcessor {
 			.stream()
 			.filter(connectorEntry -> connectorIds.contains(connectorEntry.getKey()))
 			.filter(connectorEntry -> connectorEntry.getValue().getConnectorIdentity().getDetection() != null)
-			// No Auto Detection Filtering, except for an additional connector of the host
+			// No Auto Detection and executeLocally Filtering, except for a connector that the user named
 			.filter(
-				connectorEntry -> !connectorEntry.getValue().getConnectorIdentity().getDetection().isDisableAutoDetection() ||
-					hostConfiguration.getAdditionalConnectors().containsKey(connectorEntry.getKey())
+				connectorEntry -> isNamed(hostConfiguration, connectorEntry.getKey()) ||
+					(!connectorEntry.getValue().getConnectorIdentity().getDetection().isDisableAutoDetection() &&
+						(acceptsExecuteLocally || !executesLocally(connectorEntry.getValue())))
 			)
 			.map(Entry::getValue)
 			// DeviceKind Filtering
@@ -234,6 +247,36 @@ public class AutomaticDetection extends AbstractConnectorProcessor {
 		filterLastResortConnectors(connectorTestResults, hostname);
 
 		return connectorTestResults;
+	}
+
+	/**
+	 * Whether the configuration of the host names the connector: in its connectors, not through a category, or as an
+	 * additional connector.
+	 *
+	 * @param hostConfiguration The configuration of the host.
+	 * @param connectorId       The identifier of the connector.
+	 * @return <code>true</code> when the user asked for this very connector
+	 */
+	private static boolean isNamed(final HostConfiguration hostConfiguration, final String connectorId) {
+		final Set<String> directives = hostConfiguration.getConnectors();
+		return (hostConfiguration.getAdditionalConnectors().containsKey(connectorId) ||
+			(directives != null && directives.stream().anyMatch(connectorId::equalsIgnoreCase)));
+	}
+
+	/**
+	 * Whether a criterion of the connector runs a utility on the agent's machine to reach the host.
+	 *
+	 * @param connector The connector, with a detection.
+	 * @return <code>true</code> when at least one command line criterion has <code>executeLocally: true</code>
+	 */
+	private static boolean executesLocally(final Connector connector) {
+		final List<Criterion> criteria = connector.getConnectorIdentity().getDetection().getCriteria();
+		return (criteria != null &&
+			criteria.stream()
+				.anyMatch(
+					criterion -> criterion instanceof CommandLineCriterion command &&
+						Boolean.TRUE.equals(command.getExecuteLocally())
+				));
 	}
 
 	/**
