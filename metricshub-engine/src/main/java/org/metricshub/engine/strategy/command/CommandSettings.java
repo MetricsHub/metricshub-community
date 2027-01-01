@@ -26,8 +26,8 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Stream;
 import org.metricshub.engine.common.helpers.LocalOsHandler;
+import org.metricshub.engine.common.helpers.ProtocolPropertyReferenceHelper;
 import org.metricshub.engine.configuration.CommandConfiguration;
-import org.metricshub.engine.configuration.IConfiguration;
 import org.metricshub.engine.strategy.utils.SudoInformation;
 import org.metricshub.engine.telemetry.TelemetryManager;
 
@@ -121,9 +121,8 @@ public record CommandSettings(
 	 */
 	private static Stream<Long> timeouts(final TelemetryManager telemetryManager, final String... protocols) {
 		return Stream.of(protocols)
-			.map(telemetryManager.getHostConfiguration()::findConfiguration)
-			.filter(Objects::nonNull)
-			.map((IConfiguration configuration) -> configuration.getProperty("timeout"))
+			// Read by protocol: an emulation configuration answers only that way
+			.map(protocol -> ProtocolPropertyReferenceHelper.getProtocolProperty(protocol + ".timeout", telemetryManager))
 			.filter(Objects::nonNull)
 			.map(Long::valueOf);
 	}

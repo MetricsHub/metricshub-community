@@ -45,6 +45,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.metricshub.engine.client.ClientsExecutor;
 import org.metricshub.engine.common.helpers.KnownMonitorType;
 import org.metricshub.engine.common.helpers.MetricsHubConstants;
+import org.metricshub.engine.common.helpers.ProtocolPropertyReferenceHelper;
 import org.metricshub.engine.configuration.HostConfiguration;
 import org.metricshub.engine.configuration.IConfiguration;
 import org.metricshub.engine.connector.model.Connector;
@@ -643,8 +644,8 @@ public class DetectionStrategy extends AbstractStrategy {
 	 * Warns, at each detection, that the credentials of <code>wmi</code> do nothing on localhost.
 	 */
 	private void warnIgnoredWmiCredentials() {
-		final IConfiguration wmi = telemetryManager.getHostConfiguration().findConfiguration("wmi");
-		final String username = wmi == null ? null : wmi.getProperty("username");
+		// Read by protocol: an emulation configuration answers only that way
+		final String username = ProtocolPropertyReferenceHelper.getProtocolProperty("wmi.username", telemetryManager);
 		if (telemetryManager.getHostProperties().isLocalhost() && username != null && !username.isBlank()) {
 			log.warn(
 				"Hostname {} - The WMI username and password are ignored: Windows accepts no credentials on a local connection." +

@@ -19,6 +19,7 @@ import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.metricshub.engine.client.ClientsExecutor;
 import org.metricshub.engine.common.exception.InvalidConfigurationException;
 import org.metricshub.engine.configuration.HostConfiguration;
 import org.metricshub.engine.configuration.IConfiguration;
@@ -47,9 +48,11 @@ import org.metricshub.engine.connector.model.monitor.task.source.SnmpTableSource
 import org.metricshub.engine.connector.model.monitor.task.source.SqlSource;
 import org.metricshub.engine.connector.model.monitor.task.source.WbemSource;
 import org.metricshub.engine.connector.model.monitor.task.source.WmiSource;
+import org.metricshub.engine.extension.ExtensionManager;
 import org.metricshub.engine.strategy.command.Command;
 import org.metricshub.engine.strategy.command.CommandTransport;
 import org.metricshub.engine.strategy.detection.CriterionTestResult;
+import org.metricshub.engine.strategy.detection.DetectionStrategy;
 import org.metricshub.engine.strategy.source.SourceResult;
 import org.metricshub.engine.telemetry.HostProperties;
 import org.metricshub.engine.telemetry.TelemetryManager;
@@ -779,5 +782,39 @@ class EmulationExtensionTest {
 
 	private int getSnmpExecutorCacheSize(final EmulationExtension extension) throws Exception {
 		return extension.getSnmpExecutorCacheSizeForTesting();
+	}
+
+	@Test
+	void testDetectionRunsWithAnEmulationConfiguration() {
+		for (final String hostname : List.of("localhost", "my-array")) {
+			final TelemetryManager telemetryManager = TelemetryManager.builder()
+				.hostConfiguration(
+					HostConfiguration.builder()
+						.hostId(hostname)
+						.hostname(hostname)
+						.configurations(
+							Map.of(
+								EmulationConfiguration.class,
+								EmulationConfiguration.builder()
+									.hostname(hostname)
+									.wmi(new WmiEmulationConfig(WmiConfiguration.builder().username("user").build(), "wmi"))
+									.build()
+							)
+						)
+						.build()
+				)
+				.connectorStore(new ConnectorStore())
+				.build();
+
+			DetectionStrategy.builder()
+				.telemetryManager(telemetryManager)
+				.strategyTime(System.currentTimeMillis())
+				.clientsExecutor(new ClientsExecutor(telemetryManager))
+				.extensionManager(ExtensionManager.builder().withProtocolExtensions(List.of(new EmulationExtension())).build())
+				.build()
+				.run();
+
+			assertNotNull(telemetryManager.getEndpointHostMonitor(), hostname);
+		}
 	}
 }
