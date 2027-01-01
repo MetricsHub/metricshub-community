@@ -20,10 +20,8 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.metricshub.engine.common.helpers.JsonHelper;
 import org.metricshub.engine.telemetry.MetricFactory;
 import org.metricshub.engine.telemetry.Monitor;
-import org.metricshub.engine.telemetry.MonitorsVo;
 import org.metricshub.engine.telemetry.TelemetryManager;
 import org.metricshub.engine.telemetry.metric.AbstractMetric;
 import org.metricshub.engine.telemetry.metric.NumberMetric;
@@ -117,25 +115,10 @@ class ExpectedResultTest {
 		);
 	}
 
-	private static List<String> verifyDump(final MonitorsVo dump, final TelemetryManager actual) throws IOException {
-		return ExpectedResult.verifyDump(
-			new ByteArrayInputStream(JsonHelper.serialize(dump).getBytes(StandardCharsets.UTF_8)),
-			actual.getVo().getMonitors()
-		);
-	}
-
 	private static List<String> verifyAfter(final Consumer<TelemetryManager> change) throws IOException {
 		final TelemetryManager actual = telemetry();
 		change.accept(actual);
-		final List<String> differences = verify(EXPECTED, actual);
-
-		// The full dump, the former format, gives the same differences
-		final MonitorsVo dump = telemetry().getVo();
-		assertEquals(
-			differences.stream().filter(difference -> !difference.endsWith("unexpected monitor")).toList(),
-			verifyDump(dump, actual).stream().filter(difference -> !difference.startsWith("monitors:")).toList()
-		);
-		return differences;
+		return verify(EXPECTED, actual);
 	}
 
 	@Test
@@ -152,7 +135,6 @@ class ExpectedResultTest {
 	void testVerifyIgnoresWhatIsNotCompared() throws IOException {
 		assertEquals(List.of(), verifyAfter(actual -> {
 			fan(actual).addAttribute("__id_count", "8");
-			fan(actual).addAttribute("other", "not expected");
 			fan(actual).getMetric("hw.fan.speed", NumberMetric.class).getAttributes().put("server.port", "1161");
 			fan(actual).getMetric("hw.fan.speed", NumberMetric.class).setCollectTime(9999L);
 			fan(actual).getMetric("hw.fan.speed", NumberMetric.class).setPreviousValue(1.0);
@@ -184,7 +166,10 @@ class ExpectedResultTest {
 		);
 		// A discovery metric that is now collected
 		assertEquals(
-			List.of(fan + "discoveryMetrics: missing hw.fan.speed.limit"),
+			List.of(
+				fan + "discoveryMetrics: missing hw.fan.speed.limit",
+				fan + "metrics: unexpected hw.fan.speed.limit: <500>"
+			),
 			verifyAfter(actual -> add(fan(actual), number("hw.fan.speed.limit", 500)))
 		);
 		assertEquals(
@@ -198,6 +183,20 @@ class ExpectedResultTest {
 		assertEquals(
 			List.of(fan + "conditionalCollection: missing hw.fan.speed"),
 			verifyAfter(actual -> fan(actual).getConditionalCollection().clear())
+		);
+		assertEquals(
+			List.of(fan + "attributes: unexpected other: <new>"),
+			verifyAfter(actual -> fan(actual).addAttribute("other", "new"))
+		);
+		assertEquals(
+			List.of(fan + "metrics: unexpected hw.fan.other: <0>"),
+			verifyAfter(actual -> add(fan(actual), number("hw.fan.other", 0)))
+		);
+		assertEquals(
+			List.of("host/localhost: legacyTextParameters: unexpected Text: <value>"),
+			verifyAfter(
+				actual -> actual.findMonitorByTypeAndId("host", "localhost").getLegacyTextParameters().put("Text", "value")
+			)
 		);
 		assertEquals(
 			List.of(fan + "legacyTextParameters: StatusInformation: expected <Spinning> but was <Stopped>"),
@@ -226,17 +225,26 @@ class ExpectedResultTest {
 	}
 
 	@Test
+	void testVerifyAnyNumber() throws IOException {
+		final String expected = EXPECTED.replace("hw.fan.speed: 5000", "hw.fan.speed: \"*\"");
+		final String metrics = "fan/Test_fan_1: metrics: ";
+		final TelemetryManager actual = telemetry();
+		assertEquals(List.of(), verify(expected, actual));
+		add(fan(actual), number("hw.fan.speed", 12.5));
+		assertEquals(List.of(), verify(expected, actual));
+		add(fan(actual), state("hw.fan.speed", "ok"));
+		assertEquals(List.of(metrics + "hw.fan.speed: expected <*> but was <ok>"), verify(expected, actual));
+		fan(actual).getMetrics().remove("hw.fan.speed");
+		assertEquals(List.of(metrics + "missing hw.fan.speed"), verify(expected, actual));
+	}
+
+	@Test
 	void testVerifyMonitors() throws IOException {
 		assertEquals(List.of("fan/Test_fan_1: missing monitor"), verifyAfter(actual -> actual.getMonitors().remove("fan")));
 		final Consumer<TelemetryManager> addFan = actual -> actual.getMonitors()
 			.get("fan")
 			.put("Test_fan_2", monitor("fan", "Test_fan_2", Map.of("id", "2")));
 		assertEquals(List.of("fan/Test_fan_2: unexpected monitor"), verifyAfter(addFan));
-
-		// The former format holds the number of monitors
-		final TelemetryManager actual = telemetry();
-		addFan.accept(actual);
-		assertEquals(List.of("monitors: expected 3 but was 4"), verifyDump(telemetry().getVo(), actual));
 	}
 
 	@Test
@@ -322,7 +330,10 @@ class ExpectedResultTest {
 			return telemetryManager;
 		});
 		assertEquals(3, replays[0]);
-		assertEquals(EXPECTED, Files.readString(path));
+		assertEquals(
+			EXPECTED.replace("    hw.fan.speed: 5000", "    hw.energy{hw.type=\"fan\"}: \"*\"\n    hw.fan.speed: 5000"),
+			Files.readString(path)
+		);
 	}
 
 	@Test

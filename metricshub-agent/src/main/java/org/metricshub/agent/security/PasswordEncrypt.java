@@ -110,15 +110,16 @@ public class PasswordEncrypt {
 	}
 
 	/**
-	 * Create the security directory then return the key-store file.
+	 * Create the security directory then return the key-store file.<br>
+	 * The returned path is the same whether or not the directory had to be created.
 	 *
 	 * @param securityDirectory Security folder path which contains the key-store file.
 	 * @param mkdir             Whether the security directory should be created or not
 	 * @return {@link File} instance
 	 */
-	static File resolveKeyStoreFile(Path securityDirectory, final boolean mkdir) {
+	static File resolveKeyStoreFile(final Path securityDirectory, final boolean mkdir) {
 		if (mkdir && !Files.isDirectory(securityDirectory)) {
-			securityDirectory = ConfigHelper.createDirectories(securityDirectory);
+			ConfigHelper.createDirectories(securityDirectory);
 		}
 
 		// path/hws-keystore.p12

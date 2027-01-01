@@ -32,7 +32,6 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockConstruction;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -1177,11 +1176,12 @@ class DetectionStrategyTest {
 	@Test
 	void testLocalCommandVerdictLeavesTheHttpRefusal() {
 		final TelemetryManager telemetryManager = newAuthenticationTelemetryManager(null);
-		// An emulated host: its commands go through the mocked extension
-		final TestConfiguration emulation = spy(TestConfiguration.builder().build());
-		doReturn(false).when(emulation).resolvesHostname();
+		// The utility runs on the collector to reach another host: it is not tested on localhost.
+		// The mock is an emulation (resolvesHostname is false): the command goes through the mocked extension
+		final IConfiguration remote = mock(IConfiguration.class);
+		when(remote.getHostname()).thenReturn("192.0.2.1");
 		telemetryManager.getHostConfiguration()
-			.setConfigurations(Map.of(TestConfiguration.class, emulation, IConfiguration.class, emulation));
+			.setConfigurations(Map.of(TestConfiguration.class, remote, IConfiguration.class, remote));
 		final Connector uemcli = newAuthenticationConnector(
 			"uemcli",
 			List.of(
