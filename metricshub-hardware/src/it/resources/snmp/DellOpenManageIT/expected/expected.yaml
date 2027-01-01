@@ -321,6 +321,8 @@ host/endpoint_host_localhost:
     hw.host.ambient_temperature: 23
     hw.host.heating_margin: 19
     metricshub.host.configured: 1
+    metricshub.host.observed: 1
+    metricshub.host.up{protocol="snmp", check="authentication"}: 1
     metricshub.host.up{protocol="snmp", check="connectivity"}: 1
 memory/DellOpenManage_memory_1.1:
   attributes:
