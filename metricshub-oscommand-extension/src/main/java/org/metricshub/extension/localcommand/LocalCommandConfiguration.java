@@ -1,8 +1,8 @@
-package org.metricshub.extension.oscommand;
+package org.metricshub.extension.localcommand;
 
 /*-
  * ╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲
- * MetricsHub OS Command Extension
+ * MetricsHub Local Command Extension
  * ჻჻჻჻჻჻
  * Copyright 2023 - 2025 MetricsHub
  * ჻჻჻჻჻჻
@@ -40,10 +40,10 @@ import org.metricshub.engine.configuration.IConfiguration;
 @Data
 @EqualsAndHashCode(callSuper = true)
 @NoArgsConstructor
-public class OsCommandConfiguration extends CommandConfiguration {
+public class LocalCommandConfiguration extends CommandConfiguration {
 
 	/**
-	 * Creates a new instance of OsCommandConfiguration using the provided parameters.
+	 * Creates a new instance of LocalCommandConfiguration using the provided parameters.
 	 *
 	 * @param useSudo          Indicates whether to use sudo for executing commands.
 	 * @param useSudoCommands  The set of commands for which sudo will be used.
@@ -54,7 +54,7 @@ public class OsCommandConfiguration extends CommandConfiguration {
 	 * @param password         The password the commands send to the device.
 	 */
 	@Builder
-	public OsCommandConfiguration(
+	public LocalCommandConfiguration(
 		final boolean useSudo,
 		final Set<String> useSudoCommands,
 		final String sudoCommand,
@@ -75,7 +75,7 @@ public class OsCommandConfiguration extends CommandConfiguration {
 				"Resource %s - Timeout value is invalid for protocol %s." +
 					" Timeout value returned: %s. This resource will not be monitored. Please verify the configured timeout value.",
 				resourceKey,
-				"OSCommand",
+				"LocalCommand",
 				timeout
 			)
 		);
@@ -88,7 +88,7 @@ public class OsCommandConfiguration extends CommandConfiguration {
 
 	@Override
 	public IConfiguration copy() {
-		return OsCommandConfiguration.builder()
+		return LocalCommandConfiguration.builder()
 			.sudoCommand(sudoCommand)
 			.timeout(timeout)
 			.useSudo(useSudo)
@@ -101,6 +101,6 @@ public class OsCommandConfiguration extends CommandConfiguration {
 
 	@Override
 	public boolean isCorrespondingProtocol(final String protocol) {
-		return OsCommandExtension.IDENTIFIER.equalsIgnoreCase(protocol);
+		return LocalCommandExtension.IDENTIFIER.equalsIgnoreCase(protocol);
 	}
 }

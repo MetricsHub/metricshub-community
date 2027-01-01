@@ -11,7 +11,7 @@
 
 	<artifactId>metricshub-oscommand-extension</artifactId>
 
-	<name>MetricsHub OS Command Extension</name>
+	<name>MetricsHub Local Command Extension</name>
 	<description>Configuration and health check of the commands that the connectors run on the collector itself.</description>
 
 	<dependencies>

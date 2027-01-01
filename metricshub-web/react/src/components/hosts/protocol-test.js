@@ -87,7 +87,7 @@ export const runProtocolCheck = async ({
 			};
 		}
 
-		if (response.hostUp === 1 && protocol === "oscommand") {
+		if (response.hostUp === 1 && protocol === "localcommand") {
 			return {
 				severity: "success",
 				message:

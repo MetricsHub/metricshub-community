@@ -74,7 +74,7 @@ public class UiConnectorCompatibilityService {
 		"ipmi",
 		"jdbc",
 		"jmx",
-		"oscommand",
+		"localcommand",
 		"ping"
 	);
 
@@ -228,9 +228,9 @@ public class UiConnectorCompatibilityService {
 		final Set<String> requiredProtocols = summary.getRequiredProtocols() == null
 			? Set.of()
 			: new LinkedHashSet<>(summary.getRequiredProtocols());
-		// WMI and WinRM run the commands of a Windows host, and those of osCommand on localhost
+		// WMI and WinRM run the commands of a Windows host, and those of localCommand on localhost
 		final boolean hasProtocol = requiredProtocols.stream().anyMatch(probe.configuredProtocols::contains) ||
-			requiredProtocols.contains("oscommand") &&
+			requiredProtocols.contains("localcommand") &&
 				probe.hostConfiguration.mayBeWindows() &&
 				WINDOWS_ONLY_PROTOCOLS.stream().anyMatch(probe.configuredProtocols::contains);
 		if (!hasProtocol) {

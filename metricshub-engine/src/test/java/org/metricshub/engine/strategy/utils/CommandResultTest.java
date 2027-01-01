@@ -5,7 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 
 import org.junit.jupiter.api.Test;
 
-class OsCommandResultTest {
+class CommandResultTest {
 
 	/**
 	 * The result of a command has LF line endings, whatever the host. A carriage return that no line feed follows
@@ -13,9 +13,9 @@ class OsCommandResultTest {
 	 */
 	@Test
 	void resultIsStoredWithLfLineEndings() {
-		assertEquals("a;b\n\nc\rd\n", new OsCommandResult("a;b\r\n\r\nc\rd\r\n", "cmd").getResult());
-		assertEquals("a\nb", new OsCommandResult("a\r\r\nb", "cmd").getResult());
-		assertEquals(new OsCommandResult("a\nb", "cmd"), new OsCommandResult("a\r\nb", "cmd"));
-		assertNull(new OsCommandResult(null, "cmd").getResult());
+		assertEquals("a;b\n\nc\rd\n", new CommandResult("a;b\r\n\r\nc\rd\r\n", "cmd").getResult());
+		assertEquals("a\nb", new CommandResult("a\r\r\nb", "cmd").getResult());
+		assertEquals(new CommandResult("a\nb", "cmd"), new CommandResult("a\r\nb", "cmd"));
+		assertNull(new CommandResult(null, "cmd").getResult());
 	}
 }

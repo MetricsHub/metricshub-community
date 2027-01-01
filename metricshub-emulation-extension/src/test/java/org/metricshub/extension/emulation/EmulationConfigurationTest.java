@@ -16,8 +16,8 @@ import org.metricshub.extension.emulation.http.HttpEmulationConfig;
 import org.metricshub.extension.emulation.ipmi.IpmiEmulationConfig;
 import org.metricshub.extension.emulation.jdbc.JdbcEmulationConfig;
 import org.metricshub.extension.emulation.jmx.JmxEmulationConfig;
-import org.metricshub.extension.emulation.oscommand.OsCommandEmulationConfig;
-import org.metricshub.extension.emulation.oscommand.SshEmulationConfig;
+import org.metricshub.extension.emulation.command.LocalCommandEmulationConfig;
+import org.metricshub.extension.emulation.command.SshEmulationConfig;
 import org.metricshub.extension.emulation.snmp.SnmpEmulationConfig;
 import org.metricshub.extension.emulation.wbem.WbemEmulationConfig;
 import org.metricshub.extension.emulation.wmi.WmiEmulationConfig;
@@ -25,7 +25,7 @@ import org.metricshub.extension.http.HttpConfiguration;
 import org.metricshub.extension.ipmi.IpmiConfiguration;
 import org.metricshub.extension.jdbc.JdbcConfiguration;
 import org.metricshub.extension.jmx.JmxConfiguration;
-import org.metricshub.extension.oscommand.OsCommandConfiguration;
+import org.metricshub.extension.localcommand.LocalCommandConfiguration;
 import org.metricshub.extension.snmp.SnmpConfiguration;
 import org.metricshub.extension.ssh.SshConfiguration;
 import org.metricshub.extension.wbem.WbemConfiguration;
@@ -148,7 +148,7 @@ class EmulationConfigurationTest {
 	void testGetProperty() {
 		final EmulationConfiguration configuration = EmulationConfiguration.builder()
 			.http(new HttpEmulationConfig(HttpConfiguration.builder().timeout(10L).build(), null))
-			.oscommand(new OsCommandEmulationConfig(OsCommandConfiguration.builder().timeout(42L).build(), null))
+			.localcommand(new LocalCommandEmulationConfig(LocalCommandConfiguration.builder().timeout(42L).build(), null))
 			.wbem(new WbemEmulationConfig(WbemConfiguration.builder().timeout(12L).build(), null))
 			.hostname("my-host")
 			.build();
@@ -158,7 +158,7 @@ class EmulationConfigurationTest {
 
 		// Protocol-scoped lookups
 		assertEquals("10", configuration.getProperty("http", "timeout"));
-		assertEquals("42", configuration.getProperty("oscommand", "timeout"));
+		assertEquals("42", configuration.getProperty("localcommand", "timeout"));
 		assertEquals("12", configuration.getProperty("wbem", "timeout"));
 		assertEquals("my-host", configuration.getProperty("http", "hostname"));
 		assertNull(configuration.getProperty("jdbc", "timeout"));
@@ -211,7 +211,7 @@ class EmulationConfigurationTest {
 		final EmulationConfiguration configuration = EmulationConfiguration.builder().build();
 
 		assertTrue(configuration.isCorrespondingProtocol("http"));
-		assertTrue(configuration.isCorrespondingProtocol("oscommand"));
+		assertTrue(configuration.isCorrespondingProtocol("localcommand"));
 		assertFalse(configuration.isCorrespondingProtocol(null));
 		assertFalse(configuration.isCorrespondingProtocol(""));
 	}
@@ -245,7 +245,7 @@ class EmulationConfigurationTest {
 		final EmulationConfiguration configuration = EmulationConfiguration.builder()
 			.http(new HttpEmulationConfig(HttpConfiguration.builder().build(), null))
 			.snmp(new SnmpEmulationConfig(SnmpConfiguration.builder().build(), null))
-			.oscommand(new OsCommandEmulationConfig(OsCommandConfiguration.builder().build(), null))
+			.localcommand(new LocalCommandEmulationConfig(LocalCommandConfiguration.builder().build(), null))
 			.ssh(new SshEmulationConfig(SshConfiguration.sshConfigurationBuilder().build(), null))
 			.wbem(new WbemEmulationConfig(WbemConfiguration.builder().build(), null))
 			.jdbc(new JdbcEmulationConfig(JdbcConfiguration.builder().build(), null))
@@ -253,6 +253,6 @@ class EmulationConfigurationTest {
 			.jmx(new JmxEmulationConfig(JmxConfiguration.builder().build(), null))
 			.wmi(new WmiEmulationConfig(WmiConfiguration.builder().build(), null))
 			.build();
-		assertEquals("Emulation(HTTP, SNMP, OSCommand, SSH, WBEM, JDBC, IPMI, JMX, WMI)", configuration.toString());
+		assertEquals("Emulation(HTTP, SNMP, LocalCommand, SSH, WBEM, JDBC, IPMI, JMX, WMI)", configuration.toString());
 	}
 }

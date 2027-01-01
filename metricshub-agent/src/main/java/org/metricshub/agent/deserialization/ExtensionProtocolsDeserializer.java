@@ -43,6 +43,13 @@ import org.metricshub.engine.extension.ExtensionManager;
 @Slf4j
 public class ExtensionProtocolsDeserializer extends JsonDeserializer<Map<String, IConfiguration>> {
 
+	private static final String LOCAL_COMMAND = "localCommand";
+
+	/**
+	 * The name of <code>localCommand</code> up to MetricsHub 3.9.08, accepted until 5.0.00
+	 */
+	private static final String FORMER_LOCAL_COMMAND = "osCommand";
+
 	/**
 	 * Deserializes JSON content into a Map of protocol configurations.
 	 *
@@ -72,7 +79,11 @@ public class ExtensionProtocolsDeserializer extends JsonDeserializer<Map<String,
 			);
 
 			node.properties().forEach((Entry<String, JsonNode> entry) -> {
-				final String protocolName = entry.getKey();
+				final boolean isFormerName = FORMER_LOCAL_COMMAND.equalsIgnoreCase(entry.getKey());
+				if (isFormerName && isFormerNameIgnored(node, parser)) {
+					return;
+				}
+				final String protocolName = isFormerName ? LOCAL_COMMAND : entry.getKey();
 				final JsonNode protocolConfigNode = entry.getValue();
 
 				final Optional<IConfiguration> protocolConfig = buildConfigurationFromJsonNode(
@@ -86,6 +97,27 @@ public class ExtensionProtocolsDeserializer extends JsonDeserializer<Map<String,
 		}
 
 		return protocols;
+	}
+
+	/**
+	 * Warns that a resource uses the former name of <code>localCommand</code>.
+	 *
+	 * @param protocolsNode the protocols of the resource, which have the former name
+	 * @param parser        the JSON parser, which tells where the protocols are in the configuration
+	 * @return whether the resource has <code>localCommand</code> too, which wins
+	 */
+	private static boolean isFormerNameIgnored(final JsonNode protocolsNode, final JsonParser parser) {
+		final boolean hasBoth = protocolsNode.properties()
+			.stream()
+			.anyMatch(entry -> LOCAL_COMMAND.equalsIgnoreCase(entry.getKey()));
+		log.warn(
+			"{} - The osCommand protocol is now named localCommand. {}",
+			parser.getParsingContext().pathAsPointer(),
+			hasBoth
+				? "This osCommand is ignored, because the resource also has localCommand."
+				: "Rename it in the configuration: MetricsHub 5.0.00 will not accept osCommand."
+		);
+		return hasBoth;
 	}
 
 	/**

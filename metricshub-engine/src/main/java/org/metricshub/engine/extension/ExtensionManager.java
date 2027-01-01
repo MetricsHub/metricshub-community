@@ -52,7 +52,7 @@ import org.metricshub.engine.connector.model.monitor.task.source.Source;
 import org.metricshub.engine.strategy.command.CommandSettings;
 import org.metricshub.engine.strategy.command.CommandTransport;
 import org.metricshub.engine.strategy.command.LocalCommandTransport;
-import org.metricshub.engine.strategy.command.OsCommandRecorder;
+import org.metricshub.engine.strategy.command.CommandRecorder;
 import org.metricshub.engine.strategy.source.file.FileTransport;
 import org.metricshub.engine.telemetry.TelemetryManager;
 
@@ -343,7 +343,7 @@ public class ExtensionManager {
 		}
 		if (executeLocally && !hostConfiguration.isEmulated()) {
 			throw new ClientException(
-				"This command runs on the MetricsHub agent: add osCommand to the protocols of the resource to allow it."
+				"This command runs on the MetricsHub agent: add localCommand to the protocols of the resource to allow it."
 			);
 		}
 		final Optional<IProtocolExtension> extension = findExtension(
@@ -493,7 +493,7 @@ public class ExtensionManager {
 		// The engine records the commands itself
 		final String recordOutputDirectory = telemetryManager.getRecordOutputDirectory();
 		if (recordOutputDirectory != null && !recordOutputDirectory.isBlank()) {
-			OsCommandRecorder.flushAndRemoveInstance(recordOutputDirectory);
+			CommandRecorder.flushAndRemoveInstance(recordOutputDirectory);
 		}
 		protocolExtensions.forEach(extension -> {
 			try {

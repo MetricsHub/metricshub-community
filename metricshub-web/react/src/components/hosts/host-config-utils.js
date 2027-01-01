@@ -8,7 +8,7 @@ export const KNOWN_PROTOCOLS = [
 	"ipmi",
 	"jdbc",
 	"jmx",
-	"oscommand",
+	"localcommand",
 	"ping",
 	"snmp",
 	"snmpv3",
@@ -17,6 +17,15 @@ export const KNOWN_PROTOCOLS = [
 	"winrm",
 	"wmi",
 ];
+
+/**
+ * @param {string} key protocol key of the YAML configuration, in any letter case
+ * @returns {string} protocol id of the forms (osCommand is the name of localCommand up to MetricsHub 3.9.08)
+ */
+export const toProtocolId = (key) => {
+	const id = String(key).trim().toLowerCase();
+	return id === "oscommand" ? "localcommand" : id;
+};
 
 /**
  * Builds resource summary statistics from a UI configuration snapshot.
@@ -103,7 +112,7 @@ export const getHostProtocolNames = (hostConfig) => {
 	if (!protocols || typeof protocols !== "object") {
 		return [];
 	}
-	return Object.keys(protocols).sort(compareLocale);
+	return [...new Set(Object.keys(protocols).map(toProtocolId))].sort(compareLocale);
 };
 
 export { getHostNames, normalizeHostNameValue };
@@ -258,13 +267,17 @@ export const hostConfigToFormState = (hostId, hostConfig, resourceGroup) => {
 
 	/** @type {Record<string, Record<string, unknown>>} */
 	const protocols = {};
-	for (const [protocolId, config] of Object.entries(yamlProtocols)) {
+	for (const [key, config] of Object.entries(yamlProtocols)) {
+		const protocolId = toProtocolId(key);
+		if (protocols[protocolId] && key.toLowerCase() !== protocolId) {
+			// Both names of localCommand: the agent ignores the former one
+			continue;
+		}
 		protocols[protocolId] = protocolConfigToForm(
 			protocolId,
 			config && typeof config === "object" ? config : PROTOCOL_DEFAULTS[protocolId] || {},
 		);
-		protocols[protocolId]._originalHostname =
-			hostConfig?.originalHostnames?.protocols?.[protocolId];
+		protocols[protocolId]._originalHostname = hostConfig?.originalHostnames?.protocols?.[key];
 	}
 	const selectedProtocols = Object.keys(protocols);
 	const additionalConnectors = parseAdditionalConnectorsFromConfig(

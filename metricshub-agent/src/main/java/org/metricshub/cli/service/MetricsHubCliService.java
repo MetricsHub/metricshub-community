@@ -50,7 +50,7 @@ import org.metricshub.cli.service.protocol.HttpConfigCli;
 import org.metricshub.cli.service.protocol.IpmiConfigCli;
 import org.metricshub.cli.service.protocol.JdbcConfigCli;
 import org.metricshub.cli.service.protocol.JmxConfigCli;
-import org.metricshub.cli.service.protocol.OsCommandConfigCli;
+import org.metricshub.cli.service.protocol.LocalCommandConfigCli;
 import org.metricshub.cli.service.protocol.SnmpConfigCli;
 import org.metricshub.cli.service.protocol.SnmpV3ConfigCli;
 import org.metricshub.cli.service.protocol.SshConfigCli;
@@ -156,8 +156,8 @@ public class MetricsHubCliService implements Callable<Integer> {
 	@ArgGroup(exclusive = false, heading = "%n@|bold,underline IPMI Options|@:%n")
 	IpmiConfigCli ipmiConfigCli;
 
-	@ArgGroup(exclusive = false, heading = "%n@|bold,underline OS Command Options|@:%n")
-	OsCommandConfigCli osCommandConfigCli;
+	@ArgGroup(exclusive = false, heading = "%n@|bold,underline Local Command Options|@:%n")
+	LocalCommandConfigCli localCommandConfigCli;
 
 	@ArgGroup(exclusive = false, heading = "%n@|bold,underline SSH Options|@:%n")
 	SshConfigCli sshConfigCli;
@@ -622,7 +622,7 @@ public class MetricsHubCliService implements Callable<Integer> {
 			ipmiConfigCli,
 			snmpConfigCli,
 			snmpV3ConfigCli,
-			osCommandConfigCli,
+			localCommandConfigCli,
 			sshConfigCli,
 			httpConfigCli,
 			wmiConfigCli,
@@ -667,7 +667,7 @@ public class MetricsHubCliService implements Callable<Integer> {
 			ipmiConfigCli,
 			snmpConfigCli,
 			snmpV3ConfigCli,
-			osCommandConfigCli,
+			localCommandConfigCli,
 			sshConfigCli,
 			httpConfigCli,
 			wmiConfigCli,
@@ -681,7 +681,7 @@ public class MetricsHubCliService implements Callable<Integer> {
 		if (protocolsNotConfigured) {
 			throw new ParameterException(
 				spec.commandLine(),
-				"At least one protocol must be specified: --http[s], --ipmi, --jdbc, --jmx, --oscommand, --snmp, --snmpv3, --ssh, --wbem, --winrm, --wmi."
+				"At least one protocol must be specified: --http[s], --ipmi, --jdbc, --jmx, --localcommand, --snmp, --snmpv3, --ssh, --wbem, --winrm, --wmi."
 			);
 		}
 
@@ -765,7 +765,7 @@ public class MetricsHubCliService implements Callable<Integer> {
 
 		tryInteractiveIpmiPassword(passwordReader);
 
-		tryInteractiveOsCommandPassword(passwordReader);
+		tryInteractiveLocalCommandPassword(passwordReader);
 		tryInteractiveSshPassword(passwordReader);
 
 		tryInteractiveHttpPassword(passwordReader);
@@ -810,12 +810,14 @@ public class MetricsHubCliService implements Callable<Integer> {
 	 *
 	 * @param passwordReader password reader which displays the prompt text and wait for user's input
 	 */
-	void tryInteractiveOsCommandPassword(final CliPasswordReader<char[]> passwordReader) {
+	void tryInteractiveLocalCommandPassword(final CliPasswordReader<char[]> passwordReader) {
 		if (
-			osCommandConfigCli != null && osCommandConfigCli.getUsername() != null && osCommandConfigCli.getPassword() == null
+			localCommandConfigCli != null &&
+				localCommandConfigCli.getUsername() != null &&
+				localCommandConfigCli.getPassword() == null
 		) {
-			osCommandConfigCli.setPassword(
-				passwordReader.read("%s password for the OS commands: ", osCommandConfigCli.getUsername())
+			localCommandConfigCli.setPassword(
+				passwordReader.read("%s password for the local commands: ", localCommandConfigCli.getUsername())
 			);
 		}
 	}

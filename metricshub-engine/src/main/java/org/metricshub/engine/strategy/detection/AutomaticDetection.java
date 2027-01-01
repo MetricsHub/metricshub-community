@@ -140,13 +140,13 @@ public class AutomaticDetection extends AbstractConnectorProcessor {
 
 		// executeLocally runs a utility on the agent's machine to reach another host, often with the credentials in its
 		// arguments. Never for localhost. Without a declared type, a host may be of many types, and the utilities of
-		// other products would get its ssh password: only osCommand accepts commands on the agent's machine then
+		// other products would get its ssh password: only localCommand accepts commands on the agent's machine then
 		final boolean acceptsExecuteLocally = !isLocalhost &&
 			(hostConfiguration.getHostType() != null ||
 				hostConfiguration.getConfigurations()
 					.values()
 					.stream()
-					.anyMatch(configuration -> configuration.isCorrespondingProtocol("oscommand")));
+					.anyMatch(configuration -> configuration.isCorrespondingProtocol("localcommand")));
 
 		if (connectorStore.isEmpty()) {
 			log.error("Hostname {} - No connector to detect. Stopping detection operation.", hostname);

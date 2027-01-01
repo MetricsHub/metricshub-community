@@ -1,4 +1,4 @@
-package org.metricshub.it.job.oscommand;
+package org.metricshub.it.job.localcommand;
 
 import lombok.NonNull;
 import org.metricshub.engine.client.ClientsExecutor;

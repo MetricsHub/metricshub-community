@@ -50,30 +50,32 @@ public record CommandSettings(
 	boolean windows
 ) {
 	/**
-	 * The settings of a command that runs on the collector: those of <code>osCommand</code>. Without a username there, the
+	 * The settings of a command that runs on the collector: those of <code>localCommand</code>. Without a username there, the
 	 * hostname, the username and the password are those of <code>ssh</code>. On a localhost without
-	 * <code>osCommand</code>, the timeout is the one of the protocol that stands for it, and nothing is elevated.
+	 * <code>localCommand</code>, the timeout is the one of the protocol that stands for it, and nothing is elevated.
 	 *
 	 * @param telemetryManager The telemetry manager, which gives the host and its configurations
 	 * @return the settings
 	 */
 	public static CommandSettings local(final TelemetryManager telemetryManager) {
-		final CommandConfiguration osCommand = commandConfiguration(telemetryManager, "oscommand");
+		final CommandConfiguration localCommand = commandConfiguration(telemetryManager, "localcommand");
 		final CommandConfiguration ssh = commandConfiguration(telemetryManager, "ssh");
 		// All three from the same entry: a username is never sent with the password of another one
-		final CommandConfiguration account = ssh == null || osCommand != null && hasUsername(osCommand) ? osCommand : ssh;
+		final CommandConfiguration account = ssh == null || localCommand != null && hasUsername(localCommand)
+			? localCommand
+			: ssh;
 		return new CommandSettings(
 			hostname(account, telemetryManager),
 			account == null ? null : account.getUsername(),
 			account == null ? null : account.getPassword(),
-			osCommand == null ? null : sudoInformation(osCommand, telemetryManager.getToolSudo()),
-			timeouts(telemetryManager, "oscommand", "ssh", "wmi", "winrm").findFirst().orElse(null),
+			localCommand == null ? null : sudoInformation(localCommand, telemetryManager.getToolSudo()),
+			timeouts(telemetryManager, "localcommand", "ssh", "wmi", "winrm").findFirst().orElse(null),
 			LocalOsHandler.isWindows()
 		);
 	}
 
 	/**
-	 * The settings of a command that runs over SSH: those of <code>ssh</code>. When the host has <code>osCommand</code>, which
+	 * The settings of a command that runs over SSH: those of <code>ssh</code>. When the host has <code>localCommand</code>, which
 	 * used to apply to every command, the longer timeout of both, and its sudo settings when <code>ssh</code> does not
 	 * enable sudo.
 	 *
@@ -81,15 +83,15 @@ public record CommandSettings(
 	 * @return the settings
 	 */
 	public static CommandSettings ssh(final TelemetryManager telemetryManager) {
-		final CommandConfiguration osCommand = commandConfiguration(telemetryManager, "oscommand");
+		final CommandConfiguration localCommand = commandConfiguration(telemetryManager, "localcommand");
 		final CommandConfiguration ssh = commandConfiguration(telemetryManager, "ssh");
-		final CommandConfiguration sudo = ssh != null && ssh.isUseSudo() ? ssh : osCommand;
+		final CommandConfiguration sudo = ssh != null && ssh.isUseSudo() ? ssh : localCommand;
 		return new CommandSettings(
 			hostname(ssh, telemetryManager),
 			ssh == null ? null : ssh.getUsername(),
 			ssh == null ? null : ssh.getPassword(),
 			sudo == null ? null : sudoInformation(sudo, telemetryManager.getToolSudo()),
-			timeouts(telemetryManager, "oscommand", "ssh").max(Comparator.naturalOrder()).orElse(null),
+			timeouts(telemetryManager, "localcommand", "ssh").max(Comparator.naturalOrder()).orElse(null),
 			telemetryManager.getHostConfiguration().isWindows()
 		);
 	}

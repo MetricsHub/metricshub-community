@@ -10,20 +10,20 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.metricshub.engine.common.helpers.JsonHelper;
 
-class OsCommandRecorderTest {
+class CommandRecorderTest {
 
 	private static final String COMMAND = "${sudo::/usr/lpp/diagnostics/bin/usysfault} -p %{PASSWORD}";
 
 	@Test
 	void testRecordKeepsEveryResultOfTheSameCommand(@TempDir final Path tempDir) throws IOException {
-		final OsCommandRecorder recorder = new OsCommandRecorder(tempDir.toString());
+		final CommandRecorder recorder = new CommandRecorder(tempDir.toString());
 		recorder.record(COMMAND, "normal");
 		recorder.record(COMMAND, "fault");
 		recorder.flush();
 
-		final Path commandDir = tempDir.resolve(OsCommandRecorder.COMMAND_SUBDIR);
+		final Path commandDir = tempDir.resolve(CommandRecorder.COMMAND_SUBDIR);
 		final JsonNode image = JsonHelper.buildYamlMapper()
-			.readTree(commandDir.resolve(OsCommandRecorder.IMAGE_YAML).toFile())
+			.readTree(commandDir.resolve(CommandRecorder.IMAGE_YAML).toFile())
 			.get("image");
 		assertEquals(2, image.size());
 		assertEquals(COMMAND, image.get(0).get("command").asText());

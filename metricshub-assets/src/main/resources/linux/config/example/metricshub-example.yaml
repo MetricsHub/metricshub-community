@@ -140,7 +140,7 @@ resourceGroups:
           host.name: ${env::HOSTNAME:-localhost} # Name of this machine (falls back to localhost)
           host.type: linux
         protocols:
-          osCommand: # Runs the commands on this machine, as the user of the agent: no username needed
+          localCommand: # Runs the commands on this machine, as the user of the agent: no username needed
             timeout: 120
             # useSudo: true # Runs with sudo the commands that the connectors elevate (your sudoers file must allow them)
 
@@ -244,7 +244,7 @@ resourceGroups:
       #         matchName: httpd
 
       #═══════════════════════════════════════════════════
-      # OS Command protocol configuration, for a device monitored
+      # Local command protocol configuration, for a device monitored
       # with the command-line tool of its vendor
       #═══════════════════════════════════════════════════
 
@@ -256,7 +256,7 @@ resourceGroups:
       #     host.name: server-9
       #     host.type: storage
       #   protocols:
-      #     osCommand:
+      #     localCommand:
       #       timeout: 120
       #       username: myusername
       #       password: mypwd

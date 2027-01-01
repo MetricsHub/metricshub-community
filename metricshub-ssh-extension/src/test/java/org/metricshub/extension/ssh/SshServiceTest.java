@@ -55,7 +55,7 @@ import org.metricshub.engine.configuration.HostConfiguration;
 import org.metricshub.engine.connector.model.common.DeviceKind;
 import org.metricshub.engine.connector.model.common.EmbeddedFile;
 import org.metricshub.engine.strategy.command.CommandSettings;
-import org.metricshub.engine.strategy.utils.OsCommandHelper;
+import org.metricshub.engine.strategy.utils.CommandHelper;
 import org.metricshub.engine.strategy.utils.SudoInformation;
 import org.metricshub.engine.telemetry.SshSemaphoreFactory;
 import org.metricshub.engine.telemetry.TelemetryManager;
@@ -214,12 +214,12 @@ class SshServiceTest {
 	}
 
 	@Test
-	void testCreateOsCommandEmbeddedFiles() throws Exception {
+	void testCreateCommandEmbeddedFiles() throws Exception {
 		checkNoTempEmbeddedFileExist();
 
 		assertThrows(
 			IllegalArgumentException.class,
-			() -> OsCommandHelper.createOsCommandEmbeddedFiles(
+			() -> CommandHelper.createCommandEmbeddedFiles(
 				null,
 				null,
 				EMPTY_EMBEDDED_FILE_MAP,
@@ -231,7 +231,7 @@ class SshServiceTest {
 		// Embedded files are referenced in the command line but cannot be found
 		assertThrows(
 			IllegalStateException.class,
-			() -> OsCommandHelper.createOsCommandEmbeddedFiles(
+			() -> CommandHelper.createCommandEmbeddedFiles(
 				EMBEDDED_FILE_1_COPY_COMMAND_LINE,
 				null,
 				EMPTY_EMBEDDED_FILE_MAP,
@@ -242,14 +242,14 @@ class SshServiceTest {
 
 		assertEquals(
 			Collections.emptyMap(),
-			OsCommandHelper.createOsCommandEmbeddedFiles(CMD, null, EMPTY_EMBEDDED_FILE_MAP, jUnitTempFileCreator, NEW_LINE)
+			CommandHelper.createCommandEmbeddedFiles(CMD, null, EMPTY_EMBEDDED_FILE_MAP, jUnitTempFileCreator, NEW_LINE)
 		);
 
 		// case embeddedFile not found
 		commandLineEmbeddedFiles.put(EMBEDDED_FILE_1_REF, new EmbeddedFile());
 		assertThrows(
 			IllegalStateException.class,
-			() -> OsCommandHelper.createOsCommandEmbeddedFiles(
+			() -> CommandHelper.createCommandEmbeddedFiles(
 				EMBEDDED_FILE_1_COPY_COMMAND_LINE,
 				null,
 				commandLineEmbeddedFiles,
@@ -261,7 +261,7 @@ class SshServiceTest {
 		// case embeddedFile content null
 		assertThrows(
 			IllegalStateException.class,
-			() -> OsCommandHelper.createOsCommandEmbeddedFiles(
+			() -> CommandHelper.createCommandEmbeddedFiles(
 				EMBEDDED_FILE_1_COPY_COMMAND_LINE,
 				null,
 				commandLineEmbeddedFiles,
@@ -273,19 +273,19 @@ class SshServiceTest {
 		checkNoTempEmbeddedFileExist();
 
 		// case IOException in temp file creation
-		try (final MockedStatic<OsCommandHelper> mockedOsCommandHelper = mockStatic(OsCommandHelper.class)) {
+		try (final MockedStatic<CommandHelper> mockedCommandHelper = mockStatic(CommandHelper.class)) {
 			commandLineEmbeddedFiles.put(EMBEDDED_FILE_1_REF, new EmbeddedFile(ECHO_OS.getBytes(), BAT, EMBEDDED_FILE_1_REF));
 			commandLineEmbeddedFiles.put(
 				EMBEDDED_FILE_2_REF,
 				new EmbeddedFile(ECHO_HELLO_WORLD.getBytes(), null, EMBEDDED_FILE_2_REF)
 			);
 
-			mockedOsCommandHelper.when(
-				() -> OsCommandHelper.createTempFileWithEmbeddedFileContent(any(EmbeddedFile.class), isNull(), any(), any())
+			mockedCommandHelper.when(
+				() -> CommandHelper.createTempFileWithEmbeddedFileContent(any(EmbeddedFile.class), isNull(), any(), any())
 			).thenThrow(IOException.class);
 
-			mockedOsCommandHelper.when(
-				() -> OsCommandHelper.createOsCommandEmbeddedFiles(
+			mockedCommandHelper.when(
+				() -> CommandHelper.createCommandEmbeddedFiles(
 					EMBEDDED_FILE_1_COPY_COMMAND_LINE,
 					null,
 					commandLineEmbeddedFiles,
@@ -296,7 +296,7 @@ class SshServiceTest {
 
 			assertThrows(
 				IOException.class,
-				() -> OsCommandHelper.createOsCommandEmbeddedFiles(
+				() -> CommandHelper.createCommandEmbeddedFiles(
 					EMBEDDED_FILE_1_COPY_COMMAND_LINE,
 					null,
 					commandLineEmbeddedFiles,
@@ -315,7 +315,7 @@ class SshServiceTest {
 				new EmbeddedFile(AWK_EMBEDDED_CONTENT_SUDO_MACROS.getBytes(), AWK_FILE_NAME, EMBEDDED_FILE_2_REF)
 			);
 
-			final Map<String, File> embeddedTempFiles = OsCommandHelper.createOsCommandEmbeddedFiles(
+			final Map<String, File> embeddedTempFiles = CommandHelper.createCommandEmbeddedFiles(
 				EMBEDDED_FILE_1_COPY_COMMAND_LINE,
 				new SudoInformation(true, Set.of(ARCCONF_PATH), SudoInformation.SUDO),
 				commandLineEmbeddedFiles,
@@ -352,17 +352,17 @@ class SshServiceTest {
 
 	@Test
 	void testReplaceSudo() {
-		assertNull(OsCommandHelper.replaceSudo(null, null));
+		assertNull(CommandHelper.replaceSudo(null, null));
 		final SudoInformation defaultSudoInformation = new SudoInformation(false, Set.of(), SudoInformation.SUDO);
-		assertNull(OsCommandHelper.replaceSudo(null, defaultSudoInformation));
+		assertNull(CommandHelper.replaceSudo(null, defaultSudoInformation));
 
-		assertEquals(EMPTY, OsCommandHelper.replaceSudo(EMPTY, null));
-		assertEquals(EMPTY, OsCommandHelper.replaceSudo(EMPTY, defaultSudoInformation));
-		assertEquals(SINGLE_SPACE, OsCommandHelper.replaceSudo(SINGLE_SPACE, null));
-		assertEquals(SINGLE_SPACE, OsCommandHelper.replaceSudo(SINGLE_SPACE, defaultSudoInformation));
+		assertEquals(EMPTY, CommandHelper.replaceSudo(EMPTY, null));
+		assertEquals(EMPTY, CommandHelper.replaceSudo(EMPTY, defaultSudoInformation));
+		assertEquals(SINGLE_SPACE, CommandHelper.replaceSudo(SINGLE_SPACE, null));
+		assertEquals(SINGLE_SPACE, CommandHelper.replaceSudo(SINGLE_SPACE, defaultSudoInformation));
 
-		assertEquals(TEXT, OsCommandHelper.replaceSudo(TEXT, null));
-		assertEquals(TEXT, OsCommandHelper.replaceSudo(TEXT, defaultSudoInformation));
+		assertEquals(TEXT, CommandHelper.replaceSudo(TEXT, null));
+		assertEquals(TEXT, CommandHelper.replaceSudo(TEXT, defaultSudoInformation));
 
 		final SudoInformation useSudoInformation = new SudoInformation(true, Set.of(), SudoInformation.SUDO);
 		final SudoInformation useSudoKeyInformation = new SudoInformation(true, Set.of(KEY), SudoInformation.SUDO);
@@ -372,24 +372,24 @@ class SshServiceTest {
 		final String dollarForm = "${sudo::key} -u %{USERNAME}; ${SUDO::other} ${file::1}; ${sudo::/usr/bin/key}; ${sudo::/bin/other}; %{SUDO:key} key";
 		assertEquals(
 			"sudo key -u %{USERNAME}; other ${file::1}; sudo /usr/bin/key; /bin/other; %{SUDO:key} key",
-			OsCommandHelper.replaceSudo(dollarForm, useSudoKeyInformation)
+			CommandHelper.replaceSudo(dollarForm, useSudoKeyInformation)
 		);
 		assertEquals(
 			"pfexec key -u %{USERNAME}; other ${file::1}; pfexec /usr/bin/key; /bin/other; %{SUDO:key} key",
-			OsCommandHelper.replaceSudo(dollarForm, new SudoInformation(true, Set.of("/usr/sbin/key"), "pfexec"))
+			CommandHelper.replaceSudo(dollarForm, new SudoInformation(true, Set.of("/usr/sbin/key"), "pfexec"))
 		);
 
 		// Without sudo, or without sudo for it, or on Windows: the command alone
 		final String commandsAlone = "key -u %{USERNAME}; other ${file::1}; /usr/bin/key; /bin/other; %{SUDO:key} key";
-		assertEquals(commandsAlone, OsCommandHelper.replaceSudo(dollarForm, useSudoInformation));
-		assertEquals(commandsAlone, OsCommandHelper.replaceSudo(dollarForm, defaultSudoInformation));
-		assertEquals(commandsAlone, OsCommandHelper.replaceSudo(dollarForm, null));
+		assertEquals(commandsAlone, CommandHelper.replaceSudo(dollarForm, useSudoInformation));
+		assertEquals(commandsAlone, CommandHelper.replaceSudo(dollarForm, defaultSudoInformation));
+		assertEquals(commandsAlone, CommandHelper.replaceSudo(dollarForm, null));
 
 		// A null entry in useSudoCommands (an empty YAML list item) is ignored
 		final Set<String> withNull = new HashSet<>(Arrays.asList(null, KEY));
 		assertEquals(
 			"sudo key -u; other",
-			OsCommandHelper.replaceSudo(
+			CommandHelper.replaceSudo(
 				"${sudo::key} -u; ${sudo::other}",
 				new SudoInformation(true, withNull, SudoInformation.SUDO)
 			)
@@ -407,7 +407,7 @@ class SshServiceTest {
 		// Monitoring: useSudo alone elevates every ${sudo::command}
 		assertEquals(
 			"sudo ethtool -i eth0; sudo /usr/sbin/du -s; sudo ls",
-			OsCommandHelper.replaceSudo(commands, sudo(useSudo, null))
+			CommandHelper.replaceSudo(commands, sudo(useSudo, null))
 		);
 		// useSudoCommands restricts it
 		final SshConfiguration listed = SshConfiguration.sshConfigurationBuilder()
@@ -415,22 +415,19 @@ class SshServiceTest {
 			.useSudoCommands(Set.of("ls"))
 			.sudoCommand("sudo")
 			.build();
-		assertEquals(
-			"ethtool -i eth0; /usr/sbin/du -s; sudo ls",
-			OsCommandHelper.replaceSudo(commands, sudo(listed, null))
-		);
+		assertEquals("ethtool -i eth0; /usr/sbin/du -s; sudo ls", CommandHelper.replaceSudo(commands, sudo(listed, null)));
 		// Nothing without useSudo
 		final SshConfiguration noSudo = SshConfiguration.sshConfigurationBuilder().sudoCommand("sudo").build();
 		final String plain = "ethtool -i eth0; /usr/sbin/du -s; ls";
-		assertEquals(plain, OsCommandHelper.replaceSudo(commands, sudo(noSudo, null)));
+		assertEquals(plain, CommandHelper.replaceSudo(commands, sudo(noSudo, null)));
 
 		// A tool: neither list applies, the call elevates every command or none, and only on a host that enables sudo
 		assertEquals(
 			"sudo ethtool -i eth0; sudo /usr/sbin/du -s; sudo ls",
-			OsCommandHelper.replaceSudo(commands, sudo(listed, true))
+			CommandHelper.replaceSudo(commands, sudo(listed, true))
 		);
-		assertEquals(plain, OsCommandHelper.replaceSudo(commands, sudo(listed, false)));
-		assertEquals(plain, OsCommandHelper.replaceSudo(commands, sudo(noSudo, true)));
+		assertEquals(plain, CommandHelper.replaceSudo(commands, sudo(listed, false)));
+		assertEquals(plain, CommandHelper.replaceSudo(commands, sudo(noSudo, true)));
 	}
 
 	private static SudoInformation sudo(final SshConfiguration configuration, final Boolean toolSudo) {

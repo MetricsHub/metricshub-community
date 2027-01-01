@@ -247,7 +247,7 @@ const PROTOCOL_OPTIONS_SOURCE = [
 	{ id: "ipmi", label: "IPMI" },
 	{ id: "jdbc", label: "JDBC" },
 	{ id: "jmx", label: "JMX" },
-	{ id: "oscommand", label: "OS Command" },
+	{ id: "localcommand", label: "Local Commands" },
 	{ id: "ping", label: "Ping (ICMP)" },
 ];
 
@@ -444,7 +444,7 @@ export const PROTOCOL_DEFAULTS = {
 		hostname: "",
 	},
 	jmx: { username: "", password: "", port: 1099, timeout: 30, hostname: "" },
-	oscommand: {
+	localcommand: {
 		username: "",
 		password: "",
 		useSudo: false,
@@ -941,7 +941,7 @@ export const PROTOCOL_FIELDS = {
 		TIMEOUT_FIELD,
 		PROTOCOL_HOSTNAME_FIELD,
 	],
-	oscommand: [
+	localcommand: [
 		{
 			name: "username",
 			label: "Username",
@@ -1190,7 +1190,7 @@ export const buildProtocolConfigFromForm = (protocol, values, options = {}) => {
 			setIfPresent("password", raw.password);
 			setIfPresent("timeout", parseTimeoutToSeconds(raw.timeout));
 			break;
-		case "oscommand":
+		case "localcommand":
 			setIfPresent("username", raw.username);
 			setIfPresent("password", raw.password);
 			if (raw.useSudo) {

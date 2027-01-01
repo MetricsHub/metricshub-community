@@ -30,7 +30,7 @@ import org.metricshub.engine.strategy.command.CommandSettings;
 import org.metricshub.engine.strategy.command.CommandTransport;
 import org.metricshub.engine.telemetry.HostProperties;
 import org.metricshub.engine.telemetry.TelemetryManager;
-import org.metricshub.extension.oscommand.OsCommandConfiguration;
+import org.metricshub.extension.localcommand.LocalCommandConfiguration;
 import org.metricshub.extension.ssh.SshConfiguration;
 
 /**
@@ -43,9 +43,9 @@ class CommandRoutingTest {
 
 	private static final String SSH = "ssh: { username: sshUser, password: x, timeout: 31 }";
 	private static final String SSH_SUDO = "ssh: { username: sshUser, password: x, timeout: 31, useSudo: true }";
-	private static final String OS = "osCommand: { timeout: 32 }";
-	private static final String OS_SUDO = "osCommand: { timeout: 32, useSudo: true }";
-	private static final String OS_USER = "osCommand: { timeout: 32, username: osUser, password: x }";
+	private static final String OS = "localCommand: { timeout: 32 }";
+	private static final String OS_SUDO = "localCommand: { timeout: 32, useSudo: true }";
+	private static final String OS_USER = "localCommand: { timeout: 32, username: osUser, password: x }";
 	private static final String WMI = "wmi: { timeout: 33 }";
 	private static final String WMI_USER = "wmi: { username: wmiUser, password: x, timeout: 33 }";
 	private static final String WINRM = "winrm: { username: winrmUser, password: x, timeout: 34 }";
@@ -56,41 +56,41 @@ class CommandRoutingTest {
 	private static final String REMOTE = "192.0.2.1";
 
 	private static final String EXPECTED = """
-		local linux osCommand -> eligible | LocalCommandTransport user=null timeout=32 | LocalCommandTransport user=null timeout=32
-		local linux osCommand+sudo -> eligible | LocalCommandTransport user=null timeout=32 sudo | LocalCommandTransport user=null timeout=32 sudo
-		local linux osCommand+user -> eligible | LocalCommandTransport user=osUser timeout=32 | LocalCommandTransport user=osUser timeout=32
+		local linux localCommand -> eligible | LocalCommandTransport user=null timeout=32 | LocalCommandTransport user=null timeout=32
+		local linux localCommand+sudo -> eligible | LocalCommandTransport user=null timeout=32 sudo | LocalCommandTransport user=null timeout=32 sudo
+		local linux localCommand+user -> eligible | LocalCommandTransport user=osUser timeout=32 | LocalCommandTransport user=osUser timeout=32
 		local linux ssh+user -> eligible | LocalCommandTransport user=sshUser timeout=31 | LocalCommandTransport user=sshUser timeout=31
 		local linux ssh+user+sudo -> eligible | LocalCommandTransport user=sshUser timeout=31 | LocalCommandTransport user=sshUser timeout=31
-		local linux ssh+user osCommand+sudo -> eligible | LocalCommandTransport user=sshUser timeout=32 sudo | LocalCommandTransport user=sshUser timeout=32 sudo
-		local linux ssh+user osCommand+user -> eligible | LocalCommandTransport user=osUser timeout=32 | LocalCommandTransport user=osUser timeout=32
+		local linux ssh+user localCommand+sudo -> eligible | LocalCommandTransport user=sshUser timeout=32 sudo | LocalCommandTransport user=sshUser timeout=32 sudo
+		local linux ssh+user localCommand+user -> eligible | LocalCommandTransport user=osUser timeout=32 | LocalCommandTransport user=osUser timeout=32
 		local linux snmp -> not eligible | nobody | ClientException
-		local linux osCommand ipmi+user@192.0.2.2 -> eligible | LocalCommandTransport user=null timeout=32 | LocalCommandTransport user=null timeout=32
+		local linux localCommand ipmi+user@192.0.2.2 -> eligible | LocalCommandTransport user=null timeout=32 | LocalCommandTransport user=null timeout=32
 		local linux ssh+user ipmi+user@192.0.2.2 -> eligible | SshCommandTransport user=sshUser timeout=31 | LocalCommandTransport user=sshUser timeout=31
 		local windows wmi -> eligible | LocalCommandTransport user=null timeout=33 | LocalCommandTransport user=null timeout=33
 		local windows wmi+user -> eligible | LocalCommandTransport user=null timeout=33 | LocalCommandTransport user=null timeout=33
-		local windows wmi osCommand -> eligible | LocalCommandTransport user=null timeout=32 | LocalCommandTransport user=null timeout=32
-		local windows wmi+user osCommand -> eligible | LocalCommandTransport user=null timeout=32 | LocalCommandTransport user=null timeout=32
+		local windows wmi localCommand -> eligible | LocalCommandTransport user=null timeout=32 | LocalCommandTransport user=null timeout=32
+		local windows wmi+user localCommand -> eligible | LocalCommandTransport user=null timeout=32 | LocalCommandTransport user=null timeout=32
 		local windows wmi ssh+user -> eligible | LocalCommandTransport user=sshUser timeout=31 | LocalCommandTransport user=sshUser timeout=31
 		local windows wmi ipmi+user@192.0.2.2 -> eligible | LocalCommandTransport user=null timeout=33 | LocalCommandTransport user=null timeout=33
 		local windows winrm+user -> eligible | WinRmRequestExecutor user=winrmUser timeout=34 | LocalCommandTransport user=null timeout=34
 		local windows winrm+user wmi -> eligible | WinRmRequestExecutor user=winrmUser timeout=34 | LocalCommandTransport user=null timeout=33
-		local windows winrm+user osCommand -> eligible | LocalCommandTransport user=null timeout=32 | LocalCommandTransport user=null timeout=32
+		local windows winrm+user localCommand -> eligible | LocalCommandTransport user=null timeout=32 | LocalCommandTransport user=null timeout=32
 		local windows winrm+user ssh+user -> eligible | LocalCommandTransport user=sshUser timeout=31 | LocalCommandTransport user=sshUser timeout=31
 		remote linux ssh+user -> eligible | SshCommandTransport user=sshUser timeout=31 | LocalCommandTransport user=sshUser timeout=31
 		remote linux ssh+user+sudo -> eligible | SshCommandTransport user=sshUser timeout=31 sudo | LocalCommandTransport user=sshUser timeout=31
-		remote linux ssh+user osCommand+sudo -> eligible | SshCommandTransport user=sshUser timeout=32 sudo | LocalCommandTransport user=sshUser timeout=32 sudo
-		remote linux ssh+user osCommand+user -> eligible | SshCommandTransport user=sshUser timeout=32 | LocalCommandTransport user=osUser timeout=32
-		remote linux ssh+user osCommand@localhost -> eligible | SshCommandTransport user=sshUser timeout=32 | LocalCommandTransport user=sshUser timeout=32
-		remote storage osCommand -> eligible | nobody | LocalCommandTransport user=null timeout=32
-		remote storage osCommand+user snmp -> eligible | nobody | LocalCommandTransport user=osUser timeout=32
+		remote linux ssh+user localCommand+sudo -> eligible | SshCommandTransport user=sshUser timeout=32 sudo | LocalCommandTransport user=sshUser timeout=32 sudo
+		remote linux ssh+user localCommand+user -> eligible | SshCommandTransport user=sshUser timeout=32 | LocalCommandTransport user=osUser timeout=32
+		remote linux ssh+user localCommand@localhost -> eligible | SshCommandTransport user=sshUser timeout=32 | LocalCommandTransport user=sshUser timeout=32
+		remote storage localCommand -> eligible | nobody | LocalCommandTransport user=null timeout=32
+		remote storage localCommand+user snmp -> eligible | nobody | LocalCommandTransport user=osUser timeout=32
 		remote storage snmp -> not eligible | nobody | ClientException
-		remote storage snmp osCommand@localhost -> eligible | nobody | LocalCommandTransport user=null timeout=32
+		remote storage snmp localCommand@localhost -> eligible | nobody | LocalCommandTransport user=null timeout=32
 		remote windows wmi+user -> eligible | WmiRequestExecutor user=wmiUser timeout=33 | ClientException
 		remote windows wmi -> eligible | NoCredentialProvidedException | ClientException
 		remote windows winrm+user -> eligible | WinRmRequestExecutor user=winrmUser timeout=34 | ClientException
 		remote windows winrm+user wmi+user -> eligible | WinRmRequestExecutor user=winrmUser timeout=34 | ClientException
-		remote windows winrm+user wmi+user osCommand -> eligible | WinRmRequestExecutor user=winrmUser timeout=34 | LocalCommandTransport user=null timeout=32
-		remote windows wmi+user osCommand -> eligible | WmiRequestExecutor user=wmiUser timeout=33 | LocalCommandTransport user=null timeout=32
+		remote windows winrm+user wmi+user localCommand -> eligible | WinRmRequestExecutor user=winrmUser timeout=34 | LocalCommandTransport user=null timeout=32
+		remote windows wmi+user localCommand -> eligible | WmiRequestExecutor user=wmiUser timeout=33 | LocalCommandTransport user=null timeout=32
 		remote windows wmi+user ssh+user -> eligible | WmiRequestExecutor user=wmiUser timeout=33 | LocalCommandTransport user=sshUser timeout=31
 		remote ? wmi+user -> not eligible | WmiRequestExecutor user=wmiUser timeout=33 | ClientException
 		remote ? winrm+user ssh+user -> eligible | SshCommandTransport user=sshUser timeout=31 | LocalCommandTransport user=sshUser timeout=31""";
@@ -133,11 +133,11 @@ class CommandRoutingTest {
 			route(REMOTE, DeviceKind.LINUX, SSH_SUDO),
 			route(REMOTE, DeviceKind.LINUX, SSH, OS_SUDO),
 			route(REMOTE, DeviceKind.LINUX, SSH, OS_USER),
-			route(REMOTE, DeviceKind.LINUX, SSH, "osCommand: { timeout: 32, hostname: localhost }"),
+			route(REMOTE, DeviceKind.LINUX, SSH, "localCommand: { timeout: 32, hostname: localhost }"),
 			route(REMOTE, DeviceKind.STORAGE, OS),
 			route(REMOTE, DeviceKind.STORAGE, OS_USER, SNMP),
 			route(REMOTE, DeviceKind.STORAGE, SNMP),
-			route(REMOTE, DeviceKind.STORAGE, SNMP, "osCommand: { timeout: 32, hostname: localhost }"),
+			route(REMOTE, DeviceKind.STORAGE, SNMP, "localCommand: { timeout: 32, hostname: localhost }"),
 			route(REMOTE, DeviceKind.WINDOWS, WMI_USER),
 			route(REMOTE, DeviceKind.WINDOWS, WMI),
 			route(REMOTE, DeviceKind.WINDOWS, WINRM),
@@ -161,15 +161,15 @@ class CommandRoutingTest {
 			.useSudo(true)
 			.useSudoCommands(Set.of("ssh"))
 			.build();
-		final OsCommandConfiguration osCommand = OsCommandConfiguration.builder()
+		final LocalCommandConfiguration localCommand = LocalCommandConfiguration.builder()
 			.hostname("array-management")
 			.timeout(2L)
 			.useSudo(true)
 			.useSudoCommands(Set.of("os"))
 			.build();
-		final TelemetryManager both = telemetryManager(ssh, osCommand);
+		final TelemetryManager both = telemetryManager(ssh, localCommand);
 
-		// Over SSH: the longer timeout, so that osCommand does not shorten it, and the sudo of ssh first
+		// Over SSH: the longer timeout, so that localCommand does not shorten it, and the sudo of ssh first
 		final CommandSettings remote = CommandSettings.ssh(both);
 		assertEquals(REMOTE, remote.hostname());
 		assertEquals("user", remote.username());
@@ -178,7 +178,7 @@ class CommandRoutingTest {
 		assertEquals(4L, remote.timeout());
 		assertEquals(Set.of("ssh"), remote.sudo().useSudoCommands());
 
-		// On the collector: never the sudo of ssh, and the account of ssh when osCommand has none
+		// On the collector: never the sudo of ssh, and the account of ssh when localCommand has none
 		final CommandSettings local = CommandSettings.local(both);
 		assertEquals(REMOTE, local.hostname());
 		assertEquals("user", local.username());
@@ -189,14 +189,14 @@ class CommandRoutingTest {
 		assertNull(CommandSettings.local(telemetryManager(ssh)).sudo());
 		assertEquals(4L, CommandSettings.local(telemetryManager(ssh)).timeout());
 
-		// osCommand has a username: its hostname and its password go with it, even without a password
-		osCommand.setUsername("monitoring");
+		// localCommand has a username: its hostname and its password go with it, even without a password
+		localCommand.setUsername("monitoring");
 		assertEquals("array-management", CommandSettings.local(both).hostname());
 		assertEquals("monitoring", CommandSettings.local(both).username());
 		assertNull(CommandSettings.local(both).password());
 		assertEquals("user", CommandSettings.ssh(both).username());
 
-		// ssh does not enable sudo: osCommand
+		// ssh does not enable sudo: localCommand
 		ssh.setUseSudo(false);
 		assertEquals(Set.of("os"), CommandSettings.ssh(both).sudo().useSudoCommands());
 

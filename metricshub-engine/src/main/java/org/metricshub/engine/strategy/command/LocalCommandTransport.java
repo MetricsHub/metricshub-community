@@ -58,7 +58,7 @@ public class LocalCommandTransport implements CommandTransport {
 	/**
 	 * The {@code operation_type} of the local commands
 	 */
-	public static final String OPERATION_TYPE = "oscommand";
+	public static final String OPERATION_TYPE = "localcommand";
 
 	private static final String TEST_COMMAND = "echo test";
 
@@ -149,11 +149,11 @@ public class LocalCommandTransport implements CommandTransport {
 	/**
 	 * Runs the process of a command: see {@link #run(String, long, String)}.
 	 */
-	@WithSpan("OS Command")
+	@WithSpan("Local Command")
 	String runProcess(
 		final String command,
-		@SpanAttribute("OSCommand.timeout") final long timeout,
-		@SpanAttribute("OSCommand.command") final String maskedCommand
+		@SpanAttribute("LocalCommand.timeout") final long timeout,
+		@SpanAttribute("LocalCommand.command") final String maskedCommand
 	) throws InterruptedException, IOException, TimeoutException {
 		final Process process = createProcessBuilder(command).start();
 

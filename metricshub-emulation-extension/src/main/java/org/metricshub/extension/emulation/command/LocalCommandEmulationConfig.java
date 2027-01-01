@@ -1,4 +1,4 @@
-package org.metricshub.extension.emulation.oscommand;
+package org.metricshub.extension.emulation.command;
 
 /*-
  * ╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲
@@ -29,7 +29,7 @@ import lombok.Data;
 import lombok.EqualsAndHashCode;
 import lombok.NoArgsConstructor;
 import org.metricshub.engine.deserialization.MultiValueDeserializer;
-import org.metricshub.extension.oscommand.OsCommandConfiguration;
+import org.metricshub.extension.localcommand.LocalCommandConfiguration;
 
 /**
  * Emulation-aware OS command configuration carrying the directory that stores command emulation files.
@@ -37,7 +37,7 @@ import org.metricshub.extension.oscommand.OsCommandConfiguration;
 @Data
 @NoArgsConstructor
 @EqualsAndHashCode(callSuper = true)
-public class OsCommandEmulationConfig extends OsCommandConfiguration {
+public class LocalCommandEmulationConfig extends LocalCommandConfiguration {
 
 	@JsonSetter(nulls = SKIP)
 	@JsonDeserialize(using = MultiValueDeserializer.class)
@@ -50,7 +50,7 @@ public class OsCommandEmulationConfig extends OsCommandConfiguration {
 	 * @param configuration source OS command configuration to copy
 	 * @param directory emulation directory containing recorded command outputs
 	 */
-	public OsCommandEmulationConfig(final OsCommandConfiguration configuration, final String directory) {
+	public LocalCommandEmulationConfig(final LocalCommandConfiguration configuration, final String directory) {
 		super(
 			configuration.isUseSudo(),
 			configuration.getUseSudoCommands(),

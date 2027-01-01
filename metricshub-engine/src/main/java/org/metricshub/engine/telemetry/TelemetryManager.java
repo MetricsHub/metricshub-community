@@ -407,8 +407,8 @@ public class TelemetryManager {
 	 *
 	 * This method searches through the user's configurations, as specified by the list of `IConfiguration` classes,
 	 * to find and return the first non-null hostname. The order of the configurations in the list is significant.
-	 * For example, calling `getHostname(SshConfiguration.class, OsCommandConfiguration.class)` may yield a different
-	 * result compared to `getHostname(OsCommandConfiguration.class, SshConfiguration.class)` if both configurations exist.
+	 * For example, calling `getHostname(SshConfiguration.class, LocalCommandConfiguration.class)` may yield a different
+	 * result compared to `getHostname(LocalCommandConfiguration.class, SshConfiguration.class)` if both configurations exist.
 	 *
 	 * If the list of configurations is empty or none of the configurations provide a non-null hostname, the method
 	 * will return the telemetry manager's hostname as a fallback.

@@ -1,4 +1,4 @@
-package org.metricshub.extension.emulation.oscommand;
+package org.metricshub.extension.emulation.command;
 
 /*-
  * ╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲
@@ -36,7 +36,7 @@ import org.metricshub.extension.emulation.EmulationRoundRobinManager;
  * OS command replay executor that delegates common image replay behavior to {@link AbstractEmulationExecutor}.
  */
 @Slf4j
-public class EmulationOsCommandRequestExecutor {
+public class EmulationCommandRequestExecutor {
 
 	private final AbstractEmulationExecutor executorHelper;
 
@@ -46,7 +46,7 @@ public class EmulationOsCommandRequestExecutor {
 	 * @param roundRobinManager round-robin manager shared across emulation executors
 	 * @param imageCacheManager cache manager used to reuse parsed image files
 	 */
-	public EmulationOsCommandRequestExecutor(
+	public EmulationCommandRequestExecutor(
 		final EmulationRoundRobinManager roundRobinManager,
 		final EmulationImageCacheManager imageCacheManager
 	) {
@@ -71,9 +71,9 @@ public class EmulationOsCommandRequestExecutor {
 		return executorHelper.replayFromImage(
 			hostname,
 			emulationInputDirectory,
-			OsCommandEmulationImage.class,
+			CommandEmulationImage.class,
 			commandLine,
-			new AbstractEmulationExecutor.ReplayOperations<OsCommandEmulationImage, OsCommandEmulationEntry, String, String>() {
+			new AbstractEmulationExecutor.ReplayOperations<CommandEmulationImage, CommandEmulationEntry, String, String>() {
 				@Override
 				public String protocolName() {
 					return "OS command";
@@ -85,16 +85,16 @@ public class EmulationOsCommandRequestExecutor {
 				}
 
 				@Override
-				public List<OsCommandEmulationEntry> extractEntries(final OsCommandEmulationImage image) {
+				public List<CommandEmulationEntry> extractEntries(final CommandEmulationImage image) {
 					return image != null ? image.getImage() : Collections.emptyList();
 				}
 
 				@Override
-				public List<OsCommandEmulationEntry> findMatchingEntries(
-					final List<OsCommandEmulationEntry> entries,
+				public List<CommandEmulationEntry> findMatchingEntries(
+					final List<CommandEmulationEntry> entries,
 					final String context
 				) {
-					return EmulationOsCommandRequestExecutor.this.findMatchingEntries(entries, context);
+					return EmulationCommandRequestExecutor.this.findMatchingEntries(entries, context);
 				}
 
 				@Override
@@ -103,7 +103,7 @@ public class EmulationOsCommandRequestExecutor {
 				}
 
 				@Override
-				public String extractResponseFileName(final OsCommandEmulationEntry entry) {
+				public String extractResponseFileName(final CommandEmulationEntry entry) {
 					return entry.getResult();
 				}
 
@@ -122,10 +122,7 @@ public class EmulationOsCommandRequestExecutor {
 	 * @param commandLine command line to match
 	 * @return list of matching emulation entries, or empty list if no matches found
 	 */
-	List<OsCommandEmulationEntry> findMatchingEntries(
-		final List<OsCommandEmulationEntry> entries,
-		final String commandLine
-	) {
+	List<CommandEmulationEntry> findMatchingEntries(final List<CommandEmulationEntry> entries, final String commandLine) {
 		if (entries == null || entries.isEmpty()) {
 			return List.of();
 		}
@@ -150,8 +147,8 @@ public class EmulationOsCommandRequestExecutor {
 		if (configuration == null) {
 			return null;
 		}
-		if (configuration.getOscommand() != null && configuration.getOscommand().getDirectory() != null) {
-			return configuration.getOscommand().getDirectory();
+		if (configuration.getLocalcommand() != null && configuration.getLocalcommand().getDirectory() != null) {
+			return configuration.getLocalcommand().getDirectory();
 		}
 		if (configuration.getSsh() != null) {
 			return configuration.getSsh().getDirectory();

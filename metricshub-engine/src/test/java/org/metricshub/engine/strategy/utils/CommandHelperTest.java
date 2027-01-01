@@ -14,7 +14,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.metricshub.engine.connector.model.common.EmbeddedFile;
 
-class OsCommandHelperTest {
+class CommandHelperTest {
 
 	@TempDir
 	Path tempDir;
@@ -23,14 +23,14 @@ class OsCommandHelperTest {
 	void testConvertLineEndings() {
 		assertArrayEquals(
 			"\r\necho %{SUDO:x}\r\nexit\r\n\r".getBytes(),
-			OsCommandHelper.convertLineEndings("\necho %{SUDO:x}\r\nexit\n\r".getBytes(), WINDOWS_NEW_LINE)
+			CommandHelper.convertLineEndings("\necho %{SUDO:x}\r\nexit\n\r".getBytes(), WINDOWS_NEW_LINE)
 		);
 
 		final byte[] text = "echo\n".getBytes();
-		assertSame(text, OsCommandHelper.convertLineEndings(text, NEW_LINE));
+		assertSame(text, CommandHelper.convertLineEndings(text, NEW_LINE));
 
 		final byte[] binary = { 0x7f, 'E', 'L', 'F', 0, '\n' };
-		assertSame(binary, OsCommandHelper.convertLineEndings(binary, WINDOWS_NEW_LINE));
+		assertSame(binary, CommandHelper.convertLineEndings(binary, WINDOWS_NEW_LINE));
 	}
 
 	@Test
@@ -41,7 +41,7 @@ class OsCommandHelperTest {
 			.id(1)
 			.build();
 
-		final File file = OsCommandHelper.createTempFileWithEmbeddedFileContent(
+		final File file = CommandHelper.createTempFileWithEmbeddedFileContent(
 			embeddedFile,
 			null,
 			(baseName, extension) -> tempDir.resolve(baseName + extension).toFile(),
@@ -59,7 +59,7 @@ class OsCommandHelperTest {
 			.id(1)
 			.build();
 
-		final File file = OsCommandHelper.createTempFileWithEmbeddedFileContent(
+		final File file = CommandHelper.createTempFileWithEmbeddedFileContent(
 			embeddedFile,
 			new SudoInformation(true, Set.of("ioscan"), "sudo"),
 			(baseName, extension) -> tempDir.resolve(baseName + extension).toFile(),

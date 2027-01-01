@@ -56,14 +56,14 @@ import org.metricshub.engine.telemetry.TelemetryManager;
 import org.metricshub.extension.emulation.http.HttpEmulationConfig;
 import org.metricshub.extension.emulation.ipmi.IpmiEmulationConfig;
 import org.metricshub.extension.emulation.jdbc.JdbcEmulationConfig;
-import org.metricshub.extension.emulation.oscommand.OsCommandEmulationConfig;
+import org.metricshub.extension.emulation.command.LocalCommandEmulationConfig;
 import org.metricshub.extension.emulation.snmp.SnmpEmulationConfig;
 import org.metricshub.extension.emulation.wbem.WbemEmulationConfig;
 import org.metricshub.extension.emulation.wmi.WmiEmulationConfig;
 import org.metricshub.extension.http.HttpConfiguration;
 import org.metricshub.extension.ipmi.IpmiConfiguration;
 import org.metricshub.extension.jdbc.JdbcConfiguration;
-import org.metricshub.extension.oscommand.OsCommandConfiguration;
+import org.metricshub.extension.localcommand.LocalCommandConfiguration;
 import org.metricshub.extension.snmp.SnmpConfiguration;
 import org.metricshub.extension.wbem.WbemConfiguration;
 import org.metricshub.extension.wmi.WmiConfiguration;
@@ -99,7 +99,7 @@ class EmulationExtensionTest {
 			.hostname(HOSTNAME)
 			.http(new HttpEmulationConfig(HttpConfiguration.builder().hostname(HOSTNAME).build(), directory))
 			.snmp(new SnmpEmulationConfig(SnmpConfiguration.builder().hostname(HOSTNAME).build(), directory))
-			.oscommand(new OsCommandEmulationConfig(new OsCommandConfiguration(), directory))
+			.localcommand(new LocalCommandEmulationConfig(new LocalCommandConfiguration(), directory))
 			.wbem(new WbemEmulationConfig(WbemConfiguration.builder().hostname(HOSTNAME).build(), directory))
 			.build();
 	}

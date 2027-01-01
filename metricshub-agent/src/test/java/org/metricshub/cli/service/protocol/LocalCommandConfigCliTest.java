@@ -12,37 +12,37 @@ import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.metricshub.cli.service.CliExtensionManager;
 import org.metricshub.engine.extension.ExtensionManager;
-import org.metricshub.extension.oscommand.OsCommandConfiguration;
-import org.metricshub.extension.oscommand.OsCommandExtension;
+import org.metricshub.extension.localcommand.LocalCommandConfiguration;
+import org.metricshub.extension.localcommand.LocalCommandExtension;
 import org.mockito.MockedStatic;
 import picocli.CommandLine;
 
-class OsCommandConfigCliTest {
+class LocalCommandConfigCliTest {
 
-	private static OsCommandConfiguration parse(final String defaultUsername, final String... arguments)
+	private static LocalCommandConfiguration parse(final String defaultUsername, final String... arguments)
 		throws Exception {
-		final OsCommandConfigCli cli = new OsCommandConfigCli();
+		final LocalCommandConfigCli cli = new LocalCommandConfigCli();
 		new CommandLine(cli).parseArgs(arguments);
-		return (OsCommandConfiguration) cli.toConfiguration(defaultUsername, "default".toCharArray());
+		return (LocalCommandConfiguration) cli.toConfiguration(defaultUsername, "default".toCharArray());
 	}
 
 	@Test
 	void testToConfiguration() throws Exception {
 		final ExtensionManager extensionManager = ExtensionManager.builder()
-			.withProtocolExtensions(List.of(new OsCommandExtension()))
+			.withProtocolExtensions(List.of(new LocalCommandExtension()))
 			.build();
 		try (MockedStatic<CliExtensionManager> cliExtensionManager = mockStatic(CliExtensionManager.class)) {
 			cliExtensionManager.when(CliExtensionManager::getExtensionManagerSingleton).thenReturn(extensionManager);
 
-			final OsCommandConfiguration all = parse(
+			final LocalCommandConfiguration all = parse(
 				"admin",
-				"--oscommand",
-				"--oscommand-username=user",
-				"--oscommand-password=secret",
-				"--oscommand-timeout=2m",
-				"--oscommand-usesudo-commands=lsof,dmidecode",
-				"--oscommand-sudo-command=pfexec",
-				"--oscommand-hostname=array"
+				"--localcommand",
+				"--localcommand-username=user",
+				"--localcommand-password=secret",
+				"--localcommand-timeout=2m",
+				"--localcommand-usesudo-commands=lsof,dmidecode",
+				"--localcommand-sudo-command=pfexec",
+				"--localcommand-hostname=array"
 			);
 			assertEquals("user", all.getUsername());
 			assertArrayEquals("secret".toCharArray(), all.getPassword());
@@ -53,13 +53,13 @@ class OsCommandConfigCliTest {
 			assertEquals("array", all.getHostname());
 
 			// Without its own options: the top-level credentials, no sudo, the default timeout
-			final OsCommandConfiguration defaults = parse("admin", "--oscommand");
+			final LocalCommandConfiguration defaults = parse("admin", "--localcommand");
 			assertEquals("admin", defaults.getUsername());
 			assertArrayEquals("default".toCharArray(), defaults.getPassword());
 			assertEquals(30L, defaults.getTimeout());
 			assertFalse(defaults.isUseSudo());
 
-			assertNull(parse(null, "--oscommand").getUsername());
+			assertNull(parse(null, "--localcommand").getUsername());
 		}
 	}
 }

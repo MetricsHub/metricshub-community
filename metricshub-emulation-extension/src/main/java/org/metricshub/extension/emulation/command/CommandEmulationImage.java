@@ -1,4 +1,4 @@
-package org.metricshub.extension.emulation.oscommand;
+package org.metricshub.extension.emulation.command;
 
 /*-
  * ╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲
@@ -41,10 +41,10 @@ import lombok.NoArgsConstructor;
 @Builder
 @AllArgsConstructor
 @NoArgsConstructor
-public class OsCommandEmulationImage {
+public class CommandEmulationImage {
 
 	/**
 	 * Recorded OS command entries to replay.
 	 */
-	private List<OsCommandEmulationEntry> image;
+	private List<CommandEmulationEntry> image;
 }

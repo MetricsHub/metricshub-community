@@ -1,4 +1,4 @@
-package org.metricshub.extension.emulation.oscommand;
+package org.metricshub.extension.emulation.command;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -12,16 +12,16 @@ import org.metricshub.engine.common.exception.ClientException;
 import org.metricshub.extension.emulation.EmulationConfiguration;
 import org.metricshub.extension.emulation.EmulationImageCacheManager;
 import org.metricshub.extension.emulation.EmulationRoundRobinManager;
-import org.metricshub.extension.oscommand.OsCommandConfiguration;
+import org.metricshub.extension.localcommand.LocalCommandConfiguration;
 
 /**
- * Tests for {@link EmulationOsCommandRequestExecutor}.
+ * Tests for {@link EmulationCommandRequestExecutor}.
  */
-class EmulationOsCommandRequestExecutorTest {
+class EmulationCommandRequestExecutorTest {
 
 	private static final String HOSTNAME = "test-host";
 
-	private final EmulationOsCommandRequestExecutor executor = new EmulationOsCommandRequestExecutor(
+	private final EmulationCommandRequestExecutor executor = new EmulationCommandRequestExecutor(
 		new EmulationRoundRobinManager(),
 		new EmulationImageCacheManager()
 	);
@@ -29,7 +29,7 @@ class EmulationOsCommandRequestExecutorTest {
 	private static EmulationConfiguration configuration(final Path directory) {
 		return EmulationConfiguration.builder()
 			.hostname(HOSTNAME)
-			.oscommand(new OsCommandEmulationConfig(new OsCommandConfiguration(), directory.toString()))
+			.localcommand(new LocalCommandEmulationConfig(new LocalCommandConfiguration(), directory.toString()))
 			.build();
 	}
 

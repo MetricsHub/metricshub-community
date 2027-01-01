@@ -269,7 +269,7 @@ resourceGroups:
       #       # privateKey: /path/to/private-key # Logs in with this key instead: password is then its passphrase
 
       #═══════════════════════════════════════════════════
-      # OS Command protocol configuration, for a device monitored
+      # Local command protocol configuration, for a device monitored
       # with the command-line tool of its vendor
       #═══════════════════════════════════════════════════
 
@@ -281,7 +281,7 @@ resourceGroups:
       #     host.name: server-9
       #     host.type: storage
       #   protocols:
-      #     osCommand:
+      #     localCommand:
       #       timeout: 120
       #       username: myusername
       #       password: mypwd

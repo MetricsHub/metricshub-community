@@ -1,4 +1,4 @@
-package org.metricshub.extension.emulation.oscommand;
+package org.metricshub.extension.emulation.command;
 
 /*-
  * ╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲

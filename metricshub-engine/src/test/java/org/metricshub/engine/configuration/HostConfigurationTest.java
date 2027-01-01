@@ -150,14 +150,14 @@ class HostConfigurationTest {
 		// The management card of the agent's own machine
 		final IConfiguration ipmi = protocol("ipmi", remote);
 		assertTrue(targetsLocalhost("localhost", protocol("wmi", "localhost"), ipmi));
-		assertTrue(targetsLocalhost("localhost", protocol("oscommand", "localhost"), ipmi));
+		assertTrue(targetsLocalhost("localhost", protocol("localcommand", "localhost"), ipmi));
 		assertFalse(targetsLocalhost("localhost", protocol("snmp", "localhost"), ipmi));
 		// Through ssh or winrm, the commands keep running as their user
 		assertFalse(targetsLocalhost("localhost", protocol("ssh", "localhost"), ipmi));
 		assertFalse(targetsLocalhost("localhost", protocol("winrm", "localhost"), ipmi));
 
 		// A storage system whose commands run on the agent is not the agent
-		assertFalse(targetsLocalhost(remote, protocol("oscommand", "localhost"), protocol("snmp", remote)));
+		assertFalse(targetsLocalhost(remote, protocol("localcommand", "localhost"), protocol("snmp", remote)));
 	}
 
 	@Test

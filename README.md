@@ -292,4 +292,4 @@ no document of their own:
 | --------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
 | [MCP Server](TECHNICAL_NOTES.md#mcp-server)                                             | The MCP endpoints served on the web port, the `web:` settings that tune or disable the legacy SSE transport, and the metrics tools' `monitorTypes` filter |
 | [listFiles and readFile sources](TECHNICAL_NOTES.md#listfiles-and-readfile-sources)     | How the listFiles and readFile sources access local, SSH and WinRM files, and how their wildcards match         |
-| [OS Command and SSH health checks](TECHNICAL_NOTES.md#os-command-and-ssh-health-checks) | Local execution, the `metricshub.host.up` protocol label, and the OS Command timeout                            |
+| [Local command and SSH health checks](TECHNICAL_NOTES.md#local-command-and-ssh-health-checks) | Local execution, the `metricshub.host.up` protocol label, and the timeout of the local commands                            |

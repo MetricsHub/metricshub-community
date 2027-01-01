@@ -37,7 +37,7 @@ import org.metricshub.engine.deserialization.TimeDeserializer;
 @SuperBuilder
 @AllArgsConstructor
 @NoArgsConstructor
-public class OsCommandTestConfiguration implements IConfiguration {
+public class LocalCommandTestConfiguration implements IConfiguration {
 
 	static final Long DEFAULT_TIMEOUT = 30L;
 
@@ -64,7 +64,7 @@ public class OsCommandTestConfiguration implements IConfiguration {
 				"Resource %s - Timeout value is invalid for protocol %s." +
 					" Timeout value returned: %s. This resource will not be monitored. Please verify the configured timeout value.",
 				resourceKey,
-				"OSCommand",
+				"LocalCommand",
 				timeout
 			)
 		);

@@ -1,4 +1,4 @@
-package org.metricshub.extension.oscommand;
+package org.metricshub.extension.localcommand;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -28,9 +28,9 @@ import org.metricshub.engine.telemetry.HostProperties;
 import org.metricshub.engine.telemetry.TelemetryManager;
 import org.mockito.MockedStatic;
 
-class OsCommandExtensionTest {
+class LocalCommandExtensionTest {
 
-	private final OsCommandExtension extension = new OsCommandExtension();
+	private final LocalCommandExtension extension = new LocalCommandExtension();
 
 	private static TelemetryManager telemetryManager(
 		final HostProperties hostProperties,
@@ -47,15 +47,15 @@ class OsCommandExtensionTest {
 		assertTrue(
 			ServiceLoader.load(IProtocolExtension.class)
 				.stream()
-				.anyMatch(provider -> OsCommandExtension.class.equals(provider.type()))
+				.anyMatch(provider -> LocalCommandExtension.class.equals(provider.type()))
 		);
-		assertEquals("oscommand", extension.getIdentifier());
-		assertTrue(extension.isSupportedConfigurationType("osCommand"));
+		assertEquals("localcommand", extension.getIdentifier());
+		assertTrue(extension.isSupportedConfigurationType("localCommand"));
 		assertFalse(extension.isSupportedConfigurationType("ssh"));
-		assertTrue(extension.isValidConfiguration(new OsCommandConfiguration()));
+		assertTrue(extension.isValidConfiguration(new LocalCommandConfiguration()));
 		assertFalse(extension.isValidConfiguration(mock(IConfiguration.class)));
 		assertEquals(
-			Map.of(OsCommandConfiguration.class, Set.of(CommandLineSource.class)),
+			Map.of(LocalCommandConfiguration.class, Set.of(CommandLineSource.class)),
 			extension.getConfigurationToSourceMapping()
 		);
 	}
@@ -63,8 +63,8 @@ class OsCommandExtensionTest {
 	@Test
 	void testBuildConfiguration() throws Exception {
 		final ObjectMapper mapper = new ObjectMapper();
-		final OsCommandConfiguration configuration = (OsCommandConfiguration) extension.buildConfiguration(
-			"osCommand",
+		final LocalCommandConfiguration configuration = (LocalCommandConfiguration) extension.buildConfiguration(
+			"localCommand",
 			mapper.readTree("{\"timeout\":\"2m\",\"username\":\"user\",\"password\":\"encrypted\",\"useSudo\":true}"),
 			password -> "decrypted".toCharArray()
 		);
@@ -75,31 +75,34 @@ class OsCommandExtensionTest {
 		assertEquals("sudo", configuration.getSudoCommand());
 
 		final var invalid = mapper.readTree("{\"timeout\":\"soon\"}");
-		assertThrows(InvalidConfigurationException.class, () -> extension.buildConfiguration("osCommand", invalid, null));
+		assertThrows(
+			InvalidConfigurationException.class,
+			() -> extension.buildConfiguration("localCommand", invalid, null)
+		);
 	}
 
 	@Test
 	void testCheckProtocol() {
-		final Map<Class<? extends IConfiguration>, IConfiguration> osCommand = Map.of(
-			OsCommandConfiguration.class,
-			OsCommandConfiguration.builder().timeout(5L).build()
+		final Map<Class<? extends IConfiguration>, IConfiguration> localCommand = Map.of(
+			LocalCommandConfiguration.class,
+			LocalCommandConfiguration.builder().timeout(5L).build()
 		);
 		final HostProperties localhost = HostProperties.builder().isLocalhost(true).build();
-		final HostProperties localCommands = HostProperties.builder().osCommandExecutesLocally(true).build();
+		final HostProperties localCommands = HostProperties.builder().commandExecutesLocally(true).build();
 		try (MockedStatic<LocalCommandTransport> local = mockStatic(LocalCommandTransport.class)) {
 			local.when(() -> LocalCommandTransport.check(eq("host"), eq(5L), any())).thenReturn(true, false);
 
 			// localhost, then a remote host whose connectors run commands on the collector
-			assertEquals(Optional.of(true), extension.checkProtocol(telemetryManager(localhost, osCommand)));
-			assertEquals(Optional.of(false), extension.checkProtocol(telemetryManager(localCommands, osCommand)));
+			assertEquals(Optional.of(true), extension.checkProtocol(telemetryManager(localhost, localCommand)));
+			assertEquals(Optional.of(false), extension.checkProtocol(telemetryManager(localCommands, localCommand)));
 			local.clearInvocations();
 
-			// No command, no osCommand, or the check of ssh
+			// No command, no localCommand, or the check of ssh
 			final IConfiguration ssh = mock(IConfiguration.class);
 			when(ssh.isCorrespondingProtocol("ssh")).thenReturn(true);
 			assertEquals(
 				Optional.empty(),
-				extension.checkProtocol(telemetryManager(HostProperties.builder().build(), osCommand))
+				extension.checkProtocol(telemetryManager(HostProperties.builder().build(), localCommand))
 			);
 			assertEquals(Optional.empty(), extension.checkProtocol(telemetryManager(localhost, Map.of())));
 			assertEquals(
@@ -107,7 +110,7 @@ class OsCommandExtensionTest {
 				extension.checkProtocol(
 					telemetryManager(
 						localhost,
-						Map.of(IConfiguration.class, ssh, OsCommandConfiguration.class, new OsCommandConfiguration())
+						Map.of(IConfiguration.class, ssh, LocalCommandConfiguration.class, new LocalCommandConfiguration())
 					)
 				)
 			);
@@ -120,8 +123,8 @@ class OsCommandExtensionTest {
 						Map.of(
 							IConfiguration.class,
 							mock(IConfiguration.class),
-							OsCommandConfiguration.class,
-							new OsCommandConfiguration()
+							LocalCommandConfiguration.class,
+							new LocalCommandConfiguration()
 						)
 					)
 				)
@@ -137,7 +140,7 @@ class OsCommandExtensionTest {
 			extension.checkProtocol(
 				telemetryManager(
 					HostProperties.builder().isLocalhost(true).build(),
-					Map.of(OsCommandConfiguration.class, new OsCommandConfiguration())
+					Map.of(LocalCommandConfiguration.class, new LocalCommandConfiguration())
 				)
 			)
 		);

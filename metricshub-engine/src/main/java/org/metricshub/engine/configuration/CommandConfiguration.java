@@ -34,7 +34,7 @@ import org.metricshub.engine.deserialization.MultiValueDeserializer;
 import org.metricshub.engine.deserialization.TimeDeserializer;
 
 /**
- * What the configurations of the protocols that run command lines, <code>osCommand</code> and <code>ssh</code>, have in
+ * What the configurations of the protocols that run command lines, <code>localCommand</code> and <code>ssh</code>, have in
  * common. The engine reads both to prepare a command: see
  * {@link org.metricshub.engine.strategy.command.CommandSettings}.
  */

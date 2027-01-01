@@ -88,7 +88,7 @@ describe("evaluateConnectorCompatibility", () => {
 		const connector = {
 			id: "HyperV",
 			appliesToHostTypes: ["windows", "linux"],
-			requiredProtocols: ["oscommand", "ssh"],
+			requiredProtocols: ["localcommand", "ssh"],
 		};
 		const compatible = (hostType, protocols) =>
 			evaluateConnectorCompatibility(connector, { hostType, protocols }).compatible;

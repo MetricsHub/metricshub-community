@@ -192,7 +192,7 @@ public class HostConfiguration {
 
 	/**
 	 * Tells whether the host is the collector itself: every protocol targets the collector or, when only
-	 * <code>osCommand</code> or <code>wmi</code> can run its commands, the host and these two do. The other protocols may
+	 * <code>localCommand</code> or <code>wmi</code> can run its commands, the host and these two do. The other protocols may
 	 * then target something else, such as <code>ipmi</code> the management card of the machine.
 	 * <code>ssh</code> and <code>winrm</code> are excluded from the second case: they reach the machine as another user,
 	 * who keeps running its commands.
@@ -203,7 +203,7 @@ public class HostConfiguration {
 		if (targetsOnlyLocalhost()) {
 			return true;
 		}
-		final List<IConfiguration> localProtocols = Stream.of("oscommand", "wmi")
+		final List<IConfiguration> localProtocols = Stream.of("localcommand", "wmi")
 			.map(this::findConfiguration)
 			.filter(Objects::nonNull)
 			.toList();
@@ -229,7 +229,7 @@ public class HostConfiguration {
 	/**
 	 * Tells whether the engine runs a command of a connector itself, on the collector. Otherwise the extension of a
 	 * protocol runs it, if any: see {@link ExtensionManager#openCommandTransport}. This is the job of
-	 * <code>osCommand</code>, and:
+	 * <code>localCommand</code>, and:
 	 * <ul>
 	 * <li>on localhost, <code>ssh</code> and <code>wmi</code> stand for it: the commands do not go through SSH, nor through
 	 * WMI, which refuses credentials there. WinRM runs the commands of localhost as its own user;</li>
@@ -245,7 +245,7 @@ public class HostConfiguration {
 		if (isEmulated()) {
 			return false;
 		}
-		if (findConfiguration("oscommand") != null || findConfiguration("ssh") != null) {
+		if (findConfiguration("localcommand") != null || findConfiguration("ssh") != null) {
 			return isLocalhost || executeLocally;
 		}
 		final boolean winRm = findConfiguration("winrm") != null;
@@ -283,7 +283,7 @@ public class HostConfiguration {
 			.flatMap(v -> v.getValue().stream())
 			.collect(Collectors.toSet());
 
-		// WMI and WinRM run the commands of a Windows host, and WMI stands for osCommand on localhost: see
+		// WMI and WinRM run the commands of a Windows host, and WMI stands for localCommand on localhost: see
 		// runsCommandsLocally. A localhost with none of these protocols runs no command
 		if (sources.contains(WmiSource.class) && (isLocalhost || isWindows())) {
 			sources.add(CommandLineSource.class);

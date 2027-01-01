@@ -126,7 +126,7 @@ public class SshExtension implements IProtocolExtension, IFileTransportExtension
 	/**
 	 * Identifier reported for the health check when the commands of the host run on the collector only
 	 */
-	public static final String OS_COMMAND_IDENTIFIER = LocalCommandTransport.OPERATION_TYPE;
+	public static final String LOCAL_COMMAND_IDENTIFIER = LocalCommandTransport.OPERATION_TYPE;
 
 	@Override
 	public boolean isValidConfiguration(IConfiguration configuration) {
@@ -166,7 +166,7 @@ public class SshExtension implements IProtocolExtension, IFileTransportExtension
 		if (
 			sshConfiguration == null ||
 				!telemetryManager.getHostProperties().isMustCheckSshStatus() ||
-				!telemetryManager.getHostProperties().isOsCommandExecutesRemotely()
+				!telemetryManager.getHostProperties().isCommandExecutesRemotely()
 		) {
 			return Optional.empty();
 		}
@@ -226,12 +226,12 @@ public class SshExtension implements IProtocolExtension, IFileTransportExtension
 		final RequestStats requestStats = telemetryManager.getRequestStats();
 
 		// Execute Local test
-		if (telemetryManager.getHostProperties().isOsCommandExecutesLocally()) {
+		if (telemetryManager.getHostProperties().isCommandExecutesLocally()) {
 			up = LocalCommandTransport.check(hostname, timeout, requestStats);
 		}
 
 		// Remote commands: checkConnectivity probed the server, this is the authentication check
-		if (telemetryManager.getHostProperties().isOsCommandExecutesRemotely()) {
+		if (telemetryManager.getHostProperties().isCommandExecutesRemotely()) {
 			return remoteSshTest(
 				hostname,
 				sshConfiguration,
@@ -247,7 +247,7 @@ public class SshExtension implements IProtocolExtension, IFileTransportExtension
 	/**
 	 * Reads the time of the host with an SSH command. None on localhost, whose commands the collector runs itself, nor
 	 * when the detected connectors only run commands locally ({@link #getIdentifier(TelemetryManager)} reports
-	 * {@value #OS_COMMAND_IDENTIFIER}).
+	 * {@value #LOCAL_COMMAND_IDENTIFIER}).
 	 */
 	@Override
 	public Optional<Long> getHostTime(final TelemetryManager telemetryManager) {
@@ -543,16 +543,16 @@ public class SshExtension implements IProtocolExtension, IFileTransportExtension
 	}
 
 	/**
-	 * Mirrors {@link #checkProtocol(TelemetryManager)}: the transport its check really exercises. {@value #OS_COMMAND_IDENTIFIER}
+	 * Mirrors {@link #checkProtocol(TelemetryManager)}: the transport its check really exercises. {@value #LOCAL_COMMAND_IDENTIFIER}
 	 * for the local shell test, run when the detected connectors only run commands locally (the host itself is not
 	 * contacted over SSH); {@value #SSH_IDENTIFIER} otherwise.
 	 */
 	@Override
 	public String getIdentifier(final TelemetryManager telemetryManager) {
 		final HostProperties hostProperties = telemetryManager.getHostProperties();
-		final boolean localTestOnly = hostProperties.isOsCommandExecutesLocally() &&
-			!hostProperties.isOsCommandExecutesRemotely();
-		return localTestOnly ? OS_COMMAND_IDENTIFIER : SSH_IDENTIFIER;
+		final boolean localTestOnly = hostProperties.isCommandExecutesLocally() &&
+			!hostProperties.isCommandExecutesRemotely();
+		return localTestOnly ? LOCAL_COMMAND_IDENTIFIER : SSH_IDENTIFIER;
 	}
 
 	@Override

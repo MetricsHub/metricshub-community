@@ -48,7 +48,7 @@ import org.metricshub.engine.connector.model.common.EmbeddedFile;
  * Utility class for handling OS commands, including local and remote execution.
  */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
-public class OsCommandHelper {
+public class CommandHelper {
 
 	/**
 	 * <code>${sudo::command}</code>, case-insensitive: group 1 is the command.
@@ -64,7 +64,7 @@ public class OsCommandHelper {
 	private static final UnaryOperator<String> FILE_NAME = command -> command.substring(command.lastIndexOf('/') + 1)
 		.strip();
 
-	public static final BiFunction<String, String, File> TEMP_FILE_CREATOR = OsCommandHelper::createEmbeddedTempFile;
+	public static final BiFunction<String, String, File> TEMP_FILE_CREATOR = CommandHelper::createEmbeddedTempFile;
 
 	/**
 	 * Create the temporary embedded files in the given command line.
@@ -77,7 +77,7 @@ public class OsCommandHelper {
 	 * @return A map with EmbeddedFile tags as keys and corresponding temporary File objects.
 	 * @throws IOException If an error occurs during temp file creation.
 	 */
-	public static Map<String, File> createOsCommandEmbeddedFiles(
+	public static Map<String, File> createCommandEmbeddedFiles(
 		@NonNull final String commandLine,
 		final SudoInformation sudoInformation,
 		@NonNull final Map<Integer, EmbeddedFile> commandLineEmbeddedFiles,

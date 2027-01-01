@@ -676,7 +676,7 @@ const ProtocolConfigForm = ({
 	};
 
 	const visibleFields = fields.filter((field) => !field.showIf || field.showIf(values));
-	// Legacy always-visible sudo toggle (OS Command): only applies when "useSudo" is
+	// Legacy always-visible sudo toggle (Local Commands): only applies when "useSudo" is
 	// NOT marked advanced. SSH moves its own sudo fields inside Advanced options
 	// instead, where they're rendered like any other advanced field (see below).
 	const useSudoField = visibleFields.find((field) => field.name === "useSudo" && !field.advanced);

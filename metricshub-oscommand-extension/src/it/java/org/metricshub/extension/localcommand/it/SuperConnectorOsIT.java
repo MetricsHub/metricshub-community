@@ -1,4 +1,4 @@
-package org.metricshub.extension.oscommand.it;
+package org.metricshub.extension.localcommand.it;
 
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -19,9 +19,9 @@ import org.metricshub.engine.strategy.collect.ProtocolHealthCheckStrategy;
 import org.metricshub.engine.strategy.detection.DetectionStrategy;
 import org.metricshub.engine.strategy.discovery.DiscoveryStrategy;
 import org.metricshub.engine.telemetry.TelemetryManager;
-import org.metricshub.extension.oscommand.OsCommandConfiguration;
-import org.metricshub.extension.oscommand.OsCommandExtension;
-import org.metricshub.it.job.oscommand.SuperConnectorITJob;
+import org.metricshub.extension.localcommand.LocalCommandConfiguration;
+import org.metricshub.extension.localcommand.LocalCommandExtension;
+import org.metricshub.it.job.localcommand.SuperConnectorITJob;
 
 class SuperConnectorOsIT {
 
@@ -46,14 +46,16 @@ class SuperConnectorOsIT {
 
 	@BeforeAll
 	static void setUp() throws Exception {
-		final OsCommandConfiguration osCommandConfiguration = OsCommandConfiguration.builder().timeout(120L).build();
+		final LocalCommandConfiguration localCommandConfiguration = LocalCommandConfiguration.builder()
+			.timeout(120L)
+			.build();
 
 		final HostConfiguration hostConfiguration = HostConfiguration.builder()
 			.hostId(LOCALHOST)
 			.hostname(LOCALHOST)
 			.hostType(DeviceKind.STORAGE)
 			.connectors(Set.of("+" + CONNECTOR_ID))
-			.configurations(Map.of(OsCommandConfiguration.class, osCommandConfiguration))
+			.configurations(Map.of(LocalCommandConfiguration.class, localCommandConfiguration))
 			.build();
 
 		final ConnectorStore connectorStore = new ConnectorStore(CONNECTOR_DIRECTORY);
@@ -65,7 +67,7 @@ class SuperConnectorOsIT {
 
 		clientsExecutor = new ClientsExecutor(telemetryManager);
 
-		extensionManager = ExtensionManager.builder().withProtocolExtensions(List.of(new OsCommandExtension())).build();
+		extensionManager = ExtensionManager.builder().withProtocolExtensions(List.of(new LocalCommandExtension())).build();
 	}
 
 	@Test

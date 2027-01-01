@@ -47,7 +47,7 @@ import org.springframework.stereotype.Service;
 @Service
 public class ProtocolHealthCheckService {
 
-	private static final String OS_COMMAND = "oscommand";
+	private static final String LOCAL_COMMAND = "localcommand";
 
 	/**
 	 * Default timeout to be used for protocol check.
@@ -225,8 +225,8 @@ public class ProtocolHealthCheckService {
 			IConfiguration validConfiguration = configuration;
 
 			if (!extension.isValidConfiguration(configuration)) {
-				// The account of osCommand is the one of a device, not of the host, and no other account runs local commands
-				if (OS_COMMAND.equalsIgnoreCase(protocol) || configuration.isCorrespondingProtocol(OS_COMMAND)) {
+				// The account of localCommand is the one of a device, not of the host, and no other account runs local commands
+				if (LOCAL_COMMAND.equalsIgnoreCase(protocol) || configuration.isCorrespondingProtocol(LOCAL_COMMAND)) {
 					continue;
 				}
 				validConfiguration = MCPConfigHelper.convertConfigurationForProtocol(configuration, protocol, extension);
@@ -325,13 +325,13 @@ public class ProtocolHealthCheckService {
 		if ("ssh".equalsIgnoreCase(protocol)) {
 			builder.mustCheckSshStatus(true);
 			if (isLocal) {
-				builder.osCommandExecutesLocally(true);
+				builder.commandExecutesLocally(true);
 			} else {
-				builder.osCommandExecutesRemotely(true);
+				builder.commandExecutesRemotely(true);
 			}
-		} else if (OS_COMMAND.equalsIgnoreCase(protocol)) {
+		} else if (LOCAL_COMMAND.equalsIgnoreCase(protocol)) {
 			// Its commands run on the agent, for a remote host too
-			builder.osCommandExecutesLocally(true);
+			builder.commandExecutesLocally(true);
 		}
 
 		return builder.build();

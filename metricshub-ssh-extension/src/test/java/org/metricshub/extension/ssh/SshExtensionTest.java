@@ -128,7 +128,7 @@ class SshExtensionTest {
 	@Test
 	void testIsSupportedConfigurationType() {
 		assertTrue(sshExtension.isSupportedConfigurationType("ssh"));
-		assertFalse(sshExtension.isSupportedConfigurationType("oscommand"));
+		assertFalse(sshExtension.isSupportedConfigurationType("localcommand"));
 		assertFalse(sshExtension.isSupportedConfigurationType("http"));
 	}
 
@@ -269,7 +269,7 @@ class SshExtensionTest {
 
 			// Setting SSH host properties
 			telemetryManager.getHostProperties().setMustCheckSshStatus(true);
-			telemetryManager.getHostProperties().setOsCommandExecutesLocally(true);
+			telemetryManager.getHostProperties().setCommandExecutesLocally(true);
 
 			local.set(SUCCESS_RESPONSE);
 
@@ -297,7 +297,7 @@ class SshExtensionTest {
 			final SshExtension sshExtension = new SshExtension(sshService);
 			final TelemetryManager telemetryManager = createTelemetryManagerWithSshConfig();
 			telemetryManager.getHostProperties().setMustCheckSshStatus(true);
-			telemetryManager.getHostProperties().setOsCommandExecutesLocally(true);
+			telemetryManager.getHostProperties().setCommandExecutesLocally(true);
 
 			// The job deadline expires during the local test: throwing the InterruptedException cleared the interrupt
 			local.set(new InterruptedException());
@@ -346,9 +346,9 @@ class SshExtensionTest {
 		assertEquals(Optional.of(1765497601L), sshExtension.getHostTime(telemetryManager));
 
 		// Commands executed locally only: the host is not contacted over SSH
-		telemetryManager.getHostProperties().setOsCommandExecutesLocally(true);
+		telemetryManager.getHostProperties().setCommandExecutesLocally(true);
 		assertEquals(Optional.empty(), sshExtension.getHostTime(telemetryManager));
-		telemetryManager.getHostProperties().setOsCommandExecutesRemotely(true);
+		telemetryManager.getHostProperties().setCommandExecutesRemotely(true);
 		assertEquals(Optional.of(1765497601L), sshExtension.getHostTime(telemetryManager));
 
 		// Not a time, or localhost: none
@@ -369,8 +369,8 @@ class SshExtensionTest {
 
 		// Setting SSH host properties
 		telemetryManager.getHostProperties().setMustCheckSshStatus(true);
-		telemetryManager.getHostProperties().setOsCommandExecutesLocally(false);
-		telemetryManager.getHostProperties().setOsCommandExecutesRemotely(true);
+		telemetryManager.getHostProperties().setCommandExecutesLocally(false);
+		telemetryManager.getHostProperties().setCommandExecutesRemotely(true);
 
 		doReturn(SUCCESS_RESPONSE).when(sshService)
 			.runSshCommand(anyString(), anyString(), any(SshConfiguration.class), anyLong(), any(), any(), any());
@@ -400,7 +400,7 @@ class SshExtensionTest {
 		assertEquals(Optional.empty(), sshExtension.checkConnectivity(createTelemetryManagerWithoutConfig()));
 
 		final TelemetryManager telemetryManager = createTelemetryManagerWithSshConfig();
-		telemetryManager.getHostProperties().setOsCommandExecutesRemotely(true);
+		telemetryManager.getHostProperties().setCommandExecutesRemotely(true);
 
 		// The SSH status does not have to be checked
 		telemetryManager.getHostProperties().setMustCheckSshStatus(false);
@@ -408,14 +408,14 @@ class SshExtensionTest {
 
 		// Commands run locally only
 		telemetryManager.getHostProperties().setMustCheckSshStatus(true);
-		telemetryManager.getHostProperties().setOsCommandExecutesRemotely(false);
-		telemetryManager.getHostProperties().setOsCommandExecutesLocally(true);
+		telemetryManager.getHostProperties().setCommandExecutesRemotely(false);
+		telemetryManager.getHostProperties().setCommandExecutesLocally(true);
 		assertEquals(Optional.empty(), sshExtension.checkConnectivity(telemetryManager));
 
 		verify(sshService, never()).checkSshConnection(anyString(), any(SshConfiguration.class), anyLong());
 
 		// Commands run remotely: the probe connects with the configured timeout
-		telemetryManager.getHostProperties().setOsCommandExecutesRemotely(true);
+		telemetryManager.getHostProperties().setCommandExecutesRemotely(true);
 		assertEquals(Optional.of(true), sshExtension.checkConnectivity(telemetryManager));
 		verify(sshService).checkSshConnection(eq(HOSTNAME), any(SshConfiguration.class), eq(60L));
 
@@ -436,8 +436,8 @@ class SshExtensionTest {
 
 			// Setting SSH host properties
 			telemetryManager.getHostProperties().setMustCheckSshStatus(true);
-			telemetryManager.getHostProperties().setOsCommandExecutesLocally(true);
-			telemetryManager.getHostProperties().setOsCommandExecutesRemotely(true);
+			telemetryManager.getHostProperties().setCommandExecutesLocally(true);
+			telemetryManager.getHostProperties().setCommandExecutesRemotely(true);
 
 			// Both local and remote commands working fine
 			doReturn(SUCCESS_RESPONSE).when(sshService)
@@ -494,8 +494,8 @@ class SshExtensionTest {
 			// The SSH configuration sets a 60s timeout
 			final TelemetryManager telemetryManager = createTelemetryManagerWithSshConfig();
 			telemetryManager.getHostProperties().setMustCheckSshStatus(true);
-			telemetryManager.getHostProperties().setOsCommandExecutesLocally(true);
-			telemetryManager.getHostProperties().setOsCommandExecutesRemotely(true);
+			telemetryManager.getHostProperties().setCommandExecutesLocally(true);
+			telemetryManager.getHostProperties().setCommandExecutesRemotely(true);
 
 			doReturn(SUCCESS_RESPONSE).when(sshService)
 				.runSshCommand(anyString(), anyString(), any(SshConfiguration.class), anyLong(), any(), any(), any());
@@ -524,8 +524,8 @@ class SshExtensionTest {
 
 		// Setting SSH host properties
 		telemetryManager.getHostProperties().setMustCheckSshStatus(false);
-		telemetryManager.getHostProperties().setOsCommandExecutesLocally(true);
-		telemetryManager.getHostProperties().setOsCommandExecutesRemotely(true);
+		telemetryManager.getHostProperties().setCommandExecutesLocally(true);
+		telemetryManager.getHostProperties().setCommandExecutesRemotely(true);
 
 		// Start the SSH Health Check strategy
 		Optional<Boolean> result = sshExtension.checkProtocol(telemetryManager);
@@ -541,17 +541,17 @@ class SshExtensionTest {
 		assertEquals(SshExtension.SSH_IDENTIFIER, sshExtension.getIdentifier(sshTelemetryManager));
 
 		// A connector running its commands over SSH
-		sshTelemetryManager.getHostProperties().setOsCommandExecutesRemotely(true);
+		sshTelemetryManager.getHostProperties().setCommandExecutesRemotely(true);
 		assertEquals(SshExtension.SSH_IDENTIFIER, sshExtension.getIdentifier(sshTelemetryManager));
 
 		// Commands both local and remote: checkProtocol reports the SSH test
-		sshTelemetryManager.getHostProperties().setOsCommandExecutesLocally(true);
+		sshTelemetryManager.getHostProperties().setCommandExecutesLocally(true);
 		assertEquals(SshExtension.SSH_IDENTIFIER, sshExtension.getIdentifier(sshTelemetryManager));
 
 		// Commands only local (EMCuemcli, or a local resource): checkProtocol runs the local shell test, the host is not
 		// contacted over SSH
-		sshTelemetryManager.getHostProperties().setOsCommandExecutesRemotely(false);
-		assertEquals(SshExtension.OS_COMMAND_IDENTIFIER, sshExtension.getIdentifier(sshTelemetryManager));
+		sshTelemetryManager.getHostProperties().setCommandExecutesRemotely(false);
+		assertEquals(SshExtension.LOCAL_COMMAND_IDENTIFIER, sshExtension.getIdentifier(sshTelemetryManager));
 	}
 
 	@Test
@@ -561,8 +561,8 @@ class SshExtensionTest {
 
 		// Setting SSH host properties
 		telemetryManager.getHostProperties().setMustCheckSshStatus(false);
-		telemetryManager.getHostProperties().setOsCommandExecutesLocally(true);
-		telemetryManager.getHostProperties().setOsCommandExecutesRemotely(true);
+		telemetryManager.getHostProperties().setCommandExecutesLocally(true);
+		telemetryManager.getHostProperties().setCommandExecutesRemotely(true);
 
 		// Start the SSH Health Check strategy
 		Optional<Boolean> result = sshExtension.checkProtocol(telemetryManager);

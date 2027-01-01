@@ -78,7 +78,7 @@ import org.metricshub.extension.emulation.http.EmulationHttpRequestExecutor;
 import org.metricshub.extension.emulation.ipmi.EmulationIpmiRequestExecutor;
 import org.metricshub.extension.emulation.jdbc.EmulationSqlRequestExecutor;
 import org.metricshub.extension.emulation.jmx.EmulationJmxRequestExecutor;
-import org.metricshub.extension.emulation.oscommand.EmulationOsCommandRequestExecutor;
+import org.metricshub.extension.emulation.command.EmulationCommandRequestExecutor;
 import org.metricshub.extension.emulation.snmp.EmulationSnmpRequestExecutor;
 import org.metricshub.extension.emulation.wbem.EmulationWbemRequestExecutor;
 import org.metricshub.extension.emulation.wmi.EmulationWmiRequestExecutor;
@@ -97,7 +97,7 @@ import org.metricshub.extension.jmx.JmxConfiguration;
 import org.metricshub.extension.jmx.JmxCriterionProcessor;
 import org.metricshub.extension.jmx.JmxExtension;
 import org.metricshub.extension.jmx.JmxSourceProcessor;
-import org.metricshub.extension.oscommand.OsCommandExtension;
+import org.metricshub.extension.localcommand.LocalCommandExtension;
 import org.metricshub.extension.snmp.ISnmpConfiguration;
 import org.metricshub.extension.snmp.SnmpConfiguration;
 import org.metricshub.extension.snmp.SnmpExtension;
@@ -145,7 +145,7 @@ public class EmulationExtension implements IProtocolExtension, IHttpRequestExten
 	static {
 		EMULATED_PROTOCOLS.add(HttpExtension.IDENTIFIER);
 		EMULATED_PROTOCOLS.add(SshExtension.SSH_IDENTIFIER);
-		EMULATED_PROTOCOLS.add(OsCommandExtension.IDENTIFIER);
+		EMULATED_PROTOCOLS.add(LocalCommandExtension.IDENTIFIER);
 		EMULATED_PROTOCOLS.add(SnmpExtension.IDENTIFIER);
 		EMULATED_PROTOCOLS.add(WbemExtension.IDENTIFIER);
 		EMULATED_PROTOCOLS.add(JdbcExtension.IDENTIFIER);
@@ -176,7 +176,7 @@ public class EmulationExtension implements IProtocolExtension, IHttpRequestExten
 	/**
 	 * OS command service that replays command outputs from emulation files.
 	 */
-	private final EmulationOsCommandRequestExecutor sshRequestExecutor = new EmulationOsCommandRequestExecutor(
+	private final EmulationCommandRequestExecutor sshRequestExecutor = new EmulationCommandRequestExecutor(
 		roundRobinManager,
 		emulationImageCacheManager
 	);

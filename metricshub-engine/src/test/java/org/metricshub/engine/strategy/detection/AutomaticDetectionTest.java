@@ -556,7 +556,7 @@ class AutomaticDetectionTest {
 	void testExecuteLocallyIsTestedOnlyWhenAccepted() {
 		// Localhost: never, whatever the type and the protocols
 		assertEquals(Set.of("remote"), candidates(true, DeviceKind.STORAGE, "ssh", null));
-		assertEquals(Set.of("remote"), candidates(true, null, "osCommand", null));
+		assertEquals(Set.of("remote"), candidates(true, null, "localCommand", null));
 		// Localhost: a connector that the user named
 		assertEquals(Set.of("local", "remote"), candidates(true, DeviceKind.STORAGE, "ssh", "local"));
 
@@ -564,9 +564,9 @@ class AutomaticDetectionTest {
 		assertEquals(Set.of("remote"), candidates(false, null, "ssh", null));
 		assertEquals(Set.of("remote"), candidates(false, null, "ssh", "#hardware"));
 		assertEquals(Set.of("local", "remote"), candidates(false, null, "ssh", "local"));
-		// Another host: a declared type, or osCommand
+		// Another host: a declared type, or localCommand
 		assertEquals(Set.of("local", "remote"), candidates(false, DeviceKind.STORAGE, "ssh", null));
-		assertEquals(Set.of("local", "remote"), candidates(false, null, "osCommand", null));
+		assertEquals(Set.of("local", "remote"), candidates(false, null, "localCommand", null));
 	}
 
 	/**

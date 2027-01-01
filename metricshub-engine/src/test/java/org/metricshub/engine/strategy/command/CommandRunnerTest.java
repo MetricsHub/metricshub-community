@@ -187,7 +187,7 @@ class CommandRunnerTest {
 		remote.exception = new TimeoutException("too long");
 		run(source("failing"));
 		// The session ends with the extensions
-		OsCommandRecorder.flushAndRemoveInstance(directory.toString());
+		CommandRecorder.flushAndRemoveInstance(directory.toString());
 
 		final String image = Files.readString(directory.resolve("command").resolve("image.yaml"));
 		assertEquals(2, image.split("%\\{PASSWORD}", -1).length - 1, image);
@@ -333,7 +333,7 @@ class CommandRunnerTest {
 	void aFlaggedLocalCommandGivesTheAuthenticationVerdict() {
 		final CriterionTestResult accepted = authentication("Model: Unity 300", true, true);
 		assertEquals(Boolean.TRUE, accepted.getAuthentication());
-		assertEquals("oscommand", accepted.getAuthenticationProtocol());
+		assertEquals("localcommand", accepted.getAuthenticationProtocol());
 		// A command has no refusal of its own: no host-level 0 after automatic detection
 		assertFalse(accepted.isCredentialsRefused());
 		// The command answered and the criterion fails: every failure is a refusal, as for HTTP

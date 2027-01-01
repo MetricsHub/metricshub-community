@@ -28,7 +28,7 @@ export const PROTOCOL_PICKER_METADATA = {
 		Icon: MemoryIcon,
 		summary: "MBeans of a Java application",
 	},
-	oscommand: {
+	localcommand: {
 		Icon: CodeIcon,
 		summary: "Commands that run on the agent itself",
 	},

@@ -36,7 +36,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.metricshub.engine.client.ClientsExecutor;
 import org.metricshub.engine.common.helpers.MetricsHubConstants;
 import org.metricshub.engine.configuration.HostConfiguration;
-import org.metricshub.engine.configuration.OsCommandTestConfiguration;
+import org.metricshub.engine.configuration.LocalCommandTestConfiguration;
 import org.metricshub.engine.configuration.SshTestConfiguration;
 import org.metricshub.engine.connector.model.ConnectorStore;
 import org.metricshub.engine.connector.model.identity.criterion.SnmpCriterion;
@@ -384,15 +384,20 @@ class TelemetryManagerTest {
 	@Test
 	void testGetHostname() {
 		// Create two configurations, with a different hostname each.
-		OsCommandTestConfiguration osCommandConfiguration = OsCommandTestConfiguration.builder()
-			.hostname("OsCommandHostname")
+		LocalCommandTestConfiguration localCommandConfiguration = LocalCommandTestConfiguration.builder()
+			.hostname("LocalCommandHostname")
 			.build();
 		SshTestConfiguration sshConfiguration = SshTestConfiguration.builder().hostname("SshHostname").build();
 		// Inject the configurations in the hostConfiguration
 		HostConfiguration hostConfiguration = HostConfiguration.builder()
 			.hostname("TelemetryManagerHostname")
 			.configurations(
-				Map.of(OsCommandTestConfiguration.class, osCommandConfiguration, SshTestConfiguration.class, sshConfiguration)
+				Map.of(
+					LocalCommandTestConfiguration.class,
+					localCommandConfiguration,
+					SshTestConfiguration.class,
+					sshConfiguration
+				)
 			)
 			.build();
 		TelemetryManager telemetryManager = TelemetryManager.builder().hostConfiguration(hostConfiguration).build();
@@ -400,11 +405,11 @@ class TelemetryManagerTest {
 		// Test that the order is maintained
 		assertEquals(
 			"SshHostname",
-			telemetryManager.getHostname(List.of(SshTestConfiguration.class, OsCommandTestConfiguration.class))
+			telemetryManager.getHostname(List.of(SshTestConfiguration.class, LocalCommandTestConfiguration.class))
 		);
 		assertEquals(
-			"OsCommandHostname",
-			telemetryManager.getHostname(List.of(OsCommandTestConfiguration.class, SshTestConfiguration.class))
+			"LocalCommandHostname",
+			telemetryManager.getHostname(List.of(LocalCommandTestConfiguration.class, SshTestConfiguration.class))
 		);
 		assertEquals("TelemetryManagerHostname", telemetryManager.getHostname(List.of()));
 	}

@@ -40,7 +40,7 @@ import picocli.CommandLine.Spec;
  * It create the engine's {@link IConfiguration} object that is used to monitor a specific resource.
  */
 @Data
-public class OsCommandConfigCli implements IProtocolConfigCli {
+public class LocalCommandConfigCli implements IProtocolConfigCli {
 
 	/**
 	 * Default timeout in seconds to execute a local command
@@ -50,11 +50,15 @@ public class OsCommandConfigCli implements IProtocolConfigCli {
 	@Spec
 	CommandSpec spec;
 
-	@Option(names = "--oscommand", order = 1, description = "Enables the commands that the connectors run on this system")
-	private boolean useOsCommand;
+	@Option(
+		names = "--localcommand",
+		order = 1,
+		description = "Enables the commands that the connectors run on this system"
+	)
+	private boolean useLocalCommand;
 
 	@Option(
-		names = "--oscommand-username",
+		names = "--localcommand-username",
 		order = 2,
 		paramLabel = "USER",
 		description = "Username that the commands send to the monitored device"
@@ -62,7 +66,7 @@ public class OsCommandConfigCli implements IProtocolConfigCli {
 	private String username;
 
 	@Option(
-		names = "--oscommand-password",
+		names = "--localcommand-password",
 		order = 3,
 		paramLabel = "P4SSW0RD",
 		description = "Password that the commands send to the monitored device",
@@ -72,7 +76,7 @@ public class OsCommandConfigCli implements IProtocolConfigCli {
 	private char[] password;
 
 	@Option(
-		names = "--oscommand-timeout",
+		names = "--localcommand-timeout",
 		order = 4,
 		paramLabel = "TIMEOUT",
 		description = "Timeout in seconds for the commands (default: ${DEFAULT-VALUE} s)",
@@ -81,7 +85,7 @@ public class OsCommandConfigCli implements IProtocolConfigCli {
 	private String timeout;
 
 	@Option(
-		names = "--oscommand-usesudo-commands",
+		names = "--localcommand-usesudo-commands",
 		order = 5,
 		paramLabel = "COMMAND",
 		description = "List of commands that requires @|italic sudo|@",
@@ -90,7 +94,7 @@ public class OsCommandConfigCli implements IProtocolConfigCli {
 	private Set<String> useSudoCommands;
 
 	@Option(
-		names = "--oscommand-sudo-command",
+		names = "--localcommand-sudo-command",
 		order = 6,
 		paramLabel = "SUDO",
 		description = "@|italic sudo|@ command (default: ${DEFAULT-VALUE})",
@@ -99,7 +103,7 @@ public class OsCommandConfigCli implements IProtocolConfigCli {
 	private String sudoCommand;
 
 	@Option(
-		names = "--oscommand-hostname",
+		names = "--localcommand-hostname",
 		order = 7,
 		paramLabel = "HOSTNAME",
 		description = "Hostname that the commands connect to"
@@ -139,7 +143,7 @@ public class OsCommandConfigCli implements IProtocolConfigCli {
 		IProtocolConfigCli.setIfNotNull(configuration, "hostname", hostname);
 
 		return CliExtensionManager.getExtensionManagerSingleton()
-			.buildConfigurationFromJsonNode("oscommand", configuration, value -> value)
+			.buildConfigurationFromJsonNode("localcommand", configuration, value -> value)
 			.orElseThrow();
 	}
 }

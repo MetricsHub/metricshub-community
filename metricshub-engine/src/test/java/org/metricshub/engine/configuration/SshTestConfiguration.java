@@ -39,7 +39,7 @@ import org.metricshub.engine.deserialization.TimeDeserializer;
 @NoArgsConstructor
 @SuperBuilder
 @EqualsAndHashCode(callSuper = false)
-public class SshTestConfiguration extends OsCommandTestConfiguration {
+public class SshTestConfiguration extends LocalCommandTestConfiguration {
 
 	@Default
 	@JsonDeserialize(using = TimeDeserializer.class)

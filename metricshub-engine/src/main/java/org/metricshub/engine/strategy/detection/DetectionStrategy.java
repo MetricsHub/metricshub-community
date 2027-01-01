@@ -614,29 +614,29 @@ public class DetectionStrategy extends AbstractStrategy {
 	 * @param criteria Connector detection criteria list
 	 */
 	void verifySshCriteria(final List<Criterion> criteria) {
-		boolean osCommandExecuteLocally = false;
-		boolean osCommandExecuteRemotely = false;
+		boolean commandExecuteLocally = false;
+		boolean commandExecuteRemotely = false;
 
 		for (final Criterion criterion : criteria) {
 			if (criterion instanceof CommandLineCriterion commandLineCriterion) {
 				boolean executeLocally = commandLineCriterion.getExecuteLocally();
 
-				// if osCommandExecuteLocally is false, it will take the executeLocally value
-				osCommandExecuteLocally |= executeLocally;
+				// if commandExecuteLocally is false, it will take the executeLocally value
+				commandExecuteLocally |= executeLocally;
 
-				// if osCommandExecuteRemotely is false, it will take the executeLocally's opposite value
-				osCommandExecuteRemotely |= !executeLocally;
+				// if commandExecuteRemotely is false, it will take the executeLocally's opposite value
+				commandExecuteRemotely |= !executeLocally;
 			}
 
 			// Stop if both variables are true
-			if (osCommandExecuteLocally && osCommandExecuteRemotely) {
+			if (commandExecuteLocally && commandExecuteRemotely) {
 				break;
 			}
 		}
 
 		// Store the values in the Host Properties
-		telemetryManager.getHostProperties().setOsCommandExecutesLocally(osCommandExecuteLocally);
-		telemetryManager.getHostProperties().setOsCommandExecutesRemotely(osCommandExecuteRemotely);
+		telemetryManager.getHostProperties().setCommandExecutesLocally(commandExecuteLocally);
+		telemetryManager.getHostProperties().setCommandExecutesRemotely(commandExecuteRemotely);
 	}
 
 	/**
@@ -656,12 +656,12 @@ public class DetectionStrategy extends AbstractStrategy {
 
 	/**
 	 * Warns, at each detection, that a connector of a remote host runs commands on the collector with <code>ssh</code>
-	 * only: MetricsHub 5.0.00 will require <code>osCommand</code>.
+	 * only: MetricsHub 5.0.00 will require <code>localCommand</code>.
 	 *
 	 * @param connector A connector the detection keeps
 	 * @param criteria  Its criteria
 	 */
-	private void warnWithoutOsCommand(final Connector connector, final List<Criterion> criteria) {
+	private void warnWithoutLocalCommand(final Connector connector, final List<Criterion> criteria) {
 		final HostConfiguration hostConfiguration = telemetryManager.getHostConfiguration();
 		final boolean runsLocalCommands = Stream.concat(sources(connector), criteria.stream())
 			.anyMatch(
@@ -673,10 +673,10 @@ public class DetectionStrategy extends AbstractStrategy {
 				!telemetryManager.getHostProperties().isLocalhost() &&
 				!hostConfiguration.isEmulated() &&
 				hostConfiguration.findConfiguration("ssh") != null &&
-				hostConfiguration.findConfiguration("oscommand") == null
+				hostConfiguration.findConfiguration("localcommand") == null
 		) {
 			log.warn(
-				"Hostname {} - Connector {} runs commands on the MetricsHub agent with the credentials of ssh. Add osCommand" +
+				"Hostname {} - Connector {} runs commands on the MetricsHub agent with the credentials of ssh. Add localCommand" +
 					" (username, password, timeout) to the protocols of the resource: MetricsHub 5.0.00 will require it.",
 				telemetryManager.getHostname(),
 				connector.getCompiledFilename()
@@ -709,21 +709,21 @@ public class DetectionStrategy extends AbstractStrategy {
 				criteria.addAll(connectorIdentity.getHealthChecks());
 			}
 
-			warnWithoutOsCommand(connector, criteria);
+			warnWithoutLocalCommand(connector, criteria);
 
 			if (!criteria.isEmpty()) {
 				final HostProperties hostProperties = telemetryManager.getHostProperties();
 
 				// Preserve directions required by previously processed connectors
-				final boolean executesLocally = hostProperties.isOsCommandExecutesLocally();
-				final boolean executesRemotely = hostProperties.isOsCommandExecutesRemotely();
+				final boolean executesLocally = hostProperties.isCommandExecutesLocally();
+				final boolean executesRemotely = hostProperties.isCommandExecutesRemotely();
 
 				// Verify SSH Criteria
 				verifySshCriteria(criteria);
 
 				// Accumulate this connector's directions with the existing host-wide directions
-				hostProperties.setOsCommandExecutesLocally(executesLocally || hostProperties.isOsCommandExecutesLocally());
-				hostProperties.setOsCommandExecutesRemotely(executesRemotely || hostProperties.isOsCommandExecutesRemotely());
+				hostProperties.setCommandExecutesLocally(executesLocally || hostProperties.isCommandExecutesLocally());
+				hostProperties.setCommandExecutesRemotely(executesRemotely || hostProperties.isCommandExecutesRemotely());
 			}
 		}
 	}

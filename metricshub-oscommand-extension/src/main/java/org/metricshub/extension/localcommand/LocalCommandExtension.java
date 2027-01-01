@@ -1,8 +1,8 @@
-package org.metricshub.extension.oscommand;
+package org.metricshub.extension.localcommand;
 
 /*-
  * ╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲
- * MetricsHub OS Command Extension
+ * MetricsHub Local Command Extension
  * ჻჻჻჻჻჻
  * Copyright 2023 - 2025 MetricsHub
  * ჻჻჻჻჻჻
@@ -46,12 +46,12 @@ import org.metricshub.engine.telemetry.HostProperties;
 import org.metricshub.engine.telemetry.TelemetryManager;
 
 /**
- * The <code>osCommand</code> protocol: commands that run on the collector itself. The engine runs them (see
+ * The <code>localCommand</code> protocol: commands that run on the collector itself. The engine runs them (see
  * {@link org.metricshub.engine.configuration.HostConfiguration#runsCommandsLocally}); this extension reads the
  * configuration and checks the shell of the collector.
  */
 @Slf4j
-public class OsCommandExtension implements IProtocolExtension {
+public class LocalCommandExtension implements IProtocolExtension {
 
 	/**
 	 * The identifier of the protocol
@@ -64,7 +64,7 @@ public class OsCommandExtension implements IProtocolExtension {
 
 	@Override
 	public boolean isValidConfiguration(final IConfiguration configuration) {
-		return configuration instanceof OsCommandConfiguration;
+		return configuration instanceof LocalCommandConfiguration;
 	}
 
 	@Override
@@ -74,7 +74,7 @@ public class OsCommandExtension implements IProtocolExtension {
 
 	@Override
 	public Map<Class<? extends IConfiguration>, Set<Class<? extends Source>>> getConfigurationToSourceMapping() {
-		return Map.of(OsCommandConfiguration.class, Set.of(CommandLineSource.class));
+		return Map.of(LocalCommandConfiguration.class, Set.of(CommandLineSource.class));
 	}
 
 	@Override
@@ -83,7 +83,7 @@ public class OsCommandExtension implements IProtocolExtension {
 	}
 
 	/**
-	 * Runs a test command on the collector: for localhost, or for a remote host that has only <code>osCommand</code> and
+	 * Runs a test command on the collector: for localhost, or for a remote host that has only <code>localCommand</code> and
 	 * whose connectors run commands on the collector. With another protocol, the command must not tell that a device that
 	 * does not answer is up. With an <code>ssh</code> configuration, the check of SSH does it, so that the host keeps one
 	 * series.
@@ -95,22 +95,22 @@ public class OsCommandExtension implements IProtocolExtension {
 		if (
 			hostConfiguration.findConfiguration("ssh") != null ||
 				!hostProperties.isLocalhost() &&
-					(!hostProperties.isOsCommandExecutesLocally() || hostConfiguration.getConfigurations().size() > 1)
+					(!hostProperties.isCommandExecutesLocally() || hostConfiguration.getConfigurations().size() > 1)
 		) {
 			return Optional.empty();
 		}
-		final OsCommandConfiguration configuration = (OsCommandConfiguration) hostConfiguration.getConfigurations()
-			.get(OsCommandConfiguration.class);
+		final LocalCommandConfiguration configuration = (LocalCommandConfiguration) hostConfiguration.getConfigurations()
+			.get(LocalCommandConfiguration.class);
 		if (configuration == null) {
 			return Optional.empty();
 		}
-		final String hostname = telemetryManager.getHostname(List.of(OsCommandConfiguration.class));
-		log.info("Hostname {} - Checking OS Command protocol status. Running a local 'echo test' command.", hostname);
+		final String hostname = telemetryManager.getHostname(List.of(LocalCommandConfiguration.class));
+		log.info("Hostname {} - Checking local command protocol status. Running a local 'echo test' command.", hostname);
 		final Long timeout = configuration.getTimeout();
 		return Optional.of(
 			LocalCommandTransport.check(
 				hostname,
-				timeout != null && timeout > 0 ? timeout : OsCommandConfiguration.DEFAULT_TIMEOUT,
+				timeout != null && timeout > 0 ? timeout : LocalCommandConfiguration.DEFAULT_TIMEOUT,
 				telemetryManager.getRequestStats()
 			)
 		);
@@ -157,18 +157,18 @@ public class OsCommandExtension implements IProtocolExtension {
 		final UnaryOperator<char[]> decrypt
 	) throws InvalidConfigurationException {
 		try {
-			final OsCommandConfiguration configuration = MAPPER.treeToValue(jsonNode, OsCommandConfiguration.class);
+			final LocalCommandConfiguration configuration = MAPPER.treeToValue(jsonNode, LocalCommandConfiguration.class);
 			if (decrypt != null && configuration.getPassword() != null) {
 				configuration.setPassword(decrypt.apply(configuration.getPassword()));
 			}
 			return configuration;
 		} catch (Exception e) {
 			final String errorMessage = String.format(
-				"Error while reading OsCommand Configuration. Error: %s",
+				"Error while reading LocalCommand Configuration. Error: %s",
 				e.getMessage()
 			);
 			log.error(errorMessage);
-			log.debug("Error while reading OsCommand Configuration. Stack trace:", e);
+			log.debug("Error while reading LocalCommand Configuration. Stack trace:", e);
 			throw new InvalidConfigurationException(errorMessage, e);
 		}
 	}
@@ -180,7 +180,7 @@ public class OsCommandExtension implements IProtocolExtension {
 
 	@Override
 	public String executeQuery(final IConfiguration configuration, final JsonNode queryNode) {
-		throw new UnsupportedOperationException("The osCommand protocol runs no query.");
+		throw new UnsupportedOperationException("The localCommand protocol runs no query.");
 	}
 
 	@Override

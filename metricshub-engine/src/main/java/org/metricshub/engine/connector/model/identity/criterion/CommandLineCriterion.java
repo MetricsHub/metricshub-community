@@ -83,7 +83,7 @@ public class CommandLineCriterion extends Criterion {
 	/**
 	 * Whether this command, run on the collector ({@code executeLocally}), sends the configured credentials to the
 	 * device: its outcome is the authentication verdict of the connector
-	 * (<code>metricshub.host.up{protocol="oscommand", check="authentication", connector_id}</code>).
+	 * (<code>metricshub.host.up{protocol="localcommand", check="authentication", connector_id}</code>).
 	 */
 	private boolean authenticationCheck;
 

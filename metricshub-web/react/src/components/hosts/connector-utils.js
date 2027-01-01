@@ -695,9 +695,9 @@ export const evaluateConnectorCompatibility = (
 	}
 
 	const requiredProtocols = (connector?.requiredProtocols || []).map(String);
-	// WMI and WinRM run the commands of a Windows host, and those of osCommand on the agent's own host
+	// WMI and WinRM run the commands of a Windows host, and those of localCommand on the agent's own host
 	const runsWindowsCommands =
-		requiredProtocols.includes("oscommand") &&
+		requiredProtocols.includes("localcommand") &&
 		["", "windows"].includes(normalizedHostType) &&
 		WINDOWS_ONLY_PROTOCOL_IDS.some((id) => configuredSet.has(id));
 	if (!runsWindowsCommands && !requiredProtocols.some((protocol) => configuredSet.has(protocol))) {

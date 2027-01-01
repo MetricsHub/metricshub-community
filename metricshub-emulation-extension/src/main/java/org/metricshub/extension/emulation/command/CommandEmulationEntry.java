@@ -1,10 +1,10 @@
-package org.metricshub.engine.strategy.utils;
+package org.metricshub.extension.emulation.command;
 
 /*-
  * ╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲
- * MetricsHub Engine
+ * MetricsHub Emulation Extension
  * ჻჻჻჻჻჻
- * Copyright 2023 - 2025 MetricsHub
+ * Copyright (C) 2023 - 2026 MetricsHub
  * ჻჻჻჻჻჻
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU Affero General Public License as published by
@@ -21,30 +21,27 @@ package org.metricshub.engine.strategy.utils;
  * ╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱╲╱
  */
 
+import lombok.AllArgsConstructor;
+import lombok.Builder;
 import lombok.Data;
-import org.metricshub.engine.common.helpers.StringHelper;
+import lombok.NoArgsConstructor;
 
 /**
- * The {@code OsCommandResult} class represents the result of an operating system command execution.
- * <p>
- * The result has LF line endings whatever the host: the line filters, the column selection and the criteria read
- * the same lines from a host that answers with CRLF, or with the CR CR LF that some Windows commands print through a
- * pipe.
+ * Represents one entry of an OS command emulation image.
  */
 @Data
-public class OsCommandResult {
-
-	private final String result;
-	private final String noPasswordCommand;
+@Builder
+@AllArgsConstructor
+@NoArgsConstructor
+public class CommandEmulationEntry {
 
 	/**
-	 * The result of a command.
-	 *
-	 * @param result            The output of the command, stored with each CRLF converted to LF
-	 * @param noPasswordCommand The command with its passwords masked
+	 * Original command line used as lookup key during replay.
 	 */
-	public OsCommandResult(final String result, final String noPasswordCommand) {
-		this.result = result == null ? null : StringHelper.toLf(result);
-		this.noPasswordCommand = noPasswordCommand;
-	}
+	private String command;
+
+	/**
+	 * File name containing the recorded command output.
+	 */
+	private String result;
 }
