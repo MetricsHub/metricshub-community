@@ -51,6 +51,7 @@ import org.metricshub.opamp.client.OpampClientSettings;
 import org.metricshub.opamp.client.impl.HttpPollingOpampClient;
 import org.metricshub.opamp.client.packages.OpampPackagesHandler;
 import org.metricshub.opamp.proto.AgentDescription;
+import org.metricshub.opamp.proto.ComponentHealth;
 import org.metricshub.web.AgentContextHolder;
 import org.metricshub.web.service.ApplicationStatusService;
 
@@ -122,6 +123,10 @@ public class OpAmpService {
 	 */
 	private List<String> activeAuth;
 	private Boolean activeUpgradeEnabled;
+	/**
+	 * The health reported last, whose status times an unchanged status keeps.
+	 */
+	private ComponentHealth lastHealth;
 
 	/**
 	 * Creates the service with the default OpAMP client factory and no packages handler.
@@ -238,8 +243,18 @@ public class OpAmpService {
 
 		if (client != null && client.isStarted()) {
 			client.setAgentDescription(buildAgentDescription(agentContext));
-			client.setHealth(OpAmpHealthMapper.map(applicationStatusService.reportApplicationStatus()));
+			client.setHealth(health());
 		}
+	}
+
+	/**
+	 * Builds the health to report from the application status, keeping the time of every status that did not change.
+	 *
+	 * @return the health to report
+	 */
+	private ComponentHealth health() {
+		lastHealth = OpAmpHealthMapper.map(applicationStatusService.reportApplicationStatus(), lastHealth);
+		return lastHealth;
 	}
 
 	/**
@@ -350,7 +365,7 @@ public class OpAmpService {
 			}
 			// Report a complete first message
 			newClient.setAgentDescription(buildAgentDescription(agentContext));
-			newClient.setHealth(OpAmpHealthMapper.map(applicationStatusService.reportApplicationStatus()));
+			newClient.setHealth(health());
 			newClient.start();
 			if (packagesHandler instanceof OpampUpgradeAdapter adapter && upgradeEnabled) {
 				// The client seeded its package statuses from a pre-start snapshot: re-report the
