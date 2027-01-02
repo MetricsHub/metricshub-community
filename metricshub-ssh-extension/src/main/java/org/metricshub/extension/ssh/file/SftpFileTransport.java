@@ -219,7 +219,7 @@ public class SftpFileTransport implements FileTransport {
 	 * @param outcome The terminal state of the attempt.
 	 */
 	private void record(final RequestOutcome outcome) {
-		SshService.recordRequest(requestStats, SshExtension.SSH_IDENTIFIER, outcome);
+		SshService.recordRequest(requestStats, outcome);
 	}
 
 	/**

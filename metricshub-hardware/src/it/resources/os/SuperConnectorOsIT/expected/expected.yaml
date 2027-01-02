@@ -374,7 +374,7 @@ host/endpoint_host_localhost:
     hw.host.power{quality="measured"}: 10209
     metricshub.host.configured: 1
     metricshub.host.observed: 1
-    metricshub.host.up{protocol="oscommand", check="connectivity"}: 1
+    metricshub.host.up{protocol="localcommand", check="connectivity"}: 1
 led/SuperConnectorOS_led_1:
   attributes:
     __blinking_status: "failed"

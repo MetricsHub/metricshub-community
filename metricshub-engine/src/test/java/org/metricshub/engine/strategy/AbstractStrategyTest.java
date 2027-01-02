@@ -39,8 +39,8 @@ import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -53,9 +53,6 @@ import java.util.function.LongFunction;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.metricshub.engine.extension.ICommandTransportExtension;
-import org.metricshub.engine.strategy.command.CommandTransportMock;
-import org.mockito.MockedStatic;
 import org.metricshub.engine.awk.AwkExecutor;
 import org.metricshub.engine.client.ClientsExecutor;
 import org.metricshub.engine.common.JobInfo;
@@ -64,12 +61,13 @@ import org.metricshub.engine.common.helpers.KnownMonitorType;
 import org.metricshub.engine.common.helpers.MetricsHubConstants;
 import org.metricshub.engine.configuration.HostConfiguration;
 import org.metricshub.engine.configuration.IConfiguration;
-import org.metricshub.engine.configuration.OsCommandTestConfiguration;
+import org.metricshub.engine.configuration.LocalCommandTestConfiguration;
 import org.metricshub.engine.configuration.SshTestConfiguration;
 import org.metricshub.engine.connector.model.Connector;
 import org.metricshub.engine.connector.model.ConnectorStore;
 import org.metricshub.engine.connector.model.common.ContentType;
 import org.metricshub.engine.connector.model.common.DeviceKind;
+import org.metricshub.engine.connector.model.common.ExecuteForEachEntryOf;
 import org.metricshub.engine.connector.model.identity.ConnectorIdentity;
 import org.metricshub.engine.connector.model.identity.Detection;
 import org.metricshub.engine.connector.model.identity.criterion.CommandLineCriterion;
@@ -80,7 +78,6 @@ import org.metricshub.engine.connector.model.identity.criterion.SnmpGetCriterion
 import org.metricshub.engine.connector.model.monitor.MonitorJob;
 import org.metricshub.engine.connector.model.monitor.SimpleMonitorJob;
 import org.metricshub.engine.connector.model.monitor.task.Simple;
-import org.metricshub.engine.connector.model.common.ExecuteForEachEntryOf;
 import org.metricshub.engine.connector.model.monitor.task.source.CommandLineSource;
 import org.metricshub.engine.connector.model.monitor.task.source.CopySource;
 import org.metricshub.engine.connector.model.monitor.task.source.HttpSource;
@@ -96,10 +93,12 @@ import org.metricshub.engine.connector.model.monitor.task.source.compute.Awk;
 import org.metricshub.engine.connector.model.monitor.task.source.compute.Divide;
 import org.metricshub.engine.connector.model.monitor.task.source.compute.Json2Csv;
 import org.metricshub.engine.extension.ExtensionManager;
+import org.metricshub.engine.extension.ICommandTransportExtension;
 import org.metricshub.engine.extension.IProtocolExtension;
 import org.metricshub.engine.extension.TestConfiguration;
 import org.metricshub.engine.strategy.collect.CollectStrategy;
 import org.metricshub.engine.strategy.collect.PrepareCollectStrategy;
+import org.metricshub.engine.strategy.command.CommandTransportMock;
 import org.metricshub.engine.strategy.detection.ConnectorSelection;
 import org.metricshub.engine.strategy.detection.ConnectorTestResult;
 import org.metricshub.engine.strategy.detection.CriterionTestResult;
@@ -116,6 +115,7 @@ import org.metricshub.engine.telemetry.PollTimes;
 import org.metricshub.engine.telemetry.TelemetryManager;
 import org.metricshub.engine.telemetry.metric.NumberMetric;
 import org.metricshub.engine.telemetry.metric.StateSetMetric;
+import org.mockito.MockedStatic;
 
 class AbstractStrategyTest {
 
@@ -887,9 +887,11 @@ class AbstractStrategyTest {
 			)
 			.build();
 		final TelemetryManager telemetryManager = newTelemetryManager(connector);
-		final TestConfiguration oscommand = spy(TestConfiguration.builder().build());
-		doReturn(8000).when(oscommand).getPort();
-		telemetryManager.getHostConfiguration().setConfigurations(Map.of(TestConfiguration.class, oscommand));
+		final TestConfiguration localcommand = spy(TestConfiguration.builder().build());
+		// An emulated host: its commands go through the mocked extension
+		doReturn(false).when(localcommand).resolvesHostname();
+		doReturn(8000).when(localcommand).getPort();
+		telemetryManager.getHostConfiguration().setConfigurations(Map.of(TestConfiguration.class, localcommand));
 		final Monitor hostMonitor = Monitor.builder().type(KnownMonitorType.HOST.getKey()).isEndpoint(true).build();
 		telemetryManager.getMonitors().put(HOST, new HashMap<>(Map.of(MONITOR_ID_ATTRIBUTE_VALUE, hostMonitor)));
 
@@ -906,7 +908,7 @@ class AbstractStrategyTest {
 			.clientsExecutor(new ClientsExecutor(telemetryManager))
 			.extensionManager(ExtensionManager.builder().withProtocolExtensions(List.of(extension)).build())
 			.build();
-		final String key = "metricshub.host.up{protocol=\"oscommand\", check=\"authentication\", connector_id=\"" +
+		final String key = "metricshub.host.up{protocol=\"localcommand\", check=\"authentication\", connector_id=\"" +
 			TEST_CONNECTOR_ID +
 			"\"}";
 
@@ -915,7 +917,7 @@ class AbstractStrategyTest {
 		assertNull(
 			hostMonitor.getMetric(key, NumberMetric.class).getAttributes().get(MetricsHubConstants.SERVER_PORT_ATTRIBUTE)
 		);
-		assertNull(hostMonitor.getMetric(key.replace("oscommand", "http")));
+		assertNull(hostMonitor.getMetric(key.replace("localcommand", "http")));
 
 		output.set("Model = Unity 300");
 		strategy.validateConnectorDetectionCriteria(connector, HOST_NAME, "collect");
@@ -962,8 +964,10 @@ class AbstractStrategyTest {
 			)
 			.build();
 		final TelemetryManager telemetryManager = newTelemetryManager(connector);
-		telemetryManager.getHostConfiguration()
-			.setConfigurations(Map.of(TestConfiguration.class, TestConfiguration.builder().build()));
+		// An emulated host: its commands go through the mocked extension
+		final TestConfiguration emulation = spy(TestConfiguration.builder().build());
+		doReturn(false).when(emulation).resolvesHostname();
+		telemetryManager.getHostConfiguration().setConfigurations(Map.of(TestConfiguration.class, emulation));
 		final Monitor hostMonitor = Monitor.builder().type(KnownMonitorType.HOST.getKey()).isEndpoint(true).build();
 		telemetryManager.getMonitors().put(HOST, new HashMap<>(Map.of(MONITOR_ID_ATTRIBUTE_VALUE, hostMonitor)));
 
@@ -983,16 +987,16 @@ class AbstractStrategyTest {
 			.clientsExecutor(new ClientsExecutor(telemetryManager))
 			.extensionManager(ExtensionManager.builder().withProtocolExtensions(List.of(extension)).build())
 			.build();
-		final String oscommandKey = "metricshub.host.up{protocol=\"oscommand\", check=\"authentication\", connector_id=\"" +
+		final String localcommandKey = "metricshub.host.up{protocol=\"localcommand\", check=\"authentication\", connector_id=\"" +
 			TEST_CONNECTOR_ID +
 			"\"}";
-		final String httpKey = oscommandKey.replace("oscommand", "http");
+		final String httpKey = localcommandKey.replace("localcommand", "http");
 
 		httpAnswer.set(
 			CriterionTestResult.builder().success(true).authentication(true).authenticationProtocol("http").build()
 		);
 		strategy.validateConnectorDetectionCriteria(connector, HOST_NAME, "collect");
-		assertEquals(1.0, hostMonitor.getMetric(oscommandKey, NumberMetric.class).getValue());
+		assertEquals(1.0, hostMonitor.getMetric(localcommandKey, NumberMetric.class).getValue());
 		assertNull(hostMonitor.getMetric(httpKey));
 
 		// The command does not answer, the server refuses the credentials: the refusal is the HTTP one
@@ -1002,7 +1006,7 @@ class AbstractStrategyTest {
 		);
 		strategy.validateConnectorDetectionCriteria(connector, HOST_NAME, "collect");
 		assertEquals(0.0, hostMonitor.getMetric(httpKey, NumberMetric.class).getValue());
-		assertNull(hostMonitor.getMetric(oscommandKey));
+		assertNull(hostMonitor.getMetric(localcommandKey));
 	}
 
 	/**
@@ -1800,19 +1804,24 @@ class AbstractStrategyTest {
 	void testConnectorStatusCarriesThePortOfTheProtocolOfTheConnector() {
 		final IConfiguration http = mock(TestConfiguration.class);
 		doReturn(8000).when(http).getPort();
-		final IConfiguration ssh = mock(OsCommandTestConfiguration.class);
+		final IConfiguration ssh = mock(LocalCommandTestConfiguration.class);
 		doReturn(22).when(ssh).getPort();
-		// WMI has no port; WinRM runs the commands of a remote Windows host only when WMI is not configured
+		// WMI has no port; WinRM runs the commands of a remote Windows host before it
 		final IConfiguration wmi = mock(IConfiguration.class);
 		doReturn(null).when(wmi).getPort();
 		final IConfiguration winrm = mock(SshTestConfiguration.class);
 		doReturn(5985).when(winrm).getPort();
-		// WinRM listed before WMI: the extension manager still selects WMI first
+		final Map<String, IConfiguration> protocols = Map.of("http", http, "ssh", ssh, "wmi", wmi, "winrm", winrm);
+		protocols.forEach((protocol, configuration) -> {
+			doReturn(true).when(configuration).resolvesHostname();
+			doReturn(true).when(configuration).isCorrespondingProtocol(protocol);
+		});
+		// WMI listed before WinRM: the extension manager still selects WinRM first
 		final List<IProtocolExtension> extensions = List.of(
 			extensionOf(http, Set.of(HttpSource.class), "http"),
-			extensionOf(winrm, Set.of(CommandLineSource.class), "winrm"),
 			extensionOf(wmi, Set.of(CommandLineSource.class), "wmi"),
-			extensionOf(ssh, Set.of(CommandLineSource.class), "oscommand")
+			extensionOf(winrm, Set.of(CommandLineSource.class), "winrm"),
+			extensionOf(ssh, Set.of(CommandLineSource.class), "ssh")
 		);
 
 		final Source httpSource = HttpSource.builder().url("/x").build();
@@ -1838,7 +1847,7 @@ class AbstractStrategyTest {
 			connectorStore.getStore().put(connectorId, connector);
 		}
 		final Map<Class<? extends IConfiguration>, IConfiguration> configurations = new HashMap<>(
-			Map.of(TestConfiguration.class, http, OsCommandTestConfiguration.class, ssh, SshTestConfiguration.class, winrm)
+			Map.of(TestConfiguration.class, http, LocalCommandTestConfiguration.class, ssh, SshTestConfiguration.class, winrm)
 		);
 		configurations.put(IConfiguration.class, wmi);
 		final TelemetryManager telemetryManager = TelemetryManager.builder()
@@ -1872,24 +1881,20 @@ class AbstractStrategyTest {
 		telemetryManager.getHostProperties().setLocalhost(true);
 		assertNull(port.apply("ssh"));
 		assertEquals("8000", port.apply("both"));
-		// The commands of a remote Windows host run through WMI, which has no port, before WinRM
+		// The commands of a remote Windows host run through WinRM
 		telemetryManager.getHostProperties().setLocalhost(false);
 		telemetryManager.getHostConfiguration().setHostType(DeviceKind.WINDOWS);
-		assertNull(port.apply("ssh"));
-		assertEquals("8000", port.apply("both"));
-		// Without WMI, through WinRM, which ignores executeLocally
-		configurations.remove(IConfiguration.class);
 		assertEquals("5985", port.apply("ssh"));
 		assertNull(port.apply("both"));
-		assertNull(port.apply("local"));
-		// On localhost, WinRM with a username runs the commands when there is no OS command configuration
+		// On localhost, WinRM runs them too without ssh nor localCommand, but not those with executeLocally
 		telemetryManager.getHostProperties().setLocalhost(true);
-		configurations.remove(OsCommandTestConfiguration.class);
-		doReturn("user").when(winrm).getProperty("username");
+		configurations.remove(LocalCommandTestConfiguration.class);
 		assertEquals("5985", port.apply("ssh"));
-		// Without a username, the OS command extension runs them on the collector
-		doReturn(null).when(winrm).getProperty("username");
+		assertEquals("8000", port.apply("local"));
+		// WMI has no port, and runs no command of localhost
+		configurations.remove(SshTestConfiguration.class);
 		assertNull(port.apply("ssh"));
+		assertEquals("8000", port.apply("both"));
 	}
 
 	/**

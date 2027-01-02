@@ -50,20 +50,14 @@ public record WinCommandTransport(
 	 * @param executor         Sends the commands
 	 * @param type             The class of the WMI or WinRM configuration
 	 * @param telemetryManager The telemetry manager, which gives the host and its configuration
-	 * @param executeLocally   Whether the commands run on the collector, which these protocols cannot do
 	 * @return The transport
 	 * @throws NoCredentialProvidedException When no username is configured
-	 * @throws ClientException               When the commands run locally
 	 */
 	public static WinCommandTransport open(
 		final IWinRequestExecutor executor,
 		final Class<? extends IWinConfiguration> type,
-		final TelemetryManager telemetryManager,
-		final boolean executeLocally
-	) throws NoCredentialProvidedException, ClientException {
-		if (executeLocally) {
-			throw new ClientException("A command cannot be executed locally through WMI or WinRM.");
-		}
+		final TelemetryManager telemetryManager
+	) throws NoCredentialProvidedException {
 		final IWinConfiguration configuration = type.cast(
 			telemetryManager.getHostConfiguration().getConfigurations().get(type)
 		);

@@ -23,6 +23,7 @@ body:
       - metricshub-agent
       - metricshub-assets
       - metricshub-ipmi-extension
+      - metricshub-oscommand-extension
       - metricshub-ssh-extension
       - metricshub-snmp-extension-common
       - metricshub-snmp-extension

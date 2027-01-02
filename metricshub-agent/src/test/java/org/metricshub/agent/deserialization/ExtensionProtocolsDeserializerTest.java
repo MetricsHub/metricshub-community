@@ -4,17 +4,24 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.Mockito.doReturn;
 
 import com.fasterxml.jackson.databind.DeserializationContext;
+import com.fasterxml.jackson.databind.InjectableValues;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.databind.node.TextNode;
+import com.fasterxml.jackson.dataformat.yaml.YAMLMapper;
 import com.fasterxml.jackson.dataformat.yaml.YAMLParser;
 import java.io.IOException;
 import java.util.Collections;
+import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.metricshub.agent.config.ResourceConfig;
 import org.metricshub.engine.configuration.IConfiguration;
 import org.metricshub.engine.extension.ExtensionManager;
+import org.metricshub.extension.localcommand.LocalCommandConfiguration;
+import org.metricshub.extension.localcommand.LocalCommandExtension;
 import org.metricshub.extension.ping.PingConfiguration;
 import org.metricshub.extension.ping.PingExtension;
 import org.mockito.Mock;
@@ -82,5 +89,37 @@ class ExtensionProtocolsDeserializerTest {
 			final Map<String, IConfiguration> protocols = deserializer.deserialize(yamlParserMock, deserializeContext);
 			assertEquals(PingConfiguration.builder().timeout(10L).build(), protocols.get("ping"));
 		}
+	}
+
+	@Test
+	void testFormerNameOfLocalCommand() throws IOException {
+		assertEquals(Map.of("localCommand", 42L), localCommandTimeouts("{ osCommand: { timeout: 42 } }"));
+		assertEquals(Map.of("localCommand", 42L), localCommandTimeouts("{ OSCOMMAND: { timeout: 42 } }"));
+		assertEquals(Map.of("localCommand", 42L), localCommandTimeouts("{ localCommand: { timeout: 42 } }"));
+		// The resource has both names: the current one wins, whatever the order
+		assertEquals(
+			Map.of("localCommand", 42L),
+			localCommandTimeouts("{ osCommand: { timeout: 1 }, localCommand: { timeout: 42 } }")
+		);
+		assertEquals(
+			Map.of("localcommand", 42L),
+			localCommandTimeouts("{ localcommand: { timeout: 42 }, osCommand: { timeout: 1 } }")
+		);
+	}
+
+	private static Map<String, Long> localCommandTimeouts(final String protocols) throws IOException {
+		final ExtensionManager extensionManager = ExtensionManager.builder()
+			.withProtocolExtensions(List.of(new LocalCommandExtension()))
+			.build();
+		return new YAMLMapper().setInjectableValues(
+			new InjectableValues.Std().addValue(ExtensionManager.class, extensionManager)
+		)
+			.readValue("{ protocols: " + protocols + " }", ResourceConfig.class)
+			.getProtocols()
+			.entrySet()
+			.stream()
+			.collect(
+				Collectors.toMap(Map.Entry::getKey, entry -> ((LocalCommandConfiguration) entry.getValue()).getTimeout())
+			);
 	}
 }

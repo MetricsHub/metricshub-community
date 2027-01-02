@@ -47,6 +47,8 @@ import org.springframework.stereotype.Service;
 @Service
 public class ProtocolHealthCheckService {
 
+	private static final String LOCAL_COMMAND = "localcommand";
+
 	/**
 	 * Default timeout to be used for protocol check.
 	 */
@@ -167,16 +169,13 @@ public class ProtocolHealthCheckService {
 			configurations.put(configuration.getClass(), configuration);
 		}
 
-		// Local when every protocol targets the agent's host, as the detection decides
-		final boolean isLocalhost = configurations.values()
-			.stream()
-			.allMatch(
-				configuration -> NetworkHelper.isLocalhost(configuration.getHostname(), configuration.resolvesHostname())
-			);
-
+		final HostConfiguration hostConfiguration = HostConfiguration.builder()
+			.hostname(hostname.trim())
+			.configurations(configurations)
+			.build();
 		final TelemetryManager telemetryManager = TelemetryManager.builder()
-			.hostConfiguration(HostConfiguration.builder().hostname(hostname.trim()).configurations(configurations).build())
-			.hostProperties(HostProperties.builder().isLocalhost(isLocalhost).build())
+			.hostConfiguration(hostConfiguration)
+			.hostProperties(HostProperties.builder().isLocalhost(hostConfiguration.targetsLocalhost()).build())
 			.build();
 
 		return HostTypeDetector.detect(telemetryManager, agentContextHolder.getAgentContext().getExtensionManager());
@@ -221,16 +220,22 @@ public class ProtocolHealthCheckService {
 
 		// A copy whose credentials are refused must not hide a later copy whose credentials are accepted
 		ProtocolCheckResponse firstReachable = null;
+		boolean checked = false;
 		for (final IConfiguration configuration : configurations) {
 			IConfiguration validConfiguration = configuration;
 
 			if (!extension.isValidConfiguration(configuration)) {
+				// The account of localCommand is the one of a device, not of the host, and no other account runs local commands
+				if (LOCAL_COMMAND.equalsIgnoreCase(protocol) || configuration.isCorrespondingProtocol(LOCAL_COMMAND)) {
+					continue;
+				}
 				validConfiguration = MCPConfigHelper.convertConfigurationForProtocol(configuration, protocol, extension);
 				if (validConfiguration == null) {
 					continue;
 				}
 			}
 
+			checked = true;
 			validConfiguration.setHostname(hostname);
 			final ProtocolCheckResponse result = executeProtocolCheck(
 				hostname,
@@ -251,7 +256,11 @@ public class ProtocolHealthCheckService {
 
 		return firstReachable != null
 			? firstReachable
-			: ProtocolCheckResponse.builder().hostname(hostname).isReachable(false).build();
+			: ProtocolCheckResponse.builder()
+				.hostname(hostname)
+				.isReachable(false)
+				.errorMessage(checked ? null : "%s is not configured for this host.".formatted(protocol))
+				.build();
 	}
 
 	private ProtocolCheckResponse executeProtocolCheck(
@@ -316,13 +325,13 @@ public class ProtocolHealthCheckService {
 		if ("ssh".equalsIgnoreCase(protocol)) {
 			builder.mustCheckSshStatus(true);
 			if (isLocal) {
-				builder.osCommandExecutesLocally(true);
+				builder.commandExecutesLocally(true);
 			} else {
-				builder.osCommandExecutesRemotely(true);
+				builder.commandExecutesRemotely(true);
 			}
-		} else if ("oscommand".equalsIgnoreCase(protocol)) {
-			// OS Command without SSH only runs commands locally
-			builder.osCommandExecutesLocally(isLocal);
+		} else if (LOCAL_COMMAND.equalsIgnoreCase(protocol)) {
+			// Its commands run on the agent, for a remote host too
+			builder.commandExecutesLocally(true);
 		}
 
 		return builder.build();

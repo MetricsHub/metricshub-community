@@ -4,7 +4,8 @@ Detailed behavior and configuration notes for MetricsHub Community.
 
 - [MCP Server](#mcp-server)
 - [listFiles and readFile sources](#listfiles-and-readfile-sources)
-- [OS Command and SSH health checks](#os-command-and-ssh-health-checks)
+- [Where commands run](#where-commands-run)
+- [Local command and SSH health checks](#local-command-and-ssh-health-checks)
 - [Job timeout](#job-timeout)
 - [Protocol requests counter](#protocol-requests-counter)
 
@@ -75,13 +76,52 @@ permission bit for anyone.
 A source opens one SSH or WinRM connection, shared by all its `executeForEachEntryOf` entries and closed once they are
 done. Over WinRM, the requests of parallel entries (`maxParallel`) run one at a time on that connection.
 
-## OS Command and SSH health checks
+## Where commands run
+
+The engine decides who runs a `commandLine` source or criterion, from the protocols of the resource (`HostConfiguration.runsCommandsLocally`). It runs the commands of the machine running MetricsHub itself (`LocalCommandTransport`). The other commands go through the extension of a protocol (`ICommandTransportExtension`):
+
+| Protocol | Extension | Job |
+| --- | --- | --- |
+| `localCommand` | `metricshub-oscommand-extension` | The configuration of the commands that the engine runs on the MetricsHub machine, and their health check |
+| `ssh` | `metricshub-ssh-extension` | Commands and files over SSH |
+| `winrm` | `metricshub-winrm-extension` | WQL, commands and files over WinRM, localhost included |
+| `wmi` | `metricshub-wmi-extension` | WQL everywhere, commands on remote hosts only |
+
+The first case that matches applies:
+
+| Case | Who runs the command |
+| --- | --- |
+| Emulated resource | The recording, for a command with `executeLocally: true` too |
+| `executeLocally: true`, with `localCommand` or `ssh`; on localhost, `wmi` or `winrm` is enough | The engine, on the MetricsHub machine |
+| `executeLocally: true`, without these protocols | Nobody: the error asks to add `localCommand` |
+| Localhost, with `localCommand` or `ssh`, or with `wmi` and no `winrm` | The engine, as the user of the agent |
+| Localhost, with `winrm` | WinRM, as the configured user |
+| Remote host known to be Windows, or without `ssh` | `winrm`, otherwise `wmi`, otherwise `ssh` |
+| Other remote host | `ssh` |
+
+A resource with none of these four protocols runs no command, even on localhost, and the detection does not test the connectors that collect with `commandLine` sources only. `CommandRoutingTest` (`metricshub-agent`) checks these rules with the real extensions.
+
+A resource is localhost when all its protocols target the MetricsHub machine. When it has `localCommand` or `wmi`, and neither `ssh` nor `winrm`, its other protocols may target another address, such as `ipmi` the management card of the machine. Without a declared `host.type`, the connectors of a management card are then tested too, except those that run commands: they would run on the machine itself.
+
+The settings of a command that the engine runs on the MetricsHub machine (`CommandSettings.local`):
+
+- **Macros**: `%{HOSTNAME}`, `%{USERNAME}` and `%{PASSWORD}` come from `localCommand`. When it has no username and the resource has `ssh`, the three come from `ssh`. The command itself always runs as the user of the agent.
+- **Sudo**: the settings of `localCommand` only.
+- **Timeout**: the one of `localCommand`, otherwise of `ssh`, `wmi` or `winrm`, in this order.
+
+A command over SSH uses the account of `ssh`, the longer timeout of `ssh` and `localCommand`, and the sudo settings of `localCommand` when `ssh` does not enable sudo (`CommandSettings.ssh`).
+
+A remote resource with `ssh` and without `localCommand` still runs the commands with `executeLocally: true`, and logs a warning at each detection: MetricsHub 5.0.00 will require `localCommand`.
+
+On localhost, WMI ignores its username and password, with a warning in the log: Windows accepts no credentials on a local connection. The WQL queries run as the user of the agent.
+
+## Local command and SSH health checks
 
 ### Local execution
 
 A local resource identifies the machine running MetricsHub, whether through `localhost`, a loopback address, or a hostname/IP address resolving to a local network interface. The hostname does not need to be the literal `localhost`.
 
-SSH and OS Command share an extension, but their configurations are distinct. The guided configuration UI and MCP checks validate that the configuration matches the requested protocol before executing it: an OS Command configuration alone cannot satisfy an SSH check, and vice versa.
+The guided configuration UI and MCP checks validate that the configuration matches the requested protocol before executing it: a `localCommand` configuration alone cannot satisfy an SSH check, and vice versa.
 
 For SSH-configured local resources, MetricsHub preserves the local command execution optimization used during collection. A successful local check confirms that commands can execute through this collection path; it does not validate the SSH daemon or credentials. Requesting an SSH check does not force a network connection when local execution is used.
 
@@ -89,13 +129,14 @@ For SSH-configured local resources, MetricsHub preserves the local command execu
 
 | Configuration and execution path | Health check | Protocol label |
 | --- | --- | --- |
-| OS Command only, local resource | Local shell command | `oscommand` |
-| SSH configured, commands executed locally only | Local shell command | `oscommand` |
+| `localCommand` without SSH, local resource | Local shell command | `localcommand` |
+| `localCommand` only, remote resource with a detected connector whose criteria run locally | Local shell command | `localcommand` |
+| SSH configured, criteria executed locally only | Local shell command | `localcommand` |
 | SSH configured, remote command execution | Command over SSH | `ssh` |
 
-The protocol label identifies the transport the check really exercises. When the detected connectors only run their commands on the collector (criteria with `executeLocally: true`, such as EMCuemcli, which runs `uemcli` locally and reaches the device over HTTPS), the health check does not contact the host over SSH, nor does the clock offset read the host time over SSH: the local shell check is reported as `oscommand`, so that an `ssh` series no longer reports a check that ran on the collector. A local resource whose connectors run commands remotely (Linux) is still checked over SSH (loopback) and reported as `ssh`. When commands run both locally and remotely, the check follows the SSH path and is reported as `ssh`. When both SSH and OS Command are configured for collection, the shared extension follows the SSH health-check path.
+The protocol label identifies the transport the check really exercises. When the detected connectors only run their commands on the collector (criteria with `executeLocally: true`, which run a vendor utility that reaches the device itself), the health check does not contact the host over SSH, nor does the clock offset read the host time over SSH: the local shell check is reported as `localcommand`, so that an `ssh` series no longer reports a check that ran on the collector. A local resource whose connectors run commands remotely (Linux) is still checked over SSH (loopback) and reported as `ssh`. When commands run both locally and remotely, the check follows the SSH path and is reported as `ssh`. When both `ssh` and `localCommand` are configured for collection, only the SSH extension runs the check, so that the resource keeps one series. A localhost with neither (`wmi` only, for example) runs local commands but reports no `localcommand` series.
 
-A performed check reports `metricshub.host.up{protocol="oscommand", check="connectivity"}` or `metricshub.host.up{protocol="ssh", check="connectivity"}` as `1` on success and `0` on failure. A successful OS Command check therefore contributes to `metricshub.host.observed=1`, just like any other successful protocol check. The observed metric is `0` if no protocol check succeeds.
+A performed check reports `metricshub.host.up{protocol="localcommand", check="connectivity"}` or `metricshub.host.up{protocol="ssh", check="connectivity"}` as `1` on success and `0` on failure. A successful local check therefore contributes to `metricshub.host.observed=1`, just like any other successful protocol check. The observed metric is `0` if no protocol check succeeds.
 
 Every protocol check reports these two series of `metricshub.host.up`:
 
@@ -104,13 +145,13 @@ Every protocol check reports these two series of `metricshub.host.up`:
 
 `metricshub.host.observed` is `1` when at least one protocol answers and its credentials are not refused: a protocol whose `check="authentication"` series is `0` does not count, and a protocol without an authentication series counts on its connectivity alone.
 
-`metricshub.host.up`, `metricshub.host.response_time` and `metricshub.connector.status` carry `server.port`, so that the resources of one host on different ports (several vLLM servers, for example) write different series. On `metricshub.host.up` and `metricshub.host.response_time`, it is the port of the configuration of the protocol (its default when none is set, for JDBC the port of its `url`). On `metricshub.connector.status`, it is the port of the configurations whose sources the connector uses, when they have exactly one (the commands of a remote Windows host run through WMI or WinRM): a connector that uses no port (IPMI, WMI, the commands and files of localhost), or ports that differ, gets none. The other metrics and the resource attributes do not carry it.
+`metricshub.host.up`, `metricshub.host.response_time` and `metricshub.connector.status` carry `server.port`, so that the resources of one host on different ports (several vLLM servers, for example) write different series. On `metricshub.host.up` and `metricshub.host.response_time`, it is the port of the configuration of the protocol (its default when none is set, for JDBC the port of its `url`). On `metricshub.connector.status`, it is the port of the configurations whose sources the connector uses, when they have exactly one (the commands of a remote Windows host run through WinRM, otherwise WMI): a connector that uses no port (IPMI, WMI, the commands that the engine runs itself, the files of localhost), or ports that differ, gets none. The other metrics and the resource attributes do not carry it.
 
-For a remote resource configured only with OS Command, the health check is skipped: no OS Command host-up metric is emitted, and the skipped check does not count as a successful observation. Running a command on the MetricsHub machine cannot establish the health of a remote host.
+For a remote resource configured with `localCommand` and without SSH, the health check is skipped when the resource has another protocol, which tells whether the device answers, or when no detected connector has a criterion with `executeLocally: true`: no local host-up metric is emitted, and the skipped check does not count as a successful observation. When one has, the check only confirms that the MetricsHub machine runs commands: the criteria of the connector tell whether the device answers.
 
-### OS Command timeout
+### Timeout of the local check
 
-The local OS Command health check uses the configured OS Command timeout, including an override supplied by the guided UI or MCP. If the configured timeout is absent or not positive, it defaults to 30 seconds.
+The local health check uses the timeout of SSH when it is configured, otherwise the one of `localCommand`, including an override supplied by the guided UI or MCP. If the configured timeout is absent or not positive, it defaults to 30 seconds.
 
 ## Job timeout
 
@@ -127,7 +168,7 @@ When a detection, discovery or collect exceeds `jobTimeout`:
 
 ### Operation types
 
-`http` (HTTP and HTTPS), `ipmi`, `jdbc`, `jmx`, `oscommand` (local commands), `ping`, `snmp` (v1, v2c and v3), `ssh` (remote commands and remote files over SFTP), `wbem`, `winrm` or `wmi`.
+`http` (HTTP and HTTPS), `ipmi`, `jdbc`, `jmx`, `localcommand` (local commands), `ping`, `snmp` (v1, v2c and v3), `ssh` (remote commands and remote files over SFTP), `wbem`, `winrm` or `wmi`.
 
 ### States
 

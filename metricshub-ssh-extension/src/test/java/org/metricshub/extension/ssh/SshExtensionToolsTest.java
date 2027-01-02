@@ -18,6 +18,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import org.junit.jupiter.api.Test;
+import org.metricshub.engine.configuration.IConfiguration;
 import org.metricshub.engine.connector.model.common.DeviceKind;
 import org.metricshub.engine.strategy.source.file.FileTools;
 import org.metricshub.engine.strategy.source.file.FileTransport;
@@ -138,6 +139,6 @@ class SshExtensionToolsTest {
 	void testToolsRunOverSshOnly() {
 		final SshExtension extension = new SshExtension(new SshService());
 		assertTrue(extension.isToolConfiguration(SshConfiguration.sshConfigurationBuilder().build()));
-		assertFalse(extension.isToolConfiguration(OsCommandConfiguration.builder().build()));
+		assertFalse(extension.isToolConfiguration(mock(IConfiguration.class)));
 	}
 }

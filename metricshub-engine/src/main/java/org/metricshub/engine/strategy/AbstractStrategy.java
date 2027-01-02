@@ -77,10 +77,11 @@ import org.metricshub.engine.connector.model.monitor.SimpleMonitorJob;
 import org.metricshub.engine.connector.model.monitor.StandardMonitorJob;
 import org.metricshub.engine.connector.model.monitor.task.AbstractMonitorTask;
 import org.metricshub.engine.connector.model.monitor.task.source.CommandLineSource;
+import org.metricshub.engine.connector.model.monitor.task.source.ListFilesSource;
+import org.metricshub.engine.connector.model.monitor.task.source.ReadFileSource;
 import org.metricshub.engine.connector.model.monitor.task.source.Source;
 import org.metricshub.engine.connector.model.monitor.task.source.compute.Compute;
 import org.metricshub.engine.extension.ExtensionManager;
-import org.metricshub.engine.extension.IProtocolExtension;
 import org.metricshub.engine.strategy.collect.ProtocolHealthCheckStrategy;
 import org.metricshub.engine.strategy.detection.ConnectorSelection;
 import org.metricshub.engine.strategy.detection.ConnectorTestResult;
@@ -1209,10 +1210,8 @@ public abstract class AbstractStrategy implements IStrategy {
 
 	/**
 	 * The port of a connector: the port of the configurations of the extensions that run its sources, as
-	 * {@link ExtensionManager#findSourceExtension} selects them (WMI before WinRM on a remote Windows host), when they
-	 * have exactly one. The SSH extension runs the commands and reads the files of localhost, and the commands
-	 * with {@code executeLocally}, on the collector itself, through no port. The other extensions use their port, on
-	 * localhost too (WinRM with a username runs the commands of localhost).
+	 * {@link ExtensionManager#findSourceExtension} selects them, when they have exactly one. The commands and the files the
+	 * engine handles itself, on the collector, use no port.
 	 *
 	 * @param connectorId The compiled file name of the connector
 	 * @return the port, {@code null} when the connector uses no port, or several
@@ -1223,14 +1222,11 @@ public abstract class AbstractStrategy implements IStrategy {
 		if (connector == null) {
 			return null;
 		}
-		final boolean localhost = telemetryManager.getHostProperties().isLocalhost();
 		final Collection<IConfiguration> configurations = telemetryManager.getHostConfiguration()
 			.getConfigurations()
 			.values();
 		final List<Integer> ports = sources(connector).map(
-			source -> extensionManager.findSourceExtension(source, telemetryManager)
-				.filter(extension -> !runsLocally(source, extension, localhost))
-				.orElse(null)
+			source -> runsLocally(source) ? null : extensionManager.findSourceExtension(source, telemetryManager).orElse(null)
 		)
 			.filter(Objects::nonNull)
 			.distinct()
@@ -1246,7 +1242,7 @@ public abstract class AbstractStrategy implements IStrategy {
 	 * @param connector A connector
 	 * @return the sources of its monitor jobs, of its beforeAll and of its afterAll
 	 */
-	private static Stream<Source> sources(final Connector connector) {
+	protected static Stream<Source> sources(final Connector connector) {
 		final Stream<Map<String, Source>> jobSources = connector.getMonitors()
 			.values()
 			.stream()
@@ -1263,16 +1259,18 @@ public abstract class AbstractStrategy implements IStrategy {
 	}
 
 	/**
-	 * @param source    A source
-	 * @param extension The extension that runs it
-	 * @param localhost Whether the host is the collector itself
-	 * @return whether the SSH extension runs it on the collector: on localhost, or a command with
-	 *         {@code executeLocally}, which the Windows extensions refuse
+	 * @param source A source
+	 * @return whether the engine runs it itself, on the collector, through no port: a command, or the files of localhost
 	 */
-	private static boolean runsLocally(final Source source, final IProtocolExtension extension, final boolean localhost) {
-		return (extension.isSupportedConfigurationType("oscommand") &&
-			(localhost ||
-				source instanceof CommandLineSource commandLine && Boolean.TRUE.equals(commandLine.getExecuteLocally())));
+	private boolean runsLocally(final Source source) {
+		final HostConfiguration hostConfiguration = telemetryManager.getHostConfiguration();
+		final boolean localhost = telemetryManager.getHostProperties().isLocalhost();
+		return switch (source) {
+			case CommandLineSource commandLine ->
+				hostConfiguration.runsCommandsLocally(localhost, Boolean.TRUE.equals(commandLine.getExecuteLocally()));
+			case ListFilesSource _,ReadFileSource _ -> localhost && !hostConfiguration.isEmulated();
+			default -> false;
+		};
 	}
 
 	/**

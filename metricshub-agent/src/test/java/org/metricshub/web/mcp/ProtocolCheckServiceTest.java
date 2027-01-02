@@ -162,6 +162,12 @@ class ProtocolCheckServiceTest {
 
 		assertEquals("http extension is not available", result.getErrorMessage());
 		assertTrue(result.getHosts().isEmpty(), "No host responses should be returned when extension missing");
+
+		// The former name of localCommand
+		assertEquals(
+			"localcommand extension is not available",
+			checkProtocol(missingExtService, "osCommand").getErrorMessage()
+		);
 	}
 
 	private MultiHostToolResponse<ProtocolCheckResponse> checkProtocol(

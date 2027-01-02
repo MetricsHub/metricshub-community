@@ -32,7 +32,6 @@ import java.util.Set;
 import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
-import java.util.stream.Stream;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Builder.Default;
@@ -45,12 +44,15 @@ import lombok.extern.slf4j.Slf4j;
 import org.metricshub.engine.common.exception.ClientException;
 import org.metricshub.engine.common.exception.InvalidConfigurationException;
 import org.metricshub.engine.common.exception.NoCredentialProvidedException;
+import org.metricshub.engine.configuration.HostConfiguration;
 import org.metricshub.engine.configuration.IConfiguration;
 import org.metricshub.engine.connector.model.RawConnectorStore;
 import org.metricshub.engine.connector.model.identity.criterion.Criterion;
 import org.metricshub.engine.connector.model.monitor.task.source.Source;
+import org.metricshub.engine.strategy.command.CommandRecorder;
+import org.metricshub.engine.strategy.command.CommandSettings;
 import org.metricshub.engine.strategy.command.CommandTransport;
-import org.metricshub.engine.strategy.command.OsCommandRecorder;
+import org.metricshub.engine.strategy.command.LocalCommandTransport;
 import org.metricshub.engine.strategy.source.file.FileTransport;
 import org.metricshub.engine.telemetry.TelemetryManager;
 
@@ -174,7 +176,9 @@ public class ExtensionManager {
 	}
 
 	/**
-	 * Finds the extension that handles a request, among those that have a configuration on the host.
+	 * Finds the extension that handles a request, among those that have a configuration on the host. When several do:
+	 * the emulation, which stands for the host; WinRM, then WMI, for a request only they handle or on a host known to be
+	 * Windows; otherwise SSH; otherwise the first one.
 	 *
 	 * @param telemetryManager The telemetry manager, which gives the host and its configurations
 	 * @param supports         Whether an extension supports the request, whatever the configuration
@@ -184,81 +188,30 @@ public class ExtensionManager {
 		final TelemetryManager telemetryManager,
 		final Predicate<IProtocolExtension> supports
 	) {
-		return filterWithBusinessLogic(
-			telemetryManager,
-			findProtocolCheckExtensions(telemetryManager).stream().filter(supports).toList(),
-			supports
+		final List<IProtocolExtension> candidates = findProtocolCheckExtensions(telemetryManager).stream()
+			.filter(supports)
+			.toList();
+		final HostConfiguration hostConfiguration = telemetryManager.getHostConfiguration();
+		if (hostConfiguration.isEmulated()) {
+			return candidates.stream()
+				.filter(
+					extension -> hostConfiguration.getConfigurations()
+						.values()
+						.stream()
+						.anyMatch(
+							configuration -> !configuration.resolvesHostname() && extension.isValidConfiguration(configuration)
+						)
+				)
+				.findFirst()
+				.or(() -> candidates.stream().findFirst());
+		}
+		final Optional<IProtocolExtension> windows = findExtensionByType(candidates, "winrm").or(
+			() -> findExtensionByType(candidates, "wmi")
 		);
-	}
-
-	/**
-	 * Filters a list of {@link IProtocolExtension} based on the business logic tied to the telemetry context
-	 * and the type of host configuration. The method selects the appropriate protocol extension based on the
-	 * type of host (Windows vs. others) and whether the operation is performed on localhost or not.
-	 *
-	 * The method first checks for extensions supporting "wmi", "winrm", and "oscommand" configuration types.
-	 * If the host is of type WINDOWS and it is not localhost, it prioritizes "wmi" and "winrm" extensions.
-	 * Otherwise, it returns the "oscommand" extension if present. If none of these conditions are met,
-	 * the method returns the first available extension from the list, unless that is "wmi" or "winrm" without a username
-	 * on localhost: the "oscommand" extension then runs the commands locally, without any configuration of its own.
-	 *
-	 * @param telemetryManager    The {@link TelemetryManager} instance used to access host configuration and properties.
-	 * @param candidateExtensions A list of {@link IProtocolExtension} to be filtered based on the supported configuration.
-	 * @param supports            Whether an extension supports the criterion or source, whatever the configuration.
-	 * @return An {@link Optional} containing the selected {@link IProtocolExtension}, or empty if no suitable extension is found.
-	 */
-	private Optional<IProtocolExtension> filterWithBusinessLogic(
-		final TelemetryManager telemetryManager,
-		final List<IProtocolExtension> candidateExtensions,
-		final Predicate<IProtocolExtension> supports
-	) {
-		final Optional<IProtocolExtension> maybeWmiExtension = findExtensionByType(candidateExtensions, "wmi");
-		final Optional<IProtocolExtension> maybeWinrmExtension = findExtensionByType(candidateExtensions, "winrm");
-		final Optional<IProtocolExtension> maybeOsCommandExtension = findExtensionByType(candidateExtensions, "oscommand");
-
-		if ((maybeWmiExtension.isPresent() || maybeWinrmExtension.isPresent()) && maybeOsCommandExtension.isPresent()) {
-			if (telemetryManager.getHostConfiguration().isWindows() && !telemetryManager.getHostProperties().isLocalhost()) {
-				return Stream.of(maybeWmiExtension, maybeWinrmExtension)
-					.filter(Optional::isPresent)
-					.map(Optional::get)
-					.findFirst();
-			} else {
-				return maybeOsCommandExtension;
-			}
-		}
-
-		// The agent's own host reached by WMI or WinRM without a username, which cannot run its commands: they run
-		// locally, as the "oscommand" extension runs them on localhost
-		final Optional<IProtocolExtension> maybeFirstExtension = candidateExtensions.stream().findFirst();
-		if (
-			telemetryManager.getHostProperties().isLocalhost() &&
-				maybeFirstExtension.filter(extension -> isWindowsWithoutUsername(extension, telemetryManager)).isPresent()
-		) {
-			return findExtensionByType(protocolExtensions, "oscommand").filter(supports).or(() -> maybeFirstExtension);
-		}
-
-		return maybeFirstExtension;
-	}
-
-	/**
-	 * Whether the extension is "wmi" or "winrm" and none of the host's configurations it handles has a username.
-	 *
-	 * @param extension        The extension
-	 * @param telemetryManager The telemetry manager holding the host configurations
-	 * @return {@code true} for a Windows extension without a username
-	 */
-	private static boolean isWindowsWithoutUsername(
-		final IProtocolExtension extension,
-		final TelemetryManager telemetryManager
-	) {
-		return (extension.isSupportedConfigurationType("wmi") || extension.isSupportedConfigurationType("winrm")) &&
-			telemetryManager.getHostConfiguration()
-				.getConfigurations()
-				.values()
-				.stream()
-				.filter(extension::isValidConfiguration)
-				.map(configuration -> configuration.getProperty("username"))
-				.allMatch(username -> username == null || username.isBlank());
+		final Optional<IProtocolExtension> ssh = findExtensionByType(candidates, "ssh");
+		return (hostConfiguration.isWindows() ? windows.or(() -> ssh) : ssh.or(() -> windows)).or(
+			() -> candidates.stream().findFirst()
+		);
 	}
 
 	/**
@@ -368,20 +321,31 @@ public class ExtensionManager {
 	}
 
 	/**
-	 * Opens the command transport of the extension that runs commands on the host, for the <code>commandLine</code>
-	 * sources and criteria: the first {@link ICommandTransportExtension}, by the same rules as for any source. It is
-	 * wrapped like the one of {@link #openFileTransport}.
+	 * Opens what runs the <code>commandLine</code> sources and criteria of the host: the engine itself on the collector
+	 * (see {@link HostConfiguration#runsCommandsLocally}), otherwise the {@link ICommandTransportExtension} of a protocol
+	 * of the host, found as for any source and wrapped like the transport of {@link #openFileTransport}.
 	 *
 	 * @param telemetryManager The telemetry manager, which gives the host and its configurations
 	 * @param executeLocally   Whether the commands run on the collector, whatever the host
-	 * @return the transport, which the caller closes, or empty when no extension runs commands on the host
+	 * @return the transport, which the caller closes, or empty when no protocol runs commands on the host
 	 * @throws NoCredentialProvidedException When the commands run remotely and no username is configured
-	 * @throws ClientException               When the extension cannot run commands on this host, or on the collector
+	 * @throws ClientException               When the commands run on the collector and the host does not allow it
 	 */
 	public Optional<CommandTransport> openCommandTransport(
 		final TelemetryManager telemetryManager,
 		final boolean executeLocally
 	) throws NoCredentialProvidedException, ClientException {
+		final HostConfiguration hostConfiguration = telemetryManager.getHostConfiguration();
+		if (hostConfiguration.runsCommandsLocally(telemetryManager.getHostProperties().isLocalhost(), executeLocally)) {
+			return Optional.of(
+				new LocalCommandTransport(() -> CommandSettings.local(telemetryManager), telemetryManager.getRequestStats())
+			);
+		}
+		if (executeLocally && !hostConfiguration.isEmulated()) {
+			throw new ClientException(
+				"This command runs on the MetricsHub agent: add localCommand to the protocols of the resource to allow it."
+			);
+		}
 		final Optional<IProtocolExtension> extension = findExtension(
 			telemetryManager,
 			ICommandTransportExtension.class::isInstance
@@ -390,8 +354,7 @@ public class ExtensionManager {
 			return Optional.empty();
 		}
 		final CommandTransport transport = ((ICommandTransportExtension) extension.get()).openCommandTransport(
-			telemetryManager,
-			executeLocally
+			telemetryManager
 		);
 		return Optional.of(
 			TcclClassLoaderDecorator.wrap(CommandTransport.class, transport, transport.getClass().getClassLoader())
@@ -530,7 +493,7 @@ public class ExtensionManager {
 		// The engine records the commands itself
 		final String recordOutputDirectory = telemetryManager.getRecordOutputDirectory();
 		if (recordOutputDirectory != null && !recordOutputDirectory.isBlank()) {
-			OsCommandRecorder.flushAndRemoveInstance(recordOutputDirectory);
+			CommandRecorder.flushAndRemoveInstance(recordOutputDirectory);
 		}
 		protocolExtensions.forEach(extension -> {
 			try {

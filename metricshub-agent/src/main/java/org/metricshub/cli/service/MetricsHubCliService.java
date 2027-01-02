@@ -50,6 +50,7 @@ import org.metricshub.cli.service.protocol.HttpConfigCli;
 import org.metricshub.cli.service.protocol.IpmiConfigCli;
 import org.metricshub.cli.service.protocol.JdbcConfigCli;
 import org.metricshub.cli.service.protocol.JmxConfigCli;
+import org.metricshub.cli.service.protocol.LocalCommandConfigCli;
 import org.metricshub.cli.service.protocol.SnmpConfigCli;
 import org.metricshub.cli.service.protocol.SnmpV3ConfigCli;
 import org.metricshub.cli.service.protocol.SshConfigCli;
@@ -154,6 +155,9 @@ public class MetricsHubCliService implements Callable<Integer> {
 
 	@ArgGroup(exclusive = false, heading = "%n@|bold,underline IPMI Options|@:%n")
 	IpmiConfigCli ipmiConfigCli;
+
+	@ArgGroup(exclusive = false, heading = "%n@|bold,underline Local Command Options|@:%n")
+	LocalCommandConfigCli localCommandConfigCli;
 
 	@ArgGroup(exclusive = false, heading = "%n@|bold,underline SSH Options|@:%n")
 	SshConfigCli sshConfigCli;
@@ -618,6 +622,7 @@ public class MetricsHubCliService implements Callable<Integer> {
 			ipmiConfigCli,
 			snmpConfigCli,
 			snmpV3ConfigCli,
+			localCommandConfigCli,
 			sshConfigCli,
 			httpConfigCli,
 			wmiConfigCli,
@@ -662,6 +667,7 @@ public class MetricsHubCliService implements Callable<Integer> {
 			ipmiConfigCli,
 			snmpConfigCli,
 			snmpV3ConfigCli,
+			localCommandConfigCli,
 			sshConfigCli,
 			httpConfigCli,
 			wmiConfigCli,
@@ -675,7 +681,7 @@ public class MetricsHubCliService implements Callable<Integer> {
 		if (protocolsNotConfigured) {
 			throw new ParameterException(
 				spec.commandLine(),
-				"At least one protocol must be specified: --http[s], --ipmi, --jdbc, --snmp, --snmpv3, --ssh, --wbem, --winrm, --wmi."
+				"At least one protocol must be specified: --http[s], --ipmi, --jdbc, --jmx, --localcommand, --snmp, --snmpv3, --ssh, --wbem, --winrm, --wmi."
 			);
 		}
 
@@ -759,6 +765,7 @@ public class MetricsHubCliService implements Callable<Integer> {
 
 		tryInteractiveIpmiPassword(passwordReader);
 
+		tryInteractiveLocalCommandPassword(passwordReader);
 		tryInteractiveSshPassword(passwordReader);
 
 		tryInteractiveHttpPassword(passwordReader);
@@ -795,6 +802,23 @@ public class MetricsHubCliService implements Callable<Integer> {
 	void tryInteractiveIpmiPassword(final CliPasswordReader<char[]> passwordReader) {
 		if (ipmiConfigCli != null && ipmiConfigCli.getUsername() != null && ipmiConfigCli.getPassword() == null) {
 			ipmiConfigCli.setPassword(passwordReader.read("%s password for IPMI: ", ipmiConfigCli.getUsername()));
+		}
+	}
+
+	/**
+	 * Try to start the interactive mode to request and set the password of the local commands
+	 *
+	 * @param passwordReader password reader which displays the prompt text and wait for user's input
+	 */
+	void tryInteractiveLocalCommandPassword(final CliPasswordReader<char[]> passwordReader) {
+		if (
+			localCommandConfigCli != null &&
+				localCommandConfigCli.getUsername() != null &&
+				localCommandConfigCli.getPassword() == null
+		) {
+			localCommandConfigCli.setPassword(
+				passwordReader.read("%s password for the local commands: ", localCommandConfigCli.getUsername())
+			);
 		}
 	}
 

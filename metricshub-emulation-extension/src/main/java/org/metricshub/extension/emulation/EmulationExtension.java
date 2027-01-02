@@ -74,11 +74,11 @@ import org.metricshub.engine.strategy.command.CommandTransport;
 import org.metricshub.engine.strategy.detection.CriterionTestResult;
 import org.metricshub.engine.strategy.source.SourceResult;
 import org.metricshub.engine.telemetry.TelemetryManager;
+import org.metricshub.extension.emulation.command.EmulationCommandRequestExecutor;
 import org.metricshub.extension.emulation.http.EmulationHttpRequestExecutor;
 import org.metricshub.extension.emulation.ipmi.EmulationIpmiRequestExecutor;
 import org.metricshub.extension.emulation.jdbc.EmulationSqlRequestExecutor;
 import org.metricshub.extension.emulation.jmx.EmulationJmxRequestExecutor;
-import org.metricshub.extension.emulation.oscommand.EmulationOsCommandRequestExecutor;
 import org.metricshub.extension.emulation.snmp.EmulationSnmpRequestExecutor;
 import org.metricshub.extension.emulation.wbem.EmulationWbemRequestExecutor;
 import org.metricshub.extension.emulation.wmi.EmulationWmiRequestExecutor;
@@ -97,6 +97,7 @@ import org.metricshub.extension.jmx.JmxConfiguration;
 import org.metricshub.extension.jmx.JmxCriterionProcessor;
 import org.metricshub.extension.jmx.JmxExtension;
 import org.metricshub.extension.jmx.JmxSourceProcessor;
+import org.metricshub.extension.localcommand.LocalCommandExtension;
 import org.metricshub.extension.snmp.ISnmpConfiguration;
 import org.metricshub.extension.snmp.SnmpConfiguration;
 import org.metricshub.extension.snmp.SnmpExtension;
@@ -143,7 +144,8 @@ public class EmulationExtension implements IProtocolExtension, IHttpRequestExten
 
 	static {
 		EMULATED_PROTOCOLS.add(HttpExtension.IDENTIFIER);
-		EMULATED_PROTOCOLS.addAll(SshExtension.SUPPORTED_CONFIGURATION_TYPES);
+		EMULATED_PROTOCOLS.add(SshExtension.SSH_IDENTIFIER);
+		EMULATED_PROTOCOLS.add(LocalCommandExtension.IDENTIFIER);
 		EMULATED_PROTOCOLS.add(SnmpExtension.IDENTIFIER);
 		EMULATED_PROTOCOLS.add(WbemExtension.IDENTIFIER);
 		EMULATED_PROTOCOLS.add(JdbcExtension.IDENTIFIER);
@@ -174,7 +176,7 @@ public class EmulationExtension implements IProtocolExtension, IHttpRequestExten
 	/**
 	 * OS command service that replays command outputs from emulation files.
 	 */
-	private final EmulationOsCommandRequestExecutor sshRequestExecutor = new EmulationOsCommandRequestExecutor(
+	private final EmulationCommandRequestExecutor sshRequestExecutor = new EmulationCommandRequestExecutor(
 		roundRobinManager,
 		emulationImageCacheManager
 	);
@@ -430,7 +432,7 @@ public class EmulationExtension implements IProtocolExtension, IHttpRequestExten
 	 * as written in the connector.
 	 */
 	@Override
-	public CommandTransport openCommandTransport(final TelemetryManager telemetryManager, final boolean executeLocally) {
+	public CommandTransport openCommandTransport(final TelemetryManager telemetryManager) {
 		return new CommandTransport() {
 			@Override
 			public CommandSettings settings() {
@@ -644,6 +646,12 @@ public class EmulationExtension implements IProtocolExtension, IHttpRequestExten
 		}
 
 		final ObjectNode normalizedNode = objectNode.deepCopy();
+		// The former name of localcommand, accepted until 5.0.00 as in the protocols of the resource
+		final JsonNode formerLocalCommand = normalizedNode.remove("oscommand");
+		if (formerLocalCommand != null) {
+			log.warn("The oscommand emulation is now named localcommand. MetricsHub 5.0.00 will not accept oscommand.");
+			normalizedNode.putIfAbsent("localcommand", formerLocalCommand);
+		}
 		EMULATED_PROTOCOLS.forEach(protocol -> flattenProtocolConfiguration(normalizedNode, protocol));
 		return normalizedNode;
 	}

@@ -49,9 +49,9 @@ import org.metricshub.engine.connector.model.monitor.task.source.CommandLineSour
 import org.metricshub.engine.extension.ExtensionManager;
 import org.metricshub.engine.strategy.detection.CriterionTestResult;
 import org.metricshub.engine.strategy.source.SourceResult;
+import org.metricshub.engine.strategy.utils.CommandHelper;
+import org.metricshub.engine.strategy.utils.CommandResult;
 import org.metricshub.engine.strategy.utils.EmbeddedFileHelper;
-import org.metricshub.engine.strategy.utils.OsCommandHelper;
-import org.metricshub.engine.strategy.utils.OsCommandResult;
 import org.metricshub.engine.telemetry.TelemetryManager;
 
 /**
@@ -143,7 +143,7 @@ public class CommandRunner implements AutoCloseable {
 
 		final String request = String.format("OS command: %s", commandLine);
 		try {
-			final Optional<OsCommandResult> result = execute(
+			final Optional<CommandResult> result = execute(
 				commandLine,
 				source.getTimeout(),
 				Boolean.TRUE.equals(source.getExecuteLocally())
@@ -189,7 +189,7 @@ public class CommandRunner implements AutoCloseable {
 
 		final boolean executeLocally = Boolean.TRUE.equals(criterion.getExecuteLocally());
 		try {
-			final Optional<OsCommandResult> maybeResult = execute(
+			final Optional<CommandResult> maybeResult = execute(
 				criterion.getCommandLine(),
 				criterion.getTimeout(),
 				executeLocally
@@ -214,7 +214,7 @@ public class CommandRunner implements AutoCloseable {
 					? CriterionTestResult.success(maskedCriterion, output)
 					: CriterionTestResult.failure(maskedCriterion, output);
 
-			// A command run on the collector that sends the credentials and answers gives the oscommand authentication
+			// A command run on the collector that sends the credentials and answers gives the localcommand authentication
 			// verdict: accepted when the criterion passes, refused otherwise. A command that prints nothing did not
 			// answer. A remote command gives none: the check of its protocol gives the verdict.
 			if (criterion.isAuthenticationCheck() && executeLocally && !output.isBlank()) {
@@ -239,7 +239,7 @@ public class CommandRunner implements AutoCloseable {
 	 * @return The output and the command line with the password masked, empty when no extension runs commands on the host
 	 * @throws Exception When the command cannot be prepared or executed
 	 */
-	private Optional<OsCommandResult> execute(final String commandLine, final Long timeout, final boolean executeLocally)
+	private Optional<CommandResult> execute(final String commandLine, final Long timeout, final boolean executeLocally)
 		throws Exception {
 		final Optional<CommandTransport> maybeTransport = transport(executeLocally);
 		if (maybeTransport.isEmpty()) {
@@ -252,18 +252,18 @@ public class CommandRunner implements AutoCloseable {
 				? timeout
 				: telemetryManager.getHostConfiguration().getStrategyTimeout();
 			return Optional.of(
-				new OsCommandResult(
+				new CommandResult(
 					transport.execute(new Command(commandLine, commandLine, List.of(), emulatedTimeout)),
 					commandLine
 				)
 			);
 		}
 
-		final Map<String, File> embeddedFiles = OsCommandHelper.createOsCommandEmbeddedFiles(
+		final Map<String, File> embeddedFiles = CommandHelper.createCommandEmbeddedFiles(
 			commandLine,
 			settings.sudo(),
 			EmbeddedFileHelper.findEmbeddedFiles(commandLine, telemetryManager.getEmbeddedFiles(connectorId)),
-			OsCommandHelper.TEMP_FILE_CREATOR,
+			CommandHelper.TEMP_FILE_CREATOR,
 			settings.windows() ? WINDOWS_NEW_LINE : NEW_LINE
 		);
 		try {
@@ -277,7 +277,7 @@ public class CommandRunner implements AutoCloseable {
 			);
 			final String output = transport.execute(command);
 			record(commandLine, output);
-			return Optional.of(new OsCommandResult(output, command.maskedLine()));
+			return Optional.of(new CommandResult(output, command.maskedLine()));
 		} finally {
 			//noinspection ResultOfMethodCallIgnored
 			embeddedFiles.values().forEach(File::delete);
@@ -299,7 +299,7 @@ public class CommandRunner implements AutoCloseable {
 		final Map<String, File> embeddedFiles,
 		final boolean maskPassword
 	) {
-		String prepared = OsCommandHelper.replaceSudo(
+		String prepared = CommandHelper.replaceSudo(
 			MacrosUpdater.update(
 				commandLine,
 				settings.username(),
@@ -328,7 +328,7 @@ public class CommandRunner implements AutoCloseable {
 	private void record(final String commandLine, final String output) {
 		final String recordOutputDirectory = telemetryManager.getRecordOutputDirectory();
 		if (recordOutputDirectory != null && !recordOutputDirectory.isBlank()) {
-			OsCommandRecorder.getInstance(recordOutputDirectory).record(commandLine, output);
+			CommandRecorder.getInstance(recordOutputDirectory).record(commandLine, output);
 		}
 	}
 

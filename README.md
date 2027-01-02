@@ -35,7 +35,8 @@ This is a multi-module project:
 - **metricshub-engine**: The brain, the heart of this project. It houses the core logic and essential functionalities that power the entire system. It also loads each extension in its own dedicated class loader, so one extension's libraries and service registrations can never conflict with another's; extensions declare dependencies on sibling extensions through the `MetricsHub-Extension-Requires` manifest attribute.
 - **metricshub-agent**: The MetricsHub Agent module includes a Command-Line Interface (CLI) and is responsible for interacting with the MetricsHub engine. It acts as an entry point, collecting and transmitting data to the OpenTelemetry Collector.
 - **metricshub-ipmi-extension**: Provides support for the Intelligent Platform Management Interface (IPMI) to monitor and manage hardware at the firmware level.
-- **metricshub-ssh-extension**: Runs commands and scripts over SSH, or on the collector itself, and reads files over SFTP.
+- **metricshub-oscommand-extension**: Configures the commands and scripts that run on the collector itself.
+- **metricshub-ssh-extension**: Runs commands and scripts over SSH, and reads files over SFTP.
 - **metricshub-snmp-extension-common**: Contains common functionalities and utilities used by SNMP-based extensions.
 - **metricshub-snmp-extension**: Enables Simple Network Management Protocol (SNMP) for monitoring and managing network devices.
 - **metricshub-snmpv3-extension**: Adds support for SNMPv3, which includes enhanced security features like authentication and encryption.
@@ -291,4 +292,4 @@ no document of their own:
 | --------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
 | [MCP Server](TECHNICAL_NOTES.md#mcp-server)                                             | The MCP endpoints served on the web port, the `web:` settings that tune or disable the legacy SSE transport, and the metrics tools' `monitorTypes` filter |
 | [listFiles and readFile sources](TECHNICAL_NOTES.md#listfiles-and-readfile-sources)     | How the listFiles and readFile sources access local, SSH and WinRM files, and how their wildcards match         |
-| [OS Command and SSH health checks](TECHNICAL_NOTES.md#os-command-and-ssh-health-checks) | Local execution, the `metricshub.host.up` protocol label, and the OS Command timeout                            |
+| [Local command and SSH health checks](TECHNICAL_NOTES.md#local-command-and-ssh-health-checks) | Local execution, the `metricshub.host.up` protocol label, and the timeout of the local commands                            |

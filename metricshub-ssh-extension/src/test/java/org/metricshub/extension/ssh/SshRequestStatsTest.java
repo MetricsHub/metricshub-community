@@ -5,7 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.metricshub.extension.ssh.SshExtension.OS_COMMAND_IDENTIFIER;
+import static org.metricshub.extension.ssh.SshExtension.LOCAL_COMMAND_IDENTIFIER;
 import static org.metricshub.extension.ssh.SshExtension.SSH_IDENTIFIER;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -48,6 +48,7 @@ import org.metricshub.engine.common.helpers.LocalOsHandler;
 import org.metricshub.engine.configuration.HostConfiguration;
 import org.metricshub.engine.connector.model.common.DeviceKind;
 import org.metricshub.engine.strategy.command.Command;
+import org.metricshub.engine.strategy.command.CommandSettings;
 import org.metricshub.engine.telemetry.RequestOutcome;
 import org.metricshub.engine.telemetry.RequestStats;
 import org.metricshub.engine.telemetry.SshSemaphoreFactory;
@@ -299,7 +300,7 @@ class SshRequestStatsTest {
 
 		runRemotely(telemetryManager, sshClient);
 
-		assertEquals(SSH_HOSTNAME, SshExtension.commandSettings(telemetryManager, false).hostname());
+		assertEquals(SSH_HOSTNAME, CommandSettings.ssh(telemetryManager).hostname());
 		assertEquals(counts(SSH_IDENTIFIER, 1, 0, 0), telemetryManager.getRequestStats().snapshot());
 	}
 
@@ -416,8 +417,8 @@ class SshRequestStatsTest {
 	private static TelemetryManager sshHealthCheckTelemetryManager(final boolean locally, final boolean remotely) {
 		final TelemetryManager telemetryManager = remoteTelemetryManager(SSH_HOSTNAME);
 		telemetryManager.getHostProperties().setMustCheckSshStatus(true);
-		telemetryManager.getHostProperties().setOsCommandExecutesLocally(locally);
-		telemetryManager.getHostProperties().setOsCommandExecutesRemotely(remotely);
+		telemetryManager.getHostProperties().setCommandExecutesLocally(locally);
+		telemetryManager.getHostProperties().setCommandExecutesRemotely(remotely);
 		return telemetryManager;
 	}
 
@@ -425,7 +426,7 @@ class SshRequestStatsTest {
 	void testLocalHealthCheckIsRecorded() {
 		final TelemetryManager telemetryManager = sshHealthCheckTelemetryManager(true, false);
 		assertTrue(new SshExtension().checkProtocol(telemetryManager).get());
-		assertEquals(counts(OS_COMMAND_IDENTIFIER, 1, 0, 0), telemetryManager.getRequestStats().snapshot());
+		assertEquals(counts(LOCAL_COMMAND_IDENTIFIER, 1, 0, 0), telemetryManager.getRequestStats().snapshot());
 	}
 
 	@Test
@@ -513,7 +514,7 @@ class SshRequestStatsTest {
 		assertTrue(extension.checkProtocol(telemetryManager).get());
 
 		final RequestStats expected = new RequestStats();
-		expected.record(OS_COMMAND_IDENTIFIER, RequestOutcome.COMPLETED);
+		expected.record(LOCAL_COMMAND_IDENTIFIER, RequestOutcome.COMPLETED);
 		expected.record(SSH_IDENTIFIER, RequestOutcome.COMPLETED);
 		assertEquals(expected.snapshot(), telemetryManager.getRequestStats().snapshot());
 	}
@@ -537,7 +538,7 @@ class SshRequestStatsTest {
 			);
 			// The CLI and the MCP tools monitor no resource
 			service.verify(() -> SshService.recordSshCommand(any(), any()), never());
-			service.verify(() -> SshService.recordRequest(any(), any(), any()), never());
+			service.verify(() -> SshService.recordRequest(any(), any()), never());
 		}
 	}
 }

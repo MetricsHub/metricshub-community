@@ -3,8 +3,8 @@ package org.metricshub.extension.emulation;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
@@ -19,6 +19,7 @@ import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.metricshub.engine.client.ClientsExecutor;
 import org.metricshub.engine.common.exception.InvalidConfigurationException;
 import org.metricshub.engine.configuration.HostConfiguration;
 import org.metricshub.engine.configuration.IConfiguration;
@@ -47,24 +48,26 @@ import org.metricshub.engine.connector.model.monitor.task.source.SnmpTableSource
 import org.metricshub.engine.connector.model.monitor.task.source.SqlSource;
 import org.metricshub.engine.connector.model.monitor.task.source.WbemSource;
 import org.metricshub.engine.connector.model.monitor.task.source.WmiSource;
+import org.metricshub.engine.extension.ExtensionManager;
 import org.metricshub.engine.strategy.command.Command;
 import org.metricshub.engine.strategy.command.CommandTransport;
 import org.metricshub.engine.strategy.detection.CriterionTestResult;
+import org.metricshub.engine.strategy.detection.DetectionStrategy;
 import org.metricshub.engine.strategy.source.SourceResult;
 import org.metricshub.engine.telemetry.HostProperties;
 import org.metricshub.engine.telemetry.TelemetryManager;
+import org.metricshub.extension.emulation.command.LocalCommandEmulationConfig;
 import org.metricshub.extension.emulation.http.HttpEmulationConfig;
 import org.metricshub.extension.emulation.ipmi.IpmiEmulationConfig;
 import org.metricshub.extension.emulation.jdbc.JdbcEmulationConfig;
-import org.metricshub.extension.emulation.oscommand.OsCommandEmulationConfig;
 import org.metricshub.extension.emulation.snmp.SnmpEmulationConfig;
 import org.metricshub.extension.emulation.wbem.WbemEmulationConfig;
 import org.metricshub.extension.emulation.wmi.WmiEmulationConfig;
 import org.metricshub.extension.http.HttpConfiguration;
 import org.metricshub.extension.ipmi.IpmiConfiguration;
 import org.metricshub.extension.jdbc.JdbcConfiguration;
+import org.metricshub.extension.localcommand.LocalCommandConfiguration;
 import org.metricshub.extension.snmp.SnmpConfiguration;
-import org.metricshub.extension.ssh.OsCommandConfiguration;
 import org.metricshub.extension.wbem.WbemConfiguration;
 import org.metricshub.extension.wmi.WmiConfiguration;
 
@@ -99,7 +102,7 @@ class EmulationExtensionTest {
 			.hostname(HOSTNAME)
 			.http(new HttpEmulationConfig(HttpConfiguration.builder().hostname(HOSTNAME).build(), directory))
 			.snmp(new SnmpEmulationConfig(SnmpConfiguration.builder().hostname(HOSTNAME).build(), directory))
-			.oscommand(new OsCommandEmulationConfig(new OsCommandConfiguration(), directory))
+			.localcommand(new LocalCommandEmulationConfig(new LocalCommandConfiguration(), directory))
 			.wbem(new WbemEmulationConfig(WbemConfiguration.builder().hostname(HOSTNAME).build(), directory))
 			.build();
 	}
@@ -288,7 +291,7 @@ class EmulationExtensionTest {
 			Map.of(EmulationConfiguration.class, buildEmulationConfiguration(tempDir.toString()))
 		);
 
-		final CommandTransport transport = emulationExtension.openCommandTransport(tm, false);
+		final CommandTransport transport = emulationExtension.openCommandTransport(tm);
 
 		// The command line is the one of the connector
 		assertNull(transport.settings());
@@ -751,6 +754,25 @@ class EmulationExtensionTest {
 	}
 
 	@Test
+	void testBuildConfigurationAcceptsTheFormerNameOfLocalCommand() throws InvalidConfigurationException {
+		final ObjectNode jsonNode = JsonNodeFactory.instance.objectNode();
+		jsonNode.putObject("oscommand").put("directory", "former");
+		assertEquals(
+			"former",
+			((EmulationConfiguration) emulationExtension.buildConfiguration("emulation", jsonNode, null)).getLocalcommand()
+				.getDirectory()
+		);
+
+		jsonNode.putObject("localcommand").put("directory", "current");
+		assertEquals(
+			"current",
+			((EmulationConfiguration) emulationExtension.buildConfiguration("emulation", jsonNode, null)).getLocalcommand()
+				.getDirectory(),
+			"The current name wins when both are present"
+		);
+	}
+
+	@Test
 	void testBuildConfigurationNullDecrypt() throws InvalidConfigurationException {
 		final ObjectNode jsonNode = JsonNodeFactory.instance.objectNode();
 		final IConfiguration config = emulationExtension.buildConfiguration("emulation", jsonNode, null);
@@ -779,5 +801,39 @@ class EmulationExtensionTest {
 
 	private int getSnmpExecutorCacheSize(final EmulationExtension extension) throws Exception {
 		return extension.getSnmpExecutorCacheSizeForTesting();
+	}
+
+	@Test
+	void testDetectionRunsWithAnEmulationConfiguration() {
+		for (final String hostname : List.of("localhost", "my-array")) {
+			final TelemetryManager telemetryManager = TelemetryManager.builder()
+				.hostConfiguration(
+					HostConfiguration.builder()
+						.hostId(hostname)
+						.hostname(hostname)
+						.configurations(
+							Map.of(
+								EmulationConfiguration.class,
+								EmulationConfiguration.builder()
+									.hostname(hostname)
+									.wmi(new WmiEmulationConfig(WmiConfiguration.builder().username("user").build(), "wmi"))
+									.build()
+							)
+						)
+						.build()
+				)
+				.connectorStore(new ConnectorStore())
+				.build();
+
+			DetectionStrategy.builder()
+				.telemetryManager(telemetryManager)
+				.strategyTime(System.currentTimeMillis())
+				.clientsExecutor(new ClientsExecutor(telemetryManager))
+				.extensionManager(ExtensionManager.builder().withProtocolExtensions(List.of(new EmulationExtension())).build())
+				.build()
+				.run();
+
+			assertNotNull(telemetryManager.getEndpointHostMonitor(), hostname);
+		}
 	}
 }

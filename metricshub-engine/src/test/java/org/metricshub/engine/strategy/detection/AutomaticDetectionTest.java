@@ -3,6 +3,12 @@ package org.metricshub.engine.strategy.detection;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.metricshub.engine.common.helpers.MetricsHubConstants.DEFAULT_KEYS;
+import static org.metricshub.engine.common.helpers.MetricsHubConstants.MONITOR_ATTRIBUTE_ID;
+import static org.metricshub.engine.constants.Constants.CONNECTOR;
+import static org.metricshub.engine.constants.Constants.DETECTION_FOLDER;
+import static org.metricshub.engine.constants.Constants.LOCALHOST;
+import static org.metricshub.engine.constants.Constants.STRATEGY_TIME;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -11,12 +17,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-import static org.metricshub.engine.common.helpers.MetricsHubConstants.DEFAULT_KEYS;
-import static org.metricshub.engine.common.helpers.MetricsHubConstants.MONITOR_ATTRIBUTE_ID;
-import static org.metricshub.engine.constants.Constants.CONNECTOR;
-import static org.metricshub.engine.constants.Constants.DETECTION_FOLDER;
-import static org.metricshub.engine.constants.Constants.LOCALHOST;
-import static org.metricshub.engine.constants.Constants.STRATEGY_TIME;
+import static org.mockito.Mockito.when;
 
 import java.io.File;
 import java.nio.file.Path;
@@ -48,6 +49,7 @@ import org.metricshub.engine.connector.model.monitor.task.Discovery;
 import org.metricshub.engine.connector.model.monitor.task.Mapping;
 import org.metricshub.engine.connector.model.monitor.task.source.CommandLineSource;
 import org.metricshub.engine.connector.model.monitor.task.source.HttpSource;
+import org.metricshub.engine.connector.model.monitor.task.source.ReadFileSource;
 import org.metricshub.engine.connector.model.monitor.task.source.SnmpSource;
 import org.metricshub.engine.extension.ExtensionManager;
 import org.metricshub.engine.extension.IProtocolExtension;
@@ -375,7 +377,7 @@ class AutomaticDetectionTest {
 					.healthChecks(List.of(healthCheckCriterion))
 					.build()
 			)
-			.sourceTypes(Set.of(CommandLineSource.class))
+			.sourceTypes(Set.of(ReadFileSource.class))
 			.build();
 
 		final File store = new File(DETECTION_FOLDER);
@@ -417,7 +419,7 @@ class AutomaticDetectionTest {
 					.detection(Detection.builder().appliesTo(appliesTo).criteria(List.of(criteria)).build())
 					.build()
 			)
-			.sourceTypes(Set.of(CommandLineSource.class))
+			.sourceTypes(Set.of(ReadFileSource.class))
 			.build();
 	}
 
@@ -465,6 +467,38 @@ class AutomaticDetectionTest {
 			Set.of("linux", "storage"),
 			results.stream().map(result -> result.getConnector().getCompiledFilename()).collect(Collectors.toSet())
 		);
+	}
+
+	@Test
+	void testLocalhostRunsNoCommandOfItsManagementCard() {
+		final Criterion anyType = DeviceTypeCriterion.builder().type("deviceType").build();
+		final HostConfiguration hostConfiguration = HostConfiguration.builder()
+			.hostname(LOCALHOST)
+			.hostId("hostId")
+			.detectedHostTypes(Set.of(DeviceKind.LINUX, DeviceKind.OOB))
+			.configurations(Map.of(IConfiguration.class, mock(IConfiguration.class)))
+			.sequential(true)
+			.build();
+		final Connector linux = connector("linux", Set.of(DeviceKind.LINUX, DeviceKind.OOB), anyType);
+		final Connector card = connector("card", Set.of(DeviceKind.OOB), anyType);
+		final Connector cardShell = connector("cardShell", Set.of(DeviceKind.OOB), anyType);
+		linux.setSourceTypes(Set.of(CommandLineSource.class));
+		card.setSourceTypes(Set.of(HttpSource.class));
+		cardShell.setSourceTypes(Set.of(CommandLineSource.class, HttpSource.class));
+		final ExtensionManager extensionManager = mock(ExtensionManager.class);
+		when(extensionManager.findConfigurationToSourceMapping()).thenReturn(
+			Map.of(IConfiguration.class, Set.of(CommandLineSource.class, HttpSource.class))
+		);
+		final TelemetryManager telemetryManager = localTelemetryManager(hostConfiguration, linux, card, cardShell);
+
+		final Set<String> detected = new AutomaticDetection(
+			telemetryManager,
+			new ClientsExecutor(telemetryManager),
+			Set.of("linux", "card", "cardShell"),
+			extensionManager
+		).run().stream().map(result -> result.getConnector().getCompiledFilename()).collect(Collectors.toSet());
+
+		assertEquals(Set.of("linux", "card"), detected);
 	}
 
 	@Test
@@ -522,7 +556,7 @@ class AutomaticDetectionTest {
 	void testExecuteLocallyIsTestedOnlyWhenAccepted() {
 		// Localhost: never, whatever the type and the protocols
 		assertEquals(Set.of("remote"), candidates(true, DeviceKind.STORAGE, "ssh", null));
-		assertEquals(Set.of("remote"), candidates(true, null, "osCommand", null));
+		assertEquals(Set.of("remote"), candidates(true, null, "localCommand", null));
 		// Localhost: a connector that the user named
 		assertEquals(Set.of("local", "remote"), candidates(true, DeviceKind.STORAGE, "ssh", "local"));
 
@@ -530,9 +564,9 @@ class AutomaticDetectionTest {
 		assertEquals(Set.of("remote"), candidates(false, null, "ssh", null));
 		assertEquals(Set.of("remote"), candidates(false, null, "ssh", "#hardware"));
 		assertEquals(Set.of("local", "remote"), candidates(false, null, "ssh", "local"));
-		// Another host: a declared type, or osCommand
+		// Another host: a declared type, or localCommand
 		assertEquals(Set.of("local", "remote"), candidates(false, DeviceKind.STORAGE, "ssh", null));
-		assertEquals(Set.of("local", "remote"), candidates(false, null, "osCommand", null));
+		assertEquals(Set.of("local", "remote"), candidates(false, null, "localCommand", null));
 	}
 
 	/**
@@ -561,6 +595,7 @@ class AutomaticDetectionTest {
 			Set.of(DeviceKind.STORAGE),
 			CommandLineCriterion.builder().type("commandLine").commandLine("uname").executeLocally(false).build()
 		);
+		List.of(local, remote).forEach(connector -> connector.setSourceTypes(Set.of(CommandLineSource.class)));
 		final IConfiguration configuration = mock(IConfiguration.class);
 		when(configuration.isCorrespondingProtocol(anyString())).thenAnswer(
 			invocation -> protocol.equalsIgnoreCase(invocation.getArgument(0))
@@ -964,7 +999,7 @@ class AutomaticDetectionTest {
 		final Map<String, MonitorJob> monitors
 	) {
 		return Connector.builder()
-			.sourceTypes(Set.of(CommandLineSource.class))
+			.sourceTypes(Set.of(ReadFileSource.class))
 			.monitors(monitors)
 			.connectorIdentity(
 				ConnectorIdentity.builder()

@@ -43,7 +43,7 @@ class LocalCommandTransportTest {
 	private void assertCounts(final long completed, final long timeout, final long failed) {
 		assertEquals(
 			Map.of(
-				"oscommand",
+				"localcommand",
 				Map.of(RequestOutcome.COMPLETED, completed, RequestOutcome.TIMEOUT, timeout, RequestOutcome.FAILED, failed)
 			),
 			requestStats.snapshot()

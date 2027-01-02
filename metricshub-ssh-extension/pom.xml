@@ -12,7 +12,7 @@
 	<artifactId>metricshub-ssh-extension</artifactId>
 
 	<name>MetricsHub SSH Extension</name>
-	<description>Runs the command lines of the connectors over SSH, or on the collector, and reads the files of the hosts over SFTP.</description>
+	<description>Runs the command lines of the connectors over SSH, and reads the files of the hosts over SFTP.</description>
 
 	<dependencies>
 		<dependency>
@@ -94,13 +94,6 @@
 			<version>0.3.0</version>
 			<scope>test</scope>
 		</dependency>
-		<dependency>
-			<groupId>org.metricshub</groupId>
-			<artifactId>metricshub-it-common</artifactId>
-			<classifier>tests</classifier>
-			<scope>test</scope>
-			<version>${project.version}</version>
-		</dependency>
 	</dependencies>
 
 	<build>
@@ -114,9 +107,6 @@
 		<testResources>
 			<testResource>
 				<directory>src/test/resources</directory>
-			</testResource>
-			<testResource>
-				<directory>src/it/resources</directory>
 			</testResource>
 		</testResources>
 
@@ -179,51 +169,6 @@
 					<excludes>
 						<exclude>org/metricshub/extension/ssh/*CommandLineConfigurationBuilder*</exclude>
 					</excludes>
-				</configuration>
-			</plugin>
-
-			<!-- build-helper-maven-plugin -->
-			<plugin>
-				<groupId>org.codehaus.mojo</groupId>
-				<artifactId>build-helper-maven-plugin</artifactId>
-				<executions>
-					<execution>
-						<id>add-test-source</id>
-						<phase>generate-test-sources</phase>
-						<goals>
-							<goal>add-test-source</goal>
-						</goals>
-						<configuration>
-							<sources>
-								<source>src/it/java</source>
-							</sources>
-						</configuration>
-					</execution>
-				</executions>
-			</plugin>
-
-			<!-- failsafe -->
-			<plugin>
-				<groupId>org.apache.maven.plugins</groupId>
-				<artifactId>maven-failsafe-plugin</artifactId>
-				<executions>
-					<execution>
-						<id>integration-test</id>
-						<goals>
-							<goal>integration-test</goal>
-							<goal>verify</goal>
-						</goals>
-					</execution>
-				</executions>
-				<configuration>
-					<forkCount>1</forkCount>
-					<reuseForks>false</reuseForks>
-					<argLine>@{argLine}</argLine>
-					<includes>
-						<include>**/*IT.java</include>
-					</includes>
-					<classesDirectory>${project.build.outputDirectory}</classesDirectory>
-					<trimStackTrace>false</trimStackTrace>
 				</configuration>
 			</plugin>
 

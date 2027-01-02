@@ -2,6 +2,7 @@ package org.metricshub.web.mcp;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -29,6 +30,7 @@ import org.metricshub.engine.telemetry.TelemetryManager;
 import org.metricshub.extension.http.HttpConfiguration;
 import org.metricshub.extension.ssh.SshConfiguration;
 import org.metricshub.extension.ssh.SshExtension;
+import org.metricshub.extension.wmi.WmiConfiguration;
 import org.metricshub.web.AgentContextHolder;
 
 class MCPConfigHelperTest {
@@ -148,13 +150,18 @@ class MCPConfigHelperTest {
 	}
 
 	@Test
-	void testNewFromKeepsTheLocalhostFlag() {
+	void testNewFromTellsLocalhostBeforeTheFirstDetection() {
+		final WmiConfiguration wmi = WmiConfiguration.builder().hostname("localhost").build();
 		final TelemetryManager telemetryManager = TelemetryManager.builder()
-			.hostConfiguration(HostConfiguration.builder().hostname("host").build())
+			.hostConfiguration(
+				HostConfiguration.builder().hostname("host").configurations(Map.of(WmiConfiguration.class, wmi)).build()
+			)
 			.build();
-		telemetryManager.getHostProperties().setLocalhost(true);
 
 		assertTrue(MCPConfigHelper.newFrom(telemetryManager, "Connector").getHostProperties().isLocalhost());
+
+		wmi.setHostname("192.0.2.1");
+		assertFalse(MCPConfigHelper.newFrom(telemetryManager, "Connector").getHostProperties().isLocalhost());
 	}
 
 	@Test

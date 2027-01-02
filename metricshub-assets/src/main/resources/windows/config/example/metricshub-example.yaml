@@ -140,7 +140,7 @@ resourceGroups:
           host.name: ${env::COMPUTERNAME:-localhost} # Name of this machine (falls back to localhost)
           host.type: windows
         protocols:
-          wmi:
+          wmi: # No username: Windows accepts none on this machine. The commands also run as the user of the agent
             timeout: 120
 
       #═══════════════════════════════════════════════════
@@ -267,6 +267,24 @@ resourceGroups:
       #       username: myusername
       #       password: mypwd
       #       # privateKey: /path/to/private-key # Logs in with this key instead: password is then its passphrase
+
+      #═══════════════════════════════════════════════════
+      # Local command protocol configuration, for a device monitored
+      # with the command-line tool of its vendor
+      #═══════════════════════════════════════════════════
+
+      # The connectors run the tool on this machine, where it must be installed. The tool sends the username and the
+      # password to the device: they do not change the user that runs it.
+
+      # server-9:
+      #   attributes:
+      #     host.name: server-9
+      #     host.type: storage
+      #   protocols:
+      #     localCommand:
+      #       timeout: 120
+      #       username: myusername
+      #       password: mypwd
 
       #═══════════════════════════════════════════════════
       # WinRM configuration            

@@ -39,7 +39,6 @@ import java.util.function.UnaryOperator;
 import lombok.extern.slf4j.Slf4j;
 import org.metricshub.engine.common.exception.InvalidConfigurationException;
 import org.metricshub.engine.common.exception.NoCredentialProvidedException;
-import org.metricshub.engine.common.helpers.LocalOsHandler;
 import org.metricshub.engine.common.helpers.ThreadHelper;
 import org.metricshub.engine.configuration.IConfiguration;
 import org.metricshub.engine.connector.model.common.DeviceKind;
@@ -52,7 +51,6 @@ import org.metricshub.engine.connector.model.monitor.task.source.Source;
 import org.metricshub.engine.extension.ICommandTransportExtension;
 import org.metricshub.engine.extension.IFileTransportExtension;
 import org.metricshub.engine.extension.IProtocolExtension;
-import org.metricshub.engine.strategy.command.CommandSettings;
 import org.metricshub.engine.strategy.command.CommandTransport;
 import org.metricshub.engine.strategy.command.LocalCommandTransport;
 import org.metricshub.engine.strategy.detection.CriterionTestResult;
@@ -60,7 +58,6 @@ import org.metricshub.engine.strategy.detection.HostTypeDetector;
 import org.metricshub.engine.strategy.source.SourceResult;
 import org.metricshub.engine.strategy.source.file.FileTools;
 import org.metricshub.engine.strategy.source.file.FileTransport;
-import org.metricshub.engine.strategy.utils.SudoInformation;
 import org.metricshub.engine.telemetry.HostProperties;
 import org.metricshub.engine.telemetry.RequestStats;
 import org.metricshub.engine.telemetry.TelemetryManager;
@@ -70,16 +67,10 @@ import org.metricshub.engine.tool.ToolText;
 import org.metricshub.extension.ssh.file.SftpFileTransport;
 
 /**
- * Provides an extension to handle SSH and OS command-based protocols for device monitoring. This extension
- * supports configuration validation, source and criterion processing, and protocol health checks.
+ * The <code>ssh</code> protocol: commands over SSH, files over SFTP, and protocol health checks.
  */
 @Slf4j
 public class SshExtension implements IProtocolExtension, IFileTransportExtension, ICommandTransportExtension {
-
-	/**
-	 * Supported configuration types
-	 */
-	public static final Set<String> SUPPORTED_CONFIGURATION_TYPES = Set.of("ssh", "oscommand");
 
 	private final SshService sshService;
 
@@ -99,16 +90,6 @@ public class SshExtension implements IProtocolExtension, IFileTransportExtension
 	SshExtension(final SshService sshService) {
 		this.sshService = sshService;
 	}
-
-	/**
-	 * Protocol up status value '1.0'
-	 */
-	public static final Double UP = 1.0;
-
-	/**
-	 * Protocol down status value '0.0'
-	 */
-	public static final Double DOWN = 0.0;
 
 	/**
 	 * SSH test command to execute
@@ -143,13 +124,13 @@ public class SshExtension implements IProtocolExtension, IFileTransportExtension
 	public static final String SSH_IDENTIFIER = "ssh";
 
 	/**
-	 * Identifier reported for the OS Command protocol health check, and {@code operation_type} of the local commands
+	 * Identifier reported for the health check when the commands of the host run on the collector only
 	 */
-	public static final String OS_COMMAND_IDENTIFIER = "oscommand";
+	public static final String LOCAL_COMMAND_IDENTIFIER = LocalCommandTransport.OPERATION_TYPE;
 
 	@Override
 	public boolean isValidConfiguration(IConfiguration configuration) {
-		return configuration instanceof SshConfiguration || configuration instanceof OsCommandConfiguration;
+		return configuration instanceof SshConfiguration;
 	}
 
 	@Override
@@ -159,10 +140,7 @@ public class SshExtension implements IProtocolExtension, IFileTransportExtension
 
 	@Override
 	public Map<Class<? extends IConfiguration>, Set<Class<? extends Source>>> getConfigurationToSourceMapping() {
-		return Map.ofEntries(
-			Map.entry(SshConfiguration.class, Set.of(CommandLineSource.class, ListFilesSource.class, ReadFileSource.class)),
-			Map.entry(OsCommandConfiguration.class, Set.of(CommandLineSource.class))
-		);
+		return Map.of(SshConfiguration.class, Set.of(CommandLineSource.class, ListFilesSource.class, ReadFileSource.class));
 	}
 
 	@Override
@@ -188,7 +166,7 @@ public class SshExtension implements IProtocolExtension, IFileTransportExtension
 		if (
 			sshConfiguration == null ||
 				!telemetryManager.getHostProperties().isMustCheckSshStatus() ||
-				!telemetryManager.getHostProperties().isOsCommandExecutesRemotely()
+				!telemetryManager.getHostProperties().isCommandExecutesRemotely()
 		) {
 			return Optional.empty();
 		}
@@ -214,7 +192,6 @@ public class SshExtension implements IProtocolExtension, IFileTransportExtension
 	/**
 	 * Checks the protocol of the host:
 	 * <ul>
-	 * <li>without an SSH configuration, the local shell (see {@link #checkLocalOsCommand(TelemetryManager)});</li>
 	 * <li>when a detected connector runs commands remotely over SSH, the SSH authentication: an {@code echo test}
 	 * command sent with the configured credentials, {@code false} only when the server refuses them, empty on any other
 	 * error. {@link #checkConnectivity(TelemetryManager)} reports whether the server answers;</li>
@@ -231,13 +208,8 @@ public class SshExtension implements IProtocolExtension, IFileTransportExtension
 			.getConfigurations()
 			.get(SshConfiguration.class);
 
-		// Without an SSH configuration, OS commands can only run locally: check the local shell instead.
-		if (sshConfiguration == null) {
-			return checkLocalOsCommand(telemetryManager);
-		}
-
 		// Stop the SSH health check when the SSH status doesn't have to be checked
-		if (!telemetryManager.getHostProperties().isMustCheckSshStatus()) {
+		if (sshConfiguration == null || !telemetryManager.getHostProperties().isMustCheckSshStatus()) {
 			return Optional.empty();
 		}
 
@@ -247,20 +219,19 @@ public class SshExtension implements IProtocolExtension, IFileTransportExtension
 		log.info("Hostname {} - Performing {} protocol health check.", hostname, getIdentifier());
 		log.info("Hostname {} - Checking SSH protocol status. Sending an SSH 'echo test' command.", hostname);
 
-		// Create and set the SSH result to null
-		Double sshResult = UP;
+		boolean up = true;
 
 		final long timeout = resolveTimeout(sshConfiguration);
 
 		final RequestStats requestStats = telemetryManager.getRequestStats();
 
 		// Execute Local test
-		if (telemetryManager.getHostProperties().isOsCommandExecutesLocally()) {
-			sshResult = localSshTest(hostname, timeout, requestStats);
+		if (telemetryManager.getHostProperties().isCommandExecutesLocally()) {
+			up = LocalCommandTransport.check(hostname, timeout, requestStats);
 		}
 
 		// Remote commands: checkConnectivity probed the server, this is the authentication check
-		if (telemetryManager.getHostProperties().isOsCommandExecutesRemotely()) {
+		if (telemetryManager.getHostProperties().isCommandExecutesRemotely()) {
 			return remoteSshTest(
 				hostname,
 				sshConfiguration,
@@ -270,13 +241,13 @@ public class SshExtension implements IProtocolExtension, IFileTransportExtension
 			);
 		}
 
-		return Optional.of(UP.equals(sshResult));
+		return Optional.of(up);
 	}
 
 	/**
 	 * Reads the time of the host with an SSH command. None on localhost, whose commands the collector runs itself, nor
 	 * when the detected connectors only run commands locally ({@link #getIdentifier(TelemetryManager)} reports
-	 * {@value #OS_COMMAND_IDENTIFIER}).
+	 * {@value #LOCAL_COMMAND_IDENTIFIER}).
 	 */
 	@Override
 	public Optional<Long> getHostTime(final TelemetryManager telemetryManager) {
@@ -411,14 +382,8 @@ public class SshExtension implements IProtocolExtension, IFileTransportExtension
 	}
 
 	@Override
-	public CommandTransport openCommandTransport(final TelemetryManager telemetryManager, final boolean executeLocally)
+	public CommandTransport openCommandTransport(final TelemetryManager telemetryManager)
 		throws NoCredentialProvidedException {
-		if (executeLocally || telemetryManager.getHostProperties().isLocalhost()) {
-			return new LocalCommandTransport(
-				() -> commandSettings(telemetryManager, true),
-				telemetryManager.getRequestStats()
-			);
-		}
 		final SshConfiguration sshConfiguration = sshConfiguration(telemetryManager);
 		if (
 			sshConfiguration == null || sshConfiguration.getUsername() == null || sshConfiguration.getUsername().isBlank()
@@ -434,54 +399,6 @@ public class SshExtension implements IProtocolExtension, IFileTransportExtension
 	 */
 	static SshConfiguration sshConfiguration(final TelemetryManager telemetryManager) {
 		return (SshConfiguration) telemetryManager.getHostConfiguration().getConfigurations().get(SshConfiguration.class);
-	}
-
-	/**
-	 * Gives what the engine needs to prepare a command.
-	 *
-	 * @param telemetryManager The telemetry manager, which gives the host and its configurations
-	 * @param local            Whether the command runs on the collector, instead of over SSH
-	 * @return the settings
-	 */
-	static CommandSettings commandSettings(final TelemetryManager telemetryManager, final boolean local) {
-		final SshConfiguration ssh = sshConfiguration(telemetryManager);
-		final OsCommandConfiguration osCommand = (OsCommandConfiguration) telemetryManager.getHostConfiguration()
-			.getConfigurations()
-			.get(OsCommandConfiguration.class);
-		// A command run over SSH takes the sudo settings of ssh when they enable sudo, otherwise those of osCommand,
-		// which used to apply to every command
-		final OsCommandConfiguration sudo = !local && ssh != null && ssh.isUseSudo() ? ssh : osCommand;
-		final OsCommandConfiguration timeout = osCommand != null && osCommand.getTimeout() != null ? osCommand : ssh;
-		return new CommandSettings(
-			telemetryManager.getHostname(List.of(SshConfiguration.class, OsCommandConfiguration.class)),
-			ssh == null ? null : ssh.getUsername(),
-			ssh == null ? null : ssh.getPassword(),
-			sudo == null ? null : sudoInformation(sudo, telemetryManager.getToolSudo()),
-			timeout == null ? null : timeout.getTimeout(),
-			local ? LocalOsHandler.isWindows() : telemetryManager.getHostConfiguration().isWindows()
-		);
-	}
-
-	/**
-	 * Tells which <code>${sudo::command}</code> are elevated.
-	 *
-	 * @param configuration The configuration that gives the sudo settings
-	 * @param toolSudo      Whether the call of the connector tool being run elevates its commands, every one of them;
-	 *                      <code>null</code> outside a tool
-	 * @return the sudo information
-	 */
-	static SudoInformation sudoInformation(final OsCommandConfiguration configuration, final Boolean toolSudo) {
-		if (toolSudo != null) {
-			// A tool: the call decides, and a host that does not enable sudo never elevates
-			return new SudoInformation(toolSudo && configuration.isUseSudo(), null, configuration.getSudoCommand());
-		}
-		// useSudo alone elevates every ${sudo::command}: the macro is the connector's declaration
-		final Set<String> useSudoCommands = configuration.getUseSudoCommands();
-		return new SudoInformation(
-			configuration.isUseSudo(),
-			useSudoCommands == null || useSudoCommands.isEmpty() ? null : useSudoCommands,
-			configuration.getSudoCommand()
-		);
 	}
 
 	@Override
@@ -513,122 +430,39 @@ public class SshExtension implements IProtocolExtension, IFileTransportExtension
 
 	@Override
 	public boolean isSupportedConfigurationType(String configurationType) {
-		return SUPPORTED_CONFIGURATION_TYPES.contains(configurationType.toLowerCase());
+		return SSH_IDENTIFIER.equalsIgnoreCase(configurationType);
 	}
 
 	@Override
 	public IConfiguration buildConfiguration(String configurationType, JsonNode jsonNode, UnaryOperator<char[]> decrypt)
 		throws InvalidConfigurationException {
-		if (configurationType.equalsIgnoreCase("ssh")) {
-			try {
-				final SshConfiguration sshConfiguration = newObjectMapper().treeToValue(jsonNode, SshConfiguration.class);
-
-				if (decrypt != null) {
-					final char[] password = sshConfiguration.getPassword();
-					if (password != null) {
-						// Decrypt the password
-						sshConfiguration.setPassword(decrypt.apply(password));
-					}
-				}
-
-				return sshConfiguration;
-			} catch (Exception e) {
-				final String errorMessage = String.format("Error while reading SSH Configuration. Error: %s", e.getMessage());
-				log.error(errorMessage);
-				log.debug("Error while reading SSH Configuration. Stack trace:", e);
-				throw new InvalidConfigurationException(errorMessage, e);
-			}
-		} else if (configurationType.equalsIgnoreCase("oscommand")) {
-			try {
-				return newObjectMapper().treeToValue(jsonNode, OsCommandConfiguration.class);
-			} catch (Exception e) {
-				final String errorMessage = String.format(
-					"Error while reading OsCommand Configuration. Error: %s",
-					e.getMessage()
-				);
-				log.error(errorMessage);
-				log.debug("Error while reading OsCommand Configuration. Stack trace:", e);
-				throw new InvalidConfigurationException(errorMessage, e);
-			}
-		}
-		final String errorMessage = String.format("Unhandled %s configuration in the SshExtension.", configurationType);
-		log.error(errorMessage);
-		log.debug(errorMessage);
-		throw new InvalidConfigurationException(errorMessage);
-	}
-
-	/**
-	 * Checks a host configured with an {@link OsCommandConfiguration} but no {@link SshConfiguration}.
-	 * <p>
-	 * Such a configuration only executes commands on the local machine
-	 * (see {@link #openCommandTransport}), so the check is a local command test and is
-	 * skipped for remote hosts. The result is reported as {@value #OS_COMMAND_IDENTIFIER}, not as SSH:
-	 * see {@link #getIdentifier(TelemetryManager)}.
-	 *
-	 * @param telemetryManager The telemetry manager holding the host configuration and properties
-	 * @return {@code true} or {@code false} when the local shell could be tested, empty otherwise
-	 */
-	private Optional<Boolean> checkLocalOsCommand(final TelemetryManager telemetryManager) {
-		final OsCommandConfiguration osCommandConfiguration = (OsCommandConfiguration) telemetryManager
-			.getHostConfiguration()
-			.getConfigurations()
-			.get(OsCommandConfiguration.class);
-
-		// OS Command without SSH cannot reach a remote host, there is nothing to check there
-		if (osCommandConfiguration == null || !telemetryManager.getHostProperties().isLocalhost()) {
-			return Optional.empty();
-		}
-
-		final String hostname = telemetryManager.getHostname(List.of(OsCommandConfiguration.class));
-
-		log.info("Hostname {} - Checking OS Command protocol status. Running a local 'echo test' command.", hostname);
-
-		return Optional.of(
-			UP.equals(localSshTest(hostname, resolveTimeout(osCommandConfiguration), telemetryManager.getRequestStats()))
-		);
-	}
-
-	/**
-	 * Returns the timeout configured for the OS commands, or {@link OsCommandConfiguration#DEFAULT_TIMEOUT}
-	 * when it is not set to a positive value.
-	 *
-	 * @param osCommandConfiguration The OS Command configuration to read the timeout from
-	 * @return The timeout in seconds
-	 */
-	private static long resolveTimeout(final OsCommandConfiguration osCommandConfiguration) {
-		final Long timeout = osCommandConfiguration.getTimeout();
-		return timeout != null && timeout > 0 ? timeout : OsCommandConfiguration.DEFAULT_TIMEOUT;
-	}
-
-	/**
-	 * Performs a local Os Command test to determine whether the SSH protocol is UP.
-	 *
-	 * @param hostname  The hostname on which we perform health check
-	 * @param timeout   The timeout, in seconds, granted to the test command
-	 * @param requestStats The request statistics of the checked resource, where the test command is recorded
-	 * @return The SSH health check result after performing the tests
-	 */
-	private Double localSshTest(String hostname, long timeout, final RequestStats requestStats) {
 		try {
-			if (new LocalCommandTransport(null, requestStats).run(SSH_TEST_COMMAND, timeout, SSH_TEST_COMMAND) == null) {
-				log.debug(
-					"Hostname {} - Checking SSH protocol status. Local OS command has not returned any results.",
-					hostname
-				);
-				return DOWN;
-			}
-		} catch (Exception e) {
-			// An interrupted check (job timeout, reload): keep the interrupt so that no other protocol is checked
-			ThreadHelper.restoreInterrupt(e);
-			log.debug(
-				"Hostname {} - Checking SSH protocol status. SSH exception when performing a local OS command test: ",
-				hostname,
-				e
-			);
-			return DOWN;
-		}
+			final SshConfiguration sshConfiguration = newObjectMapper().treeToValue(jsonNode, SshConfiguration.class);
 
-		return UP;
+			if (decrypt != null) {
+				final char[] password = sshConfiguration.getPassword();
+				if (password != null) {
+					// Decrypt the password
+					sshConfiguration.setPassword(decrypt.apply(password));
+				}
+			}
+
+			return sshConfiguration;
+		} catch (Exception e) {
+			final String errorMessage = String.format("Error while reading SSH Configuration. Error: %s", e.getMessage());
+			log.error(errorMessage);
+			log.debug("Error while reading SSH Configuration. Stack trace:", e);
+			throw new InvalidConfigurationException(errorMessage, e);
+		}
+	}
+
+	/**
+	 * @param sshConfiguration The SSH configuration
+	 * @return its timeout in seconds, the default one when it is not positive
+	 */
+	private static long resolveTimeout(final SshConfiguration sshConfiguration) {
+		final Long timeout = sshConfiguration.getTimeout();
+		return timeout != null && timeout > 0 ? timeout : SshConfiguration.DEFAULT_TIMEOUT;
 	}
 
 	/**
@@ -709,17 +543,16 @@ public class SshExtension implements IProtocolExtension, IFileTransportExtension
 	}
 
 	/**
-	 * Mirrors {@link #checkProtocol(TelemetryManager)}: the transport its check really exercises. {@value #OS_COMMAND_IDENTIFIER}
-	 * for the local shell test, run without an SSH configuration or when the detected connectors only run commands locally
-	 * (the host itself is not contacted over SSH); {@value #SSH_IDENTIFIER} otherwise.
+	 * Mirrors {@link #checkProtocol(TelemetryManager)}: the transport its check really exercises. {@value #LOCAL_COMMAND_IDENTIFIER}
+	 * for the local shell test, run when the detected connectors only run commands locally (the host itself is not
+	 * contacted over SSH); {@value #SSH_IDENTIFIER} otherwise.
 	 */
 	@Override
 	public String getIdentifier(final TelemetryManager telemetryManager) {
 		final HostProperties hostProperties = telemetryManager.getHostProperties();
-		final boolean localTestOnly = hostProperties.isOsCommandExecutesLocally() &&
-			!hostProperties.isOsCommandExecutesRemotely();
-		return telemetryManager.getHostConfiguration().getConfigurations().containsKey(SshConfiguration.class) &&
-			!localTestOnly ? SSH_IDENTIFIER : OS_COMMAND_IDENTIFIER;
+		final boolean localTestOnly = hostProperties.isCommandExecutesLocally() &&
+			!hostProperties.isCommandExecutesRemotely();
+		return localTestOnly ? LOCAL_COMMAND_IDENTIFIER : SSH_IDENTIFIER;
 	}
 
 	@Override
@@ -778,7 +611,7 @@ public class SshExtension implements IProtocolExtension, IFileTransportExtension
 	) throws Exception {
 		final String hostname = sshConfiguration.getHostname();
 		final long timeout = sshConfiguration.getTimeout() == null
-			? OsCommandConfiguration.DEFAULT_TIMEOUT
+			? SshConfiguration.DEFAULT_TIMEOUT
 			: sshConfiguration.getTimeout();
 		try {
 			return ThreadHelper.execute(() -> {
@@ -825,7 +658,6 @@ public class SshExtension implements IProtocolExtension, IFileTransportExtension
 
 	@Override
 	public boolean isToolConfiguration(final IConfiguration configuration) {
-		// The command tool runs over SSH only: the local OS command configuration is not a remote host
 		return configuration instanceof SshConfiguration;
 	}
 }

@@ -174,10 +174,8 @@ public class MCPConfigHelper {
 		// The clock of the host, for its times (hostTime(), modifiedSince, since)
 		copy.getHostProperties().setClockOffset(telemetryManager.getHostProperties().getClockOffset());
 		copy.getHostProperties().setClockOffsetMeasuredAt(telemetryManager.getHostProperties().getClockOffsetMeasuredAt());
-		// The agent's own host runs its commands locally (ExtensionManager, oscommand). Known only after the host's first
-		// detection: a tool run before it sees a remote host.
-		// ponytail: compute it from the configurations as DetectionStrategy does if tools must run before detection
-		copy.getHostProperties().setLocalhost(telemetryManager.getHostProperties().isLocalhost());
+		// The agent's own host runs its commands locally, before its first detection too
+		copy.getHostProperties().setLocalhost(hostConfiguration.targetsLocalhost());
 		return copy;
 	}
 

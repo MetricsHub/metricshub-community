@@ -321,7 +321,7 @@ class WinRmExtensionTest {
 
 		assertEquals(
 			"result",
-			winRmExtension.openCommandTransport(telemetryManager, false)
+			winRmExtension.openCommandTransport(telemetryManager)
 				.execute(new Command(COMMAND_LINE, COMMAND_LINE, List.of(), 5L))
 		);
 	}

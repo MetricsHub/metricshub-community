@@ -127,20 +127,16 @@ public class WmiRequestExecutor implements IWinRequestExecutor {
 		if (Thread.currentThread().isInterrupted()) {
 			throw new ClientException("Interrupted before the WMI query was sent", new InterruptedException());
 		}
-		final String username = wmiConfig.getUsername();
-		char[] password = wmiConfig.getPassword();
-		// If the username is not provided, null will be used instead of the provided password.
-		if (username == null) {
-			password = null;
-			log.debug("Hostname {}. Username not provided.", hostname);
-		}
-
 		// Where to connect to?
-		// Local: namespace
+		// Local: namespace, without credentials: Windows refuses them on a local connection
 		// Remote: hostname\namespace
-		final String networkResource = NetworkHelper.isLocalhost(hostname)
-			? namespace
-			: String.format("\\\\%s\\%s", hostname, namespace);
+		final boolean local = NetworkHelper.isLocalhost(hostname);
+		final String networkResource = local ? namespace : String.format("\\\\%s\\%s", hostname, namespace);
+		// A blank username is none. Without a username, there is no password either
+		final String username = local || wmiConfig.getUsername() == null || wmiConfig.getUsername().isBlank()
+			? null
+			: wmiConfig.getUsername();
+		final char[] queryPassword = username == null ? null : wmiConfig.getPassword();
 
 		LoggingHelper.trace(
 			() -> log.trace(
@@ -157,7 +153,6 @@ public class WmiRequestExecutor implements IWinRequestExecutor {
 
 		// Go! One attempt is the connection and the query: it is counted once, when the query has returned.
 		// The COM calls ignore interrupts: they run on a thread of their own, so an interrupted caller returns at once
-		final char[] queryPassword = password;
 		final long queryTimeout = wmiConfig.getTimeout() * 1000;
 		boolean answered = false;
 		try {

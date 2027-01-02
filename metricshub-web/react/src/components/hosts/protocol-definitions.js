@@ -223,11 +223,8 @@ export const isProtocolAvailableOnAgentOs = (protocolId, agentOsType = "") => {
 	return !(WINDOWS_AGENT_ONLY_PROTOCOL_IDS.includes(protocolId) && os !== "windows");
 };
 
-/** Protocol ids that only run on the agent's own host. */
-const LOCAL_ONLY_PROTOCOL_IDS = ["oscommand"];
-
-/** Protocol ids with no use on the agent's own host, where MetricsHub runs commands and queries locally. */
-const REMOTE_ONLY_PROTOCOL_IDS = ["ssh", "winrm"];
+/** Protocol ids with no use on the agent's own host, where MetricsHub runs commands and reads files itself. */
+const REMOTE_ONLY_PROTOCOL_IDS = ["ssh"];
 
 /**
  * Whether a protocol applies to a host, depending on where the host is.
@@ -237,8 +234,16 @@ const REMOTE_ONLY_PROTOCOL_IDS = ["ssh", "winrm"];
  * @returns {boolean}
  */
 export const isProtocolAvailableForHostLocation = (protocolId, hostLocation = "") =>
-	!(hostLocation === "local" && REMOTE_ONLY_PROTOCOL_IDS.includes(protocolId)) &&
-	!(hostLocation === "remote" && LOCAL_ONLY_PROTOCOL_IDS.includes(protocolId));
+	!(hostLocation === "local" && REMOTE_ONLY_PROTOCOL_IDS.includes(protocolId));
+
+/**
+ * @param {string} key protocol key of the YAML configuration or of a saved draft, in any letter case
+ * @returns {string} protocol id of the forms (osCommand is the name of localCommand up to MetricsHub 3.9.08)
+ */
+export const toProtocolId = (key) => {
+	const id = String(key).trim().toLowerCase();
+	return id === "oscommand" ? "localcommand" : id;
+};
 
 const PROTOCOL_OPTIONS_SOURCE = [
 	{ id: "ssh", label: "SSH" },
@@ -251,7 +256,7 @@ const PROTOCOL_OPTIONS_SOURCE = [
 	{ id: "ipmi", label: "IPMI" },
 	{ id: "jdbc", label: "JDBC" },
 	{ id: "jmx", label: "JMX" },
-	{ id: "oscommand", label: "OS Command" },
+	{ id: "localcommand", label: "Local Commands" },
 	{ id: "ping", label: "Ping (ICMP)" },
 ];
 
@@ -448,7 +453,9 @@ export const PROTOCOL_DEFAULTS = {
 		hostname: "",
 	},
 	jmx: { username: "", password: "", port: 1099, timeout: 30, hostname: "" },
-	oscommand: {
+	localcommand: {
+		username: "",
+		password: "",
 		useSudo: false,
 		sudoCommand: "sudo",
 		useSudoCommands: "",
@@ -637,7 +644,12 @@ export const PROTOCOL_FIELDS = {
 		PROTOCOL_HOSTNAME_FIELD,
 	],
 	wmi: [
-		{ name: "username", label: "Username", type: "text" },
+		{
+			name: "username",
+			label: "Username",
+			type: "text",
+			helperText: "Leave empty for the agent's own host, where Windows accepts no credentials",
+		},
 		{ name: "password", label: "Password", type: "password" },
 		TIMEOUT_FIELD,
 		PROTOCOL_HOSTNAME_FIELD,
@@ -938,7 +950,14 @@ export const PROTOCOL_FIELDS = {
 		TIMEOUT_FIELD,
 		PROTOCOL_HOSTNAME_FIELD,
 	],
-	oscommand: [
+	localcommand: [
+		{
+			name: "username",
+			label: "Username",
+			type: "text",
+			helperText: "Sent to the device by the commands that sign in to it, not used to run them",
+		},
+		{ name: "password", label: "Password", type: "password" },
 		TIMEOUT_FIELD,
 		{
 			name: "useSudo",
@@ -1180,7 +1199,9 @@ export const buildProtocolConfigFromForm = (protocol, values, options = {}) => {
 			setIfPresent("password", raw.password);
 			setIfPresent("timeout", parseTimeoutToSeconds(raw.timeout));
 			break;
-		case "oscommand":
+		case "localcommand":
+			setIfPresent("username", raw.username);
+			setIfPresent("password", raw.password);
 			if (raw.useSudo) {
 				config.useSudo = true;
 				setIfPresent("sudoCommand", raw.sudoCommand);

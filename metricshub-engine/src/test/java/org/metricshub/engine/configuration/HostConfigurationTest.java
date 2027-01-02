@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -116,6 +117,47 @@ class HostConfigurationTest {
 		linux.setConfigurations(configurations);
 		assertEquals(Set.of(), linux.determineAcceptedSources(false, extensionManager));
 		assertFalse(linux.mayBeWindows());
+	}
+
+	/**
+	 * @param protocol The protocol
+	 * @param hostname The hostname the protocol targets
+	 * @return a configuration of that protocol
+	 */
+	private static IConfiguration protocol(final String protocol, final String hostname) {
+		final IConfiguration configuration = mock(IConfiguration.class);
+		when(configuration.isCorrespondingProtocol(protocol)).thenReturn(true);
+		when(configuration.getHostname()).thenReturn(hostname);
+		when(configuration.resolvesHostname()).thenReturn(true);
+		return configuration;
+	}
+
+	private static boolean targetsLocalhost(final String hostname, final IConfiguration... configurations) {
+		final Map<Class<? extends IConfiguration>, IConfiguration> byClass = new HashMap<>();
+		final List<Class<? extends IConfiguration>> classes = List.of(IConfiguration.class, TestConfiguration.class);
+		for (int i = 0; i < configurations.length; i++) {
+			byClass.put(classes.get(i), configurations[i]);
+		}
+		return HostConfiguration.builder().hostname(hostname).configurations(byClass).build().targetsLocalhost();
+	}
+
+	@Test
+	void testTargetsLocalhost() {
+		final String remote = "192.0.2.1";
+		assertTrue(targetsLocalhost("localhost", protocol("snmp", "localhost")));
+		assertFalse(targetsLocalhost(remote, protocol("ssh", remote)));
+
+		// The management card of the agent's own machine
+		final IConfiguration ipmi = protocol("ipmi", remote);
+		assertTrue(targetsLocalhost("localhost", protocol("wmi", "localhost"), ipmi));
+		assertTrue(targetsLocalhost("localhost", protocol("localcommand", "localhost"), ipmi));
+		assertFalse(targetsLocalhost("localhost", protocol("snmp", "localhost"), ipmi));
+		// Through ssh or winrm, the commands keep running as their user
+		assertFalse(targetsLocalhost("localhost", protocol("ssh", "localhost"), ipmi));
+		assertFalse(targetsLocalhost("localhost", protocol("winrm", "localhost"), ipmi));
+
+		// A storage system whose commands run on the agent is not the agent
+		assertFalse(targetsLocalhost(remote, protocol("localcommand", "localhost"), protocol("snmp", remote)));
 	}
 
 	@Test

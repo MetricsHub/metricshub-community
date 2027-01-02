@@ -1,5 +1,10 @@
 import { compareLocale } from "../../utils/alphabetic-sort";
-import { PROTOCOL_DEFAULTS, PROTOCOL_OPTIONS, protocolConfigToForm } from "./protocol-definitions";
+import {
+	PROTOCOL_DEFAULTS,
+	PROTOCOL_OPTIONS,
+	protocolConfigToForm,
+	toProtocolId,
+} from "./protocol-definitions";
 import { createEmptyResourceAdvancedState } from "./resource-config-fields";
 import { getOrderedSelectedProtocols } from "./host-config-sections";
 
@@ -26,10 +31,31 @@ export const createEmptyHostFormState = (defaultResourceGroup = null) => ({
 });
 
 /**
+ * Converts the protocol ids of a draft that the browser saved with a former version.
+ *
  * @param {object} state
  * @returns {object}
  */
-export const normalizeHostFormState = (state) => {
+const withCurrentProtocolIds = (state) => ({
+	...state,
+	...(state.protocol && { protocol: toProtocolId(state.protocol) }),
+	...(Array.isArray(state.selectedProtocols) && {
+		selectedProtocols: [...new Set(state.selectedProtocols.filter(Boolean).map(toProtocolId))],
+	}),
+	...(state.protocols &&
+		typeof state.protocols === "object" && {
+			protocols: Object.fromEntries(
+				Object.entries(state.protocols).map(([id, form]) => [toProtocolId(id), form]),
+			),
+		}),
+});
+
+/**
+ * @param {object} savedState
+ * @returns {object}
+ */
+export const normalizeHostFormState = (savedState) => {
+	const state = withCurrentProtocolIds(savedState);
 	const base = {
 		...createEmptyHostFormState(),
 		...state,

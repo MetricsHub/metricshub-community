@@ -45,6 +45,7 @@ import org.metricshub.engine.connector.model.ConnectorStore;
 import org.metricshub.engine.connector.model.common.DeviceKind;
 import org.metricshub.engine.connector.model.identity.criterion.CommandLineCriterion;
 import org.metricshub.engine.connector.model.identity.criterion.Criterion;
+import org.metricshub.engine.connector.model.monitor.task.source.CommandLineSource;
 import org.metricshub.engine.connector.model.monitor.task.source.Source;
 import org.metricshub.engine.extension.ExtensionManager;
 import org.metricshub.engine.telemetry.TelemetryManager;
@@ -139,13 +140,13 @@ public class AutomaticDetection extends AbstractConnectorProcessor {
 
 		// executeLocally runs a utility on the agent's machine to reach another host, often with the credentials in its
 		// arguments. Never for localhost. Without a declared type, a host may be of many types, and the utilities of
-		// other products would get its ssh password: only osCommand accepts commands on the agent's machine then
+		// other products would get its ssh password: only localCommand accepts commands on the agent's machine then
 		final boolean acceptsExecuteLocally = !isLocalhost &&
 			(hostConfiguration.getHostType() != null ||
 				hostConfiguration.getConfigurations()
 					.values()
 					.stream()
-					.anyMatch(configuration -> configuration.isCorrespondingProtocol("oscommand")));
+					.anyMatch(configuration -> configuration.isCorrespondingProtocol("localcommand")));
 
 		if (connectorStore.isEmpty()) {
 			log.error("Hostname {} - No connector to detect. Stopping detection operation.", hostname);
@@ -173,6 +174,17 @@ public class AutomaticDetection extends AbstractConnectorProcessor {
 			)
 			// Accepted Sources Filtering
 			.filter(connector -> hasMatchingSourceTypeInAcceptedSources(connector.getSourceTypes(), acceptedSources))
+			// The commands of localhost run on the system itself, not in the shell of its management card
+			.filter(
+				connector -> !isLocalhost ||
+					!connector.getSourceTypes().contains(CommandLineSource.class) ||
+					Set.of(DeviceKind.OOB).equals(hostTypes) ||
+					connector.getConnectorIdentity()
+						.getDetection()
+						.getAppliesTo()
+						.stream()
+						.anyMatch(type -> type != DeviceKind.OOB && hostTypes.contains(type))
+			)
 			.collect(Collectors.toList()); //NOSONAR
 
 		// A last resort connector that supersedes nothing changes nothing when another connector reports its monitor type:

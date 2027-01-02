@@ -8,7 +8,7 @@ export const KNOWN_PROTOCOLS = [
 	"ipmi",
 	"jdbc",
 	"jmx",
-	"oscommand",
+	"localcommand",
 	"ping",
 	"snmp",
 	"snmpv3",
@@ -103,7 +103,7 @@ export const getHostProtocolNames = (hostConfig) => {
 	if (!protocols || typeof protocols !== "object") {
 		return [];
 	}
-	return Object.keys(protocols).sort(compareLocale);
+	return [...new Set(Object.keys(protocols).map(toProtocolId))].sort(compareLocale);
 };
 
 export { getHostNames, normalizeHostNameValue };
@@ -229,6 +229,7 @@ import {
 	PROTOCOL_DEFAULTS,
 	buildProtocolConfigFromForm,
 	protocolConfigToForm,
+	toProtocolId,
 } from "./protocol-definitions";
 import {
 	buildAdditionalConnectorsPayload,
@@ -258,13 +259,17 @@ export const hostConfigToFormState = (hostId, hostConfig, resourceGroup) => {
 
 	/** @type {Record<string, Record<string, unknown>>} */
 	const protocols = {};
-	for (const [protocolId, config] of Object.entries(yamlProtocols)) {
+	for (const [key, config] of Object.entries(yamlProtocols)) {
+		const protocolId = toProtocolId(key);
+		if (protocols[protocolId] && key.toLowerCase() !== protocolId) {
+			// Both names of localCommand: the agent ignores the former one
+			continue;
+		}
 		protocols[protocolId] = protocolConfigToForm(
 			protocolId,
 			config && typeof config === "object" ? config : PROTOCOL_DEFAULTS[protocolId] || {},
 		);
-		protocols[protocolId]._originalHostname =
-			hostConfig?.originalHostnames?.protocols?.[protocolId];
+		protocols[protocolId]._originalHostname = hostConfig?.originalHostnames?.protocols?.[key];
 	}
 	const selectedProtocols = Object.keys(protocols);
 	const additionalConnectors = parseAdditionalConnectorsFromConfig(

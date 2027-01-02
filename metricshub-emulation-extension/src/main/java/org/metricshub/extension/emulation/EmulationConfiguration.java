@@ -31,12 +31,12 @@ import org.metricshub.engine.common.exception.InvalidConfigurationException;
 import org.metricshub.engine.configuration.IConfiguration;
 import org.metricshub.engine.configuration.IProtocolScopedPropertyAccessor;
 import org.metricshub.engine.deserialization.MultiValueDeserializer;
+import org.metricshub.extension.emulation.command.LocalCommandEmulationConfig;
+import org.metricshub.extension.emulation.command.SshEmulationConfig;
 import org.metricshub.extension.emulation.http.HttpEmulationConfig;
 import org.metricshub.extension.emulation.ipmi.IpmiEmulationConfig;
 import org.metricshub.extension.emulation.jdbc.JdbcEmulationConfig;
 import org.metricshub.extension.emulation.jmx.JmxEmulationConfig;
-import org.metricshub.extension.emulation.oscommand.OsCommandEmulationConfig;
-import org.metricshub.extension.emulation.oscommand.SshEmulationConfig;
 import org.metricshub.extension.emulation.snmp.SnmpEmulationConfig;
 import org.metricshub.extension.emulation.wbem.WbemEmulationConfig;
 import org.metricshub.extension.emulation.wmi.WmiEmulationConfig;
@@ -44,8 +44,8 @@ import org.metricshub.extension.http.HttpConfiguration;
 import org.metricshub.extension.ipmi.IpmiConfiguration;
 import org.metricshub.extension.jdbc.JdbcConfiguration;
 import org.metricshub.extension.jmx.JmxConfiguration;
+import org.metricshub.extension.localcommand.LocalCommandConfiguration;
 import org.metricshub.extension.snmp.SnmpConfiguration;
-import org.metricshub.extension.ssh.OsCommandConfiguration;
 import org.metricshub.extension.wbem.WbemConfiguration;
 import org.metricshub.extension.wmi.WmiConfiguration;
 
@@ -68,7 +68,7 @@ public class EmulationConfiguration implements IConfiguration, IProtocolScopedPr
 
 	private SnmpEmulationConfig snmp;
 
-	private OsCommandEmulationConfig oscommand;
+	private LocalCommandEmulationConfig localcommand;
 
 	private SshEmulationConfig ssh;
 
@@ -96,8 +96,8 @@ public class EmulationConfiguration implements IConfiguration, IProtocolScopedPr
 		if (snmp != null) {
 			protocols.add("SNMP");
 		}
-		if (oscommand != null) {
-			protocols.add("OSCommand");
+		if (localcommand != null) {
+			protocols.add("LocalCommand");
 		}
 		if (ssh != null) {
 			protocols.add("SSH");
@@ -131,9 +131,12 @@ public class EmulationConfiguration implements IConfiguration, IProtocolScopedPr
 			.hostname(hostname)
 			.http(http != null ? new HttpEmulationConfig((HttpConfiguration) http.copy(), http.getDirectory()) : null)
 			.snmp(snmp != null ? new SnmpEmulationConfig((SnmpConfiguration) snmp.copy(), snmp.getDirectory()) : null)
-			.oscommand(
-				oscommand != null
-					? new OsCommandEmulationConfig((OsCommandConfiguration) oscommand.copy(), oscommand.getDirectory())
+			.localcommand(
+				localcommand != null
+					? new LocalCommandEmulationConfig(
+						(LocalCommandConfiguration) localcommand.copy(),
+						localcommand.getDirectory()
+					)
 					: null
 			)
 			.ssh(ssh != null ? new SshEmulationConfig(ssh.copy(), ssh.getDirectory()) : null)
@@ -176,8 +179,8 @@ public class EmulationConfiguration implements IConfiguration, IProtocolScopedPr
 				return http != null ? http.getProperty(property) : null;
 			case "snmp":
 				return snmp != null ? snmp.getProperty(property) : null;
-			case "oscommand":
-				return oscommand != null ? oscommand.getProperty(property) : null;
+			case "localcommand":
+				return localcommand != null ? localcommand.getProperty(property) : null;
 			case "ssh":
 				return ssh != null ? ssh.getProperty(property) : null;
 			case "wbem":

@@ -25,11 +25,14 @@ import static org.metricshub.engine.common.helpers.MetricsHubConstants.DEFAULT_C
 import static org.metricshub.engine.common.helpers.MetricsHubConstants.DEFAULT_JOB_TIMEOUT;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Builder.Default;
@@ -37,6 +40,7 @@ import lombok.Data;
 import lombok.EqualsAndHashCode;
 import lombok.NoArgsConstructor;
 import org.metricshub.engine.alert.AlertInfo;
+import org.metricshub.engine.common.helpers.NetworkHelper;
 import org.metricshub.engine.connector.model.common.DeviceKind;
 import org.metricshub.engine.connector.model.monitor.task.source.CommandLineSource;
 import org.metricshub.engine.connector.model.monitor.task.source.ListFilesSource;
@@ -162,6 +166,94 @@ public class HostConfiguration {
 	}
 
 	/**
+	 * Finds the configuration of a protocol.
+	 *
+	 * @param protocol The protocol, in any case
+	 * @return the configuration, <code>null</code> when the host does not have this protocol
+	 */
+	public IConfiguration findConfiguration(final String protocol) {
+		return configurations == null
+			? null
+			: configurations.values()
+				.stream()
+				.filter(configuration -> configuration.isCorrespondingProtocol(protocol))
+				.findFirst()
+				.orElse(null);
+	}
+
+	/**
+	 * Tells whether a recording stands for the host: nothing runs, neither on the host nor on the collector.
+	 *
+	 * @return whether one of the configurations is an emulation
+	 */
+	public boolean isEmulated() {
+		return configurations != null && !configurations.values().stream().allMatch(IConfiguration::resolvesHostname);
+	}
+
+	/**
+	 * Tells whether the host is the collector itself: every protocol targets the collector or, when only
+	 * <code>localCommand</code> or <code>wmi</code> can run its commands, the host and these two do. The other protocols may
+	 * then target something else, such as <code>ipmi</code> the management card of the machine.
+	 * <code>ssh</code> and <code>winrm</code> are excluded from the second case: they reach the machine as another user,
+	 * who keeps running its commands.
+	 *
+	 * @return whether the host is the collector itself
+	 */
+	public boolean targetsLocalhost() {
+		if (targetsOnlyLocalhost()) {
+			return true;
+		}
+		final List<IConfiguration> localProtocols = Stream.of("localcommand", "wmi")
+			.map(this::findConfiguration)
+			.filter(Objects::nonNull)
+			.toList();
+		return (!localProtocols.isEmpty() &&
+			!isEmulated() &&
+			findConfiguration("ssh") == null &&
+			findConfiguration("winrm") == null &&
+			localProtocols.stream().allMatch(HostConfiguration::isLocal) &&
+			NetworkHelper.isLocalhost(hostname));
+	}
+
+	/**
+	 * @return whether every protocol targets the collector
+	 */
+	public boolean targetsOnlyLocalhost() {
+		return configurations == null || configurations.values().stream().allMatch(HostConfiguration::isLocal);
+	}
+
+	private static boolean isLocal(final IConfiguration configuration) {
+		return NetworkHelper.isLocalhost(configuration.getHostname(), configuration.resolvesHostname());
+	}
+
+	/**
+	 * Tells whether the engine runs a command of a connector itself, on the collector. Otherwise the extension of a
+	 * protocol runs it, if any: see {@link ExtensionManager#openCommandTransport}. This is the job of
+	 * <code>localCommand</code>, and:
+	 * <ul>
+	 * <li>on localhost, <code>ssh</code> and <code>wmi</code> stand for it: the commands do not go through SSH, nor through
+	 * WMI, which refuses credentials there. WinRM runs the commands of localhost as its own user;</li>
+	 * <li>a command with <code>executeLocally</code> also runs with <code>ssh</code> only, up to MetricsHub 5.0.00, and with
+	 * <code>winrm</code> only on localhost, as the user of the agent.</li>
+	 * </ul>
+	 *
+	 * @param isLocalhost    Whether the host is the collector itself
+	 * @param executeLocally Whether the connector asks for the command to run on the collector, whatever the host
+	 * @return whether the command runs on the collector
+	 */
+	public boolean runsCommandsLocally(final boolean isLocalhost, final boolean executeLocally) {
+		if (isEmulated()) {
+			return false;
+		}
+		if (findConfiguration("localcommand") != null || findConfiguration("ssh") != null) {
+			return isLocalhost || executeLocally;
+		}
+		final boolean winRm = findConfiguration("winrm") != null;
+		return isLocalhost &&
+			(executeLocally ? winRm || findConfiguration("wmi") != null : !winRm && findConfiguration("wmi") != null);
+	}
+
+	/**
 	 * Determine the accepted sources that can be executed using the current engine configuration
 	 *
 	 * @param isLocalhost      Whether the host should be localhost or not.
@@ -191,20 +283,20 @@ public class HostConfiguration {
 			.flatMap(v -> v.getValue().stream())
 			.collect(Collectors.toSet());
 
+		// WMI and WinRM run the commands of a Windows host, and WMI stands for localCommand on localhost: see
+		// runsCommandsLocally. A localhost with none of these protocols runs no command
+		if (sources.contains(WmiSource.class) && (isLocalhost || isWindows())) {
+			sources.add(CommandLineSource.class);
+		}
+
 		// Remove WMI for a host that cannot be Windows
 		if (!mayBeWindows()) {
 			sources.remove(WmiSource.class);
 		}
 
-		// Add OSCommand through Remote WMI Commands
-		if (isWindows() && sources.contains(WmiSource.class) && !isLocalhost) {
-			sources.add(CommandLineSource.class);
-		}
-
 		// Handle localhost protocols
 		if (isLocalhost) {
-			// OS Command always enabled locally, and the files of the collector are read by the engine itself
-			sources.add(CommandLineSource.class);
+			// The files of the collector are read by the engine itself
 			sources.add(ListFilesSource.class);
 			sources.add(ReadFileSource.class);
 		}

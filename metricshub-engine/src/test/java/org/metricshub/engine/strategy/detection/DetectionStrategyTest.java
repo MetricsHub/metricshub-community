@@ -1059,7 +1059,7 @@ class DetectionStrategyTest {
 		final CriterionTestResult acceptedButFailed = CriterionTestResult.builder()
 			.success(false)
 			.authentication(true)
-			.authenticationProtocol("oscommand")
+			.authenticationProtocol("localcommand")
 			.build();
 		runIncompleteDetection(
 			telemetryManager,
@@ -1170,13 +1170,14 @@ class DetectionStrategyTest {
 	}
 
 	/**
-	 * A command run on the collector that sends the credentials (EMCuemcli) gives the verdict of the oscommand protocol:
+	 * A command run on the collector that sends the credentials (EMCuemcli) gives the verdict of the localcommand protocol:
 	 * its acceptance proves nothing about the HTTP credentials that another candidate had refused.
 	 */
 	@Test
 	void testLocalCommandVerdictLeavesTheHttpRefusal() {
 		final TelemetryManager telemetryManager = newAuthenticationTelemetryManager(null);
-		// The utility runs on the collector to reach another host: it is not tested on localhost
+		// The utility runs on the collector to reach another host: it is not tested on localhost.
+		// The mock is an emulation (resolvesHostname is false): the command goes through the mocked extension
 		final IConfiguration remote = mock(IConfiguration.class);
 		when(remote.getHostname()).thenReturn("192.0.2.1");
 		telemetryManager.getHostConfiguration()
@@ -1197,25 +1198,25 @@ class DetectionStrategyTest {
 		telemetryManager.getConnectorStore()
 			.setStore(Map.of("web", newAuthenticationConnector("web", "/web"), "uemcli", uemcli));
 		// The OS command extension names its verdict after its own protocol
-		final IProtocolExtension osCommandExtension = mock(
+		final IProtocolExtension localCommandExtension = mock(
 			IProtocolExtension.class,
 			withSettings().extraInterfaces(ICommandTransportExtension.class)
 		);
-		when(osCommandExtension.isValidConfiguration(any())).thenReturn(true);
-		when(osCommandExtension.getIdentifier(any(TelemetryManager.class))).thenReturn("oscommand");
-		when(osCommandExtension.getSupportedSources()).thenReturn(Set.of(CommandLineSource.class));
-		when(osCommandExtension.getSupportedCriteria()).thenReturn(Set.of(CommandLineCriterion.class));
-		when(osCommandExtension.getConfigurationToSourceMapping()).thenReturn(
+		when(localCommandExtension.isValidConfiguration(any())).thenReturn(true);
+		when(localCommandExtension.getIdentifier(any(TelemetryManager.class))).thenReturn("localcommand");
+		when(localCommandExtension.getSupportedSources()).thenReturn(Set.of(CommandLineSource.class));
+		when(localCommandExtension.getSupportedCriteria()).thenReturn(Set.of(CommandLineCriterion.class));
+		when(localCommandExtension.getConfigurationToSourceMapping()).thenReturn(
 			Map.of(IConfiguration.class, Set.of(CommandLineSource.class))
 		);
-		CommandTransportMock.answer(osCommandExtension, _ -> "Model = Unity 300");
+		CommandTransportMock.answer(localCommandExtension, _ -> "Model = Unity 300");
 
 		new DetectionStrategy(
 			telemetryManager,
 			new Date().getTime(),
 			new ClientsExecutor(telemetryManager),
 			ExtensionManager.builder()
-				.withProtocolExtensions(List.of(newVerdictExtension(Map.of("/web", refused())), osCommandExtension))
+				.withProtocolExtensions(List.of(newVerdictExtension(Map.of("/web", refused())), localCommandExtension))
 				.build()
 		).run();
 
@@ -1223,7 +1224,7 @@ class DetectionStrategyTest {
 			1.0,
 			telemetryManager.getEndpointHostMonitor()
 				.getMetric(
-					"metricshub.host.up{protocol=\"oscommand\", check=\"authentication\", connector_id=\"uemcli\"}",
+					"metricshub.host.up{protocol=\"localcommand\", check=\"authentication\", connector_id=\"uemcli\"}",
 					NumberMetric.class
 				)
 				.getValue()
@@ -1368,8 +1369,8 @@ class DetectionStrategyTest {
 
 		// verify Ssh without Source Type and CommandLineCriteria
 		assertFalse(telemetryManager.getHostProperties().isMustCheckSshStatus());
-		assertFalse(telemetryManager.getHostProperties().isOsCommandExecutesLocally());
-		assertFalse(telemetryManager.getHostProperties().isOsCommandExecutesRemotely());
+		assertFalse(telemetryManager.getHostProperties().isCommandExecutesLocally());
+		assertFalse(telemetryManager.getHostProperties().isCommandExecutesRemotely());
 
 		// verify Ssh with CommandLineSource and CommandLineCriterion that executes locally
 		connector.setSourceTypes(Set.of(CommandLineSource.class));
@@ -1382,8 +1383,8 @@ class DetectionStrategyTest {
 		detectionStrategy.verifySsh(connector);
 
 		assertTrue(telemetryManager.getHostProperties().isMustCheckSshStatus());
-		assertTrue(telemetryManager.getHostProperties().isOsCommandExecutesLocally());
-		assertFalse(telemetryManager.getHostProperties().isOsCommandExecutesRemotely());
+		assertTrue(telemetryManager.getHostProperties().isCommandExecutesLocally());
+		assertFalse(telemetryManager.getHostProperties().isCommandExecutesRemotely());
 
 		// verify Ssh with CommandLineSource and CommandLineCriterion that executes remotely
 		CommandLineCriterion remoteCriterion = CommandLineCriterion.builder().commandLine("command").build();
@@ -1392,8 +1393,8 @@ class DetectionStrategyTest {
 		detectionStrategy.verifySsh(connector);
 
 		assertTrue(telemetryManager.getHostProperties().isMustCheckSshStatus());
-		assertTrue(telemetryManager.getHostProperties().isOsCommandExecutesLocally());
-		assertTrue(telemetryManager.getHostProperties().isOsCommandExecutesRemotely());
+		assertTrue(telemetryManager.getHostProperties().isCommandExecutesLocally());
+		assertTrue(telemetryManager.getHostProperties().isCommandExecutesRemotely());
 
 		// verify Ssh with CommandLineSource and CommandLineCriteria that executes locally and remotely
 		connector.getConnectorIdentity().getDetection().setCriteria(List.of(localCriterion, remoteCriterion));
@@ -1401,8 +1402,8 @@ class DetectionStrategyTest {
 		detectionStrategy.verifySsh(connector);
 
 		assertTrue(telemetryManager.getHostProperties().isMustCheckSshStatus());
-		assertTrue(telemetryManager.getHostProperties().isOsCommandExecutesLocally());
-		assertTrue(telemetryManager.getHostProperties().isOsCommandExecutesRemotely());
+		assertTrue(telemetryManager.getHostProperties().isCommandExecutesLocally());
+		assertTrue(telemetryManager.getHostProperties().isCommandExecutesRemotely());
 	}
 
 	@Test
@@ -1422,8 +1423,8 @@ class DetectionStrategyTest {
 		detectionStrategy.verifySsh(connector);
 
 		assertTrue(telemetryManager.getHostProperties().isMustCheckSshStatus());
-		assertTrue(telemetryManager.getHostProperties().isOsCommandExecutesLocally());
-		assertFalse(telemetryManager.getHostProperties().isOsCommandExecutesRemotely());
+		assertTrue(telemetryManager.getHostProperties().isCommandExecutesLocally());
+		assertFalse(telemetryManager.getHostProperties().isCommandExecutesRemotely());
 	}
 
 	@Test
@@ -1440,8 +1441,8 @@ class DetectionStrategyTest {
 		detectionStrategy.verifySsh(connector);
 
 		assertTrue(telemetryManager.getHostProperties().isMustCheckSshStatus());
-		assertFalse(telemetryManager.getHostProperties().isOsCommandExecutesLocally());
-		assertTrue(telemetryManager.getHostProperties().isOsCommandExecutesRemotely());
+		assertFalse(telemetryManager.getHostProperties().isCommandExecutesLocally());
+		assertTrue(telemetryManager.getHostProperties().isCommandExecutesRemotely());
 	}
 
 	@Test
@@ -1460,8 +1461,8 @@ class DetectionStrategyTest {
 
 		detectionStrategy.verifySshCriteria(connector.getConnectorIdentity().getDetection().getCriteria());
 
-		assertTrue(telemetryManager.getHostProperties().isOsCommandExecutesLocally());
-		assertFalse(telemetryManager.getHostProperties().isOsCommandExecutesRemotely());
+		assertTrue(telemetryManager.getHostProperties().isCommandExecutesLocally());
+		assertFalse(telemetryManager.getHostProperties().isCommandExecutesRemotely());
 
 		// Verify that verifySshCriteria correctly handles a CommandLineCriterion configured to execute only remotely
 		CommandLineCriterion remoteCriterion = CommandLineCriterion.builder().commandLine("command").build();
@@ -1469,24 +1470,24 @@ class DetectionStrategyTest {
 
 		detectionStrategy.verifySshCriteria(connector.getConnectorIdentity().getDetection().getCriteria());
 
-		assertFalse(telemetryManager.getHostProperties().isOsCommandExecutesLocally());
-		assertTrue(telemetryManager.getHostProperties().isOsCommandExecutesRemotely());
+		assertFalse(telemetryManager.getHostProperties().isCommandExecutesLocally());
+		assertTrue(telemetryManager.getHostProperties().isCommandExecutesRemotely());
 
 		// Verify that verifySshCriteria correctly handles CommandLineCriteria that executes locally and remotely
 		connector.getConnectorIdentity().getDetection().setCriteria(List.of(localCriterion, remoteCriterion));
 
 		detectionStrategy.verifySshCriteria(connector.getConnectorIdentity().getDetection().getCriteria());
 
-		assertTrue(telemetryManager.getHostProperties().isOsCommandExecutesLocally());
-		assertTrue(telemetryManager.getHostProperties().isOsCommandExecutesRemotely());
+		assertTrue(telemetryManager.getHostProperties().isCommandExecutesLocally());
+		assertTrue(telemetryManager.getHostProperties().isCommandExecutesRemotely());
 
 		// Verify that verifySshCriteria correctly return false when there are no CommandLineCriteria
 		connector.getConnectorIdentity().getDetection().setCriteria(Collections.emptyList());
 
 		detectionStrategy.verifySshCriteria(connector.getConnectorIdentity().getDetection().getCriteria());
 
-		assertFalse(telemetryManager.getHostProperties().isOsCommandExecutesLocally());
-		assertFalse(telemetryManager.getHostProperties().isOsCommandExecutesRemotely());
+		assertFalse(telemetryManager.getHostProperties().isCommandExecutesLocally());
+		assertFalse(telemetryManager.getHostProperties().isCommandExecutesRemotely());
 	}
 
 	@Test
@@ -1535,16 +1536,16 @@ class DetectionStrategyTest {
 		// Process the first connector
 		detectionStrategy.verifySsh(localConnector);
 
-		assertTrue(telemetryManager.getHostProperties().isOsCommandExecutesLocally());
-		assertFalse(telemetryManager.getHostProperties().isOsCommandExecutesRemotely());
+		assertTrue(telemetryManager.getHostProperties().isCommandExecutesLocally());
+		assertFalse(telemetryManager.getHostProperties().isCommandExecutesRemotely());
 
 		// Process the second connector
 		detectionStrategy.verifySsh(remoteConnector);
 
 		// The local requirement from the first connector must be preserved,
 		// while the remote requirement from the second connector must be added.
-		assertTrue(telemetryManager.getHostProperties().isOsCommandExecutesLocally());
-		assertTrue(telemetryManager.getHostProperties().isOsCommandExecutesRemotely());
+		assertTrue(telemetryManager.getHostProperties().isCommandExecutesLocally());
+		assertTrue(telemetryManager.getHostProperties().isCommandExecutesRemotely());
 	}
 
 	@Test

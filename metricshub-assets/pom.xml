@@ -39,6 +39,11 @@
 		</dependency>
 		<dependency>
 			<groupId>org.metricshub</groupId>
+			<artifactId>metricshub-oscommand-extension</artifactId>
+			<version>${project.version}</version>
+		</dependency>
+		<dependency>
+			<groupId>org.metricshub</groupId>
 			<artifactId>metricshub-ssh-extension</artifactId>
 			<version>${project.version}</version>
 		</dependency>
@@ -147,6 +152,11 @@
 									<groupId>org.metricshub</groupId>
 									<artifactId>metricshub-snmpv3-extension</artifactId>
 									<destFileName>metricshub-snmpv3-extension.jar</destFileName>
+								</artifactItem>
+								<artifactItem>
+									<groupId>org.metricshub</groupId>
+									<artifactId>metricshub-oscommand-extension</artifactId>
+									<destFileName>metricshub-oscommand-extension.jar</destFileName>
 								</artifactItem>
 								<artifactItem>
 									<groupId>org.metricshub</groupId>

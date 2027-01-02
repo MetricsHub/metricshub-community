@@ -130,13 +130,15 @@ public final class ConnectorToolCallbacks {
 
 	/**
 	 * @param telemetryManager a host
-	 * @return whether its osCommand or ssh configuration sets <code>useSudo</code>: only then may a tool run with sudo
+	 * @return whether its localCommand or ssh configuration sets <code>useSudo</code>: only then may a tool run with sudo
 	 *         there. Read by protocol: an emulation configuration answers only that way
 	 */
 	public static boolean enablesSudo(final TelemetryManager telemetryManager) {
 		return (telemetryManager.getHostConfiguration() != null &&
 			telemetryManager.getHostConfiguration().getConfigurations() != null &&
-			Stream.of("oscommand.useSudo", "ssh.useSudo")
+			Stream.of("localcommand.useSudo", "ssh.useSudo")
+				// The commands of localhost do not run through ssh, whose sudo settings do not apply to them
+				.limit(telemetryManager.getHostConfiguration().targetsLocalhost() ? 1 : 2)
 				.anyMatch(
 					property -> "true".equals(ProtocolPropertyReferenceHelper.getProtocolProperty(property, telemetryManager))
 				));

@@ -33,8 +33,6 @@ import lombok.NoArgsConstructor;
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 import org.metricshub.engine.common.helpers.LocalOsHandler;
-import org.metricshub.engine.configuration.HostConfiguration;
-import org.metricshub.engine.configuration.IConfiguration;
 import org.metricshub.engine.connector.model.common.DeviceKind;
 import org.metricshub.engine.extension.ExtensionManager;
 import org.metricshub.engine.extension.IProtocolExtension;
@@ -147,7 +145,10 @@ public class HostTypeDetector {
 				.flatMap(HostTypeDetector::findOperatingSystem);
 			if (localOs.isPresent()) {
 				log.debug("Hostname {} - The local system is {}.", hostname, localOs.get());
-				return Set.of(localOs.get());
+				// A protocol that targets another address than the local system reaches its management card
+				return telemetryManager.getHostConfiguration().targetsOnlyLocalhost()
+					? Set.of(localOs.get())
+					: Set.of(localOs.get(), DeviceKind.OOB);
 			}
 		}
 
@@ -229,9 +230,6 @@ public class HostTypeDetector {
 	 * @return <code>true</code> when the host is the local system
 	 */
 	private static boolean isLocalSystem(final TelemetryManager telemetryManager) {
-		final HostConfiguration hostConfiguration = telemetryManager.getHostConfiguration();
-		final Map<Class<? extends IConfiguration>, IConfiguration> configurations = hostConfiguration.getConfigurations();
-		return (telemetryManager.getHostProperties().isLocalhost() &&
-			(configurations == null || configurations.values().stream().allMatch(IConfiguration::resolvesHostname)));
+		return telemetryManager.getHostProperties().isLocalhost() && !telemetryManager.getHostConfiguration().isEmulated();
 	}
 }

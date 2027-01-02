@@ -45,7 +45,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.metricshub.engine.client.ClientsExecutor;
 import org.metricshub.engine.common.helpers.KnownMonitorType;
 import org.metricshub.engine.common.helpers.MetricsHubConstants;
-import org.metricshub.engine.common.helpers.NetworkHelper;
+import org.metricshub.engine.common.helpers.ProtocolPropertyReferenceHelper;
 import org.metricshub.engine.configuration.HostConfiguration;
 import org.metricshub.engine.configuration.IConfiguration;
 import org.metricshub.engine.connector.model.Connector;
@@ -133,14 +133,8 @@ public class DetectionStrategy extends AbstractStrategy {
 		}
 
 		// Detect if we monitor localhost then set the localhost property in the HostProperties instance
-		// If one configuration's hostname is not localhost, then we are dealing with a remote host for sure!
-		// This means that remote support connector will be staged for the automatic detection.
-		hostProperties.setLocalhost(
-			hostConfiguration.getConfigurations()
-				.values()
-				.stream()
-				.allMatch(config -> NetworkHelper.isLocalhost(config.getHostname(), config.resolvesHostname()))
-		);
+		hostProperties.setLocalhost(hostConfiguration.targetsLocalhost());
+		warnIgnoredWmiCredentials();
 
 		// Without a declared type, the types the host may be choose the connectors to test
 		detectHostTypes();
@@ -621,29 +615,74 @@ public class DetectionStrategy extends AbstractStrategy {
 	 * @param criteria Connector detection criteria list
 	 */
 	void verifySshCriteria(final List<Criterion> criteria) {
-		boolean osCommandExecuteLocally = false;
-		boolean osCommandExecuteRemotely = false;
+		boolean commandExecuteLocally = false;
+		boolean commandExecuteRemotely = false;
 
 		for (final Criterion criterion : criteria) {
 			if (criterion instanceof CommandLineCriterion commandLineCriterion) {
 				boolean executeLocally = commandLineCriterion.getExecuteLocally();
 
-				// if osCommandExecuteLocally is false, it will take the executeLocally value
-				osCommandExecuteLocally |= executeLocally;
+				// if commandExecuteLocally is false, it will take the executeLocally value
+				commandExecuteLocally |= executeLocally;
 
-				// if osCommandExecuteRemotely is false, it will take the executeLocally's opposite value
-				osCommandExecuteRemotely |= !executeLocally;
+				// if commandExecuteRemotely is false, it will take the executeLocally's opposite value
+				commandExecuteRemotely |= !executeLocally;
 			}
 
 			// Stop if both variables are true
-			if (osCommandExecuteLocally && osCommandExecuteRemotely) {
+			if (commandExecuteLocally && commandExecuteRemotely) {
 				break;
 			}
 		}
 
 		// Store the values in the Host Properties
-		telemetryManager.getHostProperties().setOsCommandExecutesLocally(osCommandExecuteLocally);
-		telemetryManager.getHostProperties().setOsCommandExecutesRemotely(osCommandExecuteRemotely);
+		telemetryManager.getHostProperties().setCommandExecutesLocally(commandExecuteLocally);
+		telemetryManager.getHostProperties().setCommandExecutesRemotely(commandExecuteRemotely);
+	}
+
+	/**
+	 * Warns, at each detection, that the credentials of <code>wmi</code> do nothing on localhost.
+	 */
+	private void warnIgnoredWmiCredentials() {
+		// Read by protocol: an emulation configuration answers only that way
+		final String username = ProtocolPropertyReferenceHelper.getProtocolProperty("wmi.username", telemetryManager);
+		if (telemetryManager.getHostProperties().isLocalhost() && username != null && !username.isBlank()) {
+			log.warn(
+				"Hostname {} - The WMI username and password are ignored: Windows accepts no credentials on a local connection." +
+					" The requests run as the user of the MetricsHub agent. Remove them from the configuration.",
+				telemetryManager.getHostname()
+			);
+		}
+	}
+
+	/**
+	 * Warns, at each detection, that a connector of a remote host runs commands on the collector with <code>ssh</code>
+	 * only: MetricsHub 5.0.00 will require <code>localCommand</code>.
+	 *
+	 * @param connector A connector the detection keeps
+	 * @param criteria  Its criteria
+	 */
+	private void warnWithoutLocalCommand(final Connector connector, final List<Criterion> criteria) {
+		final HostConfiguration hostConfiguration = telemetryManager.getHostConfiguration();
+		final boolean runsLocalCommands = Stream.concat(sources(connector), criteria.stream())
+			.anyMatch(
+				request -> request instanceof CommandLineSource source && Boolean.TRUE.equals(source.getExecuteLocally()) ||
+					request instanceof CommandLineCriterion criterion && Boolean.TRUE.equals(criterion.getExecuteLocally())
+			);
+		if (
+			runsLocalCommands &&
+				!telemetryManager.getHostProperties().isLocalhost() &&
+				!hostConfiguration.isEmulated() &&
+				hostConfiguration.findConfiguration("ssh") != null &&
+				hostConfiguration.findConfiguration("localcommand") == null
+		) {
+			log.warn(
+				"Hostname {} - Connector {} runs commands on the MetricsHub agent with the credentials of ssh. Add localCommand" +
+					" (username, password, timeout) to the protocols of the resource: MetricsHub 5.0.00 will require it.",
+				telemetryManager.getHostname(),
+				connector.getCompiledFilename()
+			);
+		}
 	}
 
 	/**
@@ -671,19 +710,21 @@ public class DetectionStrategy extends AbstractStrategy {
 				criteria.addAll(connectorIdentity.getHealthChecks());
 			}
 
+			warnWithoutLocalCommand(connector, criteria);
+
 			if (!criteria.isEmpty()) {
 				final HostProperties hostProperties = telemetryManager.getHostProperties();
 
 				// Preserve directions required by previously processed connectors
-				final boolean executesLocally = hostProperties.isOsCommandExecutesLocally();
-				final boolean executesRemotely = hostProperties.isOsCommandExecutesRemotely();
+				final boolean executesLocally = hostProperties.isCommandExecutesLocally();
+				final boolean executesRemotely = hostProperties.isCommandExecutesRemotely();
 
 				// Verify SSH Criteria
 				verifySshCriteria(criteria);
 
 				// Accumulate this connector's directions with the existing host-wide directions
-				hostProperties.setOsCommandExecutesLocally(executesLocally || hostProperties.isOsCommandExecutesLocally());
-				hostProperties.setOsCommandExecutesRemotely(executesRemotely || hostProperties.isOsCommandExecutesRemotely());
+				hostProperties.setCommandExecutesLocally(executesLocally || hostProperties.isCommandExecutesLocally());
+				hostProperties.setCommandExecutesRemotely(executesRemotely || hostProperties.isCommandExecutesRemotely());
 			}
 		}
 	}
