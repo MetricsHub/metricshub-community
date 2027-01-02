@@ -284,7 +284,7 @@ public abstract class AbstractStrategy implements IStrategy {
 			if (sourceResult == null) {
 				sourceResult = runSource(connectorId, attributes, jobInfo.getMonitorId(), source, namedSources);
 				if (
-					sourceResult.isEmpty() &&
+					(sourceResult.isEmpty() || sourceResult.isUnanswered()) &&
 						!incremental &&
 						!isNullOrEmptySourceResult(previousSourceResult) &&
 						waitBeforeRetry(sourceKey)
@@ -429,9 +429,7 @@ public abstract class AbstractStrategy implements IStrategy {
 						connectorId,
 						monitorType
 					);
-					computeProcessor.setSourceResult(
-						compute.getOutputContentType() == ContentType.TEXT ? SourceResult.ofText(null) : SourceResult.empty()
-					);
+					computeProcessor.setSourceResult(SourceResult.empty(compute.getOutputContentType()));
 				}
 
 				// log the updated source table
@@ -479,7 +477,8 @@ public abstract class AbstractStrategy implements IStrategy {
 
 	/**
 	 * Records the stored result of a source among the sources of the run, unless it failed or the source has no AWK
-	 * name: a text without its final line feeds, a table as it is, or as a map when the source declares key columns.
+	 * name: a text without its final line feeds, a table as it is, or as a map when the source declares key columns, an
+	 * object as it is.
 	 *
 	 * @param namedSources The sources of the run, by name
 	 * @param source       The source
@@ -494,12 +493,11 @@ public abstract class AbstractStrategy implements IStrategy {
 	) {
 		final String name = AwkNames.sourceName(source.getKey());
 		if (!failed && name != null) {
-			namedSources.put(
-				name,
-				stored.getContentType() == ContentType.TABLE
-					? AwkNames.tableValue(stored.getTable(), source.getKeyColumns())
-					: AwkNames.textValue(stored.getText())
-			);
+			namedSources.put(name, switch (stored.getContentType()) {
+				case TABLE -> AwkNames.tableValue(stored.getTable(), source.getKeyColumns());
+				case OBJECT -> stored.getObject();
+				case TEXT -> AwkNames.textValue(stored.getText());
+			});
 		}
 	}
 
@@ -866,13 +864,13 @@ public abstract class AbstractStrategy implements IStrategy {
 	/**
 	 * The fresh empty result of a source, typed by its static type: what a source that failed with
 	 * <code>continueOnFailure</code> gives, an empty text for a text source, so that an awk still runs its BEGIN and END
-	 * blocks, else an empty table. A <code>copy</code> has the type of the chain it copies, set when the connector loads.
+	 * blocks, an empty object for an object source, else an empty table. A <code>copy</code> has the type of the chain it copies, set when the connector loads.
 	 *
 	 * @param source The source
-	 * @return a new empty text or empty table
+	 * @return a new empty text, table or object
 	 */
 	static SourceResult emptyResult(final Source source) {
-		return source.getResultContentType() == ContentType.TEXT ? SourceResult.ofText(null) : SourceResult.empty();
+		return SourceResult.empty(source.getResultContentType());
 	}
 
 	/**
@@ -882,7 +880,7 @@ public abstract class AbstractStrategy implements IStrategy {
 	 * @return boolean value
 	 */
 	private boolean isNullOrEmptySourceResult(final SourceResult sourceResult) {
-		return sourceResult == null || sourceResult.isEmpty();
+		return sourceResult == null || sourceResult.isEmpty() || sourceResult.isUnanswered();
 	}
 
 	/**
@@ -1092,6 +1090,9 @@ public abstract class AbstractStrategy implements IStrategy {
 		}
 		if (sourceResult.getContentType() == ContentType.TEXT) {
 			return header + "Raw result:\n" + sourceResult.getText() + "\n";
+		}
+		if (sourceResult.getContentType() == ContentType.OBJECT) {
+			return header + "Object result:\n" + sourceResult.asText() + "\n";
 		}
 		final List<List<String>> table = sourceResult.getTable();
 		return header + "Table result:\n" + (table.isEmpty() ? "<empty>" : TextTableHelper.generateTextTable(table)) + "\n";

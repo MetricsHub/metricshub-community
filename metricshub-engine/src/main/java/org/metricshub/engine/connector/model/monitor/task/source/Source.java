@@ -47,6 +47,7 @@ import org.metricshub.engine.connector.deserializer.custom.SourceTypeResolverBui
 import org.metricshub.engine.connector.model.common.ContentType;
 import org.metricshub.engine.connector.model.common.EntryConcatMethod;
 import org.metricshub.engine.connector.model.common.ExecuteForEachEntryOf;
+import org.metricshub.engine.connector.model.common.ForEach;
 import org.metricshub.engine.connector.model.common.IEntryConcatMethod;
 import org.metricshub.engine.connector.model.monitor.task.source.compute.Compute;
 import org.metricshub.engine.connector.parser.SourceKeyProcessor;
@@ -86,6 +87,8 @@ public abstract class Source implements Serializable {
 
 	private static final long serialVersionUID = 1L;
 
+	private static final String BOTH_FOR_EACH = "A source has both forEach and executeForEachEntryOf: write forEach alone.";
+
 	/**
 	 * The type of the data source.
 	 */
@@ -122,7 +125,8 @@ public abstract class Source implements Serializable {
 	protected String key;
 
 	/**
-	 * Configuration for executing an operation for each entry of the source.
+	 * Configuration for executing an operation for each entry of the source: an <code>executeForEachEntryOf</code> or a
+	 * <code>forEach</code> ({@link ForEach}).
 	 */
 	// Serialized whole, its computes included: the references of a source are found in its serialized form
 	@JsonProperty("executeForEachEntryOf")
@@ -168,13 +172,53 @@ public abstract class Source implements Serializable {
 	}
 
 	/**
+	 * Sets the <code>executeForEachEntryOf</code> of the source, unless it has a <code>forEach</code>.
+	 *
+	 * @param executeForEachEntryOf What the source runs for each entry of
+	 */
+	@JsonProperty("executeForEachEntryOf")
+	public void setExecuteForEachEntryOf(final ExecuteForEachEntryOf executeForEachEntryOf) {
+		if (executeForEachEntryOf != null && this.executeForEachEntryOf instanceof ForEach) {
+			throw new IllegalArgumentException(BOTH_FOR_EACH);
+		}
+		this.executeForEachEntryOf = executeForEachEntryOf;
+	}
+
+	/**
+	 * Sets the <code>forEach</code> of the source, which replaces <code>executeForEachEntryOf</code>.
+	 *
+	 * @param forEach What the source runs for each entry of
+	 */
+	@JsonProperty("forEach")
+	public void setForEach(final ForEach forEach) {
+		if (forEach != null && executeForEachEntryOf != null) {
+			throw new IllegalArgumentException(BOTH_FOR_EACH);
+		}
+		if (forEach != null) {
+			executeForEachEntryOf = forEach;
+		}
+	}
+
+	/**
+	 * The <code>forEach</code> of the source.
+	 *
+	 * @return the <code>forEach</code>, <code>null</code> for a source that runs once or has an
+	 *         <code>executeForEachEntryOf</code>
+	 */
+	@JsonIgnore
+	public ForEach getForEach() {
+		return executeForEachEntryOf instanceof ForEach forEach ? forEach : null;
+	}
+
+	/**
 	 * The content type this source produces, before its computes run: text for <code>http</code>, <code>file</code>,
 	 * <code>readFile</code>, <code>ipmi</code>, <code>commandLine</code>, <code>textUnion</code>, and the
 	 * <code>snmpGet</code> and
-	 * <code>awk</code> sources without <code>output: table</code>, a table for every other source
+	 * <code>awk</code> sources without <code>output: table</code>, an object for <code>http</code> with
+	 * <code>output: object</code>, a table for every other source
 	 * (<code>ipmiRaw</code> included: its result is one row holding the request and the response).
-	 * A static property of the class, except the <code>output</code> field of <code>snmpGet</code> and
-	 * <code>awk</code>.
+	 * A static property of the class, except the <code>output</code> field of <code>snmpGet</code>,
+	 * <code>awk</code> and <code>http</code>.
 	 *
 	 * @return the output content type
 	 */

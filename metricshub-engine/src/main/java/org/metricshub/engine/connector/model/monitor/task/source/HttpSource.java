@@ -89,6 +89,13 @@ public class HttpSource extends Source {
 	private ResultContent resultContent = ResultContent.BODY;
 
 	/**
+	 * What the source produces: the response as a text, or its body parsed as a JSON or XML document
+	 * (<code>output: object</code>).
+	 */
+	@JsonSetter(nulls = SKIP)
+	private ContentType output = ContentType.TEXT;
+
+	/**
 	 * Builder for creating instances of {@code HttpSource}.
 	 *
 	 * @param type The type of the source.
@@ -103,6 +110,7 @@ public class HttpSource extends Source {
 	 * @param body The body of the HTTP request.
 	 * @param authenticationToken The authentication token for the HTTP request.
 	 * @param resultContent The type of content to retrieve from the HTTP response.
+	 * @param output What the source produces, null for text.
 	 * @param key The key associated with the source.
 	 * @param executeForEachEntryOf The execution context for each entry of the source.
 	 */
@@ -120,6 +128,7 @@ public class HttpSource extends Source {
 		@JsonProperty("body") String body,
 		@JsonProperty("authenticationToken") String authenticationToken,
 		@JsonProperty("resultContent") ResultContent resultContent,
+		@JsonProperty("output") ContentType output,
 		@JsonProperty("key") String key,
 		@JsonProperty("executeForEachEntryOf") ExecuteForEachEntryOf executeForEachEntryOf
 	) {
@@ -131,6 +140,7 @@ public class HttpSource extends Source {
 		this.body = body;
 		this.authenticationToken = authenticationToken;
 		this.resultContent = resultContent == null ? ResultContent.BODY : resultContent;
+		this.output = output == null ? ContentType.TEXT : output;
 	}
 
 	public HttpSource copy() {
@@ -149,6 +159,7 @@ public class HttpSource extends Source {
 			.body(body)
 			.authenticationToken(authenticationToken)
 			.resultContent(resultContent)
+			.output(output)
 			.build();
 	}
 
@@ -163,7 +174,7 @@ public class HttpSource extends Source {
 
 	@Override
 	public ContentType getOutputContentType() {
-		return ContentType.TEXT;
+		return output == null ? ContentType.TEXT : output;
 	}
 
 	@Override
@@ -179,6 +190,7 @@ public class HttpSource extends Source {
 		addNonNull(stringJoiner, "- body=", body);
 		addNonNull(stringJoiner, "- authenticationToken=", authenticationToken);
 		addNonNull(stringJoiner, "- resultContent=", resultContent != null ? resultContent.getName() : null);
+		addNonNull(stringJoiner, "- output=", output != ContentType.TEXT ? output : null);
 
 		return stringJoiner.toString();
 	}

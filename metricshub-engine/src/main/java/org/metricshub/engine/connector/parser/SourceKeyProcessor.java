@@ -26,8 +26,10 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.databind.node.TextNode;
 import java.io.IOException;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map.Entry;
 import java.util.Set;
+import java.util.stream.Stream;
 
 /**
  * Processes source keys in a given JSON node structure. This processor modifies the input JSON node by
@@ -47,7 +49,7 @@ import java.util.Set;
  *   </li>
  *   <li>
  *    Mapping nodes: the source reference that the mapping of such a monitor job writes in <code>forEachRowOf</code>
- *    becomes the <code>source</code> of the mapping.
+ *    or <code>forEachEntryOf</code> becomes the <code>source</code> of the mapping.
  *   </li>
  *   <li>
  *    Tool nodes: Adds a "key" to each source node under "tools" based on the tool name and the source name.
@@ -158,22 +160,29 @@ public class SourceKeyProcessor extends AbstractNodeProcessor {
 	}
 
 	/**
-	 * Sets the <code>source</code> of the mapping of a job from its <code>forEachRowOf</code>, which stays as written: a
-	 * source reference (<code>${source::...}</code>), which the {@link ReferenceResolverProcessor} has completed. The
+	 * Sets the <code>source</code> of the mapping of a job from its <code>forEachRowOf</code> or its
+	 * <code>forEachEntryOf</code>, which stays as written: a source reference (<code>${source::...}</code>), which the {@link ReferenceResolverProcessor} has completed. The
 	 * load check refuses anything else, as it does in a legacy <code>source</code>.
 	 *
 	 * @param mappingNode The mapping of the job, possibly {@code null}
 	 * @param location    Where the mapping is, e.g. <code>monitors.cpu.discovery.mapping</code>
-	 * @throws IOException when the mapping sets both <code>forEachRowOf</code> and <code>source</code>
+	 * @throws IOException when the mapping sets more than one of them and <code>source</code>
 	 */
 	private static void setMappingSource(final JsonNode mappingNode, final String location) throws IOException {
-		if (!(mappingNode instanceof ObjectNode mapping) || !mapping.hasNonNull("forEachRowOf")) {
+		if (!(mappingNode instanceof ObjectNode mapping)) {
 			return;
 		}
-		if (mapping.hasNonNull("source")) {
-			throw new IOException(String.format("%s sets both forEachRowOf and source: write forEachRowOf alone", location));
+		final List<String> written = Stream.of("forEachRowOf", "forEachEntryOf", "source")
+			.filter(mapping::hasNonNull)
+			.toList();
+		if (written.size() > 1) {
+			throw new IOException(
+				String.format("%s sets both %s: write %s alone", location, String.join(" and ", written), written.get(0))
+			);
 		}
-		mapping.set("source", mapping.get("forEachRowOf"));
+		if (!written.isEmpty()) {
+			mapping.set("source", mapping.get(written.get(0)));
+		}
 	}
 
 	/**

@@ -1543,4 +1543,412 @@ class ContentTypeCheckTest {
 		);
 		assertTrue(error.getMessage().contains("keyColumns: the column numbers start at 1."), error.getMessage());
 	}
+
+	/**
+	 * An object where a table or a text is read (#1367): each finding names the conversion.
+	 */
+	@Test
+	void objectFeedsTableOrText() throws IOException {
+		final List<ContentTypeFinding> findings = findings("""
+			monitors:
+			  thing:
+			    simple:
+			      sources:
+			        doc:
+			          type: http
+			          url: /
+			          output: object
+			        table:
+			          type: static
+			          value: [ a, b ]
+			        columns:
+			          type: copy
+			          from: ${source::doc}
+			          computes:
+			          - type: keepColumns
+			            columnNumbers: [ 1 ]
+			        rows:
+			          type: copy
+			          from: ${source::doc}
+			          computes:
+			          - type: toTable
+			        xml:
+			          type: copy
+			          from: ${source::doc}
+			          computes:
+			          - type: xml2Csv
+			            recordTag: /a
+			            properties: [ b ]
+			        sub:
+			          type: copy
+			          from: ${source::doc}
+			          computes:
+			          - type: replace
+			            value: a
+			            replacement: b
+			        joined:
+			          type: tableJoin
+			          leftTable: ${source::doc}
+			          rightTable: ${source::table}
+			          leftKeyColumn: 1
+			          rightKeyColumn: 1
+			        union:
+			          type: tableUnion
+			          tables: [ "${source::table}", "${source::doc}" ]
+			        texts:
+			          type: textUnion
+			          texts: [ "${source::doc}" ]
+			        next:
+			          type: http
+			          url: /${source::doc}
+			        each:
+			          type: http
+			          url: /$1
+			          executeForEachEntryOf:
+			            source: ${source::doc}
+			        keyed:
+			          type: copy
+			          from: ${source::doc}
+			          keyColumns: [ 1 ]
+			        script:
+			          type: awk
+			          input: ${source::doc}
+			          script: BEGIN { print 1 }
+			          output: object
+			      mapping:
+			        forEachRowOf: ${source::doc}
+			        attributes:
+			          id: $1
+			          text: ${source::doc}
+			""");
+		assertEquals(
+			Set.of(
+				"OBJECT_FEEDS_TABLE keepColumns #0",
+				"OBJECT_FEEDS_TEXT toTable #0",
+				"OBJECT_FEEDS_TEXT xml2Csv #0",
+				"OBJECT_FEEDS_TEXT replace #0",
+				"OBJECT_FEEDS_TABLE leftTable -> " + THING + "doc}",
+				"OBJECT_FEEDS_TABLE tables[1] -> " + THING + "doc}",
+				"OBJECT_FEEDS_TEXT texts[0] -> " + THING + "doc}",
+				"OBJECT_INTERPOLATED url -> " + THING + "doc}",
+				"OBJECT_FEEDS_TABLE executeForEachEntryOf -> " + THING + "doc}",
+				"OBJECT_FEEDS_TABLE keyColumns",
+				"OBJECT_INTERPOLATED input -> " + THING + "doc}",
+				"UNSUPPORTED_OUTPUT output",
+				"OBJECT_FEEDS_TABLE monitors.thing.simple.mapping",
+				"OBJECT_INTERPOLATED monitors.thing.simple.mapping.attributes.text -> " + THING + "doc}"
+			),
+			lines(findings)
+		);
+	}
+
+	/**
+	 * A text or a table where an object is read, the fields that read the entries, and the outputs that do not exist.
+	 */
+	@Test
+	void objectExpected() throws IOException {
+		final List<ContentTypeFinding> findings = findings("""
+			monitors:
+			  thing:
+			    simple:
+			      sources:
+			        text:
+			          type: http
+			          url: /
+			        table:
+			          type: http
+			          url: /
+			          output: table
+			        status:
+			          type: http
+			          url: /
+			          resultContent: httpStatus
+			          output: object
+			        map:
+			          type: copy
+			          from: ${source::text}
+			          computes:
+			          - type: toMap
+			            entries: a
+			            key: entry
+			        again:
+			          type: http
+			          url: /
+			          output: object
+			          computes:
+			          - type: toObject
+			      mapping:
+			        forEachEntryOf: ${source::text}
+			        entries: /a//b
+			        entryAs: NR
+			        where: = (
+			        attributes:
+			          id: $1
+			          ok: = entry["id"]
+			  other:
+			    simple:
+			      sources:
+			        text:
+			          type: http
+			          url: /
+			      mapping:
+			        entryAs: parents
+			        where: '= 1 # comment'
+			        attributes:
+			          id: constant
+			""");
+		assertEquals(
+			Set.of(
+				"UNSUPPORTED_OUTPUT output",
+				"OBJECT_EXPECTED toMap #0",
+				"INVALID_ENTRIES toMap #0.entries",
+				"INVALID_EXPRESSION toMap #0.key",
+				"OBJECT_FEEDS_TEXT toObject #0",
+				"OBJECT_EXPECTED monitors.thing.simple.mapping",
+				"INVALID_ENTRIES monitors.thing.simple.mapping.entries",
+				"INVALID_ENTRIES monitors.thing.simple.mapping.entryAs",
+				"INVALID_EXPRESSION monitors.thing.simple.mapping.where",
+				"COLUMN_IN_ENTRY_MAPPING monitors.thing.simple.mapping.attributes.id",
+				"INVALID_ENTRIES monitors.other.simple.mapping",
+				"INVALID_ENTRIES monitors.other.simple.mapping.entryAs",
+				"INVALID_ENTRIES monitors.other.simple.mapping.where",
+				"INVALID_EXPRESSION monitors.other.simple.mapping.where"
+			),
+			lines(findings)
+		);
+	}
+
+	/**
+	 * The <code>forEach</code> of a source (#1784).
+	 */
+	@Test
+	void forEach() throws IOException {
+		final List<ContentTypeFinding> findings = findings("""
+			monitors:
+			  thing:
+			    simple:
+			      sources:
+			        text:
+			          type: http
+			          url: /
+			        table:
+			          type: static
+			          value: [ a, b ]
+			        overText:
+			          type: http
+			          url: /${= entry[0]}
+			          forEach:
+			            in: ${source::text}
+			        overNothing:
+			          type: http
+			          url: /${= entry[0] }
+			          forEach:
+			            in: ${source::nope}
+			            where: entry
+			            entryAs: entryKey
+			        badPath:
+			          type: http
+			          url: "/${= entry["
+			          body: = (
+			          forEach:
+			            in: ${source::table}
+			            entries: /a
+			        objects:
+			          type: http
+			          url: /${= entry[0]}
+			          output: object
+			          forEach:
+			            in: ${source::table}
+			            concatMethod: jsonArray
+			        extended:
+			          type: http
+			          url: /${= entry["id"]}
+			          forEach:
+			            in: ${source::good}
+			            concatMethod: jsonArrayExtended
+			            computes:
+			            - type: keepColumns
+			              columnNumbers: [ 1 ]
+			        none:
+			          type: http
+			          url: /${= 1 }
+			        good:
+			          type: http
+			          url: /${= node[0]}
+			          output: object
+			          forEach:
+			            in: ${source::table}
+			            entryAs: node
+			            where: = $1 != ""
+			            maxParallel: 2
+			      mapping:
+			        forEachEntryOf: ${source::good}
+			        attributes:
+			          id: = entry["value"]["id"]
+			""");
+		assertEquals(
+			Set.of(
+				"TEXT_FEEDS_TABLE forEach.in -> " + THING + "text}",
+				"UNRESOLVED_REFERENCE forEach.in -> " + THING + "nope}",
+				"INVALID_EXPRESSION forEach.where",
+				"INVALID_ENTRIES forEach.entryAs",
+				"INVALID_ENTRIES forEach.entries",
+				"INVALID_EXPRESSION forEach",
+				"INVALID_ENTRIES forEach.concatMethod",
+				"TEXT_FEEDS_TABLE forEach keepColumns #0",
+				"INVALID_ENTRIES url"
+			),
+			lines(findings)
+		);
+	}
+
+	@Test
+	void forEachAndExecuteForEachEntryOfAreExclusive() {
+		final IOException error = assertThrows(IOException.class, () -> parse("""
+			monitors:
+			  thing:
+			    simple:
+			      sources:
+			        table:
+			          type: static
+			          value: [ a, b ]
+			        both:
+			          type: http
+			          url: /$1
+			          forEach:
+			            in: ${source::table}
+			          executeForEachEntryOf:
+			            source: ${source::table}
+			      mapping:
+			        attributes:
+			          id: a
+			"""));
+		assertTrue(error.getMessage().contains("write forEach alone"), error.getMessage());
+	}
+
+	/**
+	 * The expressions that nothing evaluates, and the references that nothing replaces.
+	 */
+	@Test
+	void expressionsOutOfPlace() throws IOException {
+		final List<ContentTypeFinding> findings = findings("""
+			monitors:
+			  thing:
+			    simple:
+			      sources:
+			        table:
+			          type: static
+			          value: [ [ a, b ] ]
+			        script:
+			          type: awk
+			          script: 'BEGIN { print "${= ok }" }'
+			          variables:
+			            v: = entry[0]
+			          forEach:
+			            in: ${source::table}
+			        query:
+			          type: sql
+			          database: ${= entry[0]}
+			          query: SELECT ${= entry[0]}
+			          forEach:
+			            in: ${source::table}
+			            computes:
+			            - type: append
+			              column: 1
+			              value: ${= entry[0]}
+			            - type: append
+			              column: 1
+			              value: = entry[0]
+			          computes:
+			          - type: prepend
+			            column: 1
+			            value: = entry[0]
+			          - type: toMap
+			            keyColumns: [ 1 ]
+			        alone:
+			          type: http
+			          url: = "/" length(table)
+			          body: a = b
+			        legacy:
+			          type: http
+			          url: /$1
+			          path: /${= $1}/$2
+			          body: $1
+			          forEach:
+			            in: ${source::table}
+			            where: = "${source::table}" != "%{HOSTNAME}"
+			      mapping:
+			        forEachRowOf: ${source::table}
+			        where: = $1 != "${source::table}"
+			        attributes:
+			          id: $1
+			""");
+		assertEquals(
+			Set.of(
+				"INVALID_ENTRIES variables.v",
+				"INVALID_ENTRIES database",
+				"INVALID_ENTRIES forEach.computes[0].value",
+				"INVALID_ENTRIES forEach.computes[1].value",
+				"INVALID_ENTRIES computes[0].value",
+				"INVALID_ENTRIES url",
+				"INVALID_ENTRIES path",
+				"INVALID_EXPRESSION forEach.where",
+				"INVALID_EXPRESSION monitors.thing.simple.mapping.where"
+			),
+			lines(findings)
+		);
+	}
+
+	/**
+	 * A text that starts with an equals sign and is no expression: a separator, a regular expression, a cell.
+	 */
+	@Test
+	void equalsSignsThatAreNoExpression() throws IOException {
+		final List<ContentTypeFinding> findings = findings("""
+			monitors:
+			  thing:
+			    simple:
+			      sources:
+			        table:
+			          type: static
+			          value: [ [ "=", "= a" ] ]
+			        counters:
+			          type: commandLine
+			          commandLine: counters
+			          exclude: '= 0$'
+			          keep: = a
+			          separators: "="
+			        each:
+			          type: commandLine
+			          commandLine: show ${= $1}
+			          separators: "="
+			          forEach:
+			            in: ${source::table}
+			            computes:
+			            - type: toTable
+			              separator: "="
+			            - type: prepend
+			              column: 1
+			              value: "="
+			          computes:
+			          - type: replace
+			            column: 1
+			            existingValue: = a
+			            newValue: b
+			        script:
+			          type: awk
+			          script: '{ print $1 s }'
+			          input: ${= $1}
+			          output: table
+			          variables:
+			            s: "="
+			          forEach:
+			            in: ${source::table}
+			      mapping:
+			        forEachRowOf: ${source::table}
+			        attributes:
+			          id: $1
+			""");
+		assertEquals(Set.of(), lines(findings));
+	}
 }

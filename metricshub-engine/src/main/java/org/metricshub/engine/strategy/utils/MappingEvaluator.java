@@ -52,6 +52,7 @@ import org.metricshub.engine.awk.AwkException;
 import org.metricshub.engine.awk.AwkExecutor;
 import org.metricshub.engine.awk.AwkMemory;
 import org.metricshub.engine.awk.AwkNames;
+import org.metricshub.engine.awk.EntryVariables;
 import org.metricshub.engine.awk.MappingExpression;
 import org.metricshub.engine.awk.MappingExpression.Kind;
 import org.metricshub.engine.awk.MappingExtensionForJawk;
@@ -59,6 +60,7 @@ import org.metricshub.engine.awk.MappingExtensionForJawk.NoValue;
 import org.metricshub.engine.awk.TableInputSource;
 import org.metricshub.engine.awk.UtilityExtensionForJawk;
 import org.metricshub.engine.common.JobInfo;
+import org.metricshub.engine.common.helpers.ObjectPath;
 import org.metricshub.engine.common.helpers.ThreadHelper;
 import org.metricshub.engine.connector.model.Connector;
 import org.metricshub.engine.connector.model.common.ContentType;
@@ -133,12 +135,17 @@ public class MappingEvaluator {
 	 *                        has no <code>=</code> value, else a copy without them
 	 * @param awk             Whether a value is {@link Kind#EVAL}: only then does the evaluator make each row the
 	 *                        record of its AVM
+	 * @param where           The condition of the mapping, <code>null</code> for none
+	 * @param path            The path of the entries of <code>forEachEntryOf</code>, <code>null</code> for a mapping of
+	 *                        rows
 	 */
 	public record Compiled(
 		Map<Section, List<Map.Entry<String, MappingExpression>>> expressions,
 		Set<String> referencedNames,
 		Mapping legacyMapping,
-		boolean awk
+		boolean awk,
+		MappingExpression where,
+		ObjectPath path
 	) {
 		/**
 		 * Compiles the <code>=</code> values of the mapping.
@@ -149,7 +156,13 @@ public class MappingEvaluator {
 		public static Compiled of(final Mapping mapping) {
 			final Map<Section, List<Map.Entry<String, MappingExpression>>> expressions = new EnumMap<>(Section.class);
 			final Set<String> referencedNames = new HashSet<>();
-			final boolean[] awk = { false };
+			final MappingExpression where = MappingExpression.isExpression(mapping.getWhere())
+				? MappingExpression.condition(mapping.getWhere())
+				: null;
+			final boolean[] awk = { where != null && where.getKind() == Kind.EVAL };
+			if (awk[0]) {
+				referencedNames.addAll(where.getReferencedNames());
+			}
 			for (final Section section : Section.values()) {
 				final List<Map.Entry<String, MappingExpression>> sectionExpressions = new ArrayList<>();
 				final Map<String, String> values = valuesOf(mapping, section);
@@ -173,13 +186,24 @@ public class MappingEvaluator {
 					.type(mapping.getType())
 					.source(mapping.getSource())
 					.forEachRowOf(mapping.getForEachRowOf())
+					.forEachEntryOf(mapping.getForEachEntryOf())
+					.entries(mapping.getEntries())
+					.entryAs(mapping.getEntryAs())
+					.where(mapping.getWhere())
 					.prepare(mapping.getPrepare())
 					.attributes(withoutExpressions(mapping.getAttributes()))
 					.metrics(withoutExpressions(mapping.getMetrics()))
 					.conditionalCollection(withoutExpressions(mapping.getConditionalCollection()))
 					.legacyTextParameters(withoutExpressions(mapping.getLegacyTextParameters()))
 					.build();
-			return new Compiled(Collections.unmodifiableMap(expressions), Set.copyOf(referencedNames), legacyMapping, awk[0]);
+			return new Compiled(
+				Collections.unmodifiableMap(expressions),
+				Set.copyOf(referencedNames),
+				legacyMapping,
+				awk[0],
+				where,
+				mapping.getForEachEntryOf() == null ? null : ObjectPath.of(mapping.getEntries())
+			);
 		}
 	}
 
@@ -189,6 +213,13 @@ public class MappingEvaluator {
 	private final Mapping legacyMapping;
 	private final Map<Section, List<Map.Entry<String, MappingExpression>>> expressions;
 	private final boolean awk;
+	private final MappingExpression where;
+	private final ObjectPath path;
+	/**
+	 * The name of the entry and its companions, <code>null</code> for a mapping of rows
+	 */
+	private EntryVariables entryVariables;
+	private final String entryAs;
 	private final Map<String, Object> injected = new HashMap<>();
 	private final MappingExtensionForJawk extension;
 	/**
@@ -198,6 +229,7 @@ public class MappingEvaluator {
 	private final Set<String> warned = new HashSet<>();
 	private AVM avm;
 	private boolean failedPrepare;
+	private boolean failedCondition;
 
 	/**
 	 * The row being mapped, see {@link #nextRow(List)}
@@ -224,13 +256,23 @@ public class MappingEvaluator {
 	) {
 		this.jobInfo = jobInfo;
 		this.host = telemetryManager.getHostProperties();
-		this.extension = new MappingExtensionForJawk(telemetryManager, jobInfo.getHostname(), collectTime);
+		this.extension = new MappingExtensionForJawk(telemetryManager, jobInfo.getHostname(), collectTime, connector);
 
 		final Compiled compiled = mapping.getCompiled();
 		expressions = compiled.expressions();
 		legacyMapping = compiled.legacyMapping();
 		awk = compiled.awk();
-		inject(compiled.referencedNames(), connector, namedSources);
+		where = compiled.where();
+		path = compiled.path();
+		entryAs = path == null ? null : mapping.getEntryName();
+		// The entry hides a connector value of its name. The prepare script has no entry
+		inject(
+			path == null
+				? compiled.referencedNames()
+				: compiled.referencedNames().stream().filter(name -> !EntryVariables.isEntryName(entryAs, name)).toList(),
+			connector,
+			namedSources
+		);
 
 		// No script, or a blank one: no prepare
 		final String written = mapping.getPrepare() == null ? null : mapping.getPrepare().script();
@@ -262,7 +304,22 @@ public class MappingEvaluator {
 		}
 		// A connector value that the script names is the initial value of its variable, as for the values
 		inject(program.getGlobalVariableOffsetMap().keySet(), connector, namedSources);
-		prepare(program, mapping.getPrepare().input(), mapping.getPrepare().persistent() ? script : null, telemetryManager);
+		// Except one that the entry hides: the AVM would keep its type for the entries
+		final Map<String, Object> hidden = new HashMap<>();
+		if (path != null) {
+			injected.keySet()
+				.stream()
+				.filter(name -> EntryVariables.isEntryName(entryAs, name))
+				.forEach(name -> hidden.put(name, injected.get(name)));
+			injected.keySet().removeAll(hidden.keySet());
+		}
+		prepare(
+			program,
+			mapping.getPrepare().input(),
+			mapping.getPrepare().persistent() ? script : null,
+			hidden,
+			telemetryManager
+		);
 	}
 
 	/**
@@ -294,12 +351,14 @@ public class MappingEvaluator {
 	 * @param program          The script, compiled
 	 * @param inputKey         The key of the source the script reads, <code>null</code> for none
 	 * @param persistent       The text of the script when it keeps its globals from one run to the next, null otherwise
+	 * @param hidden           The connector values that only the script reads, by name
 	 * @param telemetryManager The host, where the result of the input is stored
 	 */
 	private void prepare(
 		final AwkProgram program,
 		final String inputKey,
 		final String persistent,
+		final Map<String, Object> hidden,
 		final TelemetryManager telemetryManager
 	) {
 		final Optional<SourceResult> stored = inputKey == null
@@ -321,8 +380,11 @@ public class MappingEvaluator {
 					jobInfo.getMonitorId()
 				)
 			: null;
+		// Neither kept nor restored: they are given again
+		final Set<String> given = new HashSet<>(injected.keySet());
+		given.addAll(hidden.keySet());
 		if (memory != null) {
-			memory.restore(runtime, injected.keySet());
+			memory.restore(runtime, given);
 		}
 		// The source as it is stored, as an awk source reads its input: the rows of a table are the records, a text is
 		// read line by line. No input, or a source that stored nothing: no record
@@ -338,7 +400,7 @@ public class MappingEvaluator {
 		runtime.setStrictNumbers(false);
 		// The AVM has no sink: what the script prints goes nowhere
 		try {
-			runtime.execute(program, input);
+			runtime.execute(program, input, List.of(), hidden);
 		} catch (ExitException e) {
 			// Jawk throws for exit and exit 0 too, which end a script normally
 			if (e.getCode() != 0) {
@@ -351,7 +413,7 @@ public class MappingEvaluator {
 		}
 		// A cancelled thread may be an abandoned one, still running while the next poll of the host runs
 		if (memory != null && !failedPrepare && !ThreadHelper.isCancelled()) {
-			memory.store(runtime, injected.keySet());
+			memory.store(runtime, given);
 		}
 	}
 
@@ -385,12 +447,61 @@ public class MappingEvaluator {
 	}
 
 	/**
+	 * Whether the condition of the mapping had no value for a row or an entry so far: what was left out may still exist.
+	 *
+	 * @return <code>true</code> when the condition failed, and not when it was false
+	 */
+	public boolean hasFailedCondition() {
+		return failedCondition;
+	}
+
+	/**
 	 * The mapping as the legacy {@link MappingProcessor} must see it: without its <code>=</code> values.
 	 *
 	 * @return the mapping itself when it has no <code>=</code> value, else a copy without them
 	 */
 	public Mapping getLegacyMapping() {
 		return legacyMapping;
+	}
+
+	/**
+	 * What the mapping is evaluated on: the rows of a table, or the entries of an object for a mapping written with
+	 * <code>forEachEntryOf</code>.
+	 *
+	 * @param sourceResult The result of the source that the mapping reads
+	 * @return the rows or the entries, for {@link #next(Object)}
+	 */
+	public List<?> items(final SourceResult sourceResult) {
+		return path == null ? sourceResult.getTable() : path.entriesOf(sourceResult.getObject());
+	}
+
+	/**
+	 * Starts the mapping of the next row or entry, unless the condition of the mapping (<code>where</code>) leaves it
+	 * out.
+	 *
+	 * @param item A row or an entry, see {@link #items(SourceResult)}
+	 * @return the row, without any cell for an entry, or <code>null</code> when the condition is false or has no value
+	 */
+	@SuppressWarnings("unchecked")
+	public List<String> next(final Object item) {
+		final boolean entry = item instanceof ObjectPath.Entry;
+		final List<String> cells = entry ? List.of() : (List<String>) item;
+		nextRow(cells);
+		if (entry && awk) {
+			if (entryVariables == null) {
+				entryVariables = new EntryVariables(entryAs, avm);
+			}
+			entryVariables.next((ObjectPath.Entry) item);
+		}
+		if (where == null) {
+			return cells;
+		}
+		final String condition = evaluate(null, "where", where, null);
+		if (condition == null) {
+			warnOnce(null, "where", "has no value for a row or an entry, which is left out");
+			failedCondition = true;
+		}
+		return "1".equals(condition) ? cells : null;
 	}
 
 	/**
@@ -435,6 +546,7 @@ public class MappingEvaluator {
 	/**
 	 * Evaluates one value.
 	 *
+	 * @param section The section of the value, <code>null</code> for the condition of the mapping
 	 * @return its text, <code>null</code> when it has no value
 	 */
 	@SuppressWarnings("fallthrough")
@@ -462,6 +574,9 @@ public class MappingEvaluator {
 			case EVAL:
 				extension.prepare(section == Section.METRICS ? monitor : null, key);
 				try {
+					if (entryVariables != null) {
+						entryVariables.prepare(expression);
+					}
 					text = MappingExpression.toText(avm.eval(expression.getExpression()));
 				} catch (Exception e) {
 					logFailure(section, key, e);
@@ -474,6 +589,9 @@ public class MappingEvaluator {
 		}
 		if (text == null) {
 			warnOnce(section, key, "is empty or not a finite number: it has no value");
+		} else if (text.isEmpty() && section == Section.METRICS && entryVariables != null) {
+			// A member that the entry does not have: no value to collect
+			return null;
 		}
 		return text;
 	}
@@ -510,18 +628,22 @@ public class MappingEvaluator {
 	 */
 	private void logFailure(final Section section, final String key, final Exception failure) {
 		final NoValue noValue = find(failure, NoValue.class);
-		// Connector errors, not data: rate() outside metrics, the same id twice
-		if (noValue == NoValue.SECOND_STATE_CALL || noValue == NoValue.NO_MONITOR) {
+		// Connector errors, not data: rate() outside metrics, the same id twice, a translation that is missing
+		if (
+			noValue == NoValue.SECOND_STATE_CALL ||
+				noValue == NoValue.NO_MONITOR ||
+				noValue == NoValue.NO_TRANSLATION_TABLE ||
+				noValue == NoValue.NO_TRANSLATION
+		) {
 			warnOnce(section, key, "has no value: " + describe(failure));
 		} else if (noValue != null || find(failure, AwkNumberFormatException.class) != null) {
 			log.debug(
-				"Hostname {} - Connector {} - {} {} mapping: the {} value {} has no value: {}.",
+				"Hostname {} - Connector {} - {} {} mapping: the {} has no value: {}.",
 				jobInfo.getHostname(),
 				jobInfo.getConnectorId(),
 				jobInfo.getMonitorType(),
 				jobInfo.getJobName(),
-				section.yamlName,
-				key,
+				name(section, key),
 				describe(failure)
 			);
 		} else {
@@ -535,18 +657,24 @@ public class MappingEvaluator {
 	 * @param what What happened to the value: never a cell, a source, a connector value or a message
 	 */
 	private void warnOnce(final Section section, final String key, final String what) {
-		if (warned.add(section.yamlName + ":" + key)) {
+		if (warned.add(name(section, key))) {
 			log.warn(
-				"Hostname {} - Connector {} - {} {} mapping: the {} value {} {}.",
+				"Hostname {} - Connector {} - {} {} mapping: the {} {}.",
 				jobInfo.getHostname(),
 				jobInfo.getConnectorId(),
 				jobInfo.getMonitorType(),
 				jobInfo.getJobName(),
-				section.yamlName,
-				key,
+				name(section, key),
 				what
 			);
 		}
+	}
+
+	/**
+	 * How the logs name a value: its section and its key, or the condition of the mapping.
+	 */
+	private static String name(final Section section, final String key) {
+		return section == null ? key + " condition" : section.yamlName + " value " + key;
 	}
 
 	/**

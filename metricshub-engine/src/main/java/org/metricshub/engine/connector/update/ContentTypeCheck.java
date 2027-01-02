@@ -34,9 +34,11 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.BiConsumer;
@@ -46,13 +48,20 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
+import org.metricshub.engine.awk.AwkNames;
+import org.metricshub.engine.awk.EntryVariables;
 import org.metricshub.engine.awk.MappingExpression;
+import org.metricshub.engine.awk.MappingExpression.Kind;
 import org.metricshub.engine.common.helpers.JsonHelper;
+import org.metricshub.engine.common.helpers.ObjectPath;
 import org.metricshub.engine.connector.model.Connector;
 import org.metricshub.engine.connector.model.ContentTypeFinding;
 import org.metricshub.engine.connector.model.ContentTypeFinding.Rule;
 import org.metricshub.engine.connector.model.common.ContentType;
+import org.metricshub.engine.connector.model.common.CustomConcatMethod;
 import org.metricshub.engine.connector.model.common.EntryConcatMethod;
+import org.metricshub.engine.connector.model.common.ForEach;
+import org.metricshub.engine.connector.model.common.ResultContent;
 import org.metricshub.engine.connector.model.monitor.AbstractMonitorJob;
 import org.metricshub.engine.connector.model.monitor.MonitorJob;
 import org.metricshub.engine.connector.model.monitor.SimpleMonitorJob;
@@ -60,6 +69,7 @@ import org.metricshub.engine.connector.model.monitor.StandardMonitorJob;
 import org.metricshub.engine.connector.model.monitor.task.AbstractMonitorTask;
 import org.metricshub.engine.connector.model.monitor.task.Mapping;
 import org.metricshub.engine.connector.model.monitor.task.source.CopySource;
+import org.metricshub.engine.connector.model.monitor.task.source.HttpSource;
 import org.metricshub.engine.connector.model.monitor.task.source.InternalDbQuerySource;
 import org.metricshub.engine.connector.model.monitor.task.source.JawkSource;
 import org.metricshub.engine.connector.model.monitor.task.source.Source;
@@ -70,7 +80,9 @@ import org.metricshub.engine.connector.model.monitor.task.source.compute.Awk;
 import org.metricshub.engine.connector.model.monitor.task.source.compute.Compute;
 import org.metricshub.engine.connector.model.monitor.task.source.compute.Json2Csv;
 import org.metricshub.engine.connector.model.monitor.task.source.compute.TextOrColumnCompute;
+import org.metricshub.engine.connector.model.monitor.task.source.compute.ToMap;
 import org.metricshub.engine.connector.model.tool.ConnectorTool;
+import org.metricshub.engine.strategy.source.EntryTemplate;
 import org.metricshub.engine.strategy.source.SourceUpdaterProcessor;
 
 /**
@@ -83,6 +95,14 @@ import org.metricshub.engine.strategy.source.SourceUpdaterProcessor;
  * mapping, a tool with columns, a compute that works on columns, an <code>internalDbQuery</code> table, an
  * <code>executeForEachEntryOf</code>, an awk variable or the <code>keyColumns</code> of a source;</li>
  * <li>{@link Rule#TABLE_FEEDS_TEXT}: a table read by a text compute or a <code>textUnion</code> member;</li>
+ * <li>{@link Rule#OBJECT_FEEDS_TABLE}, {@link Rule#OBJECT_FEEDS_TEXT}, {@link Rule#OBJECT_INTERPOLATED}: an object
+ * where a table or a text is read, and {@link Rule#OBJECT_EXPECTED}: a text or a table read by a
+ * <code>forEachEntryOf</code>, or by a <code>toMap</code> with a <code>key</code>;</li>
+ * <li>{@link Rule#UNSUPPORTED_OUTPUT}: an <code>output</code> that the source or the compute cannot produce;</li>
+ * <li>{@link Rule#INVALID_EXPRESSION}: an expression of a <code>where</code>, a <code>forEach</code> source or a
+ * <code>toMap</code> that does not compile, and {@link Rule#INVALID_ENTRIES}: the other errors of the fields that read
+ * entries (<code>entries</code>, <code>entryAs</code>, <code>concatMethod</code>);</li>
+ * <li>{@link Rule#COLUMN_IN_ENTRY_MAPPING}: a column (<code>$1</code>) in a legacy value of a mapping of entries;</li>
  * <li>{@link Rule#TABLE_UNION_OF_TEXTS} (once per union) and {@link Rule#MIXED_UNION} (once per union, plus each text
  * member);</li>
  * <li>{@link Rule#STRING_LITERAL_ROWS}: a string in <code>tables</code>, <code>leftTable</code> or
@@ -127,6 +147,20 @@ public class ContentTypeCheck {
 	/**
 	 * Mapper giving the fields of the sources, the computes and the mappings.
 	 */
+	/**
+	 * The fields of a request, where a text never starts with an equals sign.
+	 */
+	private static final Set<String> REQUEST_FIELDS = Set.of(
+		"url",
+		"path",
+		"header",
+		"body",
+		"authenticationToken",
+		"commandLine",
+		"query",
+		"oid"
+	);
+
 	private static final ObjectMapper MAPPER = JsonHelper.buildObjectMapper();
 
 	/**
@@ -136,6 +170,9 @@ public class ContentTypeCheck {
 
 	private static final String TABLE = ContentType.TABLE.name();
 	private static final String TEXT = ContentType.TEXT.name();
+	private static final String OBJECT = ContentType.OBJECT.name();
+	private static final String WHERE = ".where";
+	private static final String EXPRESSION = "an AWK expression";
 	private static final String EXISTING_SOURCE = "an existing source";
 	private static final String NONE = "none";
 	private static final String SCRIPT_SELECTS = "lines and columns selected by the script";
@@ -266,7 +303,15 @@ public class ContentTypeCheck {
 			"",
 			(field, value) -> references(value).stream()
 				.filter(reference -> resolve(reference) == null)
-				.forEach(reference -> add(key, field + " -> " + reference, Rule.UNRESOLVED_REFERENCE, EXISTING_SOURCE, NONE))
+				.forEach(
+					reference -> add(
+						key,
+						fieldOf(source, field) + " -> " + reference,
+						Rule.UNRESOLVED_REFERENCE,
+						EXISTING_SOURCE,
+						NONE
+					)
+				)
 		);
 
 		if (source instanceof TableUnionSource union) {
@@ -274,9 +319,7 @@ public class ContentTypeCheck {
 		} else if (source instanceof TextUnionSource textUnion && textUnion.getTexts() != null) {
 			for (int index = 0; index < textUnion.getTexts().size(); index++) {
 				for (final String reference : references(textUnion.getTexts().get(index))) {
-					if (typeOf(reference) == ContentType.TABLE) {
-						add(key, "texts[" + index + "] -> " + reference, Rule.TABLE_FEEDS_TEXT, TEXT, TABLE);
-					}
+					checkFeeds(key, "texts[" + index + "] -> " + reference, ContentType.TEXT, typeOf(reference));
 				}
 			}
 		} else if (source instanceof TableJoinSource join) {
@@ -294,15 +337,26 @@ public class ContentTypeCheck {
 			if (jawk.isInputFormatDeclared()) {
 				add(key, "inputFormat", Rule.DEPRECATED_SYNTAX, "no inputFormat", "inputFormat");
 			}
+			for (final String reference : references(jawk.getInput())) {
+				if (typeOf(reference) == ContentType.OBJECT) {
+					add(key, "input -> " + reference, Rule.OBJECT_INTERPOLATED, "TEXT or TABLE", OBJECT);
+				}
+			}
 			if (jawk.isSeparatorsDeclared()) {
 				add(key, "separators", Rule.DEPRECATED_SYNTAX, "no separators", "separators");
 			}
 		}
 
-		if (source.isExecuteForEachEntryOf()) {
+		checkOutput(key, source);
+
+		if (source.getForEach() != null) {
+			checkForEach(key, source);
+		} else if (source.isExecuteForEachEntryOf()) {
 			checkReference(key, "executeForEachEntryOf", source.getExecuteForEachEntryOf());
 			checkTableRead(key, "executeForEachEntryOf", source.getExecuteForEachEntryOf());
 		}
+
+		checkExpressionFields(key, source, tree);
 
 		// A source reading its references as sources (copy, unions, join, awk on a source) interpolates none
 		if (!SourceUpdaterProcessor.isSourceWithProtectedReferences(source)) {
@@ -311,13 +365,271 @@ public class ContentTypeCheck {
 		}
 
 		// The computes of each entry read what the source produces for one entry
-		checkComputes(key, "executeForEachEntryOf ", source.getEntryComputes(), entryType(source));
+		checkComputes(
+			key,
+			source.getForEach() == null ? "executeForEachEntryOf " : "forEach ",
+			source.getEntryComputes(),
+			entryType(source)
+		);
 		checkComputes(key, "", source.getComputes() == null ? List.of() : source.getComputes(), startType(source));
 
 		// The key columns key the table that the computes end in
-		if (source.getKeyColumns() != null && !source.getKeyColumns().isEmpty() && typeOf(source) == ContentType.TEXT) {
-			add(key, "keyColumns", Rule.TEXT_FEEDS_TABLE, TABLE, TEXT);
+		if (source.getKeyColumns() != null && !source.getKeyColumns().isEmpty()) {
+			checkFeeds(key, "keyColumns", ContentType.TABLE, typeOf(source));
 		}
+	}
+
+	/**
+	 * The <code>output</code> of a source: an object only for an <code>http</code> source, of its body, and a table for
+	 * the others that have the field.
+	 */
+	private void checkOutput(final String key, final Source source) {
+		if (source instanceof HttpSource http) {
+			if (http.getOutput() == ContentType.TABLE) {
+				add(key, "output", Rule.UNSUPPORTED_OUTPUT, "TEXT or OBJECT", TABLE);
+			} else if (http.getOutput() == ContentType.OBJECT && http.getResultContent() != ResultContent.BODY) {
+				add(
+					key,
+					"output",
+					Rule.UNSUPPORTED_OUTPUT,
+					"resultContent: body",
+					"resultContent: " + http.getResultContent().getName()
+				);
+			}
+		} else if (!(source instanceof CopySource) && source.getOutputContentType() == ContentType.OBJECT) {
+			add(key, "output", Rule.UNSUPPORTED_OUTPUT, "TEXT or TABLE", OBJECT);
+		}
+	}
+
+	/**
+	 * The <code>forEach</code> of a source: what it reads, the entry, the expressions of the fields, and how the results
+	 * of the entries are concatenated.
+	 */
+	private void checkForEach(final String key, final Source source) {
+		final ForEach forEach = source.getForEach();
+		checkReference(key, "forEach.in", forEach.getSource());
+		final ContentType driver = typeOf(forEach.getSource());
+		if (driver == ContentType.TEXT) {
+			add(key, "forEach.in -> " + forEach.getSource().trim(), Rule.TEXT_FEEDS_TABLE, "TABLE or OBJECT", TEXT);
+		}
+		if (driver == ContentType.TABLE && forEach.getEntries() != null) {
+			add(key, "forEach.entries", Rule.INVALID_ENTRIES, OBJECT, TABLE);
+		}
+		checkEntries(key, "forEach", forEach.getEntries(), forEach.getEntryAs(), forEach.getWhere());
+
+		if (source instanceof HttpSource http) {
+			checkColumn(key, "url", http.getUrl());
+			checkColumn(key, "path", http.getPath());
+		}
+
+		final Source copy = source.copy();
+		final UnaryOperator<String> check = value -> {
+			checkTemplate(key, "forEach", value);
+			return value;
+		};
+		copy.update(check);
+		if (forEach.getConcatMethod() instanceof CustomConcatMethod custom) {
+			check.apply(custom.getConcatStart());
+			check.apply(custom.getConcatEnd());
+		}
+
+		if (forEach.getConcatMethod() != EntryConcatMethod.LIST) {
+			ContentType type = entryType(source);
+			for (final Compute compute : source.getEntryComputes()) {
+				type = compute.getOutputContentType(type);
+			}
+			if (type == ContentType.OBJECT) {
+				add(key, "forEach.concatMethod", Rule.INVALID_ENTRIES, "list", forEach.getConcatMethod().getDescription());
+			} else if (driver == ContentType.OBJECT && forEach.getConcatMethod() == EntryConcatMethod.JSON_ARRAY_EXTENDED) {
+				add(key, "forEach.concatMethod", Rule.INVALID_ENTRIES, "the rows of a table", OBJECT);
+			}
+		}
+	}
+
+	/**
+	 * The expressions that no one evaluates: in a source that runs for no entry, or in a field that is not one of those
+	 * that a <code>forEach</code> fills. They would be sent as they are.
+	 *
+	 * @param key    The key of the source
+	 * @param source The source
+	 * @param tree   Its fields
+	 */
+	private void checkExpressionFields(final String key, final Source source, final JsonNode tree) {
+		final Set<String> fields = new HashSet<>();
+		source.copy().update(value -> {
+			fields.add(value);
+			return value;
+		});
+		// Without a forEach, a field that is one expression is a text, as one that holds an expression
+		final Set<String> filled = source.getForEach() == null ? Set.of() : fields;
+		walk(tree, "", (field, value) -> {
+			// In AWK code, it is a text of the script
+			if (filled.contains(value) || field.endsWith("script") || field.endsWith(WHERE)) {
+				return;
+			}
+			// The texts of a custom concatenation are filled too. The description of the method, a field for the JSON
+			// mapper, holds them both
+			if (source.getForEach() != null && field.toLowerCase(Locale.ROOT).contains("concatmethod")) {
+				return;
+			}
+			if (value.contains(EntryTemplate.OPEN) || isMisplaced(source, field, value)) {
+				add(
+					key,
+					fieldOf(source, field),
+					Rule.INVALID_ENTRIES,
+					source.getForEach() == null ? "a forEach" : "a field that takes an expression",
+					EntryTemplate.OPEN + " }"
+				);
+			}
+		});
+	}
+
+	/**
+	 * Whether a whole value is an expression in a field that takes none: in the request of a source without
+	 * <code>forEach</code>, or in the value of a compute or a variable. In the other fields, a text may start with an
+	 * equals sign: a separator, or a regular expression such as <code>= 0$</code>.
+	 */
+	private static boolean isMisplaced(final Source source, final String field, final String value) {
+		if (
+			!MappingExpression.isExpression(value) ||
+				value.substring(1).isBlank() ||
+				MappingExpression.of(value).getKind() == Kind.INVALID
+		) {
+			return false;
+		}
+		if (source.getForEach() == null) {
+			return REQUEST_FIELDS.contains(field);
+		}
+		return field.contains("omputes[")
+			? field.endsWith("].value") || field.contains("].variables.")
+			: source instanceof JawkSource && field.startsWith("variables.");
+	}
+
+	/**
+	 * The URL and the path of a <code>forEach</code> source: a column outside an expression, which an
+	 * <code>executeForEachEntryOf</code> replaces, would be sent as it is.
+	 */
+	private void checkColumn(final String key, final String field, final String value) {
+		try {
+			final Matcher column = ANY_COLUMN_PATTERN.matcher(EntryTemplate.textOf(value));
+			if (column.find()) {
+				add(key, field, Rule.INVALID_ENTRIES, EntryTemplate.OPEN + " " + column.group() + "}", column.group());
+			}
+		} catch (EntryTemplate.InvalidTemplateException e) {
+			// The check of the expressions has its own finding
+		}
+	}
+
+	/**
+	 * The expressions <code>${= ...}</code> and <code>= ...</code> of a field of a <code>forEach</code> source.
+	 */
+	private void checkTemplate(final String key, final String location, final String value) {
+		try {
+			EntryTemplate.check(value);
+		} catch (EntryTemplate.InvalidTemplateException e) {
+			add(key, location, Rule.INVALID_EXPRESSION, EXPRESSION, "an error: " + e.getMessage());
+		}
+	}
+
+	/**
+	 * The fields that read entries, in a mapping and in a <code>forEach</code>.
+	 *
+	 * @param key      The key of the source
+	 * @param location Where the fields are
+	 * @param entries  The path of the entries, null for none
+	 * @param entryAs  The name of the entry, null for none
+	 * @param where    The condition, null for none
+	 */
+	private void checkEntries(
+		final String key,
+		final String location,
+		final String entries,
+		final String entryAs,
+		final String where
+	) {
+		try {
+			ObjectPath.of(entries);
+		} catch (IllegalArgumentException e) {
+			add(key, location + ".entries", Rule.INVALID_ENTRIES, "a path such as /data/items", e.getMessage());
+		}
+		// A name that AWK reserves (a keyword, a function, NR) is not an identifier of the script
+		if (
+			entryAs != null &&
+				(!AwkNames.isIdentifier(entryAs) ||
+					EntryVariables.isReserved(entryAs) ||
+					MappingExpression.of("= " + entryAs + "[1]").getKind() != MappingExpression.Kind.EVAL ||
+					!MappingExpression.of("= " + entryAs + "[1]").getReferencedNames().contains(entryAs))
+		) {
+			add(key, location + ".entryAs", Rule.INVALID_ENTRIES, "an AWK name that is not a keyword or a function", entryAs);
+		}
+		if (where != null) {
+			checkExpression(key, location + WHERE, where);
+			checkNoReference(key, location + WHERE, where);
+		}
+	}
+
+	/**
+	 * A reference or a macro in the expression of a source, where it is not replaced.
+	 */
+	private void checkNoReference(final String key, final String location, final String value) {
+		if (MappingExpression.isExpression(value)) {
+			try {
+				EntryTemplate.checkReferences(MappingExpression.of(value));
+			} catch (EntryTemplate.InvalidTemplateException e) {
+				add(key, location, Rule.INVALID_EXPRESSION, EXPRESSION, "an error: " + e.getMessage());
+			}
+		}
+	}
+
+	/**
+	 * A field that is one AWK expression.
+	 */
+	private void checkExpression(final String key, final String location, final String value) {
+		if (!MappingExpression.isExpression(value)) {
+			add(key, location, Rule.INVALID_EXPRESSION, EXPRESSION, "a text");
+			return;
+		}
+		// As a condition too: a comment at the end of one would hide what follows it
+		final MappingExpression expression = location.endsWith(WHERE)
+			? MappingExpression.condition(value)
+			: MappingExpression.of(value);
+		if (expression.getKind() == MappingExpression.Kind.INVALID) {
+			add(key, location, Rule.INVALID_EXPRESSION, EXPRESSION, "an error: " + expression.getError());
+		}
+	}
+
+	/**
+	 * The field as the connector writes it: a <code>forEach</code> is an <code>executeForEachEntryOf</code> in the
+	 * model.
+	 */
+	private static String fieldOf(final Source source, final String field) {
+		return source.getForEach() == null
+			? field
+			: field.replaceFirst("^executeForEachEntryOf\\.source", "forEach.in")
+				.replaceFirst("^executeForEachEntryOf", "forEach");
+	}
+
+	/**
+	 * What a consumer reads against what feeds it. Nothing to say about an unresolved source, which has its own finding.
+	 */
+	private void checkFeeds(
+		final String key,
+		final String location,
+		final ContentType expected,
+		final ContentType actual
+	) {
+		if (actual == null || actual == expected) {
+			return;
+		}
+		final Rule rule;
+		if (expected == ContentType.OBJECT) {
+			rule = Rule.OBJECT_EXPECTED;
+		} else if (actual == ContentType.OBJECT) {
+			rule = expected == ContentType.TABLE ? Rule.OBJECT_FEEDS_TABLE : Rule.OBJECT_FEEDS_TEXT;
+		} else {
+			rule = expected == ContentType.TABLE ? Rule.TEXT_FEEDS_TABLE : Rule.TABLE_FEEDS_TEXT;
+		}
+		add(key, location, rule, expected.name(), actual.name());
 	}
 
 	/**
@@ -346,15 +658,19 @@ public class ContentTypeCheck {
 					add(key, where, Rule.COLUMN_ON_TEXT, "no column", "column: " + textOrColumn.getColumn());
 				} else if (current == ContentType.TABLE && textOrColumn.getColumn() == null) {
 					add(key, where, Rule.NO_COLUMN_ON_TABLE, "column", "no column");
+				} else if (current == ContentType.OBJECT) {
+					checkFeeds(key, where, textOrColumn.getColumn() == null ? ContentType.TEXT : ContentType.TABLE, current);
 				}
-			} else if (input != null && input != current) {
-				add(
-					key,
-					where,
-					input == ContentType.TABLE ? Rule.TEXT_FEEDS_TABLE : Rule.TABLE_FEEDS_TEXT,
-					input.name(),
-					current.name()
-				);
+			} else if (input != null && !compute.accepts(current)) {
+				checkFeeds(key, where, input, current);
+			}
+			if (compute instanceof ToMap toMap && toMap.getKey() != null) {
+				checkEntries(key, where, toMap.getEntries(), null, null);
+				checkExpression(key, where + ".key", toMap.getKey());
+				checkNoReference(key, where + ".key", toMap.getKey());
+			}
+			if (compute instanceof Awk && compute.getOutputContentType() == ContentType.OBJECT) {
+				add(key, where + " output", Rule.UNSUPPORTED_OUTPUT, "TEXT or TABLE", OBJECT);
 			}
 			if ("json2Csv".equalsIgnoreCase(compute.getType())) {
 				add(key, where, Rule.DEPRECATED_SYNTAX, "json2Table", "json2Csv");
@@ -396,7 +712,9 @@ public class ContentTypeCheck {
 			final Object member = tables.get(index);
 			if (member instanceof String reference && isReference(reference)) {
 				final ContentType type = typeOf(reference);
-				if (type == ContentType.TEXT) {
+				if (type == ContentType.OBJECT) {
+					checkFeeds(key, "tables[" + index + "] -> " + reference.trim(), ContentType.TABLE, type);
+				} else if (type == ContentType.TEXT) {
 					texts.put(index, reference.trim());
 				} else if (type == ContentType.TABLE) {
 					hasTable = true;
@@ -455,7 +773,12 @@ public class ContentTypeCheck {
 		} else if (value instanceof Map<?, ?> map) {
 			map.values().forEach(item -> checkVariable(key, where, item));
 		} else if (value != null) {
-			references(value.toString()).forEach(reference -> checkTableRead(key, where, reference));
+			references(value.toString()).forEach(reference -> {
+				// An object is an array of arrays
+				if (typeOf(reference) != ContentType.OBJECT) {
+					checkTableRead(key, where, reference);
+				}
+			});
 		}
 	}
 
@@ -474,9 +797,7 @@ public class ContentTypeCheck {
 	 */
 	private void checkTableRead(final String key, final String location, final String value) {
 		for (final String reference : references(value)) {
-			if (typeOf(reference) == ContentType.TEXT) {
-				add(key, location + " -> " + reference, Rule.TEXT_FEEDS_TABLE, TABLE, TEXT);
-			}
+			checkFeeds(key, location + " -> " + reference, ContentType.TABLE, typeOf(reference));
 		}
 	}
 
@@ -505,12 +826,20 @@ public class ContentTypeCheck {
 			final Deque<String> names = fields.get(value);
 			final String field = names == null || names.isEmpty() ? "?" : names.poll();
 			for (final String reference : references(value)) {
-				if (typeOf(reference) == ContentType.TABLE) {
-					add(key, prefix + field + " -> " + reference, Rule.TABLE_INTERPOLATED, TEXT, TABLE);
+				final ContentType type = typeOf(reference);
+				if (type == ContentType.TABLE || type == ContentType.OBJECT) {
+					add(key, prefix + field + " -> " + reference, interpolated(type), TEXT, type.name());
 				}
 			}
 			return value;
 		});
+	}
+
+	/**
+	 * The rule that a table or an object breaks in a field that the engine interpolates.
+	 */
+	private static Rule interpolated(final ContentType type) {
+		return type == ContentType.OBJECT ? Rule.OBJECT_INTERPOLATED : Rule.TABLE_INTERPOLATED;
 	}
 
 	/**
@@ -538,13 +867,16 @@ public class ContentTypeCheck {
 		final String location = job + ".mapping";
 		// The table the mapping reads: the parser set the source from forEachRowOf, or the source is written (legacy).
 		// A finding about that table is where the connector wrote it.
-		final String tableLocation = location + (mapping.getForEachRowOf() != null ? ".forEachRowOf" : ".source");
+		final boolean entries = mapping.getForEachEntryOf() != null;
+		final String written = entries ? mapping.getForEachEntryOf() : mapping.getForEachRowOf();
+		final String tableLocation = location +
+			(entries ? ".forEachEntryOf" : written != null ? ".forEachRowOf" : ".source");
 		// The finding does not name a literal source: it is a value of the connector
 		checkReference(NONE, tableLocation, mapping.getSource());
 		// The parser sets the source from forEachRowOf. Another source: the parser did not read forEachRowOf (it,
 		// mapping or the job is written in another letter case) and the mapping would read no table, or that of a
 		// legacy source written next to it
-		if (mapping.getForEachRowOf() != null && !mapping.getForEachRowOf().equals(mapping.getSource())) {
+		if (written != null && !written.equals(mapping.getSource())) {
 			add(NONE, tableLocation, Rule.UNRESOLVED_REFERENCE, EXISTING_SOURCE, NONE);
 		}
 		final String mappingSource = isReference(mapping.getSource()) ? mapping.getSource().trim() : NONE;
@@ -556,13 +888,22 @@ public class ContentTypeCheck {
 		} else if (mapping.getType() == Mapping.Type.TABLE && simple) {
 			add(NONE, location, Rule.TABLE_MAPPING_WITHOUT_SOURCE, "a source", NONE);
 		}
+		checkEntries(NONE, location, mapping.getEntries(), mapping.getEntryAs(), mapping.getWhere());
+		if (!entries && (mapping.getEntries() != null || mapping.getEntryAs() != null)) {
+			add(NONE, location, Rule.INVALID_ENTRIES, "forEachEntryOf with entries or entryAs", NONE);
+		}
+		if (simple && mapping.getWhere() != null) {
+			add(NONE, location + WHERE, Rule.INVALID_ENTRIES, "forEachEntryOf or forEachRowOf", NONE);
+		}
 		if (mapping.getPrepare() != null) {
 			checkReference(NONE, location + "." + PREPARE_INPUT, mapping.getPrepare().input());
 		}
 		// The expressions (= ...) are compiled now, at load, not when a job first evaluates them
-		mapping.getCompiled();
-		// forEachRowOf is not walked: the source holds it
-		walk(toTree(mapping, "forEachRowOf"), "", (field, value) -> {
+		if (isPath(mapping.getEntries())) {
+			mapping.getCompiled();
+		}
+		// forEachRowOf and forEachEntryOf are not walked: the source holds them. The condition is AWK
+		walk(toTree(mapping, "forEachRowOf", "forEachEntryOf", "where"), "", (field, value) -> {
 			// The prepare script is AWK, as the expressions are
 			if ("prepare.script".equals(field)) {
 				return;
@@ -575,6 +916,8 @@ public class ContentTypeCheck {
 				// What the mapping reads as a column: $0 too, anywhere
 				if (simple && readsColumn(value)) {
 					add(NONE, location + "." + field, Rule.COLUMN_IN_SIMPLE_MAPPING, "a constant or a text source", "a column");
+				} else if (entries && readsColumn(value)) {
+					add(NONE, location + "." + field, Rule.COLUMN_IN_ENTRY_MAPPING, EXPRESSION, "a column");
 				}
 			}
 			final String where = "source".equals(field) ? tableLocation : location + "." + field;
@@ -583,15 +926,25 @@ public class ContentTypeCheck {
 				if (type == null) {
 					add(mappingSource, where + " -> " + reference, Rule.UNRESOLVED_REFERENCE, EXISTING_SOURCE, NONE);
 				} else if ("source".equals(field)) {
-					if (type == ContentType.TEXT) {
-						add(mappingSource, location, Rule.TEXT_FEEDS_TABLE, TABLE, TEXT);
-					}
-				} else if (type == ContentType.TABLE && !PREPARE_INPUT.equals(field)) {
+					checkFeeds(mappingSource, location, entries ? ContentType.OBJECT : ContentType.TABLE, type);
+				} else if (type == ContentType.OBJECT || (type == ContentType.TABLE && !PREPARE_INPUT.equals(field))) {
 					// The mapping interpolates a text in its values. Its prepare script reads a text or a table
-					add(mappingSource, where + " -> " + reference, Rule.TABLE_INTERPOLATED, TEXT, TABLE);
+					add(mappingSource, where + " -> " + reference, interpolated(type), TEXT, type.name());
 				}
 			}
 		});
+	}
+
+	/**
+	 * @return whether the path of the entries compiles: otherwise, the mapping does not
+	 */
+	private static boolean isPath(final String entries) {
+		try {
+			ObjectPath.of(entries);
+			return true;
+		} catch (IllegalArgumentException e) {
+			return false;
+		}
 	}
 
 	/**
@@ -614,7 +967,7 @@ public class ContentTypeCheck {
 
 	/**
 	 * A tool returns the table of its result source when it declares columns, its text when it declares none and that
-	 * source ends in text.
+	 * source ends in text, or in an object, which is then written as JSON.
 	 */
 	private void checkTool(final String name, final ConnectorTool tool) {
 		if (tool.getResult() == null) {
@@ -631,11 +984,12 @@ public class ContentTypeCheck {
 			return;
 		}
 		final boolean hasColumns = tool.getResult().columns() != null && !tool.getResult().columns().isEmpty();
-		final boolean text = typeOf(result) == ContentType.TEXT;
-		if (hasColumns && text) {
-			add(result.getKey(), location, Rule.TEXT_FEEDS_TABLE, TABLE, TEXT);
+		final ContentType type = typeOf(result);
+		if (hasColumns) {
+			checkFeeds(result.getKey(), location, ContentType.TABLE, type);
 		}
-		tool.setTextResult(!hasColumns && text);
+		// An object is returned as its JSON text
+		tool.setTextResult(!hasColumns && type != ContentType.TABLE);
 	}
 
 	/**

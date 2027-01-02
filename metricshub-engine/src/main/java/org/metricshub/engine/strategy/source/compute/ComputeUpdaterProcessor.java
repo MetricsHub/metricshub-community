@@ -70,10 +70,10 @@ public class ComputeUpdaterProcessor {
 		// Replace source reference
 		copy.update(value -> replaceSourceReference(value, copy));
 
-		// A table compute on a text reads no rows and gives an empty table, whatever it changes in place
+		// A table compute on a text or on an object reads no rows and gives an empty table, whatever it changes in place
 		if (
 			computeProcessor.getSourceResult() != null &&
-				computeProcessor.getSourceResult().getContentType() == ContentType.TEXT &&
+				computeProcessor.getSourceResult().getContentType() != ContentType.TABLE &&
 				copy.getInputContentType() == ContentType.TABLE &&
 				copy.getOutputContentType() == ContentType.TABLE
 		) {

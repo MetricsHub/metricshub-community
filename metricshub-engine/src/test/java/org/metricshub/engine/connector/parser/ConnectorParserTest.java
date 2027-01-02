@@ -105,6 +105,25 @@ class ConnectorParserTest {
 		).at("/monitors/disk/discovery/mapping");
 		assertTrue(mapping.has("source") && mapping.has("forEachRowOf"));
 
+		// forEachEntryOf is a third spelling. What reads the entries of an object goes with it, the condition too
+		final String entries = "monitors: { disk: { discovery: { mapping: { forEachEntryOf: x, entries: /a, entryAs: b, where: = 1 } } } }";
+		mapping = ExtendsProcessor.merge(yaml.readTree(entries), yaml.readTree(named))
+			.at("/monitors/disk/discovery/mapping");
+		assertEquals("{\"forEachRowOf\":\"${source::disks}\"}", mapping.toString());
+		mapping = ExtendsProcessor.merge(yaml.readTree(legacy), yaml.readTree(entries))
+			.at("/monitors/disk/discovery/mapping");
+		assertFalse(mapping.has("source"));
+		assertEquals("/a", mapping.get("entries").asText());
+		// The path alone changes
+		mapping = ExtendsProcessor.merge(
+			yaml.readTree(entries),
+			yaml.readTree("monitors: { disk: { discovery: { mapping: { entries: /c } } } }")
+		).at("/monitors/disk/discovery/mapping");
+		assertEquals(
+			"{\"forEachEntryOf\":\"x\",\"entries\":\"/c\",\"entryAs\":\"b\",\"where\":\"= 1\"}",
+			mapping.toString()
+		);
+
 		// Outside a mapping they are names like any other: a source named source does not remove one named forEachRowOf
 		final JsonNode sources = ExtendsProcessor.merge(
 			yaml.readTree(
@@ -891,5 +910,37 @@ class ConnectorParserTest {
 		// A negative delay is rejected like an invalid duration, -1 included
 		assertThrows(Exception.class, () -> parser.parse("negativeRemovalDelay"));
 		assertThrows(Exception.class, () -> parser.parse("minusOneRemovalDelay"));
+	}
+
+	/**
+	 * The <code>forEach</code> and the <code>executeForEachEntryOf</code> of a source replace each other.
+	 */
+	@Test
+	void testExtendsReplacesWhatASourceRunsFor() throws IOException {
+		final ObjectMapper yaml = JsonHelper.buildYamlMapper();
+		final String legacy = "beforeAll: { x: { type: http, executeForEachEntryOf: { source: a } } }";
+		final String forEach = "beforeAll: { x: { type: http, forEach: { in: a, entries: /e, where: = 1, sleep: 1 } } }";
+
+		assertEquals(
+			"{\"type\":\"http\",\"forEach\":{\"in\":\"a\",\"entries\":\"/e\",\"where\":\"= 1\",\"sleep\":1}}",
+			ExtendsProcessor.merge(yaml.readTree(legacy), yaml.readTree(forEach)).at("/beforeAll/x").toString()
+		);
+		assertEquals(
+			"{\"type\":\"http\",\"executeForEachEntryOf\":{\"source\":\"a\"}}",
+			ExtendsProcessor.merge(yaml.readTree(forEach), yaml.readTree(legacy)).at("/beforeAll/x").toString()
+		);
+		// Another source has other entries; the same one keeps them
+		assertEquals(
+			"{\"in\":\"b\",\"sleep\":1}",
+			ExtendsProcessor.merge(yaml.readTree(forEach), yaml.readTree("beforeAll: { x: { forEach: { in: b } } }"))
+				.at("/beforeAll/x/forEach")
+				.toString()
+		);
+		assertEquals(
+			"/e",
+			ExtendsProcessor.merge(yaml.readTree(forEach), yaml.readTree("beforeAll: { x: { forEach: { sleep: 2 } } }"))
+				.at("/beforeAll/x/forEach/entries")
+				.asText()
+		);
 	}
 }

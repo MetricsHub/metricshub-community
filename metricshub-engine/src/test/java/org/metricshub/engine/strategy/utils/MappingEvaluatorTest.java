@@ -17,6 +17,7 @@ import io.jawk.util.AwkSettings;
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
 import java.lang.reflect.Field;
+import java.util.ArrayList;
 import java.util.Arrays;
 
 import java.util.List;
@@ -167,6 +168,20 @@ class MappingEvaluatorTest {
 		assertEquals(Map.of("id", "$1"), rowsLegacy.getAttributes());
 		rowsLegacy.setAttributes(rows.getAttributes());
 		assertEquals(rows, rowsLegacy);
+
+		final Mapping entries = Mapping.builder()
+			.forEachEntryOf("${source::o}")
+			.source("${source::o}")
+			.entries("/a/b")
+			.entryAs("item")
+			.where("= item[1]")
+			.attributes(section("id", "constant", "name", "= item[2]"))
+			.build();
+		final Mapping entriesLegacy = evaluator(entries).getLegacyMapping();
+		assertEquals(Map.of("id", "constant"), entriesLegacy.getAttributes());
+		entriesLegacy.setAttributes(entries.getAttributes());
+		assertEquals(entries, entriesLegacy);
+		assertFalse(entries.isSimple());
 
 		// A mapping that reads no table is simple, and so is its copy
 		assertTrue(mapping.isSimple());
@@ -1004,5 +1019,88 @@ class MappingEvaluatorTest {
 			null
 		);
 		assertEquals(Map.of("prepared", "24", "value", "24"), attributesOf(evaluator));
+	}
+
+	private static Mapping ofEntries(final String where, final String... keysAndValues) {
+		return Mapping.builder()
+			.forEachEntryOf("${source::o}")
+			.source("${source::o}")
+			.entryAs("item")
+			.where(where)
+			.attributes(section(keysAndValues))
+			.build();
+	}
+
+	/**
+	 * The attributes of each entry, null for one that is left out.
+	 */
+	private static List<Map<String, String>> attributesOfEntries(
+		final MappingEvaluator evaluator,
+		final Object document
+	) {
+		final List<Map<String, String>> all = new ArrayList<>();
+		for (final Object item : evaluator.items(SourceResult.ofObject(document))) {
+			all.add(evaluator.next(item) == null ? null : evaluator.evaluate(Section.ATTRIBUTES, null));
+		}
+		return all;
+	}
+
+	@Test
+	void entriesOfAnyShape() {
+		// An entry of another shape than the others has no member, and does not change what the next ones give
+		final Mapping mapping = ofEntries(null, "a", "= item[\"a\"]", "b", "= item[\"b\"][\"c\"]");
+		assertEquals(
+			List.of(
+				Map.of("a", "1", "b", "x"),
+				Map.of("a", "", "b", ""),
+				Map.of("a", "2", "b", ""),
+				Map.of("a", "", "b", "")
+			),
+			attributesOfEntries(
+				evaluator(mapping),
+				List.of(Map.of("a", 1L, "b", Map.of("c", "x")), "a text", Map.of("a", 2L), List.of("x"))
+			)
+		);
+		// A list of texts
+		assertEquals(
+			List.of(Map.of("t", "x!", "k", "0"), Map.of("t", "y!", "k", "1")),
+			attributesOfEntries(evaluator(ofEntries(null, "t", "= item \"!\"", "k", "= entryKey")), List.of("x", "y"))
+		);
+		// A text where the mapping reads a member has no value
+		assertEquals(
+			List.of(Map.of(), Map.of("b", "z")),
+			attributesOfEntries(
+				evaluator(ofEntries(null, "b", "= item[\"b\"][\"c\"]")),
+				List.of(Map.of("b", "text"), Map.of("b", Map.of("c", "z")))
+			)
+		);
+	}
+
+	@Test
+	void entryHidesASourceOfItsName() {
+		final MappingEvaluator evaluator = evaluator(
+			ofEntries(null, "a", "= item[\"a\"] other parents[0][\"x\"]"),
+			0L,
+			Map.of("item", "hidden", "other", "!", "parents", "hidden")
+		);
+		assertEquals(List.of(Map.of("a", "1!")), attributesOfEntries(evaluator, List.of(Map.of("a", 1L))));
+	}
+
+	@Test
+	void whereLeavesOut() throws Exception {
+		final Object document = List.of(Map.of("a", 1L), Map.of("a", 0L), Map.of("a", "x"), Map.of());
+		assertEquals(
+			Arrays.asList(Map.of("i", "1"), null, Map.of("i", "x"), null),
+			attributesOfEntries(evaluator(ofEntries("= item[\"a\"]", "i", "= item[\"a\"]")), document)
+		);
+		// A condition without a value leaves the entry out, and says it once without the value
+		final String logs = logsOf(
+			() -> assertEquals(
+				Arrays.asList(null, null, null, null),
+				attributesOfEntries(evaluator(ofEntries("= translate(\"T\", item[\"a\"])", "i", "= item[\"a\"]")), document)
+			)
+		);
+		assertEquals(1, warnings(logs), logs);
+		assertTrue(logs.contains("the where condition"), logs);
 	}
 }

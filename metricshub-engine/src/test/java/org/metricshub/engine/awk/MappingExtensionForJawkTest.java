@@ -92,7 +92,8 @@ class MappingExtensionForJawkTest {
 		final MappingExtensionForJawk extension = new MappingExtensionForJawk(
 			TelemetryManager.builder().build(),
 			HOSTNAME,
-			collectTime
+			collectTime,
+			null
 		);
 		extension.prepare(monitor, KEY);
 		return extension;
@@ -156,7 +157,8 @@ class MappingExtensionForJawkTest {
 		final MappingExtensionForJawk extension = new MappingExtensionForJawk(
 			TelemetryManager.builder().monitors(Map.of("enclosure", Map.of("1", withId, "2", emptyId))).build(),
 			HOSTNAME,
-			0L
+			0L,
+			null
 		);
 		final String lookup = "= lookup(\"enclosure\", \"id\", \"serial\", $1)";
 		assertEquals("E1", MappingExpression.toText(eval(extension, lookup, "S1")));

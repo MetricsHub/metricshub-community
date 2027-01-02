@@ -27,6 +27,8 @@ import static org.metricshub.engine.common.helpers.MetricsHubConstants.COLUMN_RE
 import io.jawk.Awk;
 import io.jawk.AwkExpression;
 import io.jawk.jrt.AwkPrintf;
+import java.math.BigDecimal;
+import java.math.MathContext;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -66,6 +68,13 @@ public final class MappingExpression {
 		 */
 		INVALID
 	}
+
+	/**
+	 * The digits of a number that is not an integer, as the ones of a table ({@link AwkExecutor#TABLE_OFMT}).
+	 */
+	private static final MathContext FRACTION = new MathContext(15);
+
+	private static final int DOCUMENT_DIGITS = 20;
 
 	/**
 	 * Compiles the expressions: every mapping function
@@ -129,8 +138,28 @@ public final class MappingExpression {
 	}
 
 	/**
+	 * The compiled form of an expression used as a condition (<code>where</code>): its value is <code>1</code> when the
+	 * expression is true, as in an AWK <code>if</code>, and <code>0</code> otherwise.
+	 *
+	 * @param value The expression, with its <code>=</code>
+	 * @return its compiled form, {@link Kind#INVALID} when the expression does not compile
+	 */
+	public static MappingExpression condition(final String value) {
+		final MappingExpression expression = of(value);
+		// The error of the expression as written
+		if (expression.getKind() == Kind.INVALID) {
+			return expression;
+		}
+		final MappingExpression condition = of("= (" + expression.getBody().strip() + ") ? 1 : 0");
+		return condition.getKind() == Kind.INVALID
+			? new MappingExpression(expression.getBody(), null, "a condition is one expression, without a comment at its end")
+			: condition;
+	}
+
+	/**
 	 * The text of an evaluation result, as <code>print</code> writes it in the output of an AWK script: an integral
-	 * number without decimals, any other number with <code>%.15g</code>.
+	 * number without decimals, any other number with <code>%.15g</code>, but for a decimal number that the expression
+	 * took from an object as it is: it keeps the digits of the document (<code>7.10</code>).
 	 *
 	 * @param result The result
 	 * @return its text, <code>null</code> for <code>null</code> (an empty expression) and for a number that is not
@@ -140,7 +169,22 @@ public final class MappingExpression {
 		if (result == null || result instanceof Number number && !Double.isFinite(number.doubleValue())) {
 			return null;
 		}
+		if (result instanceof BigDecimal number) {
+			return numberText(number);
+		}
 		return AwkPrintf.toAwkString(result, AwkExecutor.TABLE_OFMT, Locale.US);
+	}
+
+	/**
+	 * The text of a number of an object: with the digits of the document (<code>7.10</code>), except the fraction of a
+	 * computation, which has up to 34 digits. No document has more than {@link #DOCUMENT_DIGITS}: a date in nanoseconds
+	 * has 19.
+	 *
+	 * @param number The number
+	 * @return its text
+	 */
+	static String numberText(final BigDecimal number) {
+		return (number.scale() > 0 && number.precision() > DOCUMENT_DIGITS ? number.round(FRACTION) : number).toString();
 	}
 
 	/**

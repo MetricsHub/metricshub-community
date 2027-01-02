@@ -24,8 +24,11 @@ package org.metricshub.engine.awk;
 import io.jawk.ext.AbstractExtension;
 import io.jawk.ext.annotations.JawkFunction;
 import io.jawk.ext.annotations.JawkOptional;
+import io.jawk.jrt.GawkBool;
 import io.jawk.jrt.JRT;
+import java.math.BigDecimal;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import org.metricshub.engine.common.helpers.state.DuplexMode;
@@ -34,6 +37,8 @@ import org.metricshub.engine.common.helpers.state.IntrusionStatus;
 import org.metricshub.engine.common.helpers.state.LinkStatus;
 import org.metricshub.engine.common.helpers.state.NeedsCleaning;
 import org.metricshub.engine.common.helpers.state.PredictedFailure;
+import org.metricshub.engine.connector.model.Connector;
+import org.metricshub.engine.connector.model.common.TranslationTable;
 import org.metricshub.engine.strategy.utils.MappingFunctions;
 import org.metricshub.engine.telemetry.Monitor;
 import org.metricshub.engine.telemetry.TelemetryManager;
@@ -48,9 +53,15 @@ import org.metricshub.engine.telemetry.TelemetryManager;
  */
 public class MappingExtensionForJawk extends AbstractExtension {
 
+	/**
+	 * The key of the translation of the values that a translation table does not have
+	 */
+	private static final String DEFAULT_TRANSLATION = "default";
+
 	private final TelemetryManager telemetryManager;
 	private final String hostname;
 	private final long collectTime;
+	private final Connector connector;
 
 	private Monitor monitor;
 	private String key;
@@ -60,7 +71,7 @@ public class MappingExtensionForJawk extends AbstractExtension {
 	 * A prototype that compiles expressions: no context, never called.
 	 */
 	public MappingExtensionForJawk() {
-		this(null, null, 0L);
+		this(null, null, 0L, null);
 	}
 
 	/**
@@ -69,12 +80,16 @@ public class MappingExtensionForJawk extends AbstractExtension {
 	 * @param telemetryManager The host
 	 * @param hostname         The host name, for the logs
 	 * @param collectTime      The collect time, in milliseconds
+	 * @param connector        The connector, whose translation tables <code>translate()</code> reads, or
+	 *                         <code>null</code>
 	 */
 	public MappingExtensionForJawk(
 		final TelemetryManager telemetryManager,
 		final String hostname,
-		final long collectTime
+		final long collectTime,
+		final Connector connector
 	) {
+		this.connector = connector;
 		this.telemetryManager = telemetryManager;
 		this.hostname = hostname;
 		this.collectTime = collectTime;
@@ -172,7 +187,42 @@ public class MappingExtensionForJawk extends AbstractExtension {
 	 */
 	@JawkFunction("boolean")
 	public Long toBoolean(final Object value) {
-		return MappingFunctions.isTrue(toAwkString(value)) ? 1L : 0L;
+		return MappingFunctions.isTrue(textOf(value)) ? 1L : 0L;
+	}
+
+	/**
+	 * Translates a value with a translation table of the connector, as the <code>translate</code> compute does: the
+	 * keys of the table are not case-sensitive, and its <code>default</code> is the translation of any other value. A
+	 * boolean of an object is looked up as <code>true</code> or <code>false</code>, then as <code>1</code> or
+	 * <code>0</code>.
+	 *
+	 * @param table The name of the translation table
+	 * @param value The value
+	 * @return its translation. No value when the table has neither the value nor a <code>default</code>, or when the
+	 *         connector has no such table
+	 */
+	@JawkFunction("translate")
+	public String translate(final Object table, final Object value) {
+		final TranslationTable translationTable = connector == null || connector.getTranslations() == null
+			? null
+			: connector.getTranslations().get(textOf(table));
+		if (translationTable == null || translationTable.getTranslations() == null) {
+			throw NoValue.NO_TRANSLATION_TABLE;
+		}
+		final Map<String, String> translations = translationTable.getTranslations();
+		String translation = value instanceof GawkBool bool
+			? translations.get(Boolean.toString(bool.booleanValue()))
+			: null;
+		if (translation == null) {
+			translation = translations.get(textOf(value).toLowerCase());
+		}
+		if (translation == null) {
+			translation = translations.get(DEFAULT_TRANSLATION);
+		}
+		if (translation == null) {
+			throw NoValue.NO_TRANSLATION;
+		}
+		return translation;
 	}
 
 	/**
@@ -183,7 +233,7 @@ public class MappingExtensionForJawk extends AbstractExtension {
 	 */
 	@JawkFunction("legacyIntrusionStatus")
 	public Long legacyIntrusionStatus(final Object value) {
-		return state(IntrusionStatus.interpret(toAwkString(value)));
+		return state(IntrusionStatus.interpret(textOf(value)));
 	}
 
 	/**
@@ -194,7 +244,7 @@ public class MappingExtensionForJawk extends AbstractExtension {
 	 */
 	@JawkFunction("legacyPredictedFailure")
 	public Long legacyPredictedFailure(final Object value) {
-		return state(PredictedFailure.interpret(toAwkString(value)));
+		return state(PredictedFailure.interpret(textOf(value)));
 	}
 
 	/**
@@ -205,7 +255,7 @@ public class MappingExtensionForJawk extends AbstractExtension {
 	 */
 	@JawkFunction("legacyNeedsCleaning")
 	public Long legacyNeedsCleaning(final Object value) {
-		return state(NeedsCleaning.interpret(toAwkString(value)));
+		return state(NeedsCleaning.interpret(textOf(value)));
 	}
 
 	/**
@@ -216,7 +266,7 @@ public class MappingExtensionForJawk extends AbstractExtension {
 	 */
 	@JawkFunction("legacyLinkStatus")
 	public Long legacyLinkStatus(final Object value) {
-		return state(LinkStatus.interpret(toAwkString(value)));
+		return state(LinkStatus.interpret(textOf(value)));
 	}
 
 	/**
@@ -227,7 +277,7 @@ public class MappingExtensionForJawk extends AbstractExtension {
 	 */
 	@JawkFunction("legacyFullDuplex")
 	public Long legacyFullDuplex(final Object value) {
-		return state(DuplexMode.interpret(toAwkString(value)));
+		return state(DuplexMode.interpret(textOf(value)));
 	}
 
 	/**
@@ -241,10 +291,10 @@ public class MappingExtensionForJawk extends AbstractExtension {
 	 */
 	@JawkFunction("lookup")
 	public String lookup(final Object type, final Object returned, final Object matched, final Object value) {
-		final String typeText = toAwkString(type);
-		final String returnedText = toAwkString(returned);
-		final String matchedText = toAwkString(matched);
-		final String valueText = toAwkString(value);
+		final String typeText = textOf(type);
+		final String returnedText = textOf(returned);
+		final String matchedText = textOf(matched);
+		final String valueText = textOf(value);
 		if (typeText.isEmpty() || returnedText.isEmpty() || matchedText.isEmpty() || valueText.isEmpty()) {
 			throw NoValue.EMPTY_ARGUMENT;
 		}
@@ -268,7 +318,7 @@ public class MappingExtensionForJawk extends AbstractExtension {
 	 */
 	@JawkFunction("legacyLedStatus")
 	public String legacyLedStatus(final Object value) {
-		final String status = MappingFunctions.ledStatus(requireMonitor().getAttributes(), toAwkString(value));
+		final String status = MappingFunctions.ledStatus(requireMonitor().getAttributes(), textOf(value));
 		if (status == null || status.isEmpty()) {
 			throw NoValue.UNKNOWN_STATE;
 		}
@@ -437,8 +487,27 @@ public class MappingExtensionForJawk extends AbstractExtension {
 			"a second call of a function that keeps a state, with the same id"
 		);
 
+		/**
+		 * The connector has no such translation table
+		 */
+		public static final NoValue NO_TRANSLATION_TABLE = new NoValue("the connector has no such translation table");
+
+		/**
+		 * The translation table has neither the value nor a default
+		 */
+		public static final NoValue NO_TRANSLATION = new NoValue(
+			"the translation table has neither the value nor a default"
+		);
+
 		private NoValue(final String reason) {
 			super(reason, null, false, false);
 		}
+	}
+
+	/**
+	 * The text of an argument: a number of an object keeps the digits of the document, as in the AWK code.
+	 */
+	private String textOf(final Object value) {
+		return value instanceof BigDecimal number ? MappingExpression.numberText(number) : toAwkString(value);
 	}
 }

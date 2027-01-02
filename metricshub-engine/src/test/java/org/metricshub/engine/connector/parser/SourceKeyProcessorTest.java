@@ -105,4 +105,21 @@ class SourceKeyProcessorTest {
 			exception.getMessage()
 		);
 	}
+
+	@Test
+	void testForEachEntryOfIsTheSourceOfTheMapping() throws IOException {
+		final ObjectMapper yaml = new ObjectMapper(new YAMLFactory());
+		final JsonNode node = yaml.readTree("monitors: { disk: { simple: { mapping: { forEachEntryOf: doc } } } }");
+		new SourceKeyProcessor().process(node);
+		assertEquals("doc", node.at("/monitors/disk/simple/mapping/source").asText());
+		assertEquals("doc", node.at("/monitors/disk/simple/mapping/forEachEntryOf").asText());
+
+		final JsonNode both = yaml.readTree(
+			"monitors: { disk: { simple: { mapping: { forEachEntryOf: doc, forEachRowOf: rows } } } }"
+		);
+		assertEquals(
+			"monitors.disk.simple.mapping sets both forEachRowOf and forEachEntryOf: write forEachRowOf alone",
+			assertThrows(IOException.class, () -> new SourceKeyProcessor().process(both)).getMessage()
+		);
+	}
 }

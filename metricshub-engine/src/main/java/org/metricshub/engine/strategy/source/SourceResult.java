@@ -26,7 +26,9 @@ import static org.metricshub.engine.common.helpers.MetricsHubConstants.NEW_LINE;
 import static org.metricshub.engine.common.helpers.MetricsHubConstants.SOURCE_REF_PATTERN;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.regex.Matcher;
@@ -38,6 +40,7 @@ import lombok.Getter;
 import lombok.NonNull;
 import lombok.Setter;
 import lombok.ToString;
+import org.metricshub.engine.common.helpers.ObjectHelper;
 import org.metricshub.engine.common.helpers.StringHelper;
 import org.metricshub.engine.connector.model.common.ContentType;
 import org.metricshub.engine.connector.model.monitor.task.Mapping;
@@ -45,14 +48,16 @@ import org.metricshub.engine.connector.model.monitor.task.source.Source;
 import org.metricshub.engine.telemetry.TelemetryManager;
 
 /**
- * The result of a source or of a compute: either a text or a table, as its {@link ContentType} tells.
+ * The result of a source or of a compute: a text, a table or an object, as its {@link ContentType} tells.
  * <p>
  * A text has LF line endings whatever produced it: it is stored with each CRLF converted to LF. A carriage return
  * that no line feed follows is kept, and so are the cells of a table. The CR CR LF that some Windows commands print
  * through a pipe is one line ending too.
  * <p>
- * A reader of the other type sees an empty value: a table reader of a text sees no rows, a text reader of a table
- * sees an empty text. {@link #asText()} and {@link #asTable()} are the conversions.
+ * A reader of another type sees an empty value: a table reader of a text or of an object sees no rows, a text reader
+ * of a table or of an object sees an empty text. {@link #asText()} and {@link #asTable()} are the conversions.
+ * <p>
+ * An object is never changed: its copies share it.
  */
 @EqualsAndHashCode
 @ToString
@@ -69,7 +74,7 @@ public class SourceResult {
 	private static final Pattern LINE_BREAKS_PATTERN = Pattern.compile("[\r\n]+");
 
 	/**
-	 * Never null: tells whether {@link #text} or {@link #table} holds the value.
+	 * Never null: tells which of {@link #text}, {@link #table} and {@link #object} holds the value.
 	 */
 	private ContentType contentType;
 
@@ -84,6 +89,11 @@ public class SourceResult {
 	private List<List<String>> table;
 
 	/**
+	 * The object, a map or a list, non-null only when the content type is {@link ContentType#OBJECT}.
+	 */
+	private Object object;
+
+	/**
 	 * Non-null only when the source failed: what failed and why. The value of a failed source is an empty table.
 	 */
 	private String error;
@@ -96,6 +106,15 @@ public class SourceResult {
 	@Setter
 	@EqualsAndHashCode.Exclude
 	private boolean partial;
+
+	/**
+	 * Set when every entry of a <code>forEach</code> that continues on failure failed: the source did not answer, even
+	 * though its object holds the entries.
+	 */
+	@Getter
+	@Setter
+	@EqualsAndHashCode.Exclude
+	private boolean unanswered;
 
 	private SourceResult() {}
 
@@ -181,6 +200,48 @@ public class SourceResult {
 	}
 
 	/**
+	 * A source result holding an object.
+	 *
+	 * @param object The object, a {@link Map} or a {@link List}, null meaning an empty map
+	 * @return a new source result whose content type is {@link ContentType#OBJECT}
+	 */
+	public static SourceResult ofObject(final Object object) {
+		final SourceResult sourceResult = new SourceResult();
+		sourceResult.setObject(object);
+		return sourceResult;
+	}
+
+	/**
+	 * Parses a JSON or XML document into an object, see {@link ObjectHelper#parse(String, ObjectHelper.Format)}.
+	 *
+	 * @param what   What is parsed, for the error
+	 * @param text   The document, blank meaning an empty object
+	 * @param format The format of the document, null to detect it
+	 * @return the object, or a failure that tells the kind and the position of the error, without the document
+	 */
+	public static SourceResult parseObject(final String what, final String text, final ObjectHelper.Format format) {
+		try {
+			return ofObject(ObjectHelper.parse(text, format));
+		} catch (ObjectHelper.ObjectFormatException e) {
+			return failed(what + ": " + e.getMessage());
+		}
+	}
+
+	/**
+	 * Creates an empty result of the given type, a new instance on every call.
+	 *
+	 * @param contentType The content type
+	 * @return a new empty text, table or object
+	 */
+	public static SourceResult empty(@NonNull final ContentType contentType) {
+		return switch (contentType) {
+			case TEXT -> ofText(null);
+			case TABLE -> ofTable(null);
+			case OBJECT -> ofObject(null);
+		};
+	}
+
+	/**
 	 * Creates an empty table, a new instance on every call.
 	 *
 	 * @return a new empty {@code SourceResult} whose content type is {@link ContentType#TABLE}
@@ -192,7 +253,7 @@ public class SourceResult {
 	/**
 	 * The content type of this source result, never null.
 	 *
-	 * @return {@link ContentType#TEXT} or {@link ContentType#TABLE}
+	 * @return {@link ContentType#TEXT}, {@link ContentType#TABLE} or {@link ContentType#OBJECT}
 	 */
 	public ContentType getContentType() {
 		return contentType;
@@ -201,7 +262,7 @@ public class SourceResult {
 	/**
 	 * The text of this source result.
 	 *
-	 * @return the text, with LF line endings, an empty text for a table
+	 * @return the text, with LF line endings, an empty text for a table or an object
 	 */
 	public String getText() {
 		return text == null ? EMPTY : text;
@@ -210,14 +271,24 @@ public class SourceResult {
 	/**
 	 * The table of this source result, which the table computes change in place.
 	 *
-	 * @return the table, an empty table for a text (the legacy rule: a table reader of a text sees no rows)
+	 * @return the table, an empty table for a text (the legacy rule: a table reader of a text sees no rows) or an
+	 *         object
 	 */
 	public List<List<String>> getTable() {
 		return table == null ? new ArrayList<>() : table;
 	}
 
 	/**
-	 * Makes this source result a text, dropping its table.
+	 * The object of this source result, which must not be changed.
+	 *
+	 * @return a {@link Map} or a {@link List}, an empty map for a text or a table
+	 */
+	public Object getObject() {
+		return object == null ? Map.of() : object;
+	}
+
+	/**
+	 * Makes this source result a text, dropping its table or its object.
 	 *
 	 * @param text The text, null meaning empty, stored with each CRLF converted to LF
 	 */
@@ -225,10 +296,26 @@ public class SourceResult {
 		this.contentType = ContentType.TEXT;
 		this.text = text == null ? EMPTY : StringHelper.toLf(text);
 		this.table = null;
+		this.object = null;
 	}
 
 	/**
-	 * Makes this source result a table, dropping its text.
+	 * Makes this source result an object, dropping its text or its table.
+	 *
+	 * @param object The object, a {@link Map} or a {@link List}, null meaning an empty map
+	 */
+	public void setObject(final Object object) {
+		if (object != null && !ObjectHelper.isContainer(object)) {
+			throw new IllegalArgumentException("An object is a map or a list.");
+		}
+		this.contentType = ContentType.OBJECT;
+		this.object = object == null ? new LinkedHashMap<String, Object>() : object;
+		this.text = null;
+		this.table = null;
+	}
+
+	/**
+	 * Makes this source result a table, dropping its text or its object.
 	 *
 	 * @param table The table, null meaning empty
 	 */
@@ -236,28 +323,36 @@ public class SourceResult {
 		this.contentType = ContentType.TABLE;
 		this.table = table == null ? new ArrayList<>() : table;
 		this.text = null;
+		this.object = null;
 	}
 
 	/**
 	 * Whether the value of this source result is empty.
 	 *
-	 * @return true for an empty text or a table with no rows
+	 * @return true for an empty text, a table with no rows and an object with no member
 	 */
 	public boolean isEmpty() {
-		return contentType == ContentType.TEXT ? text.isEmpty() : table.isEmpty();
+		return switch (contentType) {
+			case TEXT -> text.isEmpty();
+			case TABLE -> table.isEmpty();
+			case OBJECT -> ObjectHelper.isEmpty(object);
+		};
 	}
 
 	/**
 	 * This source result as a text: the text itself, or the table with one line per row, cells joined with
 	 * <code>;</code> and a trailing <code>;</code>, a <code>;</code> inside a cell replaced by <code>,</code>, and
-	 * the line breaks inside a cell replaced by a space, so that a row is one line. Either way, the text has LF line
-	 * endings. This source result is not changed.
+	 * the line breaks inside a cell replaced by a space, so that a row is one line, or the object as JSON, on one line.
+	 * Either way, the text has LF line endings. This source result is not changed.
 	 *
 	 * @return the text
 	 */
 	public String asText() {
 		if (contentType == ContentType.TEXT) {
 			return text;
+		}
+		if (contentType == ContentType.OBJECT) {
+			return ObjectHelper.toJson(object);
 		}
 		return table.stream()
 			.filter(Objects::nonNull)
@@ -279,11 +374,15 @@ public class SourceResult {
 
 	/**
 	 * This source result as a table: a copy of the table itself, or the text split on <code>;</code> by
-	 * {@link #textToTable(String, String)}. This source result is not changed.
+	 * {@link #textToTable(String, String)}. An object has no rows: no conversion tells which of its members they are.
+	 * This source result is not changed.
 	 *
-	 * @return a new table
+	 * @return a new table, empty for an object
 	 */
 	public List<List<String>> asTable() {
+		if (contentType == ContentType.OBJECT) {
+			return new ArrayList<>();
+		}
 		if (contentType == ContentType.TABLE) {
 			return table.stream().map(row -> row == null ? null : new ArrayList<>(row)).collect(Collectors.toList()); //NOSONAR
 		}

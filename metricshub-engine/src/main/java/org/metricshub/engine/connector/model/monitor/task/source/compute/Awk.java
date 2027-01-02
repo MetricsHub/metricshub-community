@@ -195,6 +195,12 @@ public class Awk extends Compute {
 	}
 
 	@Override
+	public boolean accepts(final ContentType input) {
+		// A script reads an object too, as the array input
+		return true;
+	}
+
+	@Override
 	public ContentType getOutputContentType() {
 		return output == null ? ContentType.TEXT : output;
 	}
@@ -207,7 +213,7 @@ public class Awk extends Compute {
 
 		addNonNull(stringJoiner, "- script=", script);
 		addNonNull(stringJoiner, "- variables=", variables != null && variables.isEmpty() ? null : variables);
-		addNonNull(stringJoiner, "- output=", output == ContentType.TABLE ? output : null);
+		addNonNull(stringJoiner, "- output=", output != ContentType.TEXT ? output : null);
 		addNonNull(stringJoiner, "- exitCodes=", exitCodes != null && exitCodes.isEmpty() ? null : exitCodes);
 		addNonNull(stringJoiner, "- persistent=", persistent ? true : null);
 

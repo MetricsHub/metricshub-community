@@ -50,6 +50,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.LockSupport;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.metricshub.engine.common.helpers.ObjectPath.Entry;
 import org.metricshub.engine.configuration.HostConfiguration;
 import org.metricshub.engine.connector.model.common.ContentType;
 import org.metricshub.engine.connector.model.common.CustomConcatMethod;
@@ -76,6 +77,7 @@ import org.metricshub.engine.extension.ExtensionManager;
 import org.metricshub.engine.extension.IProtocolExtension;
 import org.metricshub.engine.extension.TestConfiguration;
 import org.metricshub.engine.telemetry.HostProperties;
+import org.metricshub.engine.strategy.utils.EntryEvaluator;
 import org.metricshub.engine.telemetry.TelemetryManager;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
@@ -839,13 +841,28 @@ class SourceUpdaterProcessorTest {
 
 	@Test
 	void testWithEntry() {
-		// The entry hides a source of its name, the other sources are kept, and the sources of the job are not changed
+		// The entry and its companions hide the sources of their names, the other sources are kept, and the sources of the
+		// job are not changed
+		final Entry row = EntryEvaluator.entriesOf(List.of(List.of("a", "b"))).get(0);
 		final Map<String, Object> namedSources = Map.of("entry", "a source", "disks", List.of(List.of("d1")));
-		final Map<String, Object> names = SourceUpdaterProcessor.withEntry(namedSources, List.of("a", "b"));
-		assertEquals(Map.of("entry", List.of("a", "b"), "disks", List.of(List.of("d1"))), names);
+		final Map<String, Object> names = SourceUpdaterProcessor.withEntry(namedSources, "entry", row);
+		assertEquals(
+			Map.of(
+				"entry",
+				List.of("a", "b"),
+				"entryKey",
+				0L,
+				"entryPath",
+				"[0]",
+				"parents",
+				List.of(),
+				"disks",
+				List.of(List.of("d1"))
+			),
+			names
+		);
 		assertEquals("a source", namedSources.get("entry"));
-
-		assertEquals(Map.of("entry", List.of("a")), SourceUpdaterProcessor.withEntry(null, List.of("a")));
+		assertEquals(List.of("a", "b"), SourceUpdaterProcessor.withEntry(null, "disk", row).get("disk"));
 	}
 
 	@Test

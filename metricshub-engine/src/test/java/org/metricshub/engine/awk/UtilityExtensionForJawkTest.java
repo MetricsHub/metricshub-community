@@ -1,6 +1,7 @@
 package org.metricshub.engine.awk;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
@@ -162,5 +163,14 @@ class UtilityExtensionForJawkTest {
 		Thread.currentThread().interrupt();
 		assertEquals(-1, UtilityExtensionForJawk.INSTANCE.sleep(30));
 		assertTrue(Thread.interrupted());
+	}
+
+	@Test
+	void testEsc() throws AwkException {
+		assertEquals("a%2Fb%3F", eval("esc(\"url\", \"a/b?\")").replace("%3f", "%3F").replace("%2f", "%2F"));
+		assertEquals("a\\\"b", eval("esc(\"JSON\", \"a\\\"b\")"));
+		assertEquals("", eval("esc(\"sql\", unset)"));
+		assertEquals("[]", eval("\"[\" esc(\"sql\", unset) \"]\""));
+		assertThrows(Exception.class, () -> eval("esc(\"nope\", \"a\")"));
 	}
 }

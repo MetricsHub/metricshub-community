@@ -38,6 +38,7 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 import lombok.ToString;
 import org.metricshub.engine.connector.deserializer.custom.CaseInsensitiveTreeMapDeserializer;
+import org.metricshub.engine.connector.model.common.ForEach;
 import org.metricshub.engine.strategy.utils.MappingEvaluator;
 
 /**
@@ -88,7 +89,8 @@ public class Mapping implements Serializable {
 
 	/**
 	 * The reference of the table source that the mapping reads, one monitor instance per row: written as such (legacy),
-	 * or set from {@link #forEachRowOf} when the connector is parsed.
+	 * or set from {@link #forEachRowOf} when the connector is parsed. With {@link #forEachEntryOf}, the reference of the
+	 * object.
 	 */
 	private String source;
 
@@ -97,6 +99,29 @@ public class Mapping implements Serializable {
 	 * monitor instance (or one update) per row.
 	 */
 	private String forEachRowOf;
+
+	/**
+	 * The reference of an object source (<code>${source::...}</code>). The mapping is evaluated on each of its
+	 * {@link #entries}, one monitor instance (or one update) per entry.
+	 */
+	private String forEachEntryOf;
+
+	/**
+	 * The path of the entries in the object of {@link #forEachEntryOf}, <code>null</code> for its root, see
+	 * {@link org.metricshub.engine.common.helpers.ObjectPath}.
+	 */
+	private String entries;
+
+	/**
+	 * The AWK name of the entry in the values of a mapping written with {@link #forEachEntryOf}, <code>null</code> for
+	 * <code>entry</code>.
+	 */
+	private String entryAs;
+
+	/**
+	 * An expression (<code>= ...</code>): the mapping leaves out the rows or the entries for which it is false.
+	 */
+	private String where;
 
 	/**
 	 * What the mapping runs before its values, <code>null</code> for none.
@@ -158,12 +183,22 @@ public class Mapping implements Serializable {
 	}
 
 	/**
-	 * Whether the mapping reads no table. A simple mapping is evaluated once, on a row without any cell.
+	 * Whether the mapping reads neither a table nor an object. A simple mapping is evaluated once, on a row without any cell.
 	 *
-	 * @return <code>true</code> without <code>source</code> and without <code>forEachRowOf</code>
+	 * @return <code>true</code> without <code>source</code>, <code>forEachRowOf</code> and <code>forEachEntryOf</code>
 	 */
 	@JsonIgnore
 	public boolean isSimple() {
-		return source == null && forEachRowOf == null;
+		return source == null && forEachRowOf == null && forEachEntryOf == null;
+	}
+
+	/**
+	 * The AWK name of the entry: {@link #entryAs}, <code>entry</code> by default.
+	 *
+	 * @return the name
+	 */
+	@JsonIgnore
+	public String getEntryName() {
+		return entryAs == null ? ForEach.DEFAULT_ENTRY_NAME : entryAs;
 	}
 }

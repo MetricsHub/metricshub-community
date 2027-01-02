@@ -469,7 +469,9 @@ public class ConfigHelper {
 			.stream()
 			.filter(
 				located -> located.getValue().getType() != null ||
-					(located.getValue().getSource() != null && located.getValue().getForEachRowOf() == null)
+					(located.getValue().getSource() != null &&
+						located.getValue().getForEachRowOf() == null &&
+						located.getValue().getForEachEntryOf() == null)
 			)
 			.map(Entry::getKey)
 			.toList();

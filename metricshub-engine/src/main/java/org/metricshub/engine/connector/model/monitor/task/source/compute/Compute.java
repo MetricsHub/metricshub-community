@@ -67,6 +67,8 @@ import org.metricshub.engine.connector.model.common.ContentType;
 		@JsonSubTypes.Type(value = Subtract.class, name = "subtract"),
 		@JsonSubTypes.Type(value = Substring.class, name = "substring"),
 		@JsonSubTypes.Type(value = Tail.class, name = "tail"),
+		@JsonSubTypes.Type(value = ToMap.class, name = "toMap"),
+		@JsonSubTypes.Type(value = ToObject.class, name = "toObject"),
 		@JsonSubTypes.Type(value = ToTable.class, name = "toTable"),
 		@JsonSubTypes.Type(value = ToText.class, name = "toText"),
 		@JsonSubTypes.Type(value = Translate.class, name = "translate"),
@@ -86,7 +88,8 @@ public abstract class Compute implements Serializable {
 
 	/**
 	 * The content type this compute consumes. A table for every compute but <code>json2Table</code>,
-	 * <code>json2List</code>, <code>xml2Csv</code> and <code>toTable</code>, which read text, <code>awk</code>,
+	 * <code>json2List</code>, <code>xml2Csv</code>, <code>toTable</code> and <code>toObject</code>, which read text,
+	 * <code>awk</code>,
 	 * <code>append</code>, <code>prepend</code>, <code>replace</code> and <code>substring</code>, which read either.
 	 * A static property of the class, never a YAML field.
 	 *
@@ -98,8 +101,20 @@ public abstract class Compute implements Serializable {
 	}
 
 	/**
+	 * Whether this compute reads a content of the given type. The computes that read an object as well as their
+	 * {@link #getInputContentType() input type} say so here.
+	 *
+	 * @param input The type of the content
+	 * @return {@code true} when the compute reads it
+	 */
+	public boolean accepts(final ContentType input) {
+		final ContentType expected = getInputContentType();
+		return expected == null ? input != ContentType.OBJECT : expected == input;
+	}
+
+	/**
 	 * The content type this compute produces. A table for every compute but <code>awk</code> and
-	 * <code>toText</code>, which write text. A static property of the class, never a YAML field. A compute that
+	 * <code>toText</code>, which write text, and <code>toObject</code> and <code>toMap</code>, which write an object. A static property of the class, never a YAML field. A compute that
 	 * leaves the type of the content as it is answers through {@link #getOutputContentType(ContentType)}.
 	 *
 	 * @return the output content type

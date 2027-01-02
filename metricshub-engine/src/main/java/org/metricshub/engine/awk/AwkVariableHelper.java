@@ -57,7 +57,8 @@ import org.metricshub.engine.telemetry.TelemetryManager;
  * A value that is a source reference, such as <code>${source::monitors.disk.discovery.sources.raw}</code>, is resolved
  * to the referenced source's table and handed over as a {@link List} of rows. Jawk turns it into an AWK array of
  * arrays, so the script addresses cells as <code>myVariable[row][column]</code> with zero-based indexes, and
- * <code>length(myVariable)</code> gives the row count. Any other value is exposed as a scalar, which also covers the
+ * <code>length(myVariable)</code> gives the row count. An object is handed over as it is:
+ * <code>myVariable["data"]["items"][0]["name"]</code>. Any other value is exposed as a scalar, which also covers the
  * AWK special variables such as <code>FS</code>.
  * <p>
  * A value that is one reference to an embedded file, such as <code>${file::header.txt}</code>, is the text of that
@@ -171,7 +172,7 @@ public class AwkVariableHelper {
 	 * @param telemetryManager The current {@link TelemetryManager} instance.
 	 * @param connectorId      The connector's identifier.
 	 * @param operationKey     The unique key of the operation, used for logging.
-	 * @return The table of the referenced source, a {@link List} or an {@link AssocArray} of the resolved values, or the
+	 * @return The table or the object of the referenced source, a {@link List} or an {@link AssocArray} of the resolved values, or the
 	 *         value itself.
 	 */
 	private static Object resolveValue(
@@ -246,6 +247,11 @@ public class AwkVariableHelper {
 				operationKey
 			);
 			return Collections.emptyList();
+		}
+
+		// An object is an array of arrays as it is
+		if (sourceResult.getContentType() == ContentType.OBJECT) {
+			return sourceResult.getObject();
 		}
 
 		// A text (e.g. an HTTP source returning a body) is exposed as the table it converts to

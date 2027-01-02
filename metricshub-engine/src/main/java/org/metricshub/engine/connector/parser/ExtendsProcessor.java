@@ -29,6 +29,7 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.Iterator;
+import java.util.List;
 import java.util.Map;
 import lombok.Builder;
 import lombok.Data;
@@ -44,6 +45,15 @@ import org.metricshub.engine.common.helpers.FileHelper;
 @Data
 @EqualsAndHashCode(callSuper = true)
 public class ExtendsProcessor extends AbstractNodeProcessor {
+
+	/**
+	 * The fields that say what a mapping reads, of which it has one at most.
+	 */
+	private static final List<String> MAPPING_SOURCES = List.of("forEachRowOf", "forEachEntryOf", "source");
+
+	private static final String FOR_EACH_ENTRY_OF = "forEachEntryOf";
+	private static final String FOR_EACH = "forEach";
+	private static final String EXECUTE_FOR_EACH_ENTRY_OF = "executeForEachEntryOf";
 
 	@NonNull
 	private Path connectorDirectory;
@@ -172,9 +182,10 @@ public class ExtendsProcessor extends AbstractNodeProcessor {
 	 *   <li>Arrays of simple values from <code>updateNode</code> erase the ones in <code>mainNode</code>.</li>
 	 *   <li><code>updateNode</code> object values overwrite <code>mainNode</code> object values.<li>
 	 *   <li>
-	 *     <code>forEachRowOf</code> and the legacy <code>source</code> are two spellings of the table of a mapping: the
-	 *     one that a <code>mapping</code> of <code>updateNode</code> writes removes the other one from the same
-	 *     <code>mapping</code> of <code>mainNode</code>.
+	 *     <code>forEachRowOf</code>, <code>forEachEntryOf</code> and the legacy <code>source</code> are three spellings of
+	 *     what a mapping reads: the one that a <code>mapping</code> of <code>updateNode</code> writes removes the others
+	 *     from the same <code>mapping</code> of <code>mainNode</code>. So do the <code>forEach</code> and the
+	 *     <code>executeForEachEntryOf</code> of a source.
 	 *   </li>
 	 * </ol>
 	 *
@@ -196,13 +207,9 @@ public class ExtendsProcessor extends AbstractNodeProcessor {
 				// A connector that extends another one names the table of an inherited mapping with either spelling: the
 				// merged mapping must not hold both. Only in a mapping: elsewhere they are names (a source, an attribute)
 				if ("mapping".equals(fieldName)) {
-					if (update.hasNonNull("forEachRowOf")) {
-						((ObjectNode) jsonNode).remove("source");
-					}
-					if (update.hasNonNull("source")) {
-						((ObjectNode) jsonNode).remove("forEachRowOf");
-					}
+					keepMappingSource((ObjectNode) jsonNode, update);
 				}
+				keepForEach((ObjectNode) jsonNode, update);
 				merge(jsonNode, update);
 			} else {
 				if (mainNode instanceof ObjectNode objectNode) {
@@ -213,6 +220,53 @@ public class ExtendsProcessor extends AbstractNodeProcessor {
 			}
 		}
 		return mainNode;
+	}
+
+	/**
+	 * Removes from an inherited mapping what the mapping that extends it replaces: another spelling of its source, and,
+	 * when that source is no longer an object, the fields that read the entries of an object.
+	 *
+	 * @param mapping The inherited mapping
+	 * @param update  The mapping that extends it
+	 */
+	private static void keepMappingSource(final ObjectNode mapping, final JsonNode update) {
+		final boolean entries = mapping.hasNonNull(FOR_EACH_ENTRY_OF);
+		for (final String field : MAPPING_SOURCES) {
+			if (update.hasNonNull(field)) {
+				MAPPING_SOURCES.stream().filter(other -> !other.equals(field)).forEach(mapping::remove);
+				if (!FOR_EACH_ENTRY_OF.equals(field)) {
+					mapping.remove(List.of("entries", "entryAs"));
+				}
+				if (entries != FOR_EACH_ENTRY_OF.equals(field)) {
+					// A condition on an entry is never true for a row, nor the reverse
+					mapping.remove("where");
+				}
+			}
+		}
+	}
+
+	/**
+	 * Removes from an inherited source the other spelling of what it runs for: <code>forEach</code> and
+	 * <code>executeForEachEntryOf</code> replace each other. A <code>forEach</code> on another source is another one: its
+	 * path and its condition are not inherited.
+	 *
+	 * @param source The inherited source, or any other object
+	 * @param update The source that extends it
+	 */
+	private static void keepForEach(final ObjectNode source, final JsonNode update) {
+		// Both are in an object that has a type: the ones of a map of sources are names
+		if (!source.path("type").isTextual()) {
+			return;
+		}
+		if (update.hasNonNull(FOR_EACH)) {
+			source.remove(EXECUTE_FOR_EACH_ENTRY_OF);
+			final JsonNode in = update.get(FOR_EACH).get("in");
+			if (in != null && source.get(FOR_EACH) instanceof ObjectNode forEach && !in.equals(forEach.get("in"))) {
+				forEach.remove(List.of("entries", "entryAs", "where"));
+			}
+		} else if (update.hasNonNull(EXECUTE_FOR_EACH_ENTRY_OF)) {
+			source.remove(FOR_EACH);
+		}
 	}
 
 	/**

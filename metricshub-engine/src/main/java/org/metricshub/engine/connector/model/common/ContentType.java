@@ -22,15 +22,21 @@ package org.metricshub.engine.connector.model.common;
  */
 
 /**
- * The content type of a source result: free text (lines) or a table (rows of cells).
+ * The content type of a source result: free text (lines), a table (rows of cells) or an object (a parsed document).
  * <p>
- * The content type is a static property of each source and compute class, never a YAML field: a source declares the
- * type it produces, a compute declares the type it consumes and the type it produces. The engine inserts the
- * conversions (<code>toText</code>, <code>toTable</code>) between a producer and a consumer of different types.
+ * The content type is a static property of each source and compute class, except the <code>output</code> field of some
+ * of them: a source declares the type it produces, a compute declares the type it consumes and the type it produces.
+ * A connector writes the conversions (<code>toText</code>, <code>toTable</code>, <code>toObject</code>) between a
+ * producer and a consumer of different types.
  */
 public enum ContentType {
 	/** Free text: lines separated by line feeds. */
 	TEXT,
 	/** A table: rows of cells. */
-	TABLE
+	TABLE,
+	/**
+	 * An object: a JSON or XML document, parsed (see {@link org.metricshub.engine.common.helpers.ObjectHelper}): maps,
+	 * lists and scalars, at any depth. AWK reads it as an array of arrays.
+	 */
+	OBJECT
 }

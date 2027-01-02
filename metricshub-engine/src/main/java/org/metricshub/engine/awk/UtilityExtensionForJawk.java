@@ -24,14 +24,18 @@ package org.metricshub.engine.awk;
 import io.jawk.ext.AbstractExtension;
 import io.jawk.ext.JawkExtension;
 import io.jawk.ext.annotations.JawkFunction;
+import io.jawk.jrt.GawkBool;
 import io.jawk.jrt.JRT;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
+import java.util.List;
 import java.util.concurrent.TimeUnit;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.EqualsAndHashCode;
 import lombok.NoArgsConstructor;
+import org.metricshub.engine.common.helpers.EscapeType;
 import org.metricshub.engine.telemetry.HostProperties;
 
 /**
@@ -183,12 +187,34 @@ public class UtilityExtensionForJawk extends AbstractExtension {
 		if (parts == null || parts.length == 0) {
 			return "";
 		}
-		final String actualSep = sep == null ? "" : toAwkString(sep);
-		final StringBuilder result = new StringBuilder(parts[0] == null ? "" : toAwkString(parts[0]));
+		final String actualSep = sep == null ? "" : textOf(sep);
+		final StringBuilder result = new StringBuilder(parts[0] == null ? "" : textOf(parts[0]));
 		for (int i = 1; i < parts.length; i++) {
-			result.append(actualSep).append(parts[i] == null ? "" : toAwkString(parts[i]));
+			result.append(actualSep).append(parts[i] == null ? "" : textOf(parts[i]));
 		}
 		return result.toString();
+	}
+
+	/**
+	 * Escapes a value for the place where it is written: the same rules as <code>${esc(url)::...}</code> and
+	 * <code>%{esc(url)::...}</code>.
+	 *
+	 * @param type  the kind of text it is written in, one of {@link EscapeType}, in any letter case: <code>url</code>,
+	 *              <code>json</code>, <code>xml</code>, <code>sql</code>, <code>bash</code>...
+	 * @param value the value
+	 * @return the escaped value, empty for a value that is not set. A boolean is <code>true</code> or <code>false</code>
+	 * @throws IllegalArgumentException when the type is unknown
+	 */
+	@JawkFunction("esc")
+	public String esc(final Object type, final Object value) {
+		final EscapeType escapeType = type == null ? null : EscapeType.fromString(textOf(type));
+		if (escapeType == null) {
+			throw new IllegalArgumentException("esc: unknown type, expected one of " + List.of(EscapeType.values()));
+		}
+		if (value == null) {
+			return "";
+		}
+		return escapeType.escape(value instanceof GawkBool bool ? String.valueOf(bool.booleanValue()) : textOf(value));
 	}
 
 	/**
@@ -206,7 +232,7 @@ public class UtilityExtensionForJawk extends AbstractExtension {
 		if (input == null) {
 			return "";
 		}
-		return Base64.getEncoder().encodeToString(toAwkString(input).getBytes(StandardCharsets.UTF_8));
+		return Base64.getEncoder().encodeToString(textOf(input).getBytes(StandardCharsets.UTF_8));
 	}
 
 	/**
@@ -232,5 +258,12 @@ public class UtilityExtensionForJawk extends AbstractExtension {
 			Thread.currentThread().interrupt();
 			return -1;
 		}
+	}
+
+	/**
+	 * The text of an argument: a number of an object keeps the digits of the document, as in the AWK code.
+	 */
+	private String textOf(final Object value) {
+		return value instanceof BigDecimal number ? MappingExpression.numberText(number) : toAwkString(value);
 	}
 }

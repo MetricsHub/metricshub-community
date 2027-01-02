@@ -50,6 +50,8 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -71,16 +73,20 @@ import lombok.extern.slf4j.Slf4j;
 import org.metricshub.engine.awk.AwkExecutor;
 import org.metricshub.engine.awk.AwkExitException;
 import org.metricshub.engine.awk.AwkMemory;
+import org.metricshub.engine.awk.AwkNames;
 import org.metricshub.engine.awk.AwkVariableHelper;
+import org.metricshub.engine.awk.MappingExpression;
 import org.metricshub.engine.awk.TableInputSource;
 import org.metricshub.engine.client.ClientsExecutor;
 import org.metricshub.engine.common.helpers.FilterResultHelper;
 import org.metricshub.engine.common.helpers.NumberHelper;
+import org.metricshub.engine.common.helpers.ObjectPath.Entry;
 import org.metricshub.engine.common.helpers.StringHelper;
 import org.metricshub.engine.connector.model.Connector;
 import org.metricshub.engine.connector.model.common.ContentType;
 import org.metricshub.engine.connector.model.common.ConversionType;
 import org.metricshub.engine.connector.model.common.EmbeddedFile;
+import org.metricshub.engine.connector.model.common.ForEach;
 import org.metricshub.engine.connector.model.common.ITranslationTable;
 import org.metricshub.engine.connector.model.common.ReferenceTranslationTable;
 import org.metricshub.engine.connector.model.common.TranslationTable;
@@ -114,12 +120,15 @@ import org.metricshub.engine.connector.model.monitor.task.source.compute.Sort;
 import org.metricshub.engine.connector.model.monitor.task.source.compute.Substring;
 import org.metricshub.engine.connector.model.monitor.task.source.compute.Subtract;
 import org.metricshub.engine.connector.model.monitor.task.source.compute.Tail;
+import org.metricshub.engine.connector.model.monitor.task.source.compute.ToMap;
+import org.metricshub.engine.connector.model.monitor.task.source.compute.ToObject;
 import org.metricshub.engine.connector.model.monitor.task.source.compute.ToTable;
 import org.metricshub.engine.connector.model.monitor.task.source.compute.ToText;
 import org.metricshub.engine.connector.model.monitor.task.source.compute.Translate;
 import org.metricshub.engine.connector.model.monitor.task.source.compute.Xml2Csv;
 import org.metricshub.engine.strategy.source.SourceResult;
 import org.metricshub.engine.strategy.utils.EmbeddedFileHelper;
+import org.metricshub.engine.strategy.utils.EntryEvaluator;
 import org.metricshub.engine.strategy.utils.PslUtils;
 import org.metricshub.engine.telemetry.TelemetryManager;
 
@@ -161,6 +170,11 @@ public class ComputeProcessor {
 	private Map<String, Object> namedSources;
 
 	private static final Map<Class<? extends Compute>, BiFunction<String, String, String>> MATH_FUNCTIONS_MAP;
+
+	/**
+	 * The AWK name of the object that an awk compute reads.
+	 */
+	private static final String OBJECT_INPUT_NAME = "input";
 
 	private static final Pattern NUMBER_PATTERN = Pattern.compile("\\d+");
 
@@ -244,6 +258,8 @@ public class ComputeProcessor {
 			case Substring substring -> processSubstring(substring);
 			case Subtract subtract -> processSubtract(subtract);
 			case Tail tail -> processTail(tail);
+			case ToMap toMap -> processToMap(toMap);
+			case ToObject toObject -> processToObject(toObject);
 			case ToTable toTable -> processToTable(toTable);
 			case ToText toText -> processToText(toText);
 			case Translate translate -> processTranslate(translate);
@@ -439,7 +455,9 @@ public class ComputeProcessor {
 		// The input is the source result as it is at run time (#1559): a table is read structured (the rows are the
 		// records, nothing is serialized), a text the traditional way
 		final boolean tableInput = sourceResult.getContentType() == ContentType.TABLE;
-		final String input = tableInput ? null : sourceResult.getText();
+		// An object is the array "input". The script has one empty record: its BEGIN and its rules both run, once
+		final boolean objectInput = sourceResult.getContentType() == ContentType.OBJECT;
+		final String input = tableInput ? null : objectInput ? NEW_LINE : sourceResult.getText();
 
 		final String computeKey = String.format(LOG_COMPUTE_KEY_SUFFIX_TEMPLATE, sourceKey, this.index);
 
@@ -465,7 +483,7 @@ public class ComputeProcessor {
 				attributes,
 				computeKey,
 				AwkExecutor.compile(awkScript, engine).getGlobalVariableOffsetMap().keySet(),
-				namedSources
+				objectInput ? withInput(namedSources, sourceResult.getObject()) : namedSources
 			);
 
 			final AwkMemory memory = awk.isPersistent()
@@ -512,6 +530,11 @@ public class ComputeProcessor {
 			sourceResult = SourceResult.failed("Awk compute: " + e.describe(awk.getExitCodes()));
 		} catch (Exception e) {
 			logComputeError(connectorId, computeKey, "AWK: " + embeddedFile.description(), e, hostname);
+			if (objectInput) {
+				// Left as it is, the object would go to computes that expect what the script prints
+				final Throwable cause = e.getCause() == null ? e : e.getCause();
+				sourceResult = SourceResult.failed("Awk compute: " + cause.getClass().getSimpleName());
+			}
 		}
 	}
 
@@ -1000,12 +1023,89 @@ public class ComputeProcessor {
 	}
 
 	/**
+	 * The names that an awk compute of an object reads: the sources that ran before, and the object as
+	 * {@link #OBJECT_INPUT_NAME}, which hides a source of that name.
+	 *
+	 * @param namedSources The sources, by name, or <code>null</code>
+	 * @param object       The object
+	 * @return the names
+	 */
+	private static Map<String, Object> withInput(final Map<String, Object> namedSources, final Object object) {
+		final Map<String, Object> names = namedSources == null ? new HashMap<>() : new HashMap<>(namedSources);
+		names.put(OBJECT_INPUT_NAME, object);
+		return names;
+	}
+
+	/**
+	 * Parses the text into an object. A text that does not parse fails the source.
+	 *
+	 * @param toObject The {@link ToObject} compute
+	 */
+	private void processToObject(final ToObject toObject) {
+		if (sourceResult.getContentType() != ContentType.TEXT) {
+			log.warn("Hostname {} - ToObject compute: not on a text, the result remains unchanged.", hostname);
+			return;
+		}
+		sourceResult = SourceResult.parseObject("toObject compute", sourceResult.getText(), toObject.getFrom());
+	}
+
+	/**
+	 * Turns the rows of the table, or the entries of the object, into a map of them by key. Of two rows or entries with
+	 * the same key, the last one wins. An entry whose key has no value is left out.
+	 *
+	 * @param toMap The {@link ToMap} compute
+	 */
+	private void processToMap(final ToMap toMap) {
+		if (toMap.getKeyColumns() != null) {
+			sourceResult.setObject(AwkNames.tableValue(sourceResult.getTable(), toMap.getKeyColumns()));
+			return;
+		}
+		final MappingExpression key = MappingExpression.of(toMap.getKey());
+		final EntryEvaluator evaluator = new EntryEvaluator(
+			telemetryManager,
+			connectorId,
+			ForEach.DEFAULT_ENTRY_NAME,
+			List.of(key),
+			namedSources
+		);
+		final Map<String, Object> map = new LinkedHashMap<>();
+		int skipped = 0;
+		String reason = null;
+		for (final Entry entry : EntryEvaluator.entriesOf(sourceResult.getObject(), toMap.getEntries())) {
+			evaluator.next(entry);
+			try {
+				map.put(evaluator.evaluateValue(key, true), entry.value());
+			} catch (IllegalStateException e) {
+				skipped++;
+				reason = e.getMessage();
+			}
+		}
+		if (skipped > 0) {
+			log.warn(
+				"Hostname {} - Compute [{}] of connector {}: {} entries have no key and are left out: {}.",
+				hostname,
+				String.format(LOG_COMPUTE_KEY_SUFFIX_TEMPLATE, sourceKey, this.index),
+				connectorId,
+				skipped,
+				reason
+			);
+		}
+		sourceResult.setObject(map);
+	}
+
+	/**
 	 * This method processes Json2Csv compute
 	 * @param json2csv {@link Json2Csv} instance
 	 */
 	private void processJson2Csv(final Json2Csv json2csv) {
 		if (sourceResult.getContentType() == ContentType.TABLE) {
 			log.warn("Hostname {} - Json2CSV compute on a table: nothing to parse, the table remains unchanged.", hostname);
+			return;
+		}
+
+		if (isEmptyObject()) {
+			// As an empty text: the source that gives the object failed, or its body is blank
+			sourceResult.setTable(new ArrayList<>());
 			return;
 		}
 
@@ -1022,9 +1122,7 @@ public class ComputeProcessor {
 
 		try {
 			// A document that does not parse gives no rows: the result is a table all the same
-			sourceResult.setTable(
-				clientsExecutor.executeJson2Table(sourceResult.getText(), json2csv.getEntryKey(), properties)
-			);
+			sourceResult.setTable(clientsExecutor.executeJson2Table(jsonInput(), json2csv.getEntryKey(), properties));
 		} catch (Exception e) {
 			logComputeError(
 				connectorId,
@@ -1035,6 +1133,17 @@ public class ComputeProcessor {
 			);
 			sourceResult.setTable(new ArrayList<>());
 		}
+	}
+
+	private boolean isEmptyObject() {
+		return sourceResult.getContentType() == ContentType.OBJECT && sourceResult.isEmpty();
+	}
+
+	/**
+	 * The JSON document that a json2Table or a json2List reads: the text, or the object as JSON.
+	 */
+	private String jsonInput() {
+		return sourceResult.getContentType() == ContentType.OBJECT ? sourceResult.asText() : sourceResult.getText();
 	}
 
 	/**
@@ -1050,7 +1159,7 @@ public class ComputeProcessor {
 		}
 
 		try {
-			sourceResult.setTable(jsonToList(sourceResult.getText() == null ? EMPTY : sourceResult.getText()));
+			sourceResult.setTable(jsonToList(jsonInput()));
 		} catch (IOException | NumberFormatException e) {
 			// The kind and the location only: the message of the parser quotes the document. A number whose exponent
 			// overflows a BigDecimal throws a NumberFormatException
@@ -1526,7 +1635,8 @@ public class ComputeProcessor {
 	 * @return whether the compute cannot run on the result
 	 */
 	private boolean isContentTypeMismatch(final Integer column, final String compute) {
-		if ((column == null) == (sourceResult.getContentType() == ContentType.TEXT)) {
+		final ContentType type = sourceResult.getContentType();
+		if (type != ContentType.OBJECT && (column == null) == (type == ContentType.TEXT)) {
 			return false;
 		}
 		log.warn(
@@ -1534,7 +1644,7 @@ public class ComputeProcessor {
 			hostname,
 			compute,
 			column == null ? "without column" : "with a column",
-			column == null ? "table" : "text"
+			type.name().toLowerCase()
 		);
 		return true;
 	}
@@ -1726,6 +1836,12 @@ public class ComputeProcessor {
 			!SourceResult.DEFAULT_SEPARATOR.equals(toTable.getSeparator());
 		if (sourceResult.getContentType() == ContentType.TABLE && !hasOptions) {
 			log.debug("Hostname {} - Compute Operation (ToTable) on a table: the table remains unchanged.", hostname);
+			return;
+		}
+
+		if (sourceResult.getContentType() == ContentType.OBJECT) {
+			// Refused at load: a compute before this one left the object as it was
+			sourceResult = SourceResult.failed("toTable: the result is an object");
 			return;
 		}
 

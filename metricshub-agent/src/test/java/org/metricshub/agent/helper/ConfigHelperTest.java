@@ -916,6 +916,15 @@ class ConfigHelperTest {
 							.build()
 					)
 					.build(),
+				// forEachEntryOf, which the parser set as the source
+				"fan",
+				SimpleMonitorJob.simpleBuilder()
+					.simple(
+						Simple.builder()
+							.mapping(Mapping.builder().forEachEntryOf("${source::x}").source("${source::x}").build())
+							.build()
+					)
+					.build(),
 				// neither
 				"memory",
 				SimpleMonitorJob.simpleBuilder().simple(Simple.builder().mapping(Mapping.builder().build()).build()).build()

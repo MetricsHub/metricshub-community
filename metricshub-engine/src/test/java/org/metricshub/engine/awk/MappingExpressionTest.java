@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.jawk.intermediate.UninitializedObject;
 import io.jawk.jrt.GawkBool;
+import java.math.BigDecimal;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.metricshub.engine.awk.MappingExpression.Kind;
@@ -122,6 +123,10 @@ class MappingExpressionTest {
 		assertNull(MappingExpression.toText(null));
 		assertEquals("abc", MappingExpression.toText("abc"));
 		assertEquals("125000000", MappingExpression.toText(125000000.0));
+		assertEquals("7.10", MappingExpression.toText(new BigDecimal("7.10")));
+		assertEquals("2.36666666666667", MappingExpression.toText(new BigDecimal("2.366666666666666666666666666666667")));
+		assertEquals("1735689600.123456789", MappingExpression.toText(new BigDecimal("1735689600.123456789")));
+		assertEquals("12345678901234567890", MappingExpression.toText(new BigDecimal("12345678901234567890")));
 		assertEquals("0.5", MappingExpression.toText(0.5));
 		assertEquals("12345678.9", MappingExpression.toText(12345678.9));
 		assertEquals("1e-05", MappingExpression.toText(1.0E-5));

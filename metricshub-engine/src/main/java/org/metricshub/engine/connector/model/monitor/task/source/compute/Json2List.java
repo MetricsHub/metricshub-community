@@ -59,6 +59,12 @@ public class Json2List extends Compute {
 	}
 
 	@Override
+	public boolean accepts(final ContentType input) {
+		// An object is the document, already parsed: it is read as the JSON it is
+		return input == ContentType.TEXT || input == ContentType.OBJECT;
+	}
+
+	@Override
 	public ContentType getOutputContentType() {
 		return ContentType.TABLE;
 	}

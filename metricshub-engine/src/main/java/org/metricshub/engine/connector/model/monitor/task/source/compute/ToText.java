@@ -31,9 +31,10 @@ import lombok.NoArgsConstructor;
 import org.metricshub.engine.connector.model.common.ContentType;
 
 /**
- * Converts a table into text: each row becomes a line whose cells are joined with <code>;</code> and followed by a
+ * Converts a table or an object into text. Of a table, each row becomes a line whose cells are joined with <code>;</code> and followed by a
  * trailing <code>;</code>, a <code>;</code> inside a cell being replaced by <code>,</code>. This is the
- * serialization the <code>awk</code> compute has always applied to a table, so existing scripts keep working.
+ * serialization the <code>awk</code> compute has always applied to a table, so existing scripts keep working. An object
+ * is written as JSON, on one line.
  */
 @Data
 @NoArgsConstructor
@@ -56,6 +57,11 @@ public class ToText extends Compute {
 	@Override
 	public ContentType getInputContentType() {
 		return ContentType.TABLE;
+	}
+
+	@Override
+	public boolean accepts(final ContentType input) {
+		return input == ContentType.TABLE || input == ContentType.OBJECT;
 	}
 
 	@Override

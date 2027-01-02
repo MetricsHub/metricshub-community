@@ -574,9 +574,6 @@ public abstract class AbstractAllAtOnceStrategy extends AbstractStrategy {
 			return false;
 		}
 
-		// If the source table is not empty, loop over the source table rows
-		final List<List<String>> table = maybeSourceResult.get().getTable();
-
 		log.debug(
 			"Hostname {} - Start {} {} mapping with source {}, attributes {}, metrics {}, conditional collection {} and legacy text parameters {}" +
 				". Connector ID: {}.",
@@ -620,9 +617,13 @@ public abstract class AbstractAllAtOnceStrategy extends AbstractStrategy {
 		}
 
 		int mappedMonitors = 0;
-		for (int i = 0; i < table.size(); i++) {
-			final List<String> row = table.get(i);
-			evaluator.nextRow(row);
+		// Loop over the rows of the source table, or over the entries of the source object
+		final List<?> items = evaluator.items(maybeSourceResult.get());
+		for (int i = 0; i < items.size(); i++) {
+			final List<String> row = evaluator.next(items.get(i));
+			if (row == null) {
+				continue;
+			}
 			// Init mapping processor
 			final MappingProcessor mappingProcessor = MappingProcessor.builder()
 				.telemetryManager(telemetryManager)
@@ -643,6 +644,10 @@ public abstract class AbstractAllAtOnceStrategy extends AbstractStrategy {
 
 			// Get the identifying attribute keys
 			final Set<String> identifyingAttributeKeys = monitorJob.getKeys();
+			if (mapping.getForEachEntryOf() != null) {
+				// An entry without the member that identifies it is not a monitor: a text among the elements, for instance
+				identifyingAttributeKeys.forEach(key -> noContextAttributeInterpretedValues.remove(key, ""));
+			}
 
 			final MonitorFactory monitorFactory = MonitorFactory.builder()
 				.monitorType(monitorType)
@@ -705,6 +710,15 @@ public abstract class AbstractAllAtOnceStrategy extends AbstractStrategy {
 			monitor.addLegacyParameters(mappingProcessor.interpretNonContextMappingLegacyTextParameters());
 			monitor.addLegacyParameters(mappingProcessor.interpretContextMappingLegacyTextParameters(monitor));
 			monitor.addLegacyParameters(evaluator.evaluate(Section.LEGACY_TEXT_PARAMETERS, monitor));
+		}
+
+		// What a condition without a value left out may still exist: no monitor is removed, see untrustedRuns
+		if (evaluator.hasFailedCondition()) {
+			telemetryManager.getHostProperties()
+				.getConnectorNamespace(connectorId)
+				.getUntrustedRuns()
+				.put(monitorType, strategyTime);
+			return false;
 		}
 
 		return mappedMonitors > 0;

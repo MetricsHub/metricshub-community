@@ -37,6 +37,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.metricshub.engine.connector.model.monitor.task.source.Source;
+import org.metricshub.engine.strategy.source.EntryTemplate;
 
 /**
  * Abstract class for the source connector update chain, providing functionality to update source dependencies.
@@ -80,7 +81,7 @@ public abstract class SourceConnectorUpdateChain extends AbstractConnectorUpdate
 		// Open a stream and call buildDependencyEntry to fetch the dependency identifiers on the same context
 		final Map<String, Set<String>> sourceIdToDependencyIds = sources.entrySet()
 			.stream()
-			.map(entry -> buildDependencyEntry(entry, context, sourceGroup))
+			.map(entry -> buildDependencyEntry(entry, sources, context, sourceGroup))
 			.collect(Collectors.toMap(Entry::getKey, Entry::getValue, (v1, _) -> v1));
 
 		// All the source identifiers are pending
@@ -179,6 +180,7 @@ public abstract class SourceConnectorUpdateChain extends AbstractConnectorUpdate
 	 * extract all the dependency identifiers belonging to the current monitor task or pre section.
 	 *
 	 * @param sourceEntry The source entry (key-value) we want to extract its dependencies
+	 * @param sources The sources of the task or of the section, by identifier
 	 * @param context The context pattern which helps extracting a dependency identifier from a path reference
 	 * that only belongs to the current monitor task.
 	 * @param sourceGroup  The index of a capturing source identifier group in the matcher's context pattern
@@ -189,11 +191,19 @@ public abstract class SourceConnectorUpdateChain extends AbstractConnectorUpdate
 	 */
 	private Entry<String, Set<String>> buildDependencyEntry(
 		final Entry<String, Source> sourceEntry,
+		final Map<String, Source> sources,
 		final Pattern context,
 		final int sourceGroup
 	) {
 		final Source source = sourceEntry.getValue();
 		final String sourceId = sourceEntry.getKey();
+		// An expression of a forEach or of a toMap reads a source by its name: a reference like the others
+		for (final String name : EntryTemplate.namesOf(source)) {
+			final Source named = sources.get(name);
+			if (named != null && named != source && named.getKey() != null) {
+				source.getReferences().add(named.getKey());
+			}
+		}
 		final Set<String> references = source.getReferences();
 		return getContextDependencies(sourceId, context, sourceGroup, references.toArray(new String[references.size()]));
 	}

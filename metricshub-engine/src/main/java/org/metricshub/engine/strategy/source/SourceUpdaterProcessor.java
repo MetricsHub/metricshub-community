@@ -29,6 +29,7 @@ import static org.metricshub.engine.common.helpers.MetricsHubConstants.SOURCE_RE
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -50,12 +51,16 @@ import lombok.NoArgsConstructor;
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 import org.metricshub.engine.awk.AwkNames;
+import org.metricshub.engine.awk.EntryVariables;
+import org.metricshub.engine.awk.MappingExpression;
 import org.metricshub.engine.common.helpers.EscapeType;
+import org.metricshub.engine.common.helpers.ObjectPath.Entry;
 import org.metricshub.engine.common.helpers.ProtocolPropertyReferenceHelper;
 import org.metricshub.engine.common.helpers.ThreadHelper;
 import org.metricshub.engine.connector.model.common.ContentType;
 import org.metricshub.engine.connector.model.common.CustomConcatMethod;
 import org.metricshub.engine.connector.model.common.EntryConcatMethod;
+import org.metricshub.engine.connector.model.common.ForEach;
 import org.metricshub.engine.connector.model.common.IEntryConcatMethod;
 import org.metricshub.engine.connector.model.monitor.task.source.CopySource;
 import org.metricshub.engine.connector.model.monitor.task.source.HttpSource;
@@ -68,6 +73,7 @@ import org.metricshub.engine.connector.model.monitor.task.source.compute.Compute
 import org.metricshub.engine.extension.ExtensionManager;
 import org.metricshub.engine.strategy.source.compute.ComputeProcessor;
 import org.metricshub.engine.strategy.source.compute.ComputeUpdaterProcessor;
+import org.metricshub.engine.strategy.utils.EntryEvaluator;
 import org.metricshub.engine.strategy.utils.PslUtils;
 import org.metricshub.engine.telemetry.TelemetryManager;
 
@@ -105,7 +111,12 @@ public class SourceUpdaterProcessor {
 	/**
 	 * The AWK name of the entry in the computes of each entry of an <em>executeForEachEntryOf</em> source.
 	 */
-	static final String ENTRY_NAME = "entry";
+	static final String ENTRY_NAME = ForEach.DEFAULT_ENTRY_NAME;
+
+	/**
+	 * The name of the answer of an entry, next to the entry, in the object that a <code>forEach</code> gives.
+	 */
+	private static final String VALUE = "value";
 
 	private static final Pattern PROTOCOL_PATTERN = Pattern.compile("\\$\\{protocol::(.*?)\\}", Pattern.CASE_INSENSITIVE);
 
@@ -125,6 +136,15 @@ public class SourceUpdaterProcessor {
 		// Very important! otherwise we will overlap in multi-host mode
 		final Source copy = source.copy();
 
+		// The expressions of a forEach source are read now, as the connector wrote them: no value that a field gets from
+		// now on is evaluated, a token for instance
+		final EntryTemplate template;
+		try {
+			template = copy.getForEach() == null ? null : EntryTemplate.of(copy);
+		} catch (EntryTemplate.InvalidTemplateException e) {
+			return SourceResult.failed("forEach: " + e.getMessage());
+		}
+
 		// Replace HTTP Authentication token
 		if (copy instanceof HttpSource httpCopy) {
 			httpCopy.setAuthenticationToken(
@@ -132,18 +152,19 @@ public class SourceUpdaterProcessor {
 			);
 		}
 
-		return processSource(copy);
+		return processSource(copy, template);
 	}
 
 	/**
 	 * Process the given source copy
 	 *
-	 * @param copy copy of the original source
+	 * @param copy     copy of the original source
+	 * @param template The expressions of a <code>forEach</code> source, null for another source
 	 * @return {@link SourceResult}
 	 */
-	private SourceResult processSource(final Source copy) {
+	private SourceResult processSource(final Source copy, final EntryTemplate template) {
 		if (copy.isExecuteForEachEntryOf()) {
-			return runExecuteForEachEntryOf(copy);
+			return runExecuteForEachEntryOf(copy, template);
 		}
 
 		copy.update(
@@ -226,11 +247,12 @@ public class SourceUpdaterProcessor {
 	/**
 	 * Run an execution for each entry in the {@link SourceResult} referenced by the given source copy.
 	 *
-	 * @param copy Must be a copy of the source.
+	 * @param copy     Must be a copy of the source.
+	 * @param template The expressions of a <code>forEach</code> source, null for an <code>executeForEachEntryOf</code>
 	 * @return {@link SourceResult}
 	 */
-	private SourceResult runExecuteForEachEntryOf(final Source copy) {
-		final SourceResult result = processExecuteForEachEntryOf(copy, copy.getExecuteForEachEntryOf());
+	private SourceResult runExecuteForEachEntryOf(final Source copy, final EntryTemplate template) {
+		final SourceResult result = processExecuteForEachEntryOf(copy, copy.getExecuteForEachEntryOf(), template);
 
 		if (result != null && !result.isFailed() && isEntryConcatMethodJsonArrayOrExtended(copy)) {
 			result.setText(String.format("[%s]", result.getText()));
@@ -312,12 +334,7 @@ public class SourceUpdaterProcessor {
 	 * @param end      the position in the template right after the reference
 	 * @return {@code true} if the value must not be inserted
 	 */
-	private static boolean formsMacro(
-		final StringBuffer before,
-		final String value,
-		final String template,
-		final int end
-	) {
+	static boolean formsMacro(final StringBuffer before, final String value, final String template, final int end) {
 		final String joined = (before.isEmpty() ? "" : before.substring(before.length() - 1)) +
 			value +
 			(end < template.length() ? template.substring(end, end + 1) : "");
@@ -463,12 +480,12 @@ public class SourceUpdaterProcessor {
 			return EMPTY;
 		}
 
-		// The load-time check rejects a table in an interpolation: a table here is the empty result of a source that
-		// failed, or the table that a failed compute left in place
+		// The load-time check rejects a table or an object in an interpolation: a table here is the empty result of a source
+		// that failed, or the table that a failed compute left in place
 		if (sourceResult.getContentType() != ContentType.TEXT) {
 			if (!sourceResult.isEmpty()) {
 				log.warn(
-					"Hostname {} - {} referenced in {} ({}) is a table, not a text. The source reference will be replaced with an empty value.",
+					"Hostname {} - {} referenced in {} ({}) is not a text. The source reference will be replaced with an empty value.",
 					hostname,
 					sourceRefKey,
 					operationType,
@@ -489,10 +506,16 @@ public class SourceUpdaterProcessor {
 	 *
 	 * @param source         The {@link Source} we wish to process
 	 * @param sourceResultKey The key of the source table defining the entries
+	 * @param template        The expressions of a <code>forEach</code> source, null for an
+	 *                        <code>executeForEachEntryOf</code>
 	 * @return {@link SourceResult} containing all the result concatenated using the
 	 *         EntryConcatMethod defined in the original {@link Source}
 	 */
-	private SourceResult processExecuteForEachEntryOf(final Source source, final String sourceResultKey) {
+	private SourceResult processExecuteForEachEntryOf(
+		final Source source,
+		final String sourceResultKey,
+		final EntryTemplate template
+	) {
 		final Optional<SourceResult> maybeSourceResult = SourceResult.lookupSourceResult(
 			sourceResultKey,
 			connectorId,
@@ -508,17 +531,27 @@ public class SourceUpdaterProcessor {
 			return SourceResult.empty();
 		}
 
-		// A text for a text source or a text concatenation (JSON, custom), a table otherwise
-		final SourceResult result = source.getResultContentType() == ContentType.TEXT
-			? SourceResult.ofText(EMPTY)
-			: SourceResult.empty();
+		// A text for a text source or a text concatenation (JSON, custom), a list for an object source, a table otherwise
+		final SourceResult result = source.getResultContentType() == ContentType.OBJECT
+			? SourceResult.ofObject(new ArrayList<>())
+			: SourceResult.empty(source.getResultContentType());
 
 		final Integer sleep = source.getSleepExecuteForEachEntryOf();
-		final List<List<String>> table = maybeSourceResult.get().getTable();
+		final ForEach forEach = source.getForEach();
+		final List<Entry> entries;
+		final EntryEvaluator evaluator;
+		final MappingExpression where;
+		try {
+			entries = entriesOf(maybeSourceResult.get(), forEach);
+			where = forEach == null || forEach.getWhere() == null ? null : MappingExpression.condition(forEach.getWhere());
+			evaluator = forEach == null ? null : newEntryEvaluator(forEach, template, where);
+		} catch (IllegalArgumentException e) {
+			return SourceResult.failed("forEach: " + e.getMessage());
+		}
 
-		final int poolSize = computeExecuteForEachEntryOfPoolSize(source, sleep, table.size());
+		final int poolSize = computeExecuteForEachEntryOfPoolSize(source, sleep, entries.size());
 		final ExecutorService pool = poolSize > 1 ? Executors.newFixedThreadPool(poolSize) : null;
-		final List<List<String>> pendingRows = new ArrayList<>();
+		final List<EntryRun> pendingRuns = new ArrayList<>();
 		final List<Future<SourceResult>> pendingResults = new ArrayList<>();
 		// The pool threads do not inherit the interrupt of this thread: a queued entry checks its cancellation before its
 		// request, and wakes this thread up when it ends
@@ -531,7 +564,7 @@ public class SourceUpdaterProcessor {
 		final AtomicBoolean stopEntries = new AtomicBoolean();
 
 		try {
-			for (List<String> row : table) {
+			for (final Entry entry : entries) {
 				// The job deadline expired or the job was cancelled: send no more request
 				if (cancelled.getAsBoolean()) {
 					log.warn(
@@ -541,17 +574,33 @@ public class SourceUpdaterProcessor {
 					return SourceResult.empty();
 				}
 
-				if (row == null) {
-					continue;
-				}
-
 				final Source copy = source.copy();
 
-				try {
-					copy.update(dataValue -> replaceDynamicEntry(dataValue, row));
-				} catch (NumberFormatException e) {
-					log.warn("Hostname {} - The dynamic key from Source is incorrectly formatted : {}.", hostname, copy);
-					continue;
+				final EntryRun run;
+				SourceResult entryFailure = null;
+				if (forEach == null) {
+					run = EntryRun.ofRow(entry);
+					try {
+						copy.update(run::resolve);
+					} catch (NumberFormatException e) {
+						log.warn("Hostname {} - The dynamic key from Source is incorrectly formatted : {}.", hostname, copy);
+						continue;
+					}
+				} else {
+					List<String> values = null;
+					try {
+						evaluator.next(entry);
+						if (where != null && !evaluator.test(where)) {
+							continue;
+						}
+						values = template.evaluate(evaluator);
+					} catch (IllegalStateException e) {
+						entryFailure = SourceResult.failed("forEach: " + e.getMessage());
+					} catch (RuntimeException e) {
+						// An entry that AWK cannot read: the class only, a message may quote the entry
+						entryFailure = SourceResult.failed("forEach: " + e.getClass().getSimpleName());
+					}
+					run = new EntryRun(forEach.getEntryAs(), entry, entry.path(), template, values);
 				}
 
 				copy.update(
@@ -563,13 +612,29 @@ public class SourceUpdaterProcessor {
 
 				copy.update(value -> replaceSourceReference(value, copy));
 
+				// The values of the expressions come last: nothing in them is a reference
+				if (forEach != null && entryFailure == null) {
+					try {
+						copy.update(run::resolve);
+					} catch (IllegalStateException e) {
+						entryFailure = SourceResult.failed("forEach: " + e.getMessage());
+					}
+				}
+				if (entryFailure != null && !source.isContinueOnFailure()) {
+					stopEntries.set(true);
+				}
+				final SourceResult notRun = entryFailure;
+
 				if (pool != null) {
-					pendingRows.add(row);
+					pendingRuns.add(run);
 					final FutureTask<SourceResult> pendingResult = new FutureTask<>(() -> {
+						if (notRun != null) {
+							return notRun;
+						}
 						if (cancelled.getAsBoolean() || stopEntries.get()) {
 							return SourceResult.empty();
 						}
-						final SourceResult entryResult = runEntry(source, copy, row);
+						final SourceResult entryResult = runEntry(source, copy, run);
 						if (entryResult.isFailed() && !source.isContinueOnFailure()) {
 							stopEntries.set(true);
 						}
@@ -586,7 +651,7 @@ public class SourceUpdaterProcessor {
 					continue;
 				}
 
-				failure = concatEntryResult(source, result, row, runEntry(source, copy, row));
+				failure = concatEntryResult(source, result, run, notRun != null ? notRun : runEntry(source, copy, run));
 				if (failure != null) {
 					return failure;
 				}
@@ -620,12 +685,17 @@ public class SourceUpdaterProcessor {
 				// After a failed entry, the entries still running end before the source fails: the afterAll may close the
 				// session they use
 				if (failure == null) {
-					failure = concatEntryResult(source, result, pendingRows.get(i), pendingResult.get());
+					failure = concatEntryResult(source, result, pendingRuns.get(i), pendingResult.get());
 				}
 			}
 			if (failure != null) {
 				return failure;
 			}
+			result.setUnanswered(
+				result.isPartial() &&
+					result.getObject() instanceof List<?> answers &&
+					answers.stream().noneMatch(answer -> ((Map<?, ?>) answer).containsKey(VALUE))
+			);
 		} catch (InterruptedException e) {
 			// Future.get of a completed task does not wait
 			Thread.currentThread().interrupt();
@@ -655,17 +725,85 @@ public class SourceUpdaterProcessor {
 	}
 
 	/**
+	 * One entry of a source run for each entry of another.
+	 *
+	 * @param entryAs  The AWK name of the entry
+	 * @param entry    The entry
+	 * @param label    The entry in the logs and in the errors: the row of an <code>executeForEachEntryOf</code>, the
+	 *                 path of the entry of a <code>forEach</code>
+	 * @param template The expressions of a <code>forEach</code> source, null for an <code>executeForEachEntryOf</code>
+	 * @param values   The values of these expressions for the entry
+	 */
+	private record EntryRun(String entryAs, Entry entry, Object label, EntryTemplate template, List<String> values) {
+		private static EntryRun ofRow(final Entry entry) {
+			return new EntryRun(ENTRY_NAME, entry, entry.value(), null, null);
+		}
+
+		/**
+		 * The row of the table, when the entries are rows.
+		 */
+		@SuppressWarnings("unchecked")
+		private List<String> row() {
+			return (List<String>) entry.value();
+		}
+
+		/**
+		 * A field of the source for this entry: its columns (<code>$1</code>) or its expressions replaced.
+		 */
+		private String resolve(final String field) {
+			return template == null ? replaceDynamicEntry(field, row()) : template.fill(field, values);
+		}
+
+		/**
+		 * A text around the result of this entry, see {@link #resolve(String)}. No extension reads it.
+		 */
+		private String resolveText(final String text) {
+			return template == null ? replaceDynamicEntry(text, row()) : template.fillText(text, values);
+		}
+	}
+
+	/**
+	 * The entries that a source runs for: the rows of a table, or the entries of an object.
+	 */
+	private static List<Entry> entriesOf(final SourceResult driver, final ForEach forEach) {
+		return forEach != null && driver.getContentType() == ContentType.OBJECT
+			? EntryEvaluator.entriesOf(driver.getObject(), forEach.getEntries())
+			: EntryEvaluator.entriesOf(driver.getTable());
+	}
+
+	/**
+	 * The evaluator of the expressions of a <code>forEach</code> source.
+	 */
+	private EntryEvaluator newEntryEvaluator(
+		final ForEach forEach,
+		final EntryTemplate template,
+		final MappingExpression where
+	) {
+		final List<MappingExpression> expressions = new ArrayList<>(template.getExpressions());
+		if (where != null) {
+			expressions.add(where);
+		}
+		return new EntryEvaluator(
+			telemetryManager,
+			connectorId,
+			forEach.getEntryAs(),
+			expressions,
+			sourceProcessor.getNamedSources()
+		);
+	}
+
+	/**
 	 * Runs one entry of a source run for each entry of another, then the computes of the entry on its result, before
 	 * the results are concatenated. An awk compute reads the entry as the array {@link #ENTRY_NAME}, indexed from 0 like
 	 * a row of a table read by name: <code>entry[0]</code> is its first column.
 	 *
 	 * @param source The source, holding the computes of the entries
-	 * @param copy   The copy of the source for this entry, its fields substituted with the columns of the entry
-	 * @param row    The entry
+	 * @param copy   The copy of the source for this entry, its fields substituted with the values of the entry
+	 * @param run    The entry
 	 * @return the result of the entry, failed when the entry or one of its computes fails
 	 */
-	private SourceResult runEntry(final Source source, final Source copy, final List<String> row) {
-		final SourceResult entryResult = sourceProcessor.process(copy);
+	private SourceResult runEntry(final Source source, final Source copy, final EntryRun run) {
+		final SourceResult entryResult = processEntry(copy, run);
 		final List<Compute> computes = source.getEntryComputes();
 		if (computes.isEmpty() || entryResult.isFailed()) {
 			return entryResult;
@@ -673,7 +811,8 @@ public class SourceUpdaterProcessor {
 
 		final String hostname = telemetryManager.getHostname();
 		// The key of the source in the keys of these computes: "<source> -> executeForEachEntryOf -> computes[0]"
-		final String entryKey = source.getKey() + " -> executeForEachEntryOf";
+		final String entryKey = source.getKey() +
+			(source.getForEach() == null ? " -> executeForEachEntryOf" : " -> forEach");
 		final ComputeProcessor computeProcessor = ComputeProcessor.builder()
 			.sourceKey(entryKey)
 			.sourceResult(entryResult)
@@ -683,7 +822,7 @@ public class SourceUpdaterProcessor {
 			.telemetryManager(telemetryManager)
 			.attributes(attributes)
 			.monitorId(sourceProcessor.getMonitorId())
-			.namedSources(withEntry(sourceProcessor.getNamedSources(), row))
+			.namedSources(withEntry(sourceProcessor.getNamedSources(), run.entryAs(), run.entry()))
 			.build();
 		final ComputeUpdaterProcessor computeUpdaterProcessor = ComputeUpdaterProcessor.builder()
 			.computeProcessor(computeProcessor)
@@ -701,7 +840,7 @@ public class SourceUpdaterProcessor {
 				hostname,
 				entryKey,
 				index,
-				row,
+				run.label(),
 				connectorId,
 				computed.isFailed() ? "failed: " + computed.getError() : computed.getContentType()
 			);
@@ -713,16 +852,37 @@ public class SourceUpdaterProcessor {
 	}
 
 	/**
-	 * The names an awk compute of an entry reads: the sources that ran before, and the entry as {@link #ENTRY_NAME},
-	 * which hides a source of that name.
+	 * Runs the source of one entry. The script of an awk source reads the entry by its name, as an awk compute does.
+	 */
+	private SourceResult processEntry(final Source copy, final EntryRun run) {
+		if (run.template() == null || !(copy instanceof JawkSource)) {
+			return sourceProcessor.process(copy);
+		}
+		try (
+			SourceProcessor entryProcessor = sourceProcessor.withNamedSources(
+				withEntry(sourceProcessor.getNamedSources(), run.entryAs(), run.entry())
+			)
+		) {
+			return entryProcessor.process(copy);
+		}
+	}
+
+	/**
+	 * The names an awk compute of an entry reads: the sources that ran before, and the variables of the entry (see
+	 * {@link EntryVariables}), which hide the sources of the same names.
 	 *
 	 * @param namedSources The sources that ran before the source in this run of the job, by name, or <code>null</code>
-	 * @param row          The entry
+	 * @param entryAs      The name of the entry
+	 * @param entry        The entry
 	 * @return the names, the entry included
 	 */
-	static Map<String, Object> withEntry(final Map<String, Object> namedSources, final List<String> row) {
+	static Map<String, Object> withEntry(
+		final Map<String, Object> namedSources,
+		final String entryAs,
+		final Entry entry
+	) {
 		final Map<String, Object> names = namedSources == null ? new HashMap<>() : new HashMap<>(namedSources);
-		names.put(ENTRY_NAME, row);
+		names.putAll(EntryVariables.of(entryAs, entry));
 		return names;
 	}
 
@@ -781,18 +941,18 @@ public class SourceUpdaterProcessor {
 	 *
 	 * @param source               The source used to get the entry concat start/end
 	 * @param currentResult        The current result we wish to update
-	 * @param row                  The row to concatenate in case we have the JSON_ARRAY_EXTENDED concatenation method
+	 * @param run                  The entry, whose row is concatenated by the JSON_ARRAY_EXTENDED concatenation method
 	 * @param sourceResultToConcat  The current source table result
 	 * @return the failure of the source when the entry failed, null otherwise
 	 */
 	private SourceResult concatEntryResult(
 		final Source source,
 		final SourceResult currentResult,
-		final List<String> row,
+		final EntryRun run,
 		final SourceResult sourceResultToConcat
 	) {
 		if (sourceResultToConcat.isFailed()) {
-			final String error = "Entry %s: %s".formatted(row, sourceResultToConcat.getError());
+			final String error = "Entry %s: %s".formatted(run.label(), sourceResultToConcat.getError());
 			if (!source.isContinueOnFailure()) {
 				return SourceResult.failed(error);
 			}
@@ -803,6 +963,10 @@ public class SourceUpdaterProcessor {
 				error
 			);
 			currentResult.setPartial(true);
+			if (currentResult.getContentType() == ContentType.OBJECT) {
+				// The entry stays, without a value: what it is about still exists
+				appendObject(currentResult, run.entry(), null);
+			}
 			return null;
 		}
 
@@ -810,7 +974,9 @@ public class SourceUpdaterProcessor {
 
 		if (iEntryConcatMethod == null || iEntryConcatMethod == EntryConcatMethod.LIST) {
 			// LIST keeps the result type the source declares: an entry of the other type is converted, never dropped
-			if (currentResult.getContentType() == ContentType.TEXT) {
+			if (currentResult.getContentType() == ContentType.OBJECT) {
+				appendObject(currentResult, run.entry(), sourceResultToConcat.getObject());
+			} else if (currentResult.getContentType() == ContentType.TEXT) {
 				final String text = sourceResultToConcat.asText();
 				if (!text.isBlank()) {
 					// One line feed between two entries: none after an entry that ends with one already (a file)
@@ -826,13 +992,35 @@ public class SourceUpdaterProcessor {
 		// The text concatenations read each entry as a text (a table is serialized): an empty answer is wrapped by the
 		// custom method
 		if (iEntryConcatMethod instanceof CustomConcatMethod customConcatMethod) {
-			appendCustomEntryResult(customConcatMethod, currentResult, row, sourceResultToConcat.asText());
+			appendCustomEntryResult(customConcatMethod, currentResult, run, sourceResultToConcat.asText());
 		} else if (iEntryConcatMethod == EntryConcatMethod.JSON_ARRAY) {
 			appendJsonToArray(currentResult, sourceResultToConcat.asText());
 		} else {
-			appendExtendedJsonToArray(currentResult, row, sourceResultToConcat);
+			appendExtendedJsonToArray(currentResult, run.row(), sourceResultToConcat);
 		}
 		return null;
+	}
+
+	/**
+	 * Adds the answer of an entry to the list that an object source gives:
+	 * <code>{"entry": ..., "parents": [ ... ], "value": ...}</code>. The entries of a table, and those at the root of the
+	 * object, have no <code>parents</code>.
+	 *
+	 * @param currentResult The result, whose object is the list
+	 * @param entry         The entry
+	 * @param value         The object that the source gave for it, null when the entry failed: no <code>value</code>
+	 */
+	@SuppressWarnings("unchecked")
+	private static void appendObject(final SourceResult currentResult, final Entry entry, final Object value) {
+		final Map<String, Object> element = new LinkedHashMap<>();
+		element.put("entry", entry.value());
+		if (!entry.parents().isEmpty()) {
+			element.put(EntryVariables.PARENTS, entry.parents());
+		}
+		if (value != null) {
+			element.put(VALUE, value);
+		}
+		((List<Object>) currentResult.getObject()).add(element);
 	}
 
 	/**
@@ -840,20 +1028,20 @@ public class SourceUpdaterProcessor {
 	 *
 	 * @param customConcatMethod The {@link CustomConcatMethod} instance.
 	 * @param currentResult      The {@link SourceResult} to update.
-	 * @param row                The row to concatenate in case we have the JSON_ARRAY_EXTENDED concatenation method.
+	 * @param run                The entry, whose values the start and the end of the concatenation read.
 	 * @param text               The text to append.
 	 */
 	private void appendCustomEntryResult(
 		final CustomConcatMethod customConcatMethod,
 		final SourceResult currentResult,
-		final List<String> row,
+		final EntryRun run,
 		final String text
 	) {
 		String entryConcatStart = customConcatMethod.getConcatStart() != null
-			? replaceDynamicEntry(customConcatMethod.getConcatStart(), row)
+			? run.resolveText(customConcatMethod.getConcatStart())
 			: EMPTY;
 		String entryConcatEnd = customConcatMethod.getConcatEnd() != null
-			? replaceDynamicEntry(customConcatMethod.getConcatEnd(), row)
+			? run.resolveText(customConcatMethod.getConcatEnd())
 			: EMPTY;
 
 		currentResult.setText(currentResult.getText().concat(entryConcatStart).concat(text).concat(entryConcatEnd));

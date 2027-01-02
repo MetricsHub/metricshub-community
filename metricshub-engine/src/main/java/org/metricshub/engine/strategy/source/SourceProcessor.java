@@ -114,6 +114,24 @@ public class SourceProcessor implements AutoCloseable {
 	private Map<String, Object> namedSources;
 
 	/**
+	 * A processor that runs sources as this one does, with other named sources. To be closed on its own.
+	 *
+	 * @param names What an awk source reads by name
+	 * @return the processor
+	 */
+	SourceProcessor withNamedSources(final Map<String, Object> names) {
+		return builder().telemetryManager(telemetryManager)
+			.connectorId(connectorId)
+			.clientsExecutor(clientsExecutor)
+			.extensionManager(extensionManager)
+			.attributes(attributes)
+			.monitorId(monitorId)
+			.strategyTime(strategyTime)
+			.namedSources(names)
+			.build();
+	}
+
+	/**
 	 * Runs a source: the engine runs its own sources, the extension that supports the source runs the others.
 	 *
 	 * @param source The source, with its references resolved
@@ -147,6 +165,7 @@ public class SourceProcessor implements AutoCloseable {
 			case InternalDbQuerySource internalDbQuerySource ->
 				processSourceComputationThroughExtension(internalDbQuerySource);
 			case JawkSource jawkSource -> processCompositeSourceScriptThroughExtension(jawkSource);
+			case HttpSource httpSource -> processHttp(httpSource);
 			default -> processSourceThroughExtension(source);
 		};
 	}
@@ -173,16 +192,39 @@ public class SourceProcessor implements AutoCloseable {
 
 		final SourceResult origin = maybeOrigin.get();
 
-		// A text is copied as is, a table row by row (a deep copy), without its rows of no cell
-		final SourceResult sourceResult = origin.getContentType() == ContentType.TEXT
-			? SourceResult.ofText(origin.getText())
-			: SourceResult.ofTable(
-				origin.getTable().stream().map(ArrayList::new).filter(row -> !row.isEmpty()).collect(Collectors.toList()) // NOSONAR
-			);
+		// A text and an object are copied as they are, nothing changes them in place. A table is copied row by row (a deep
+		// copy), without its rows of no cell
+		final SourceResult sourceResult = switch (origin.getContentType()) {
+			case TEXT -> SourceResult.ofText(origin.getText());
+			case OBJECT -> SourceResult.ofObject(origin.getObject());
+			case TABLE ->
+				SourceResult.ofTable(
+					origin.getTable().stream().map(ArrayList::new).filter(row -> !row.isEmpty()).collect(Collectors.toList()) // NOSONAR
+				);
+		};
 
 		logSourceCopy(connectorId, copyFrom, copySource.getKey(), sourceResult, hostname);
 
 		return sourceResult;
+	}
+
+	/**
+	 * Runs an HTTP source through its extension, then parses the body when the source has <code>output: object</code>.
+	 * The document is parsed here, above the extensions: a live request and a replayed one give the same object. A blank
+	 * body is no document: read as an empty object, it would tell the jobs that the device has nothing left.
+	 *
+	 * @param httpSource The source
+	 * @return the result of the source, failed when the body is not a JSON or XML document
+	 */
+	private SourceResult processHttp(final HttpSource httpSource) {
+		final SourceResult sourceResult = processSourceThroughExtension(httpSource);
+		if (httpSource.getOutputContentType() != ContentType.OBJECT || sourceResult.isFailed()) {
+			return sourceResult;
+		}
+		final String body = sourceResult.getText();
+		return body == null || body.isBlank()
+			? SourceResult.failed("HTTP response: an empty body")
+			: SourceResult.parseObject("HTTP response", body, null);
 	}
 
 	/**
@@ -490,14 +532,14 @@ public class SourceProcessor implements AutoCloseable {
 			return;
 		}
 
-		if (sourceResult.getContentType() == ContentType.TEXT) {
+		if (sourceResult.getContentType() != ContentType.TABLE) {
 			log.debug(
 				"Hostname {} - Got Source [{}] referenced in Source [{}]. Connector: [{}].\nRaw result:\n{}\n",
 				hostname,
 				parentSourceKey,
 				childSourceKey,
 				connectorId,
-				sourceResult.getText()
+				sourceResult.asText()
 			);
 			return;
 		}

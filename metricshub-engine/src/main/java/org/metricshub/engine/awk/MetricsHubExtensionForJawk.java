@@ -136,7 +136,9 @@ public class MetricsHubExtensionForJawk extends AbstractExtension {
 	 */
 	@JawkFunction("executeHttpRequest")
 	public String executeHttpRequest(final @JawkAssocArray Map<Object, Object> argMap) {
-		return executeSource(httpSource(argMap));
+		final HttpSource httpSource = httpSource(argMap);
+		httpSource.setOutput(ContentType.TEXT);
+		return executeSource(httpSource);
 	}
 
 	/**
@@ -299,9 +301,9 @@ public class MetricsHubExtensionForJawk extends AbstractExtension {
 		}
 
 		if (sourceResult != null && !sourceResult.isEmpty()) {
-			return sourceResult.getContentType() == ContentType.TEXT
-				? sourceResult.getText()
-				: SourceResult.tableToCsv(sourceResult.getTable(), CELL_SEPARATOR, false);
+			return sourceResult.getContentType() == ContentType.TABLE
+				? SourceResult.tableToCsv(sourceResult.getTable(), CELL_SEPARATOR, false)
+				: sourceResult.asText();
 		} else {
 			return "";
 		}

@@ -544,9 +544,7 @@ public class CollectStrategy extends AbstractStrategy {
 			return;
 		}
 
-		final List<List<String>> table = maybeSourceResult.get().getTable();
-
-		if (table.isEmpty()) {
+		if (maybeSourceResult.get().isEmpty()) {
 			return;
 		}
 
@@ -562,10 +560,6 @@ public class CollectStrategy extends AbstractStrategy {
 			mapping.getLegacyTextParameters(),
 			connectorId
 		);
-
-		// If we process single monitor (monoInstance), we loop until first row.
-		// Otherwise, (in case of multi-instance processing), we loop over all the source table rows
-		final int rowCountLimit = maybeMonitor.isEmpty() ? table.size() : 1;
 
 		final Map<String, Monitor> sameTypeMonitors = telemetryManager.findMonitorsByType(monitorType);
 
@@ -594,10 +588,17 @@ public class CollectStrategy extends AbstractStrategy {
 			return;
 		}
 
-		// Loop over the source table rows
-		for (int i = 0; i < rowCountLimit; i++) {
-			final List<String> row = table.get(i);
-			evaluator.nextRow(row);
+		// If we process single monitor (monoInstance), we stop at the first row that the mapping does not leave out.
+		// Otherwise, (in case of multi-instance processing), we loop over all the rows of the source table, or over all the
+		// entries of the source object
+		final List<?> items = evaluator.items(maybeSourceResult.get());
+		boolean mapped = false;
+		for (int i = 0; i < items.size() && (!mapped || maybeMonitor.isEmpty()); i++) {
+			final List<String> row = evaluator.next(items.get(i));
+			if (row == null) {
+				continue;
+			}
+			mapped = true;
 
 			// Init mapping processor
 			final MappingProcessor mappingProcessor = MappingProcessor.builder()
